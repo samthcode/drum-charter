@@ -14,15 +14,18 @@ import {
   Trash2,
 } from 'lucide-react';
 import { now, uid, type Setlist } from '@/lib/model-core';
-import { BACKUP_TOO_LARGE, downloadProjectBackup } from '@/lib/backup';
+import { downloadProjectBackup } from '@/lib/backup';
+import { dayLabel } from '@/lib/dates';
 import { pluralize } from '@/lib/format';
 import { sortCollection } from '@/lib/collection-sort';
 import { lazyView } from '@/lib/lazy-view';
 import { ActionMenu } from './action-menu';
 import { useCollectionSort } from './collection-sort';
 import { useToast } from './toast';
+import { useBackupCheck } from './use-backup-check';
 import { usePinToHome } from './use-pin-to-home';
 import { useWorkspace } from './workspace';
+import { useDiscardGuard } from './discard-guard';
 import { EmptyState, Field, PillSheet, SurfaceItem, type PillSheetHandle } from './ui';
 import { NewSetlistSheet } from './new-setlist-sheet';
 import { CoverStack } from './song-art';
@@ -39,6 +42,7 @@ const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.De
 export function SetlistsView() {
   const { library, mutate } = useWorkspace();
   const { showToast } = useToast();
+  const { reportBackup } = useBackupCheck();
   const { pinnedId, togglePinned } = usePinToHome();
   const [creating, setCreating] = useState(false);
   const [renaming, setRenaming] = useState<Setlist | null>(null);
@@ -49,6 +53,11 @@ export function SetlistsView() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const renameFormId = useId();
   const renameSheetRef = useRef<PillSheetHandle>(null);
+  const discardRename = useDiscardGuard({
+    dirty: Boolean(renaming) && renameDraft.trim() !== renaming?.name,
+    sheet: renameSheetRef,
+    what: 'The new name will be lost.',
+  });
   const [order, setOrder] = useCollectionSort('setlists', 'edited-desc');
   const sortedSetlists = sortCollection(library.setlists, order, (setlist) => ({
     name: setlist.name,
@@ -113,7 +122,7 @@ export function SetlistsView() {
                   title={s.name}
                   // Non-breaking spaces keep the count and the date whole when the line wraps,
                   // and carry the separator down with the date.
-                  meta={`${s.id === pinnedId ? 'Pinned ·\u00a0' : ''}${pluralize(s.entries.length, 'song').replace(' ', '\u00a0')} ·\u00a0Edited\u00a0${new Date(s.updatedAt).toLocaleDateString()}`}
+                  meta={`${s.id === pinnedId ? 'Pinned ·\u00a0' : ''}${pluralize(s.entries.length, 'song').replace(' ', '\u00a0')} ·\u00a0Edited\u00a0${dayLabel(s.updatedAt).replace(' ', '\u00a0')}`}
                   icon={<CoverStack songs={setlistCoverSongs(library, s)} />}
                   chip={
                     s.id === pinnedId ? (
@@ -153,11 +162,12 @@ export function SetlistsView() {
                           label: 'Download backup',
                           icon: <Download size={16} aria-hidden="true" />,
                           onClick: () => {
-                            const downloaded = downloadProjectBackup(library, s.name, {
-                              setlistId: s.id,
-                            });
-                            if (downloaded) showToast('Setlist backup downloaded');
-                            else showToast(BACKUP_TOO_LARGE, { tone: 'notice', duration: 7000 });
+                            void reportBackup(
+                              downloadProjectBackup(library, s.name, {
+                                setlistId: s.id,
+                              }),
+                              'Setlist backup downloaded',
+                            );
                           },
                         },
                         {
@@ -231,9 +241,9 @@ export function SetlistsView() {
           <DeleteItemDialog
             target={{ kind: 'setlist', id: deleting }}
             onClose={() => setDeleting(null)}
-            onDeleted={() => {
+            onDeleted={(undo) => {
               setDeleting(null);
-              showToast('Moved to Recently deleted');
+              showToast('Moved to Recently deleted', { action: { label: 'Undo', onClick: undo } });
               requestAnimationFrame(() => heading.current?.focus());
             }}
           />
@@ -244,6 +254,7 @@ export function SetlistsView() {
           sheetRef={renameSheetRef}
           title="Rename setlist"
           onClose={() => setRenaming(null)}
+          onBeforeDismiss={discardRename.onBeforeDismiss}
           closeLabel="Cancel"
           initialFocus="input"
           actions={
@@ -284,6 +295,7 @@ export function SetlistsView() {
           </form>
         </PillSheet>
       )}
+      {discardRename.prompt}
       {creating && <NewSetlistSheet onClose={() => setCreating(false)} />}
     </div>
   );

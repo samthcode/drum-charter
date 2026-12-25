@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { EXTRA_SONG_SORTS, SONG_SORTS } from './collection-sort';
 import { createDemo } from './demo';
 import { BackupSchema, emptyLibrary, newChart, newSection, newSong } from './model';
 import {
@@ -18,6 +19,7 @@ import {
   readPreferences,
   resetPreferences,
   restorePreset,
+  SETTINGS_GROUPS,
   SETTINGS_GROUP_KEYS,
   undoReset,
   MAX_PRESETS,
@@ -81,6 +83,14 @@ describe('PreferencesSchema', () => {
     expect(parsePreferences({ recentLimit: 5 }).recentRows).toBe(2);
     expect(PreferencesSchema.safeParse({ searchProvider: 'spotify' }).success).toBe(false);
     expect(PreferencesSchema.safeParse({ chartDensity: 'dense' }).success).toBe(false);
+    // Older backups have no paste setting, so both parsers fill in Overwrite.
+    expect(PreferencesSchema.safeParse({ drumPasteMode: 'merge' }).success).toBe(false);
+    for (const read of [PreferencesSchema.parse, parsePreferences]) {
+      expect(read({}).drumPasteMode).toBe('overwrite');
+      expect(read({ drumPasteMode: 'new-bar' }).drumPasteMode).toBe('new-bar');
+    }
+    expect(parsePreferences({ drumPasteMode: 'merge' }).drumPasteMode).toBe('overwrite');
+    expect(SETTINGS_GROUP_KEYS.sheet).toContain('drumPasteMode');
     expect(PreferencesSchema.safeParse({ listenProvider: 'napster' }).success).toBe(false);
     expect(PreferencesSchema.parse({ listenProvider: 'spotify' }).listenProvider).toBe('spotify');
     expect(parsePreferences({ listenProvider: 'tidal' }).listenProvider).toBe('tidal');
@@ -111,6 +121,22 @@ describe('PreferencesSchema', () => {
         recentRows: 4,
       }).success,
     ).toBe(true);
+  });
+});
+
+describe('the lyric notice', () => {
+  it('counts as unseen until accepted, and stays accepted through storage and backups', () => {
+    for (const parse of [parsePreferences, (input: unknown) => PreferencesSchema.parse(input)]) {
+      expect(parse({}).lyricsNoticeSeen).toBe(false);
+      const accepted = { ...DEFAULT_PREFERENCES, lyricsNoticeSeen: true };
+      expect(parse(JSON.parse(JSON.stringify(accepted))).lyricsNoticeSeen).toBe(true);
+    }
+    expect(parsePreferences({ lyricsNoticeSeen: 'yes' }).lyricsNoticeSeen).toBe(false);
+  });
+
+  it('never belongs to a settings preset', () => {
+    const accepted = { ...DEFAULT_PREFERENCES, lyricsNoticeSeen: true };
+    expect(presetValues(accepted, SETTINGS_GROUPS)).not.toHaveProperty('lyricsNoticeSeen');
   });
 });
 
@@ -442,6 +468,30 @@ describe('backup round-trip with and without preferences', () => {
     expect(restored.schemaVersion).toBe(1);
     expect(restored.preferences).toEqual(customPrefs);
     expect(restored.library.songs).toHaveLength(1);
+  });
+
+  it('keeps a sort earlier versions don’t know out of the field they check', () => {
+    // The only values v1 readers accept here: any other makes them refuse the whole backup.
+    const known = ['name-asc', 'name-desc', 'edited-desc', 'edited-asc'];
+    const accepts = (songsSort: string) =>
+      PreferencesSchema.safeParse({ ...DEFAULT_PREFERENCES, songsSort }).success;
+    expect(SONG_SORTS.filter(accepts).sort()).toEqual([...known].sort());
+
+    for (const songsExtraSort of EXTRA_SONG_SORTS) {
+      const raw = JSON.stringify(
+        createBackup(emptyLibrary(), undefined, undefined, {
+          ...DEFAULT_PREFERENCES,
+          songsExtraSort,
+        }),
+      );
+      expect(known).toContain(JSON.parse(raw).preferences.songsSort);
+      expect(parseBackup(raw).preferences?.songsExtraSort).toBe(songsExtraSort);
+      expect(parsePreferences({ songsExtraSort }).songsExtraSort).toBe(songsExtraSort);
+    }
+    // A sort from some later version is dropped rather than refused.
+    expect(
+      PreferencesSchema.parse({ ...DEFAULT_PREFERENCES, songsExtraSort: 'key-asc' }).songsExtraSort,
+    ).toBeNull();
   });
 
   it('parses legacy v1 backups without a preferences field', () => {

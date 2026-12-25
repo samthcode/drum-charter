@@ -19,13 +19,17 @@ import { flushSync } from 'react-dom';
 import {
   Activity,
   ArrowLeftRight,
+  AudioWaveform,
   Check,
   ChevronLeft,
   FileText,
+  Gauge,
+  ListChecks,
   Maximize2,
   Minimize2,
   MoreHorizontal,
   Music2,
+  NotebookPen,
   Pause,
   Pencil,
   PinOff,
@@ -37,6 +41,7 @@ import {
   Scissors,
   Search,
   Sun,
+  TextCursorInput,
   Type,
   Undo2,
   X,
@@ -44,20 +49,25 @@ import {
 import { Fragment, isValidElement } from 'react';
 import { LyricCueBetweenRule, LyricCueEndNote, LyricCueSheet } from './lyric-cue-sheet';
 import {
+  ChartMusic,
   CueMusic,
   HoldChart,
   MusicReader,
   SheetScaleBar,
   SheetScaleShelf,
+  useChartMusic,
   useMusicWarning,
 } from './sheet-music';
 import {
   allSheets,
+  mapSheets,
+  placeMusic,
   reconcileSheets,
   sameScore,
-  sectionMeter,
+  unlinkedMusic,
   visibleChartSheets,
   type DrumSheet,
+  type SheetsDraft,
 } from '@/lib/drums';
 import { SectionLyricsReader } from './section-lyrics';
 import { lazyView } from '@/lib/lazy-view';
@@ -77,11 +87,14 @@ import {
   type Song,
 } from '@/lib/model-core';
 import { plainLyrics } from '@/lib/lyrics';
+import { scorePlaces, silencedNote } from '@/lib/score-moves';
+import { linkReused } from '@/lib/score-reuse';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import { hasAnalysisBaseline, isUntouchedLyricStart } from '@/lib/slicing-state';
-import { BACKUP_TOO_LARGE, downloadProjectBackup } from '@/lib/backup';
+import { downloadProjectBackup } from '@/lib/backup';
 import { artistLabel, bpmLabel, pluralize, removedCueMessage } from '@/lib/format';
-import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
+import { prefersReducedMotion } from '@/lib/motion';
+import { fadeViews, holdView } from '@/lib/view-fade';
 import {
   applySectionEditDraft,
   followedEditSummary,
@@ -89,29 +102,56 @@ import {
   chartHasLyrics,
   chartRowPaddingPx,
   confirmAllUncertainBars,
-  isUncertainBars,
   preferredView,
   resolvedSheetLines,
+  sectionDoubt,
+  sectionsToCheck,
   sheetLabel,
   showAutoDetect,
   type SectionEditDraft,
 } from '@/lib/sheet';
 import { countInBeatLabel, countInBeats, startClickLoop, type ClickOptions } from '@/lib/count-in';
+import { takeAdded } from '@/lib/just-added';
 import { buildLyricTimeline, buildSectionTimeline, isFollowSection } from '@/lib/play-follow';
+import { scoreTempo } from '@/lib/playback/chart-tempo';
 import { usePlayFollow } from './use-play-follow';
 import { usePlayClick, type PlayCount } from './use-play-click';
+import { usePlayGrooves } from './use-play-grooves';
 import { PlayTransport } from './play-transport';
+import { useArrange } from './use-arrange';
+import { ChartNotes, ChartNotesSheet } from './chart-notes';
 import { useWakeLock } from '@/lib/wake-lock';
 import { useChartHistory, useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
+import { useBackupCheck } from './use-backup-check';
 import { chartDisplayNames, chartsForSong, songHubHref } from '@/lib/chart-names';
 import { applyTimingReview, type TimingReview } from '@/lib/timing-review';
 import { useTimingReview } from './use-timing-review';
 import { TempoLoading, TimingPrompt, type TimingController } from './timing-prompt';
 import { useSheetAudio } from './sheet-audio';
 import { useAudioActions } from './audio';
+import {
+  adjustSectionBoundary,
+  applyTapSplit,
+  boundaryAdjustRefusal,
+  canApplyTapSplit,
+  planTapSplit,
+} from '@/lib/reference-media/tap-split';
+import { tidyOffset } from '@/lib/reference-media/sync';
+import { useReferenceMedia } from './use-reference-media';
+import type { StageSplitControls } from './reference-media';
+import { ReferenceRestore } from './reference-restore';
 import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
+import { sectionStart } from '@/lib/section-tempo';
+import {
+  applyTempoReading,
+  setSongBpm,
+  setSongMeter,
+  songTempo,
+  type TempoReading,
+} from '@/lib/song-tempo';
+import { clickSeconds, tempoText, tempoWords, type Tempo, type TempoUnit } from '@/lib/tempo-unit';
 import { TextSizeScrub } from './text-size-scrub';
 import { PillMenuButton } from './shell';
 import { ChartNotFound } from './not-found';
@@ -142,6 +182,7 @@ import {
   swipeDirection,
 } from '@/lib/setlists';
 import type { GigContext } from './gig';
+import { GigDockSlot } from './gig-pager';
 import { ChartTimeline } from './chart-timeline';
 
 import {
@@ -149,6 +190,11 @@ import {
   GigDockLazy as GigDock,
   QuickInputLazy as QuickInput,
 } from './chart-subviews';
+const ShareSheet = lazyView(() => import('./share-sheet').then((m) => m.ShareSheet));
+const ReferenceStage = lazyView(() => import('./reference-media').then((m) => m.ReferenceStage));
+const ReferenceMediaSheet = lazyView(() =>
+  import('./reference-media-sheet').then((m) => m.ReferenceMediaSheet),
+);
 const ChartActionsSheet = lazyView(() =>
   import('./chart-actions').then((m) => m.ChartActionsSheet),
 );
@@ -177,6 +223,21 @@ import {
   upsertLyricCue,
 } from '@/lib/cut';
 import { focusInPlace } from './use-visual-viewport';
+
+/** Warm the More sheet and the sheets it morphs into, so its first open isn't a chunk fetch. */
+function preloadMoreSheets() {
+  // A failed warm-up is harmless: lazyView retries on the real open.
+  for (const view of [
+    ChartActionsSheet,
+    DeleteItemDialog,
+    EditLyricsSheet,
+    ReferenceMediaSheet,
+    ShareSheet,
+    SourceImport,
+  ]) {
+    view.preload().catch(() => {});
+  }
+}
 
 const WIDE_READER = '(min-width: 1100px)';
 function subscribeWidth(notify: () => void) {
@@ -222,7 +283,14 @@ function ChartReader({
   const { mutate, editChart, getLibrary } = useWorkspace();
   const { prefs } = usePreferences();
   const { showToast, dismissToast } = useToast();
+  const { reportBackup } = useBackupCheck();
   const recalcToastIdRef = useRef<number | null>(null);
+  /** Where scores played before the open tempo sheet's first edit, which it says as it closes. */
+  const placesRef = useRef<ReturnType<typeof scorePlaces> | null>(null);
+  /** What the last change kept from playing, for the one toast that follows it. */
+  const silencedRef = useRef('');
+  const withSilenced = (message: string) =>
+    [message, silencedRef.current].filter(Boolean).join('. ');
   const clearRecalcToast = useCallback(() => {
     if (recalcToastIdRef.current !== null) {
       dismissToast(recalcToastIdRef.current);
@@ -235,7 +303,22 @@ function ChartReader({
   const [dockMode, setDockMode] = useState<'idle' | 'search' | 'audio' | 'view'>('idle');
   const [audioDetails, setAudioDetails] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [moreMounted, setMoreMounted] = useState(false);
+  // Fetch the More sheet once the chart is idle; hover/touch on its button covers Save-Data.
+  const warmMore = !gig;
+  useEffect(() => {
+    if (!warmMore) return;
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } })
+      .connection;
+    if (connection?.saveData) return;
+    if (typeof window.requestIdleCallback === 'function') {
+      const handle = window.requestIdleCallback(preloadMoreSheets, { timeout: 2000 });
+      return () => window.cancelIdleCallback(handle);
+    }
+    const handle = window.setTimeout(preloadMoreSheets, 500);
+    return () => window.clearTimeout(handle);
+  }, [warmMore]);
   const chart = snapshot?.chart ?? library.charts.find((item) => item.id === id);
   const song = snapshot?.song ?? library.songs.find((item) => item.id === chart?.songId);
   const [gigLocalView, setGigLocalView] = useState<'chart' | 'lyrics' | undefined>(
@@ -252,6 +335,7 @@ function ChartReader({
     : 'chart';
   const scrollRef = useRef<HTMLDivElement>(null);
   const previousView = useRef<ReaderView>(view);
+  const leavingView = useRef<HTMLElement | null>(null);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const suppressSwipeClick = useRef(false);
   const wide = useSyncExternalStore(subscribeWidth, wideReader, narrowReader);
@@ -291,6 +375,9 @@ function ChartReader({
   const [lyricEditingId, setLyricEditingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [cutPromptDismissed, setCutPromptDismissed] = useState(false);
+  const [barsPromptDismissed, setBarsPromptDismissed] = useState(false);
+  const [checking, setChecking] = useState<string[] | null>(null);
+  const [notesOpen, setNotesOpen] = useState(false);
   const [error, setError] = useState('');
   // The click on its own (Click in the Audio ribbon and Preview & tempo, the gig BPM chip,
   // the pedal): a steady beat until stopped. `clickBeat` is the beat it last counted.
@@ -338,10 +425,8 @@ function ChartReader({
   }, [clearBeatPulse]);
   useEffect(() => clearBeatPulse, [clearBeatPulse]);
 
-  const wakeLockActive =
-    Boolean(chart) &&
-    ((Boolean(gig) && prefs.keepAwake !== 'off') || (!gig && prefs.keepAwake === 'sheets'));
-  const wakeLocked = useWakeLock(wakeLockActive);
+  const sheetAwake = useWakeLock(Boolean(chart) && !gig && prefs.keepAwake === 'sheets');
+  const wakeLocked = gig?.awake ?? sheetAwake;
 
   // Applies timing the recording gave a chart with none of its own, as one undoable edit.
   const autoTimingRef = useRef<(review: TimingReview) => boolean>(() => false);
@@ -362,12 +447,34 @@ function ChartReader({
         applied = applyTimingReview(current, review, duration, true);
       });
       if (applied)
-        showToast('Added timing from the recording', {
+        showToast(withSilenced('Added timing from the recording'), {
           action: { label: 'Undo', onClick: () => undoRef.current(false) },
         });
       return applied;
     };
   });
+  const arrange = useArrange({
+    change,
+    duration: song?.duration,
+    onUndo: () => undoRef.current(false),
+    undoToastRef: recalcToastIdRef,
+  });
+  useEffect(() => {
+    if (quick || gig || snapshot) return;
+    const ids = takeAdded(id);
+    if (!ids.length) return;
+    recalcToastIdRef.current = showToast(`Added ${pluralize(ids.length, 'section')}`, {
+      action: { label: 'Undo', onClick: () => undoRef.current(false) },
+    });
+    document
+      .querySelector(`[data-section-id="${CSS.escape(ids[0])}"]`)
+      ?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }, [quick, gig, snapshot, id, showToast]);
+  const tempoToast = useRef<number | null>(null);
+  const dismissTempoToast = useCallback(() => {
+    if (tempoToast.current !== null) dismissToast(tempoToast.current);
+    tempoToast.current = null;
+  }, [dismissToast]);
   // When every tempo source comes back empty, say so once a session and offer the
   // quickest way in. Without sections there are no counts to estimate.
   const unavailableId =
@@ -375,12 +482,14 @@ function ChartReader({
   useEffect(() => {
     if (!unavailableId || tempoNoticeShown.has(unavailableId)) return;
     tempoNoticeShown.add(unavailableId);
-    showToast('Couldn’t find this song’s tempo', {
+    tempoToast.current = showToast('Couldn’t find this song’s tempo', {
       tone: 'notice',
       duration: 8000,
       action: { label: 'Tap tempo', onClick: () => setAudioDetails(true) },
     });
   }, [unavailableId, showToast]);
+  // A saved tempo or leaving the chart answers it; so does pressing Play.
+  useEffect(() => dismissTempoToast, [unavailableId, dismissTempoToast]);
 
   const sourceKey = chart ? sourceAnalysisKey(chart.source) : '';
   // Only Automatically detects on its own; Ask leaves it to the Auto-detect chip.
@@ -441,13 +550,15 @@ function ChartReader({
   const paired = !gig && wide && combined && hasLinkedLyrics && view === 'chart';
   const readerView: ReaderView = paired ? 'both' : view;
 
+  const standby = Boolean(gig?.standby);
   useClick({
-    bpm: clicking ? (chart?.content.bpm ?? null) : null,
+    bpm: clicking && !standby ? (chart?.content.bpm ?? null) : null,
     audioRef,
     sound: prefs.clickSound,
     accentBeatOne: prefs.accentBeatOne,
     volume: prefs.clickVolume,
     meter: chart?.content.meter,
+    unit: chart?.content.tempoUnit,
     onBeat: (isDownbeat, label) => {
       triggerBeatPulse(isDownbeat);
       setClickBeat(label);
@@ -456,6 +567,7 @@ function ChartReader({
 
   const chartBpm = chart?.content.bpm ?? null;
   const chartMeter = chart?.content.meter;
+  const chartUnit = chart?.content.tempoUnit;
   const chartSource = chart?.source;
   const songDuration = song?.duration ?? null;
   const followTimeline = useMemo(() => {
@@ -464,17 +576,147 @@ function ChartReader({
       return buildSectionTimeline(lines, {
         bpm: chartBpm,
         meter: chartMeter,
+        unit: chartUnit,
         source: chartSource,
         duration: songDuration,
         labelOf: (section) => sheetLabel(section, lines, prefs.sectionNumbering) ?? section.name,
       });
     return buildLyricTimeline(chartSource, songDuration);
-  }, [chartBpm, chartMeter, chartSource, lines, prefs.sectionNumbering, songDuration]);
+  }, [chartBpm, chartMeter, chartUnit, chartSource, lines, prefs.sectionNumbering, songDuration]);
   // Play is offered for any chart with sections (pointing to Tempo when there is no BPM) and
   // for lyrics-only songs whose lyrics carry timestamps.
   const playAvailable = lines.some(isFollowSection) || followTimeline !== null;
+  const reference = useReferenceMedia({
+    song,
+    enabled: !gig?.shared && !snapshot && !quick && !cut && Boolean(chart),
+    standby,
+    onStart: () => {
+      playWaitingRef.current = false;
+      stopClick();
+      audioActions.stop(song?.id);
+      if (prefs.playClick && chartBpm) wakeClickAudio();
+    },
+  });
+  const { session: referenceSession, clock: referenceClock } = reference;
+  const pauseReference = referenceSession?.player.pause;
+  // A recording has its own way in, so the click under it needs no count.
+  const referenceTempo = useMemo(
+    () => songTempo({ bpm: chartBpm, meter: chartMeter ?? '', tempoUnit: chartUnit }),
+    [chartBpm, chartMeter, chartUnit],
+  );
+  const referenceCount = useMemo<PlayCount>(
+    () => ({ ...referenceTempo, length: 'none' }),
+    [referenceTempo],
+  );
+  const sectionRoles = useMemo(
+    () => new Map(lines.map((section) => [section.id, section.role])),
+    [lines],
+  );
+  const offsetHistoryRef = useRef(
+    new WeakMap<Chart, { audioId: string; before: number; after: number }>(),
+  );
+  const stageSplit: StageSplitControls | undefined =
+    chart && !gig && !snapshot && !quick && !cut
+      ? {
+          chart,
+          canUndo: past.length > 0,
+          onUndo: () => undoRef.current(false),
+          onTapSplit(mediaTime) {
+            const offset = reference.audio?.offset ?? 0;
+            const duration =
+              referenceSession?.player.get().duration ||
+              reference.audio?.duration ||
+              songDuration ||
+              0;
+            const plan = planTapSplit({
+              chart,
+              mediaTime,
+              offset,
+              duration,
+              timeline: followTimeline,
+              tempo: referenceTempo,
+              analysis: reference.audio?.analysis ?? null,
+            });
+            if (plan.kind === 'no-tempo' || plan.kind === 'too-close') {
+              showToast(plan.reason, { tone: 'notice' });
+              return { ok: false, leftId: null, message: plan.reason };
+            }
+            if (!canApplyTapSplit(chart, plan)) {
+              const reason =
+                chart.content.sections.length >= 300
+                  ? 'This chart has reached the 300-section limit.'
+                  : 'Couldn’t split this section here.';
+              showToast(reason, { tone: 'notice' });
+              return { ok: false, leftId: null, message: reason };
+            }
+            const prevOffset = reference.audio?.offset ?? 0;
+            let outcome: ReturnType<typeof applyTapSplit> = {
+              ok: false,
+              leftId: null,
+              rightId: null,
+              message: '',
+              adoptedOffset: null,
+            };
+            const captured = change((current) => {
+              outcome = applyTapSplit(current, plan, songDuration);
+            });
+            if (outcome.ok) {
+              const adopted = outcome.adoptedOffset;
+              if (adopted !== null && reference.audio) {
+                const nextOffset = tidyOffset(adopted);
+                reference.setAudioOffset(nextOffset);
+                if (captured)
+                  offsetHistoryRef.current.set(captured, {
+                    audioId: reference.audio.id,
+                    before: tidyOffset(prevOffset),
+                    after: nextOffset,
+                  });
+              }
+              recalcToastIdRef.current = showToast(outcome.message, {
+                action: { label: 'Undo', onClick: () => undoRef.current(false) },
+              });
+            } else if (outcome.message) {
+              showToast(outcome.message, { tone: 'notice' });
+            }
+            return {
+              ok: outcome.ok,
+              leftId: outcome.leftId,
+              snappedTime: plan.snappedTime,
+              message: outcome.message,
+            };
+          },
+          onAdjustBoundary(leftSectionId, deltaBars) {
+            const refusal = boundaryAdjustRefusal(chart, leftSectionId, deltaBars);
+            if (refusal !== null) {
+              if (refusal) showToast(refusal, { tone: 'notice' });
+              return { ok: false, message: refusal };
+            }
+            let outcome = {
+              ok: false,
+              leftBars: null as number | null,
+              rightBars: null as number | null,
+              message: '',
+            };
+            change((current) => {
+              outcome = adjustSectionBoundary(current, leftSectionId, deltaBars);
+            });
+            if (outcome.ok && outcome.message) {
+              recalcToastIdRef.current = showToast(outcome.message, {
+                action: { label: 'Undo', onClick: () => undoRef.current(false) },
+              });
+            } else if (outcome.message) {
+              showToast(outcome.message, { tone: 'notice' });
+            }
+            return { ok: outcome.ok, message: outcome.message };
+          },
+          onMergeSection(leftSectionId) {
+            arrange(leftSectionId, { type: 'merge' });
+          },
+        }
+      : undefined;
   const playheadRef = useRef<HTMLSpanElement>(null);
   const follow = usePlayFollow({
+    media: referenceClock,
     timeline: followTimeline,
     rootRef: scrollRef,
     playheadRef,
@@ -488,49 +730,47 @@ function ChartReader({
     elapsed: follow.elapsed,
     timeline: followTimeline,
     // Without a BPM (a lyric-timed song whose tempo was cleared) there is no beat to click.
-    count: chartBpm ? playCount : null,
+    count: chartBpm ? (referenceClock ? referenceCount : playCount) : null,
     through: prefs.playClick,
     audioRef,
     sound: prefs.clickSound,
     accentBeatOne: prefs.accentBeatOne,
     volume: prefs.clickVolume,
     onBeat: triggerBeatPulse,
+    rate: referenceClock?.rate,
+  });
+  const grooves = usePlayGrooves({
+    // Two songs are here while a gig turns the page. Only the one on stage sounds. A recording
+    // has a drummer of its own.
+    status: standby || referenceClock ? 'idle' : follow.status,
+    run: follow.run,
+    elapsed: follow.elapsed,
+    timeline: followTimeline,
+    sections: lines,
+    audioRef,
   });
 
-  // Entrance directional slide when stepping between songs in setlist Gig View.
-  const gigDirection = gig?.transitionDirection ?? 0;
-  const gigEntryId = gig?.entry?.id;
+  // A song on its way out of the gig stage stops with it. Before paint, so its follow never
+  // scrolls the page under the next song.
+  const pauseFollow = follow.pause;
   useLayoutEffect(() => {
-    const sheet = scrollRef.current;
-    if (gigEntryId) window.scrollTo({ top: 0, behavior: 'instant' });
-    if (!gigDirection || !sheet || prefersReducedMotion()) return;
-    const animation = sheet.animate(
-      [
-        { opacity: 0, transform: `translateX(${gigDirection * 16}px)` },
-        { opacity: 1, transform: 'translateX(0)' },
-      ],
-      { duration: DUR_MED, easing: MOTION_EASE },
-    );
-    return () => animation.cancel();
-  }, [gigDirection, gigEntryId]);
+    if (!standby) return;
+    playWaitingRef.current = false;
+    pauseFollow();
+  }, [standby, pauseFollow]);
 
-  // Directional view slide between Chart, Lyrics, and Both.
+  // Cross-fade between Chart, Lyrics, and Both, over a still of the view being left.
   useLayoutEffect(() => {
     const prev = previousView.current;
     previousView.current = readerView;
     const sheet = scrollRef.current;
+    const held = leavingView.current;
+    leavingView.current = null;
     if (prev === readerView || !sheet) return;
     window.scrollTo({ top: 0, behavior: 'instant' });
     if (prefersReducedMotion()) return;
-    const keyframes =
-      prev === 'both' || readerView === 'both'
-        ? [{ opacity: 0 }, { opacity: 1 }]
-        : [
-            { opacity: 0, transform: `translateX(${readerView === 'lyrics' ? 12 : -12}px)` },
-            { opacity: 1, transform: 'translateX(0)' },
-          ];
-    const animation = sheet.animate(keyframes, { duration: DUR_MED, easing: MOTION_EASE });
-    return () => animation.cancel();
+    const beside = prev === 'both' || readerView === 'both';
+    return fadeViews(sheet, held, beside ? 0 : readerView === 'lyrics' ? 12 : -12);
   }, [readerView]);
 
   useEffect(
@@ -542,7 +782,7 @@ function ChartReader({
 
   // Escape in Focus mode closes open popovers/menus/dialogs and the inline size slider first.
   useEffect(() => {
-    if (!focused) return;
+    if (!focused || standby) return;
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const target = event.target instanceof Element ? event.target : null;
@@ -566,13 +806,16 @@ function ChartReader({
     };
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
-  }, [focused, focusSizeOpen, setFocused]);
+  }, [focused, focusSizeOpen, setFocused, standby]);
 
   useEffect(() => {
     if (!focused || !focusSizeOpen) return;
-    readingToolsRef.current
-      ?.querySelector<HTMLElement>('[role="slider"], input[type="range"]')
-      ?.focus({ preventScroll: true });
+    // The gig dock takes its new shelf a moment after this renders.
+    const frame = requestAnimationFrame(() =>
+      readingToolsRef.current
+        ?.querySelector<HTMLElement>('[role="slider"], input[type="range"]')
+        ?.focus({ preventScroll: true }),
+    );
     const dismiss = (event: PointerEvent) => {
       if (!(event.target instanceof Element)) return;
       if (
@@ -583,7 +826,10 @@ function ChartReader({
       setFocusSizeOpen(false);
     };
     document.addEventListener('pointerdown', dismiss);
-    return () => document.removeEventListener('pointerdown', dismiss);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('pointerdown', dismiss);
+    };
   }, [focused, focusSizeOpen]);
 
   useEffect(() => {
@@ -600,6 +846,13 @@ function ChartReader({
   }, [editingLyricsCues]);
 
   const undoRef = useRef<(redo?: boolean) => void>(() => {});
+  const chartMusic = useChartMusic(
+    id,
+    song?.title ?? '',
+    { setPast, setFuture },
+    undoRef,
+    recalcToastIdRef,
+  );
   const navigateGigRef = useRef<(direction: -1 | 1) => void>(() => {});
   const toggleCountRef = useRef<() => void>(() => {});
   const toggleGigViewRef = useRef<() => void>(() => {});
@@ -608,6 +861,7 @@ function ChartReader({
 
   // Session undo/redo (Cmd/Ctrl+Z), Bluetooth foot-pedal bindings, and setlist Gig arrow-key navigation.
   useEffect(() => {
+    if (standby) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       const target = event.target instanceof Element ? event.target : null;
@@ -631,8 +885,9 @@ function ChartReader({
         target?.closest('[role="menu"], [role="listbox"]')
       )
         return;
-      const onInteractive = Boolean(
-        target?.closest('button, a, [role="tab"], [role="slider"], [role="menuitem"]'),
+      const onControl = Boolean(target?.closest('button, a'));
+      const takesArrows = Boolean(
+        target?.closest('[role="tab"], [role="slider"], [role="menuitem"]'),
       );
       const isActivationKey = event.code === 'Space' || event.code === 'Enter';
       const isArrowKey =
@@ -640,7 +895,9 @@ function ChartReader({
         event.code === 'ArrowRight' ||
         event.code === 'ArrowUp' ||
         event.code === 'ArrowDown';
-      const allowKey = (!isActivationKey && !isArrowKey) || !onInteractive;
+      // The dock keeps focus from song to song, and arrow keys mean nothing to its buttons.
+      const allowKey =
+        !(isActivationKey && onControl) && !((isActivationKey || isArrowKey) && takesArrows);
 
       if (gig && allowKey) {
         if (hasSetlistGig && prefs.pedalNext && event.code === prefs.pedalNext) {
@@ -666,7 +923,7 @@ function ChartReader({
           return;
         }
       }
-      if (hasSetlistGig && !event.shiftKey && !onInteractive) {
+      if (hasSetlistGig && !event.shiftKey && !takesArrows) {
         if (event.key === 'ArrowLeft') {
           event.preventDefault();
           navigateGigRef.current(-1);
@@ -686,6 +943,7 @@ function ChartReader({
     prefs.pedalPrev,
     prefs.pedalToggleView,
     snapshot,
+    standby,
   ]);
 
   if (!chart || !song) return <ChartNotFound />;
@@ -696,26 +954,10 @@ function ChartReader({
   const nextEntry = setlistGig ? setlistGig.setlist.entries[setlistGig.index + 1] : undefined;
   const nextResolved = nextEntry ? resolveSetlistEntry(library, nextEntry) : undefined;
   const nextSong = nextResolved?.song;
-  const nextBpm = nextResolved?.chart.content.bpm ?? null;
+  const nextTempo = nextResolved && bpmLabel(nextResolved.chart.content, '');
   function navigateGig(direction: -1 | 1) {
-    if (!setlistGig || !gig) return;
-    const target = setlistGig.setlist.entries[setlistGig.index + direction];
-    if (target)
-      router.replace(
-        gigHref(setlistGig.setlist.id, target.id, undefined, focused, gig.lyricSize, gig.chartSize),
-        {
-          scroll: false,
-        },
-      );
-  }
-  function jumpToGigEntry(entryId: string) {
-    if (!setlistGig || !gig) return;
-    router.replace(
-      gigHref(setlistGig.setlist.id, entryId, undefined, focused, gig.lyricSize, gig.chartSize),
-      {
-        scroll: false,
-      },
-    );
+    const target = setlistGig?.setlist.entries[setlistGig.index + direction];
+    if (target) gig?.onJump?.(target.id);
   }
   navigateGigRef.current = navigateGig;
   const detectChip = prefs.autoDetectLyrics !== 'manual' && showAutoDetect(chart);
@@ -865,7 +1107,9 @@ function ChartReader({
     editChart(id, (current) => {
       const previous = remember ? structuredClone(current) : null;
       const before = contentHash(current.content.sections);
+      const places = scorePlaces(current.content.sections);
       fn(current);
+      silencedRef.current = silencedNote(places, current.content.sections);
       if (before !== contentHash(current.content.sections)) current.reviewed = true;
       else if (options?.onlySectionChanges) return;
       if (previous) {
@@ -873,7 +1117,7 @@ function ChartReader({
         setPast((history) => [...history.slice(-29), previous]);
       }
       setFuture([]);
-      if (previous) announceRemovedMusic(previous, current);
+      announceRemovedMusic(previous, current, silencedRef.current);
     });
     return captured;
   }
@@ -975,12 +1219,29 @@ function ChartReader({
     }
   }
 
-  function announceRemovedMusic(before: Chart, after: Chart) {
-    const count = lostSheetIds(before.content, after.content).length;
-    if (!count) return;
-    recalcToastIdRef.current = showToast(`${pluralize(count, 'sheet')} removed from chart`, {
+  function announceRemovedMusic(before: Chart | null, after: Chart, silenced = '') {
+    const count = before ? lostSheetIds(before.content, after.content).length : 0;
+    const said = [count && `${pluralize(count, 'sheet')} removed from chart`, silenced]
+      .filter(Boolean)
+      .join('. ');
+    if (!said) return;
+    recalcToastIdRef.current = showToast(said, {
       action: { label: 'Undo', onClick: () => undoRef.current(false) },
     });
+  }
+
+  function holdPlaces() {
+    if (audioDetails && chart) placesRef.current ??= scorePlaces(chart.content.sections);
+  }
+  /** A toast would run out behind the tempo sheet, so what its edits came to is said after it. */
+  function closeTempo() {
+    setAudioDetails(false);
+    const said = placesRef.current && silencedNote(placesRef.current, chart!.content.sections);
+    placesRef.current = null;
+    if (said)
+      recalcToastIdRef.current = showToast(said, {
+        action: { label: 'Undo', onClick: () => undoRef.current(false) },
+      });
   }
 
   function acceptTiming(review: TimingReview) {
@@ -992,7 +1253,8 @@ function ChartReader({
     if (applied) {
       stopClick();
       setAudioDetails(false);
-      showToast('Timing updated', {
+      placesRef.current = null;
+      showToast(withSilenced('Timing updated'), {
         action: { label: 'Undo', onClick: () => undoRef.current(false) },
       });
     } else showToast('Chart changed. Review timing again.', { tone: 'notice' });
@@ -1000,13 +1262,14 @@ function ChartReader({
 
   function saveSectionEdit(sectionId: string, draft: SectionEditDraft) {
     if (gig || snapshot) return;
+    const linked = linkReused(draft, chart?.content.sections ?? [], sectionId, mutate);
     scaleSessionRef.current = null;
     setScalingSheetId(null);
     let followed: string | null = null;
     let conflicts: string[] = [];
     clearRecalcToast();
     editChart(id, (current) => {
-      const result = applySectionEditDraft(current, sectionId, draft, {
+      const result = applySectionEditDraft(current, sectionId, linked, {
         original: chart?.content.sections.find((s) => s.id === sectionId),
         duration: song?.duration,
       });
@@ -1043,16 +1306,33 @@ function ChartReader({
     const previous = source.at(-1);
     if (!previous) return;
     clearRecalcToast();
+    const pushed = structuredClone(chart!);
+    const pairedOffset = offsetHistoryRef.current.get(previous);
+    if (pairedOffset && reference.audio?.id === pairedOffset.audioId) {
+      const expected = redo ? pairedOffset.before : pairedOffset.after;
+      // Only move Bar 1 if the drummer hasn't manually nudged it away since this step.
+      if (Math.abs((reference.audio.offset ?? 0) - expected) < 0.005) {
+        offsetHistoryRef.current.set(pushed, pairedOffset);
+        reference.setAudioOffset(redo ? pairedOffset.after : pairedOffset.before);
+      }
+    }
     if (redo) {
       setFuture((history) => history.slice(0, -1));
-      setPast((history) => [...history, structuredClone(chart!)]);
+      setPast((history) => [...history, pushed]);
     } else {
       setPast((history) => history.slice(0, -1));
-      setFuture((history) => [...history, structuredClone(chart!)]);
+      setFuture((history) => [...history, pushed]);
     }
     mutate((lib) => restoreChartSnapshot(lib, previous));
   }
   undoRef.current = undo;
+
+  function endCheck() {
+    setChecking(null);
+    const current = getLibrary().charts.find((item) => item.id === id);
+    if (current && !sectionsToCheck(current.content.sections).length)
+      showToast('Every section checked');
+  }
 
   function saveLyrics(raw: string) {
     if (gig || snapshot) return;
@@ -1079,6 +1359,7 @@ function ChartReader({
   }
 
   function chooseView(next: 'chart' | 'lyrics', sectionId = 'song') {
+    if (next !== view && !prefersReducedMotion()) leavingView.current = holdView(scrollRef.current);
     setFocusSizeOpen(false);
     setActiveSection(sectionId);
     setManualCombined(false);
@@ -1089,6 +1370,7 @@ function ChartReader({
     // In Gig View, never mutate chart data; setlist entries record their own lastView.
     if (gig) {
       setGigLocalView(next);
+      if (gig.shared) return;
       if (setlistGig && setlistGig.entry.lastView !== next) {
         mutate((lib) => {
           setSetlistEntryLastView(lib, setlistGig.setlist.id, setlistGig.entry.id, next);
@@ -1205,7 +1487,7 @@ function ChartReader({
       showToast('No changes to section labels or bar estimates');
       return;
     }
-    showToast('Updated estimates · kept your edits', {
+    showToast(withSilenced('Updated estimates · kept your edits'), {
       action: { label: 'Undo', onClick: () => undoRef.current(false) },
     });
   }
@@ -1277,8 +1559,8 @@ function ChartReader({
    * a promise while the context is still starting, which a fresh one on a phone can take
    * a moment to do.
    */
-  function wakeClickAudio(): Promise<unknown> | null {
-    if (prefs.clickSound === 'silent') return null;
+  function wakeClickAudio(needed = prefs.clickSound !== 'silent'): Promise<unknown> | null {
+    if (!needed) return null;
     const Context =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -1297,12 +1579,28 @@ function ChartReader({
       return;
     }
     audioActions.stop(song!.id);
+    pauseReference?.();
     // Woken here, inside the tap, never in a state update React may run later (iOS).
     wakeClickAudio();
     setClicking(true);
   }
+  function changeBpm(value: number | null, remember = true) {
+    change((current) => {
+      const first = current.content.bpm === null;
+      setSongBpm(current.content, value);
+      current.content.bpmAuto = false;
+      if (value) {
+        applyAutoTimingToChart(current, {
+          duration: song!.duration,
+          allowTempoAdjustment: false,
+          // Only a first tempo can find sections: ½× and 2× promise counts, not new rows.
+          spotGaps: first,
+        });
+      }
+    }, remember);
+  }
   function pressCountInPedal() {
-    if (!chart!.content.bpm) return;
+    if (!chart!.content.bpm && !referenceClock) return;
     // While Play is on, the count-in pedal works the transport instead of clicking over the
     // song: it pauses (or cancels the count-in), resumes, or follows again when scrolled away.
     if (follow.status !== 'idle' && follow.status !== 'ended') {
@@ -1311,9 +1609,17 @@ function ChartReader({
       else pausePlay();
       return;
     }
-    toggleClick();
+    // With a recording out, the pedal is its Play and Pause.
+    if (referenceClock) startPlay();
+    else toggleClick();
   }
   function startPlay() {
+    dismissTempoToast();
+    if (referenceClock) {
+      if (readingSection) setActiveSection('song');
+      follow.play();
+      return;
+    }
     if (!followTimeline) {
       if (chart!.content.bpm) return;
       showToast('No BPM', {
@@ -1338,22 +1644,22 @@ function ChartReader({
         return;
       }
       // The count-in preference at the first bar's tempo, then the timer starts on beat one.
-      const tempo = followTimeline.startTempo ?? { bpm, meter: chart!.content.meter || '4/4' };
+      const tempo = followTimeline.startTempo ?? songTempo(chart!.content);
       setPlayCount({ ...tempo, length });
       follow.play(
         length === 'none'
           ? undefined
           : {
-              beats: countInBeats(length, tempo.meter),
-              beatSeconds: 60 / tempo.bpm,
-              labelOf: (index) => countInBeatLabel(length, index, tempo.meter),
+              beats: countInBeats(length, tempo.meter, tempo.unit),
+              beatSeconds: clickSeconds(tempo),
+              labelOf: (index) => countInBeatLabel(length, index, tempo.meter, tempo.unit),
             },
       );
     };
     // Silent still counts in: the shelf counts and the screen edges flash.
-    if (bpm && (length !== 'none' || prefs.playClick)) {
+    if (bpm && (length !== 'none' || prefs.playClick || grooves)) {
       audioActions.stop(song!.id);
-      const waking = wakeClickAudio();
+      const waking = wakeClickAudio(grooves || undefined);
       if (waking) {
         // The clock starts once the click can sound, so the first beat is never lost to the
         // audio waking up. A context that never starts leaves the flash to keep time.
@@ -1381,13 +1687,14 @@ function ChartReader({
     follow.pause();
   }
   const transportActive = follow.status !== 'idle';
-  const transport = playAvailable && (
+  const transport = (playAvailable || referenceClock) && (
     <PlayTransport
       key="play"
       follow={follow}
       timeline={followTimeline}
-      bpm={chart.content.bpm}
+      tempo={bpmLabel(chart.content, '')}
       showBpm={Boolean(gig)}
+      recording={referenceClock !== null}
       onPlay={startPlay}
       onPause={pausePlay}
       onStop={follow.stop}
@@ -1398,17 +1705,13 @@ function ChartReader({
       }}
     />
   );
-  hasBpmRef.current = Boolean(chart.content.bpm);
+  hasBpmRef.current = Boolean(chart.content.bpm) || referenceClock !== null;
   toggleCountRef.current = pressCountInPedal;
   toggleGigViewRef.current = () => {
     if (!gig) return;
     const avail = availableSongViews(chart);
     if (!avail.chart || !avail.lyrics) return;
     const nextView: 'chart' | 'lyrics' = view === 'chart' ? 'lyrics' : 'chart';
-    if (nextView === 'lyrics') {
-      setActiveSection('song');
-      window.scrollTo({ top: 0, behavior: 'instant' });
-    }
     chooseView(nextView);
   };
 
@@ -1427,8 +1730,14 @@ function ChartReader({
   const cutHref = `/charts/${id}/cut`;
   const standalonePlayHref = standaloneGigHref(id, undefined, prefs.gigStartFocus);
   const offerCutPrompt =
-    !gig && !snapshot && !focused && !cutPromptDismissed && shouldOfferCutPrompt(chart);
-  const uncertainBarCount = lines.filter(isUncertainBars).length;
+    !gig && !snapshot && !detectChip && !cutPromptDismissed && shouldOfferCutPrompt(chart);
+  const toCheck = gig || snapshot ? [] : sectionsToCheck(lines);
+  // Sections added by hand are known about; the prompt is for what the app guessed.
+  const offerCheck = toCheck.some((section) => section.provenance !== 'manual');
+  const startCheck = () => setChecking(toCheck.map((section) => section.id));
+  // The menu and prompts below the title hold still while the song plays or something else is asked.
+  const quiet = !!gig || !!snapshot || focused || transportActive || !!timing.review;
+  const uncertainBarCount = toCheck.filter((s) => sectionDoubt(s) === 'bars').length;
   const cueDraft =
     cueDraftTarget &&
     writtenCues.find((item) => {
@@ -1436,7 +1745,7 @@ function ChartReader({
       const target = canonicalCueSlot(cueDraftTarget.line, cueDraftTarget.placement);
       return slot.line === target.line && slot.placement === target.placement;
     });
-  function commitCue(text?: string, sheets?: LyricCue['sheets']) {
+  function commitCue(music: SheetsDraft, text?: string) {
     if (!cueDraftTarget || !chart) return;
     const latest = getLibrary().charts.find((c) => c.id === id);
     const anchor = chart.source.lines[cueDraftTarget.line]?.id;
@@ -1447,7 +1756,11 @@ function ChartReader({
       normalizeLyricCues(latest.content.lyricCues, latest.source.lines.length).find(
         (item) => item.line === slot.line && item.placement === slot.placement,
       );
-    const original = cueDraft || undefined;
+    // A linked edit made in the form is already in the chart, so it is not another tab's change.
+    const original = cueDraft && {
+      ...cueDraft,
+      ...(cueDraft.sheets && { sheets: music.original }),
+    };
     if (
       line < 0 ||
       (original && !currentCue) ||
@@ -1471,20 +1784,43 @@ function ChartReader({
           (!text || text === original?.text || captionConflict) && currentCue
             ? currentCue.text
             : text,
-        sheets: reconcileSheets(original?.sheets, sheets, currentCue?.sheets),
+        sheets: reconcileSheets(music.original, music.sheets, currentCue?.sheets),
       });
     });
     if (captionConflict)
       showToast('Kept the cue caption from another tab', { tone: 'notice', duration: 6500 });
   }
-  const meterAtLine = (index: number | undefined) => {
+  const sectionAtLine = (index: number | undefined) => {
     const lineId = index === undefined ? undefined : chart.source.lines[index]?.id;
-    const owner =
-      lineId && lines.find((section) => section.lines.some((line) => line.id === lineId));
+    return lineId
+      ? lines.find((section) => section.lines.some((line) => line.id === lineId))
+      : undefined;
+  };
+  const meterAtLine = (index: number | undefined) => {
+    const owner = sectionAtLine(index);
     return owner
-      ? sectionMeter(chart.content.meter, lines, owner.id)
+      ? sectionStart(lines, owner.id, songTempo(chart.content)).meter
       : chart.content.meter || '4/4';
   };
+  const cueSection = sectionAtLine(cueDraftTarget?.line);
+  // Why the Bars column is empty, or which of its counts are guesses, with the way to fix it.
+  const needsTempo =
+    !chart.content.bpm &&
+    !timing.loadingTempo &&
+    toCheck.some((section) => sectionDoubt(section) === 'missing');
+  const barsPrompt = needsTempo ? (
+    <button type="button" className="detect-chip" onClick={() => setAudioDetails(true)}>
+      <Gauge size={14} aria-hidden="true" />
+      <span>Tap the tempo to estimate bars</span>
+    </button>
+  ) : offerCheck && chart.content.bpm ? (
+    <button type="button" className="detect-chip" onClick={startCheck}>
+      <ListChecks size={14} aria-hidden="true" />
+      <span>Check {pluralize(toCheck.length, 'section')}</span>
+    </button>
+  ) : null;
+  const offerBarsPrompt =
+    barsPrompt && !gig && !snapshot && !detectChip && !offerCutPrompt && !barsPromptDismissed;
   const menuGroups = [
     {
       label: 'Chart',
@@ -1523,6 +1859,43 @@ function ChartReader({
               },
             ]
           : []),
+        ...(toCheck.length > 0
+          ? [
+              {
+                label: 'Check sections',
+                icon: <ListChecks size={15} aria-hidden="true" />,
+                value: toCheck.length,
+                placement: 'primary' as const,
+                onClick: () => {
+                  if (view !== 'chart' && !paired) chooseView('chart');
+                  startCheck();
+                },
+              },
+            ]
+          : []),
+        ...(gig || snapshot
+          ? []
+          : [
+              {
+                label: 'Reference audio & video',
+                icon: <AudioWaveform size={15} aria-hidden="true" />,
+                value: reference.saved ? undefined : 'Add',
+                placement: 'primary' as const,
+                onClick: reference.openSheet,
+              },
+              {
+                label: 'Chart notes',
+                icon: <NotebookPen size={15} aria-hidden="true" />,
+                value: chart.content.notes.trim() ? undefined : 'Add',
+                onClick: () => setNotesOpen(true),
+              },
+              {
+                label: 'Quick input',
+                icon: <TextCursorInput size={15} aria-hidden="true" />,
+                value: 'Add sections',
+                onClick: () => router.push(`/charts/${id}/quick`),
+              },
+            ]),
         ...(uncertainBarCount > 0
           ? [
               {
@@ -1689,6 +2062,22 @@ function ChartReader({
       {(prefs.visualBeatFlash || prefs.clickSound === 'silent') && (
         <div className="beat-flash-edge" data-beat={beatPulse ?? undefined} aria-hidden="true" />
       )}
+      {referenceSession && (
+        <Suspense fallback={null}>
+          <ReferenceStage
+            key={referenceSession.source}
+            session={referenceSession}
+            media={reference}
+            title={`${song.title} on YouTube`}
+            songLength={songDuration}
+            timeline={followTimeline}
+            roles={sectionRoles}
+            tempo={referenceTempo}
+            standby={standby}
+            split={stageSplit}
+          />
+        </Suspense>
+      )}
       <header className="sheet-head" inert={focused} aria-hidden={focused}>
         <div className="sheet-identity">
           {gig ? (
@@ -1732,11 +2121,13 @@ function ChartReader({
           </div>
         ) : gig ? (
           <div className="gig-crumb">
-            <Link href={gig.exitHref} title="Exit gig mode">
-              <ChevronLeft size={15} aria-hidden="true" />
-              <span>Exit gig</span>
-            </Link>
-            <span>Gig mode</span>
+            {!gig.shared && (
+              <Link href={gig.exitHref} title="Exit gig mode">
+                <ChevronLeft size={15} aria-hidden="true" />
+                <span>Exit gig</span>
+              </Link>
+            )}
+            <span>{gig.shared ? 'Shared chart' : 'Gig mode'}</span>
           </div>
         ) : (
           (timing.loadingTempo || chart.content.bpm || chart.content.meter) && (
@@ -1746,17 +2137,20 @@ function ChartReader({
                   <TempoLoading />{' '}
                 </>
               )}
-              {[chart.content.bpm ? bpmLabel(chart.content.bpm) : '', chart.content.meter]
-                .filter(Boolean)
-                .join(' · ')}
+              {[bpmLabel(chart.content, ''), chart.content.meter].filter(Boolean).join(' · ')}
             </span>
           )
         )}
+        {(!referenceSession || referenceSession.leaving) &&
+          (reference.saved || (!gig && reference.enabled)) && (
+            <ReferenceRestore media={reference} />
+          )}
         <span className="sr-only" role="status">
           {timing.loadingTempo ? 'Estimating tempo' : ''}
         </span>
       </header>
       {focused && <h1 className="sr-only">{song.title}</h1>}
+      {!focused && gig?.shared?.status}
       {gig?.archived && (
         <p className="gig-archive" role="status">
           Saved copy · original arrangement unavailable
@@ -1772,48 +2166,83 @@ function ChartReader({
         </div>
       )}
       <MusicReader
+        chartMusic={chartMusic}
         scale={(view === 'lyrics' ? lyricSize : chartSize) / 18}
         defaultMusicScale={prefs.defaultSheetMusicScale}
         hidden={song.hideSheetMusic}
+        standby={standby}
         scalingId={scalingSheet?.id ?? null}
         onStartScaling={gig || snapshot ? undefined : startScaling}
         onSelectScaling={gig || snapshot ? undefined : selectScaling}
         onScaleSheet={gig || snapshot ? undefined : scaleSheet}
         meterForSheet={(id) => {
           const owner = lines.find((section) => section.sheets?.some((s) => s.id === id));
-          if (owner) return sectionMeter(chart.content.meter, lines, owner.id);
+          if (owner) return sectionStart(lines, owner.id, songTempo(chart.content)).meter;
           const cue = writtenCues.find((cue) => cue.sheets?.some((s) => s.id === id));
           return meterAtLine(cue?.line);
+        }}
+        tempoForSheet={(id) => {
+          const has = ({ sheets }: { sheets?: { id: string }[] }) =>
+            sheets?.some((s) => s.id === id);
+          const owner = lines.find(has) ?? sectionAtLine(writtenCues.find(has)?.line);
+          return scoreTempo(chart.content, lines, owner?.id);
         }}
         onUpdate={
           gig || snapshot
             ? undefined
-            : (next, original) => {
-                const latest = getLibrary().charts.find((c) => c.id === id);
+            : (next, original, linked) => {
+                const latestLib = getLibrary();
+                const latest = latestLib.charts.find((c) => c.id === id);
                 const currentScore =
                   latest && allSheets(latest.content).find((s) => s.id === next.id);
                 const visibilityChanged = !!original.hidden !== !!next.hidden;
-                if (!currentScore || (!visibilityChanged && !sameScore(currentScore, original))) {
+                const unlinking =
+                  !!original.sourceId && !next.sourceId && sameScore(next, original);
+                const musicChanged = !visibilityChanged && !unlinking;
+                const linkedTarget =
+                  linked && original.sourceId
+                    ? latestLib.sheetMusic?.find((s) => s.id === original.sourceId)
+                    : undefined;
+                const linkedConflict =
+                  linked &&
+                  !!original.sourceId &&
+                  (currentScore?.sourceId !== original.sourceId ||
+                    (!!linkedTarget && !sameScore(linkedTarget, original)));
+                if (
+                  !currentScore ||
+                  (musicChanged && !sameScore(currentScore, original)) ||
+                  linkedConflict
+                ) {
                   showToast(
-                    visibilityChanged
+                    !musicChanged
                       ? 'Sheet removed in another tab'
                       : 'Chart changed. Saved a copy in Sheet Music.',
                     { tone: 'notice' },
                   );
-                  return;
+                  return false;
                 }
-                if (visibilityChanged && !!currentScore.hidden === !!next.hidden) return;
-                change((current) => {
-                  const sheet = allSheets(current.content).find((s) => s.id === next.id);
-                  if (!sheet) return;
-                  if (visibilityChanged) sheet.hidden = next.hidden;
-                  else Object.assign(sheet, next, { hidden: sheet.hidden, scale: sheet.scale });
-                });
-                if (visibilityChanged)
+                if (visibilityChanged && !!currentScore.hidden === !!next.hidden) return true;
+                if (linked && original.sourceId) {
+                  chartMusic.updateLinked(original.sourceId, next);
+                  return true;
+                }
+                change((current) =>
+                  mapSheets(current.content, (sheet) => {
+                    if (sheet.id !== next.id) return sheet;
+                    if (visibilityChanged) return { ...sheet, hidden: next.hidden };
+                    return unlinking ? unlinkedMusic(sheet) : placeMusic(sheet, next);
+                  }),
+                );
+                if (!musicChanged)
                   recalcToastIdRef.current = showToast(
-                    next.hidden ? 'Sheet hidden' : 'Sheet shown',
+                    unlinking
+                      ? 'Sheet is now its own copy'
+                      : next.hidden
+                        ? 'Sheet hidden'
+                        : 'Sheet shown',
                     { action: { label: 'Undo', onClick: () => undoRef.current(false) } },
                   );
+                return true;
               }
         }
       >
@@ -1833,12 +2262,6 @@ function ChartReader({
             const target = event.target as Element;
             // Ignore screen-edge swipes so the browser's back/forward navigation stays intact.
             if (isEdgeSwipeStart(event.clientX, window.innerWidth)) return;
-            if (setlistGig) {
-              if (!prefs.gigSwipeNav) return;
-              if (target.closest('button,a,input,textarea,select,[contenteditable]')) return;
-              swipe.current = { x: event.clientX, y: event.clientY };
-              return;
-            }
             if (!singleViewSwipe || scalingSheet) return;
             if (
               target.closest(
@@ -1863,15 +2286,6 @@ function ChartReader({
             const start = swipe.current;
             swipe.current = null;
             if (!start) return;
-            if (setlistGig) {
-              if (!prefs.gigSwipeNav) return;
-              const direction = swipeDirection(event.clientX - start.x, event.clientY - start.y, {
-                startX: start.x,
-                viewportWidth: window.innerWidth,
-              });
-              if (direction) navigateGig(direction);
-              return;
-            }
             if (!singleViewSwipe || scalingSheet) return;
             const direction = swipeDirection(event.clientX - start.x, event.clientY - start.y, {
               startX: start.x,
@@ -1956,27 +2370,39 @@ function ChartReader({
                   Auto-detect from lyrics
                 </button>
               )}
-              {offerCutPrompt && !detectChip && (
-                <div className="cut-prompt-row" role="region" aria-label="Restructure sections">
+              {offerCutPrompt && (
+                <SheetPrompt
+                  label="Restructure sections"
+                  away={focused}
+                  dismissLabel="Dismiss cut suggestion"
+                  onDismiss={() => setCutPromptDismissed(true)}
+                >
                   <Link href={cutHref} className="detect-chip">
                     <Scissors size={14} aria-hidden="true" />
                     <span>Cut lyrics into sections</span>
                   </Link>
-                  <button
-                    type="button"
-                    className="cut-prompt-dismiss"
-                    aria-label="Dismiss cut suggestion"
-                    onClick={() => setCutPromptDismissed(true)}
-                  >
-                    <X size={14} aria-hidden="true" />
-                  </button>
-                </div>
+                </SheetPrompt>
               )}
+              {offerBarsPrompt && (
+                <SheetPrompt
+                  label="Bar counts"
+                  away={quiet}
+                  dismissLabel="Dismiss bar count suggestion"
+                  onDismiss={() => setBarsPromptDismissed(true)}
+                >
+                  {barsPrompt}
+                </SheetPrompt>
+              )}
+              <ChartNotes
+                notes={chart.content.notes}
+                onEdit={gig || snapshot ? undefined : () => setNotesOpen(true)}
+              />
               <ChartTimeline
                 sections={lines}
                 songBpm={chart.content.bpm}
                 duration={song.duration}
                 meter={chart.content.meter}
+                tempoUnit={chart.content.tempoUnit}
                 source={chart.source}
                 lyricCues={writtenCues}
                 editable={!gig && !snapshot}
@@ -1984,12 +2410,18 @@ function ChartReader({
                 chartSize={chartSize}
                 onChange={change}
                 onSaveSection={saveSectionEdit}
+                arrange={arrange}
+                checking={checking}
+                onCheckEnd={endCheck}
                 paired={paired}
                 lyricControls={paired ? pairedSizeControl : undefined}
                 playheadRef={followTimeline ? playheadRef : undefined}
                 onEditLyrics={gig || snapshot ? undefined : setLyricEditingId}
                 onOpenLyrics={hasLinkedLyrics ? openSectionLyrics : undefined}
                 onCue={gig || snapshot ? undefined : pinCue}
+                onQuickInput={
+                  gig || snapshot ? undefined : () => router.push(`/charts/${id}/quick`)
+                }
                 onAddLyrics={
                   gig || snapshot || chartHasLyrics(chart) ? undefined : () => setSourceOpen(true)
                 }
@@ -1999,98 +2431,107 @@ function ChartReader({
         </div>
       </MusicReader>
       {gig ? (
-        <Suspense fallback={null}>
-          <GigDock
-            setlist={setlistGig?.setlist}
-            currentEntryId={setlistGig?.entry.id}
-            exitHref={gig.exitHref}
-            focused={focused}
-            onFocus={toggleFocus}
-            sizeControl={dockSizeControl}
-            shelf={
-              <ReadingShelf
-                toolsRef={readingToolsRef}
-                controls={[
-                  playAvailable
-                    ? (!focused || transportActive) && transport
-                    : !focused && (
-                        <ClickChip
-                          key="count"
-                          bpm={chart.content.bpm}
-                          playing={clicking}
-                          onToggle={toggleClick}
-                        />
-                      ),
-                  showDockSize && !transportActive && (
-                    <TextSizeScrub
-                      key="size"
-                      value={dockSizeIsChart ? chartSize : lyricSize}
-                      onChange={dockSizeIsChart ? changeChartSize : changeLyricSize}
-                      relative={dockSizeIsChart}
-                    />
-                  ),
-                ]}
-                statuses={[
-                  !focused && !transportActive && wakeLocked && <ScreenAwakeStatus key="awake" />,
-                  !focused &&
-                    !transportActive &&
-                    setlistGig &&
-                    prefs.gigShowUpNext &&
-                    nextSong &&
-                    nextBpm && (
-                      <span key="next" className="shelf-status gig-up-next-peek">
-                        <span>Next</span>
-                        <strong>
-                          {nextBpm}
-                          <span className="shelf-bpm-unit"> BPM</span>
-                        </strong>
-                      </span>
+        <GigDockSlot idle={standby}>
+          <Suspense fallback={null}>
+            <GigDock
+              setlist={setlistGig?.setlist}
+              currentEntryId={setlistGig?.entry.id}
+              exitHref={gig.exitHref}
+              focused={focused}
+              onFocus={toggleFocus}
+              sizeControl={dockSizeControl}
+              shelf={
+                <ReadingShelf
+                  toolsRef={readingToolsRef}
+                  controls={[
+                    playAvailable || referenceClock !== null
+                      ? (!focused || transportActive) && transport
+                      : !focused && (
+                          <ClickChip
+                            key="count"
+                            tempo={songTempo(chart.content)}
+                            playing={clicking}
+                            onToggle={toggleClick}
+                          />
+                        ),
+                    showDockSize && !transportActive && (
+                      <TextSizeScrub
+                        key="size"
+                        value={dockSizeIsChart ? chartSize : lyricSize}
+                        onChange={dockSizeIsChart ? changeChartSize : changeLyricSize}
+                        relative={dockSizeIsChart}
+                      />
                     ),
-                ]}
-              />
-            }
-            shelfHidden={!readingToolsVisible}
-            view={view}
-            pinnedView={setlistGig ? setlistGig.entry.pinnedView : chart.gigPinnedView}
-            available={availableViews}
-            previous={setlistGig ? setlistGig.index > 0 : false}
-            next={Boolean(nextEntry)}
-            nextTitle={nextSong?.title}
-            showUpNext={prefs.gigShowUpNext}
-            onView={(next) => {
-              if (next === 'lyrics') {
-                setActiveSection('song');
-                window.scrollTo({ top: 0, behavior: 'instant' });
+                  ]}
+                  statuses={[
+                    !focused && !transportActive && wakeLocked && <ScreenAwakeStatus key="awake" />,
+                    !focused &&
+                      !transportActive &&
+                      setlistGig &&
+                      prefs.gigShowUpNext &&
+                      nextSong &&
+                      nextTempo && (
+                        <span key="next" className="shelf-status gig-up-next-peek">
+                          <span>Next</span>
+                          <strong>
+                            {nextTempo.replace(/ BPM$/, '')}
+                            {nextTempo.endsWith(' BPM') && (
+                              <span className="shelf-bpm-unit"> BPM</span>
+                            )}
+                          </strong>
+                        </span>
+                      ),
+                  ]}
+                />
               }
-              chooseView(next);
-            }}
-            onPinView={
-              setlistGig
-                ? (nextPin) => {
-                    mutate((lib) => {
-                      setSetlistEntryPinnedView(
-                        lib,
-                        setlistGig.setlist.id,
-                        setlistGig.entry.id,
-                        nextPin,
-                      );
-                    });
-                    showToast(nextPin ? `Pinned ${nextPin} for this setlist` : 'View pin cleared');
-                  }
-                : !snapshot
-                  ? (nextPin) => {
-                      mutate((lib) => {
-                        setChartGigPinnedView(lib, chart.id, nextPin);
-                      });
-                      showToast(nextPin ? `Pinned ${nextPin} for gig mode` : 'View pin cleared');
-                    }
-                  : undefined
-            }
-            onPrevious={() => navigateGig(-1)}
-            onNext={() => navigateGig(1)}
-            onJump={jumpToGigEntry}
-          />
-        </Suspense>
+              shelfHidden={!readingToolsVisible}
+              view={view}
+              pinnedView={setlistGig ? setlistGig.entry.pinnedView : chart.gigPinnedView}
+              available={availableViews}
+              previous={setlistGig ? setlistGig.index > 0 : false}
+              next={Boolean(nextEntry)}
+              nextTitle={nextSong?.title}
+              showUpNext={prefs.gigShowUpNext}
+              onView={(next) => {
+                chooseView(next);
+                // From one section's lyrics to the whole song, which starts at its top.
+                if (next === view) window.scrollTo({ top: 0, behavior: 'instant' });
+              }}
+              save={gig.shared?.save}
+              onPinView={
+                gig.shared
+                  ? undefined
+                  : setlistGig
+                    ? (nextPin) => {
+                        mutate((lib) => {
+                          setSetlistEntryPinnedView(
+                            lib,
+                            setlistGig.setlist.id,
+                            setlistGig.entry.id,
+                            nextPin,
+                          );
+                        });
+                        showToast(
+                          nextPin ? `Pinned ${nextPin} for this setlist` : 'View pin cleared',
+                        );
+                      }
+                    : !snapshot
+                      ? (nextPin) => {
+                          mutate((lib) => {
+                            setChartGigPinnedView(lib, chart.id, nextPin);
+                          });
+                          showToast(
+                            nextPin ? `Pinned ${nextPin} for gig mode` : 'View pin cleared',
+                          );
+                        }
+                      : undefined
+              }
+              onPrevious={() => navigateGig(-1)}
+              onNext={() => navigateGig(1)}
+              onJump={gig.onJump}
+            />
+          </Suspense>
+        </GigDockSlot>
       ) : (
         <SheetDock
           chart={chart}
@@ -2105,9 +2546,7 @@ function ChartReader({
           onOpenMore={() => {
             setDockMode('idle');
             // Sheets the More sheet morphs into must be ready to take over from it.
-            void DeleteItemDialog.preload();
-            void EditLyricsSheet.preload();
-            void SourceImport.preload();
+            preloadMoreSheets();
             setMoreMounted(true);
             setMoreOpen(true);
           }}
@@ -2175,25 +2614,27 @@ function ChartReader({
           shelfHidden={scalingSheet ? false : !readingToolsVisible}
           audioDetails={audioDetails}
           onOpenAudioDetails={() => setAudioDetails(true)}
-          onCloseAudioDetails={() => setAudioDetails(false)}
+          onCloseAudioDetails={closeTempo}
           clicking={clicking}
           clickBeat={clickBeat}
           timing={timing}
           onApplyReview={acceptTiming}
           onBpm={(value, remember = true) => {
-            change((current) => {
-              current.content.bpm = value;
-              current.content.bpmAuto = false;
-              if (value) {
-                applyAutoTimingToChart(current, {
-                  duration: song.duration,
-                  allowTempoAdjustment: false,
-                });
-              }
-            }, remember);
+            holdPlaces();
+            changeBpm(value, remember);
             if (!value) stopClick();
           }}
+          onReading={(reading) => {
+            holdPlaces();
+            change((current) => {
+              applyTempoReading(current.content, reading);
+              // The same speed in another unit leaves every count alone.
+              if (!reading.sameSpeed)
+                applyAutoTimingToChart(current, { duration: song.duration, spotGaps: false });
+            });
+          }}
           onPreviewStart={stopClick}
+          onOpenReference={reference.openSheet}
           onToggleClick={toggleClick}
           onStopClick={stopClick}
           view={readerView}
@@ -2219,7 +2660,7 @@ function ChartReader({
             onLyricSizeChange={changeLyricSize}
             onMeterChange={(value) =>
               change((current) => {
-                current.content.meter = value;
+                setSongMeter(current.content, value);
                 if (current.content.bpm != null) {
                   applyAutoTimingToChart(current, {
                     duration: song.duration,
@@ -2228,14 +2669,61 @@ function ChartReader({
                 }
               })
             }
+            onShare={() => setSharing(true)}
             onDownload={() => {
-              const downloaded = downloadProjectBackup(library, song.title, { chartId: id });
-              if (downloaded) showToast('Project backup downloaded');
-              else showToast(BACKUP_TOO_LARGE, { tone: 'notice', duration: 7000 });
+              void reportBackup(
+                downloadProjectBackup(library, song.title, { chartIds: [id] }),
+                'Project backup downloaded',
+              );
             }}
             onDelete={() => setDeleting(true)}
             groups={menuGroups}
           />
+        </Suspense>
+      )}
+      {reference.sheetOpen && !gig?.standby && !gig?.shared && !snapshot && (
+        <Suspense fallback={null}>
+          <ReferenceMediaSheet
+            media={reference}
+            song={song}
+            chart={chart}
+            timeline={followTimeline}
+            readOnly={Boolean(gig)}
+            onUseBpm={
+              gig
+                ? undefined
+                : (bpm) => {
+                    changeBpm(bpm);
+                    reference.tell(
+                      withSilenced(`Tempo set to ${bpmLabel({ ...chart.content, bpm }, '')}`),
+                      () => undoRef.current(false),
+                    );
+                  }
+            }
+            onUseMeter={
+              gig
+                ? undefined
+                : (meter) => {
+                    change((current) => {
+                      setSongMeter(current.content, meter);
+                      if (current.content.bpm != null) {
+                        applyAutoTimingToChart(current, {
+                          duration: song.duration,
+                          allowTempoAdjustment: false,
+                        });
+                      }
+                    });
+                    reference.tell(withSilenced(`Metre set to ${meter}`), () =>
+                      undoRef.current(false),
+                    );
+                  }
+            }
+          />
+        </Suspense>
+      )}
+      {sharing && (
+        <Suspense fallback={null}>
+          <ShareSheet target={{ kind: 'chart', id }} onClose={() => setSharing(false)} />
         </Suspense>
       )}
       {inspectorOpen && prefs.timingInspector && !gig && !snapshot && (
@@ -2266,16 +2754,33 @@ function ChartReader({
         </Suspense>
       )}
       {cueDraftTarget && !gig && !snapshot && chart.source.lines[cueDraftTarget.line] && (
-        <LyricCueSheet
-          key={`${cueDraftTarget.line}:${cueDraftTarget.placement}`}
-          placement={cueDraftTarget.placement}
-          lineText={chart.source.lines[cueDraftTarget.line].text}
-          isLastLine={cueDraftTarget.line === chart.source.lines.length - 1}
-          initial={cueDraft || undefined}
-          meter={meterAtLine(cueDraftTarget.line)}
-          onSave={commitCue}
-          onDelete={() => commitCue()}
-          onClose={() => setCueDraftTarget(null)}
+        <ChartMusic value={chartMusic}>
+          <LyricCueSheet
+            key={`${cueDraftTarget.line}:${cueDraftTarget.placement}`}
+            placement={cueDraftTarget.placement}
+            lineText={chart.source.lines[cueDraftTarget.line].text}
+            isLastLine={cueDraftTarget.line === chart.source.lines.length - 1}
+            initial={cueDraft || undefined}
+            meter={meterAtLine(cueDraftTarget.line)}
+            tempo={scoreTempo(chart.content, lines, sectionAtLine(cueDraftTarget.line)?.id)}
+            sectionLabel={
+              cueSection && (sheetLabel(cueSection, lines, prefs.sectionNumbering) ?? 'Section')
+            }
+            onSave={(text, music) => commitCue(music, text)}
+            onDelete={commitCue}
+            onClose={() => setCueDraftTarget(null)}
+          />
+        </ChartMusic>
+      )}
+      {notesOpen && !gig && !snapshot && (
+        <ChartNotesSheet
+          notes={chart.content.notes}
+          onSave={(notes) =>
+            change((current) => {
+              current.content.notes = notes;
+            })
+          }
+          onClose={() => setNotesOpen(false)}
         />
       )}
       {lyricEditingSection && !gig && !snapshot && (
@@ -2319,8 +2824,8 @@ function ChartReader({
           <DeleteItemDialog
             target={{ kind: 'chart', id }}
             onClose={() => setDeleting(false)}
-            onDeleted={() => {
-              showToast('Moved to Recently deleted');
+            onDeleted={(undo) => {
+              showToast('Moved to Recently deleted', { action: { label: 'Undo', onClick: undo } });
               router.push(songCharts.length > 1 ? songHubHref(song.id) : '/');
             }}
           />
@@ -2331,31 +2836,32 @@ function ChartReader({
 }
 
 function ClickChip({
-  bpm,
+  tempo,
   playing,
   onToggle,
 }: {
-  bpm: number | null;
+  /** The song's tempo; a BPM of 0 is unset. */
+  tempo: Tempo;
   playing: boolean;
   onToggle: () => void;
 }) {
-  const label = `${bpm} BPM`;
+  const { bpm } = tempo;
   return (
     <div
       className="bpm-float"
       data-playing={playing}
-      style={bpm ? ({ '--beat': `${60 / bpm}s` } as CSSProperties) : undefined}
+      style={bpm ? ({ '--beat': `${clickSeconds(tempo)}s` } as CSSProperties) : undefined}
     >
       {bpm ? (
         <button
           type="button"
           className="bpm-trigger"
           aria-pressed={playing}
-          aria-label={playing ? `Stop click, ${label}` : `Start click, ${label}`}
+          aria-label={`${playing ? 'Stop' : 'Start'} click, ${tempoWords(tempo)}`}
           onClick={onToggle}
         >
           {playing ? <Pause size={12} aria-hidden="true" /> : <MetronomeIcon size={13} />}
-          <span>{label}</span>
+          <span>{tempoText(tempo)}</span>
         </button>
       ) : (
         <span aria-label="BPM not set">— BPM</span>
@@ -2372,6 +2878,7 @@ function useClick({
   accentBeatOne,
   volume,
   meter,
+  unit,
   onBeat,
 }: {
   bpm: number | null;
@@ -2380,6 +2887,7 @@ function useClick({
   accentBeatOne: boolean;
   volume: number;
   meter: string | undefined;
+  unit: TempoUnit | undefined;
   onBeat: (isDownbeat: boolean, label: number) => void;
 }) {
   const onBeatRef = useRef(onBeat);
@@ -2399,7 +2907,7 @@ function useClick({
         // A context the browser won't start leaves the flash to keep time.
         audio: context?.state === 'running' ? context : null,
         bpm,
-        options: { sound, accentBeatOne, countIn: 'none', volume, meter },
+        options: { sound, accentBeatOne, countIn: 'none', volume, meter, unit },
         onBeat: (_beatInBar, isDownbeat, label) => onBeatRef.current(isDownbeat, label),
       });
     };
@@ -2414,7 +2922,40 @@ function useClick({
       cancelled = true;
       stopLoop?.();
     };
-  }, [accentBeatOne, audioRef, bpm, meter, sound, volume]);
+  }, [accentBeatOne, audioRef, bpm, meter, unit, sound, volume]);
+}
+
+/** A suggestion above the chart. It folds away, rather than vanishing, while the chart is read. */
+function SheetPrompt({
+  label,
+  away,
+  dismissLabel,
+  onDismiss,
+  children,
+}: {
+  label: string;
+  away: boolean;
+  dismissLabel: string;
+  onDismiss: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="sheet-prompt fold" data-away={away}>
+      <div>
+        <div className="cut-prompt-row" role="region" aria-label={label}>
+          {children}
+          <button
+            type="button"
+            className="cut-prompt-dismiss"
+            aria-label={dismissLabel}
+            onClick={onDismiss}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function SheetDock({
@@ -2447,8 +2988,10 @@ function SheetDock({
   clicking,
   clickBeat,
   onBpm,
+  onReading,
   onApplyReview,
   onPreviewStart,
+  onOpenReference,
   onToggleClick,
   onStopClick,
   scalingBar,
@@ -2482,8 +3025,10 @@ function SheetDock({
   clicking: boolean;
   clickBeat: number | null;
   onBpm: (value: number | null, remember?: boolean) => void;
+  onReading: (reading: TempoReading) => void;
   onApplyReview: (review: TimingReview) => void;
   onPreviewStart: () => void;
+  onOpenReference: () => void;
   onToggleClick: () => void;
   onStopClick: () => void;
   scalingBar?: ReactNode;
@@ -2512,7 +3057,9 @@ function SheetDock({
     onDetails: onOpenAudioDetails,
     onCloseDetails: onCloseAudioDetails,
     onBpm,
+    onReading,
     onPreviewStart,
+    onOpenReference,
     onToggleClick,
     onStopClick,
   });
@@ -2722,6 +3269,9 @@ function SheetDock({
               divided={false}
               tight
               aria-haspopup="dialog"
+              onPointerEnter={preloadMoreSheets}
+              onFocus={preloadMoreSheets}
+              onTouchStart={preloadMoreSheets}
               onClick={onOpenMore}
             >
               <MoreHorizontal size={17} aria-hidden="true" />
@@ -2807,6 +3357,8 @@ function LyricsSheet({
   }
 
   const beforeFirstCue = cueBySlot.get('0:before');
+  // Only the line being worked on shows its + Cue buttons. The first shows where they appear.
+  const [activeLine, setActiveLine] = useState(0);
   const hasText = stanzas.length > 0 || Boolean(saved.trim());
 
   return (
@@ -2817,7 +3369,8 @@ function LyricsSheet({
             <div className="lyric-sheet-actions">
               {editing ? (
                 <p className="lyric-sheet-edit-hint">
-                  Tap + Cue on a line for an end note, or tap between lines for a beat divider.
+                  Tap a line, then + Cue beside it for a note at its end, or above or below it for a
+                  cue between lines.
                 </p>
               ) : (
                 <>
@@ -2850,6 +3403,7 @@ function LyricsSheet({
               <LyricCueGapButton
                 label="Add cue before line 1"
                 edge
+                shown={activeLine === 0}
                 onClick={() => onEditCue(0, 'before')}
               />
             )
@@ -2865,7 +3419,11 @@ function LyricsSheet({
                 return (
                   <Fragment key={line.id}>
                     <div className="lyric-line-block" data-line-index={index}>
-                      <div className="lyric-line-row">
+                      <div
+                        className="lyric-line-row"
+                        data-active={editing && activeLine === index ? 'true' : undefined}
+                        onClick={editing ? () => setActiveLine(index) : undefined}
+                      >
                         <span className="lyric-line-text">{line.text}</span>
                         {editing && !endCue && onEditCue && (
                           <button
@@ -2905,6 +3463,7 @@ function LyricsSheet({
                           }
                           stanzaBreak={nextStanzaBreak}
                           edge={isLast}
+                          shown={activeLine === index || activeLine === index + 1}
                           onClick={() => onEditCue(index, 'after')}
                         />
                       )
@@ -2942,11 +3501,14 @@ function LyricCueGapButton({
   label,
   stanzaBreak = false,
   edge = false,
+  shown = false,
   onClick,
 }: {
   label: string;
   stanzaBreak?: boolean;
   edge?: boolean;
+  /** Beside the line being worked on. The others answer a tap without showing a button. */
+  shown?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -2955,6 +3517,7 @@ function LyricCueGapButton({
       className="lyric-cue-gap"
       data-stanza-break={stanzaBreak ? 'true' : undefined}
       data-edge={edge ? 'true' : undefined}
+      data-shown={shown ? 'true' : undefined}
       aria-label={label}
       onClick={onClick}
     >

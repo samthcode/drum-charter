@@ -43,8 +43,8 @@ The [local structure lab](structure-lab.md) now supplies source-annotated seed s
 These remain ideas to revisit rather than an assumed next phase:
 
 - Optional accounts, cloud backup/cross-device sync, and explicit local-to-cloud import while preserving account-free use. Cloud ownership, authorisation, conflicts, and migrations would need their own design.
-- A stronger local privacy/encryption model. Discovery still needs network access; offline audio storage is outside the current preview design.
+- A stronger local privacy/encryption model. Discovery still needs network access; Deezer previews are never stored.
 - Explicit linked/shared section content with clear edit scopes and a way to make occurrences independent. Current repeated sections are independent copies.
 - Collaboration and public chart publishing, including rights, access control, moderation, and abuse handling.
 - Better templates, performance packages, setlist presentation overrides, and duration estimates that distinguish recording length from chart-performance estimates.
-- MusicXML/MIDI, audio transcription, audio-based BPM/meter/bar detection, and full-song streaming remain outside the present product scope. (Today's automatic BPM comes from provider metadata and bar counts from lyric timestamps.) Revisit only with an explicit change of direction and suitable technical/provider arrangements.
+- MusicXML/MIDI, audio transcription, audio-based metre and bar detection, and streaming of our own remain outside the present product scope. (Today's automatic BPM comes from provider metadata and bar counts from lyric timestamps. A tempo read from a drummer's own audio file is only offered, and full songs play from that file or in YouTube's player.) Revisit only with an explicit change of direction and suitable technical/provider arrangements.

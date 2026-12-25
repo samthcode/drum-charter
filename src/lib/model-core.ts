@@ -1,7 +1,9 @@
 import { uid } from './uid';
 import type { ChartAppearance } from './appearance-core';
-import { preserveRemovedMusic, type DrumSheet } from './drums';
+import { preserveRemovedMusic, restoreLinkedMusic, type DrumSheet } from './drums';
+import { keptPastLines, pastLrclibLines, type PastLine } from './lrclib-source';
 import type { Preferences } from './preferences-core';
+import type { TempoUnit } from './tempo-unit';
 import type { ChartEdits, ChartLook, ScoreEdits, ScoreLook, SectionException } from './print/look';
 
 export const DEFAULT_SEARCH_PROVIDER = 'itunes' as const;
@@ -41,6 +43,8 @@ export type LyricSource = {
   lines: LyricLine[];
   markers: LyricMarker[];
   provider: 'manual' | 'demo' | 'lrclib';
+  /** Optional v1 LRCLIB record ID. Older charts only name it in `attribution`: see `lrclibIdOf`. */
+  lrclibId?: number;
   attribution: string;
   url: string;
   permitted: boolean;
@@ -57,6 +61,7 @@ export type SectionChange = {
   bar: number;
   bpm: number | null;
   meter: string;
+  tempoUnit?: TempoUnit;
   note: string;
 };
 
@@ -80,6 +85,12 @@ export type Section = {
   meter: string;
   /** Absent on older charts, which carry tempo changes forward. */
   bpmScope?: 'section' | 'following';
+  /** Absent on older charts, whose metre changes carry on. */
+  meterScope?: 'section';
+  /** Absent on older charts, whose changes inside a section carry on after it. */
+  changeScope?: 'section';
+  /** What this section's tempo counts from here on, when that differs from the one before it. */
+  tempoUnit?: TempoUnit;
   /** Early and late are mutually exclusive. Zero beats means no automatic correction. */
   pickupBeats?: number;
   vocalDelayBeats?: number;
@@ -164,6 +175,9 @@ export type Song = {
   bpmSource?: 'freqblog' | 'deezer' | 'manual';
   // Optional v1 reading preference across every arrangement; never part of song identity.
   hideSheetMusic?: boolean;
+  // Optional v1 video to play beside the chart, and where bar 1 falls in it, in seconds.
+  youtubeId?: string;
+  youtubeOffset?: number;
 };
 
 export type WorkspaceState = {
@@ -191,7 +205,10 @@ export type ChartContent = {
   lyricCues?: LyricCue[];
   bpm: number | null;
   bpmAuto?: boolean;
+  /** Never shown or read: every chart has 'quarter' here, whatever its metre. See tempoUnit. */
   beatUnit: 'quarter' | 'dotted-quarter' | 'eighth' | 'half';
+  /** What the BPM counts. Absent on older charts, which count the metre's written beat. */
+  tempoUnit?: TempoUnit;
   meter: string;
   notes: string;
   sections: Section[];
@@ -206,6 +223,11 @@ export type Chart = {
   updatedAt: string;
   source: LyricSource;
   originalSource?: LyricSource;
+  /**
+   * Optional v1: LRCLIB lines from editions found since the original and left again, which section
+   * copies may still hold. They must not leave with a shared chart. See `pastLrclibLines`.
+   */
+  pastLyrics?: PastLine[];
   // One initial recording prediction, including after navigating away during lookup.
   initialTimingPending?: boolean;
   content: ChartContent;
@@ -233,6 +255,8 @@ export type ChartVersion = {
   attribution: string;
   sourceWarnings: string[];
   source?: LyricSource;
+  // Optional v1: as on Chart, and with the original's lines, which a version does not keep.
+  pastLyrics?: PastLine[];
 };
 
 export type SetlistEntryRecord = {
@@ -244,6 +268,8 @@ export type SetlistEntryRecord = {
   pinnedView?: 'chart' | 'lyrics';
   // Optional v1 last-opened view for this entry in this setlist.
   lastView?: 'chart' | 'lyrics';
+  // Optional v1: gaps the pre-gig check was told are fine for this entry.
+  gigOkay?: ('copy' | 'empty' | 'tempo' | 'bars')[];
 };
 
 export type Setlist = {
@@ -259,7 +285,16 @@ export type Setlist = {
 export type DeletedItem = { id: string; deletedAt: string } & (
   | { kind: 'folder'; name: string; scores: { index: number; score: DrumSheet }[] }
   | { kind: 'score'; score: DrumSheet; index: number }
-  | { kind: 'song' | 'chart'; song: Song; charts: Chart[]; versions: ChartVersion[]; index: number }
+  | {
+      kind: 'song' | 'chart';
+      song: Song;
+      charts: Chart[];
+      versions: ChartVersion[];
+      /** Its place in `Library.charts`. */
+      index: number;
+      /** Optional v1: the song's arrangements as one was deleted, itself included, oldest first. */
+      siblings?: string[];
+    }
   | { kind: 'setlist'; setlist: Setlist; versions: ChartVersion[] }
 );
 export type Library = {
@@ -358,17 +393,18 @@ export function newSong(title = 'Untitled song', artist = ''): Song {
     previewMatch: null,
   };
 }
+export const emptyLyricSource = (): LyricSource => ({
+  raw: '',
+  lines: [],
+  markers: [],
+  provider: 'manual',
+  attribution: '',
+  url: '',
+  permitted: true,
+  warnings: [],
+});
 export function newChart(songId: string, source?: LyricSource, profile?: ExportProfile): Chart {
-  const lyricSource = source ?? {
-    raw: '',
-    lines: [],
-    markers: [],
-    provider: 'manual',
-    attribution: '',
-    url: '',
-    permitted: true,
-    warnings: [],
-  };
+  const lyricSource = source ?? emptyLyricSource();
   return {
     id: uid(),
     songId,
@@ -424,10 +460,13 @@ export function roleLabel(role: Role): string {
 export function resolveSectionTitles(sections: Section[]): Section[] {
   const totals = new Map<Role, number>();
   for (const section of sections) {
-    if (!section.candidate) totals.set(section.role, (totals.get(section.role) ?? 0) + 1);
+    // A cue row keeps the type it had as a section, but is not one of the song's sections.
+    if (!section.candidate && !section.cue)
+      totals.set(section.role, (totals.get(section.role) ?? 0) + 1);
   }
   const counts = new Map<Role, number>();
   return sections.map((section) => {
+    if (section.cue) return section;
     const count = section.candidate ? 0 : (counts.get(section.role) ?? 0) + 1;
     if (!section.candidate) counts.set(section.role, count);
     if (section.titleMode !== 'auto') return section;
@@ -502,7 +541,9 @@ function deleteUnpinnedVersions(
 export function restoreChartSnapshot(library: Library, snapshot: Chart) {
   const index = library.charts.findIndex((chart) => chart.id === snapshot.id);
   if (index < 0) return;
-  preserveRemovedMusic(library, library.charts[index].content, snapshot.content);
+  const { content } = library.charts[index];
+  preserveRemovedMusic(library, content, snapshot.content);
+  restoreLinkedMusic(library, content, snapshot.content);
   const restored = { ...snapshot, updatedAt: now() };
   // Undo restores the edit, not a completed discovery request.
   if (!library.charts[index].initialTimingPending) delete restored.initialTimingPending;
@@ -511,16 +552,17 @@ export function restoreChartSnapshot(library: Library, snapshot: Chart) {
 
 // An automatic number is positional, so renumbering alone is not a conflicting edit; an export
 // look is presentation, so a differently styled copy is the same chart (the local look wins).
+// Score links name IDs in one library, so they never make a chart different either.
 export function chartImportKey(chart: Chart) {
   const { automaticName, ...record } = chart;
   delete record.exportLook;
   const generated =
     automaticName === 'arrangement' ||
     (!automaticName && /^Arrangement [1-9]\d*$/.test(chart.content.name));
-  return JSON.stringify({
-    ...record,
-    content: { ...chart.content, name: generated ? '' : chart.content.name },
-  });
+  return JSON.stringify(
+    { ...record, content: { ...chart.content, name: generated ? '' : chart.content.name } },
+    (key, value) => (key === 'sourceId' ? undefined : value),
+  );
 }
 
 /** Remove a working chart and unreferenced versions; prepared setlists keep their snapshots. */
@@ -575,6 +617,30 @@ export function duplicateChart(chart: Chart, name = `${chart.content.name} (copy
   };
 }
 
+/** Freeze a working arrangement as its next saved version, ready to add to `library.versions`. */
+export function newVersion(library: Library, chartId: string): ChartVersion | undefined {
+  const chart = library.charts.find((item) => item.id === chartId);
+  const song = chart && library.songs.find((item) => item.id === chart.songId);
+  if (!chart || !song) return undefined;
+  const numbers = library.versions
+    .filter((version) => version.chartId === chartId)
+    .map((version) => version.number);
+  const past = keptPastLines(chart, pastLrclibLines(chart));
+  return {
+    id: uid(),
+    chartId,
+    song: structuredClone(song),
+    number: Math.max(0, ...numbers) + 1,
+    createdAt: now(),
+    content: structuredClone(chart.content),
+    lyricsPermitted: chart.source.permitted,
+    attribution: chart.source.attribution,
+    sourceWarnings: structuredClone(chart.source.warnings),
+    source: structuredClone(chart.source),
+    ...((past.length || chart.pastLyrics) && { pastLyrics: past }),
+  };
+}
+
 /** Caption a music-only lyric cue, so older readers' required text stays valid. */
 export const MUSIC_CUE_TEXT = 'Drum fill';
 
@@ -599,7 +665,7 @@ export function lostSheetIds(
   return [...new Set(contentSheetIds(before))].filter((id) => !kept.has(id));
 }
 
-/** Deep copies with fresh IDs, for an independent copy (paste, duplicate). */
+/** Deep copies with fresh IDs (paste, duplicate). Linked scores stay linked. */
 export function copySheets(sheets: readonly DrumSheet[]): DrumSheet[] {
   return sheets.map((sheet) => ({ ...structuredClone(sheet), id: uid() }));
 }

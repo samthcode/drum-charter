@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { usePreferences } from './preferences';
 import { useTapTempo } from './tap-tempo';
@@ -14,6 +15,8 @@ export function TempoControls({
   onCommit,
   tap,
   label = 'Tempo',
+  barsAt,
+  counting,
 }: {
   value: string;
   placeholder?: number | null;
@@ -21,6 +24,10 @@ export function TempoControls({
   onCommit?: (value: string) => void;
   tap: ReturnType<typeof useTapTempo>;
   label?: string;
+  /** What the bar counts come to at another tempo, shown before ½× or 2× is pressed. */
+  barsAt?: (bpm: number) => string | null;
+  /** The beat to tap, when it is not the plain one: `dotted crotchet`. */
+  counting?: string;
 }) {
   const { prefs } = usePreferences();
   const count = tap.measurement.taps.length;
@@ -32,6 +39,33 @@ export function TempoControls({
     onChange(next);
     onCommit?.(next);
   }
+  const current = numeric(value) ?? placeholder;
+  // Halving 123.05 has to round, so doubling it again goes back to the number it came from.
+  const [last, setLast] = useState<{ from: number; to: number; factor: number } | null>(null);
+  const scaled = (factor: number, sign: string, name: string) => {
+    const back = last && current === last.to && factor * last.factor === 1;
+    const next = back ? last.from : current ? Math.round(current * factor * 100) / 100 : null;
+    const usable = next !== null && next >= 1 && next <= 999;
+    const bars = usable && barsAt?.(next);
+    return (
+      <button
+        type="button"
+        className={styles.scale}
+        disabled={!usable}
+        aria-label={[usable ? `${name}, ${next} BPM` : name, bars].filter(Boolean).join(', ')}
+        onClick={() => {
+          if (!usable || !current) return;
+          setLast({ from: current, to: next, factor });
+          tap.reset();
+          onChange(String(next));
+          onCommit?.(String(next));
+        }}
+      >
+        {sign}
+        {usable && <small>{[next, bars].filter(Boolean).join(' · ')}</small>}
+      </button>
+    );
+  };
   return (
     <div className={styles.controls}>
       <div className={styles.stepper}>
@@ -78,16 +112,21 @@ export function TempoControls({
         </button>
       </div>
       {invalid && <span role="alert">Enter a BPM above 0 and up to 999.</span>}
-      <button type="button" className={styles.tap} onClick={tap.tap}>
-        Tap BPM
-        {count > 0 && (
-          <span aria-live="polite">
-            {count < prefs.tapCount
-              ? `${count} of ${prefs.tapCount}`
-              : `${tap.measurement.bpm} BPM`}
-          </span>
-        )}
-      </button>
+      <div className={styles.tapRow}>
+        {scaled(0.5, '½×', 'Half the tempo')}
+        <button type="button" className={styles.tap} onClick={tap.tap}>
+          Tap BPM
+          {counting && count === 0 && <span>{counting}s</span>}
+          {count > 0 && (
+            <span aria-live="polite">
+              {count < prefs.tapCount
+                ? `${count} of ${prefs.tapCount}`
+                : `${tap.measurement.bpm} BPM`}
+            </span>
+          )}
+        </button>
+        {scaled(2, '2×', 'Double the tempo')}
+      </div>
     </div>
   );
 }

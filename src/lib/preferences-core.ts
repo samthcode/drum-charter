@@ -1,4 +1,18 @@
-import { COLLECTION_SORTS, type CollectionSort } from './collection-sort';
+import {
+  COLLECTION_SORTS,
+  EXTRA_SONG_SORTS,
+  type CollectionSort,
+  type ExtraSongSort,
+} from './collection-sort';
+import { CROSS_STICKS, type CrossStick } from './drum-style';
+import {
+  DEFAULT_PLAYBACK,
+  DEFAULT_PLAYER,
+  parsePlayback,
+  parsePlayer,
+  type PlaybackSettings,
+  type PlayerMemory,
+} from './playback/settings';
 import { DEFAULT_SHEET_MUSIC_SCALE, SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN } from './drums';
 import {
   DEFAULT_LISTEN_PROVIDER,
@@ -27,6 +41,10 @@ export type Preferences = {
   /** Default overall scale percentage (40–120) for inline sheet music in charts and lyrics. */
   defaultSheetMusicScale: number;
   chartDensity: 'standard' | 'compact';
+  /** Where the drum editor pastes when no range is selected. */
+  drumPasteMode: 'overwrite' | 'new-bar';
+  /** How every score on this device writes a cross-stick. */
+  crossStick: CrossStick;
   defaultHighlights: 'chorus-bridge' | 'chorus-only' | 'none';
   highlightPalette: 'orchid' | 'highvis' | 'minimal';
   showPinnedCues: boolean;
@@ -46,6 +64,8 @@ export type Preferences = {
   recentRows: RecentRows;
   homeSongTarget: 'latest' | 'main';
   songsSort: 'name-asc' | 'name-desc' | 'edited-desc' | 'edited-asc';
+  /** Songs by artist or tempo, over `songsSort`. Apart from it so earlier versions open backups. */
+  songsExtraSort: ExtraSongSort | null;
   setlistsSort: 'name-asc' | 'name-desc' | 'edited-desc' | 'edited-asc';
   arrangementsSort: 'original' | 'name-asc' | 'name-desc' | 'edited-desc' | 'edited-asc';
   searchProvider: 'itunes' | 'musicbrainz';
@@ -70,11 +90,16 @@ export type Preferences = {
   listenDrumCams: boolean;
   timingInspector: boolean;
   visualBeatFlash: boolean;
+  /** How scores sound, and the score player as it was last left. */
+  playback: PlaybackSettings;
+  player: PlayerMemory;
 
   // Gig & Stage
   keepAwake: 'gig' | 'sheets' | 'off';
   gigStartFocus: boolean;
   gigSwipeNav: boolean;
+  /** Keep the “?” on estimated bar counts in Gig view. */
+  gigShowEstimates: boolean;
   gigUniformScale: boolean;
   gigShowUpNext: boolean;
   pedalNext: string;
@@ -88,13 +113,23 @@ export type Preferences = {
   scoreSort: 'Latest first' | 'Name' | 'Most bars';
   backupReminder: 'edits10' | 'monthly' | 'quarterly' | 'never';
   includePrefsInBackup: boolean;
+  /** Set once the note about lyric rights has been accepted; it never shows again after that. */
+  lyricsNoticeSeen?: boolean;
 
   /** Named setups the user saved from Settings, newest last. */
   presets: SettingsPreset[];
 };
 
 /** The Settings pages a preset can cover. Backup, sorting and print settings never belong to one. */
-export const SETTINGS_GROUPS = ['sheet', 'colours', 'click', 'gig', 'new-songs', 'home'] as const;
+export const SETTINGS_GROUPS = [
+  'sheet',
+  'colours',
+  'click',
+  'sounds',
+  'gig',
+  'new-songs',
+  'home',
+] as const;
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 
 type PresetKey = Exclude<
@@ -106,7 +141,9 @@ type PresetKey = Exclude<
   | 'listenDrumCovers'
   | 'listenDrumCams'
   | 'timingInspector'
+  | 'player'
   | 'songsSort'
+  | 'songsExtraSort'
   | 'setlistsSort'
   | 'arrangementsSort'
   | 'scorePreview'
@@ -114,6 +151,7 @@ type PresetKey = Exclude<
   | 'scoreSort'
   | 'backupReminder'
   | 'includePrefsInBackup'
+  | 'lyricsNoticeSeen'
 >;
 
 export const SETTINGS_GROUP_KEYS: Record<SettingsGroup, readonly PresetKey[]> = {
@@ -123,6 +161,8 @@ export const SETTINGS_GROUP_KEYS: Record<SettingsGroup, readonly PresetKey[]> = 
     'defaultLyricSize',
     'defaultSheetMusicScale',
     'chartDensity',
+    'drumPasteMode',
+    'crossStick',
     'wideLayout',
     'showPinnedCues',
     'sectionNumbering',
@@ -138,10 +178,12 @@ export const SETTINGS_GROUP_KEYS: Record<SettingsGroup, readonly PresetKey[]> = 
     'tapCount',
     'stopAudioOnCollapse',
   ],
+  sounds: ['playback'],
   gig: [
     'keepAwake',
     'gigStartFocus',
     'gigSwipeNav',
+    'gigShowEstimates',
     'gigUniformScale',
     'gigShowUpNext',
     'pedalNext',
@@ -177,6 +219,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   defaultLyricSize: 18,
   defaultSheetMusicScale: DEFAULT_SHEET_MUSIC_SCALE,
   chartDensity: 'standard',
+  drumPasteMode: 'overwrite',
+  crossStick: 'cross',
   defaultHighlights: 'chorus-bridge',
   highlightPalette: 'orchid',
   showPinnedCues: true,
@@ -193,6 +237,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   recentRows: 2,
   homeSongTarget: 'latest',
   songsSort: 'name-asc',
+  songsExtraSort: null,
   setlistsSort: 'edited-desc',
   arrangementsSort: 'original',
   searchProvider: 'itunes',
@@ -211,10 +256,13 @@ export const DEFAULT_PREFERENCES: Preferences = {
   listenDrumCams: true,
   timingInspector: false,
   visualBeatFlash: true,
+  playback: DEFAULT_PLAYBACK,
+  player: DEFAULT_PLAYER,
 
   keepAwake: 'gig',
   gigStartFocus: false,
   gigSwipeNav: true,
+  gigShowEstimates: true,
   gigUniformScale: false,
   gigShowUpNext: true,
   pedalNext: 'PageDown',
@@ -227,6 +275,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   scoreSort: 'Latest first',
   backupReminder: 'quarterly',
   includePrefsInBackup: true,
+  lyricsNoticeSeen: false,
 
   presets: [],
 };
@@ -266,6 +315,8 @@ export function parsePreferences(input: unknown): Preferences {
       DEFAULT_SHEET_MUSIC_SCALE,
     ),
     chartDensity: oneOf(raw.chartDensity, ['standard', 'compact'] as const, 'standard'),
+    drumPasteMode: oneOf(raw.drumPasteMode, ['overwrite', 'new-bar'] as const, 'overwrite'),
+    crossStick: oneOf(raw.crossStick, CROSS_STICKS, 'cross'),
     defaultHighlights: oneOf(
       raw.defaultHighlights,
       ['chorus-bridge', 'chorus-only', 'none'] as const,
@@ -306,6 +357,7 @@ export function parsePreferences(input: unknown): Preferences {
       ['name-asc', 'name-desc', 'edited-desc', 'edited-asc'] as const,
       'name-asc',
     ),
+    songsExtraSort: EXTRA_SONG_SORTS.find((order) => order === raw.songsExtraSort) ?? null,
     setlistsSort: oneOf(
       raw.setlistsSort,
       ['name-asc', 'name-desc', 'edited-desc', 'edited-asc'] as const,
@@ -332,10 +384,13 @@ export function parsePreferences(input: unknown): Preferences {
     listenDrumCams: boolVal(raw.listenDrumCams, true),
     timingInspector: boolVal(raw.timingInspector, false),
     visualBeatFlash: boolVal(raw.visualBeatFlash, true),
+    playback: parsePlayback(raw.playback),
+    player: parsePlayer(raw.player),
 
     keepAwake: oneOf(raw.keepAwake, ['gig', 'sheets', 'off'] as const, 'gig'),
     gigStartFocus: boolVal(raw.gigStartFocus, false),
     gigSwipeNav: boolVal(raw.gigSwipeNav, true),
+    gigShowEstimates: boolVal(raw.gigShowEstimates, true),
     gigUniformScale: boolVal(raw.gigUniformScale, false),
     gigShowUpNext: boolVal(raw.gigShowUpNext, true),
     pedalNext: shortStr(raw.pedalNext, 32, 'PageDown'),
@@ -357,6 +412,7 @@ export function parsePreferences(input: unknown): Preferences {
       'quarterly',
     ),
     includePrefsInBackup: boolVal(raw.includePrefsInBackup, true),
+    lyricsNoticeSeen: boolVal(raw.lyricsNoticeSeen, false),
 
     presets: parsePresets(raw.presets),
   };
@@ -390,6 +446,8 @@ export function parsePresets(input: unknown): SettingsPreset[] {
         const kept =
           JSON.stringify(parsed[key]) === JSON.stringify(stored[key]) ||
           (key === 'defaultView' && stored[key] === 'last') ||
+          // Its fields are checked one by one, so a preset outlives new ones.
+          key === 'playback' ||
           (key === 'countInLength' && stored[key] === 'continuous');
         if (kept) values[key] = parsed[key];
       }
@@ -588,9 +646,6 @@ export function syncSortPreference(
   try {
     window.localStorage.setItem(`drumcharter:sort:v1:${collection}`, order);
     const current = readPreferences();
-    if (collection === 'songs' && order !== 'original') current.songsSort = order;
-    if (collection === 'setlists' && order !== 'original') current.setlistsSort = order;
-    if (collection === 'arrangements') current.arrangementsSort = order;
     window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(current));
   } catch {
     /* Ignore storage errors. */

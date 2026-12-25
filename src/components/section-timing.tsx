@@ -18,6 +18,17 @@ import {
   withVocalOffset,
   type SectionTimingDraft,
 } from '@/lib/sheet';
+import { pluralize } from '@/lib/format';
+import { meterRelation, stateTempo } from '@/lib/section-meter';
+import { nextTempo, tempoUnitText, type Tempo } from '@/lib/tempo-unit';
+import {
+  MeterPicker,
+  RelationChoice,
+  changesTiming,
+  saysSomething,
+  ScopeChoice,
+  SectionChanges,
+} from './section-meter';
 import { useTapTempo } from './tap-tempo';
 import { TempoControls } from './tempo-controls';
 import { numeric } from './ui';
@@ -51,40 +62,78 @@ export function formatClock(seconds: number) {
 
 export function SectionTiming({
   initial,
-  inherited,
-  meter,
+  before,
+  bars,
+  barsAt,
   preview,
   aside,
   onDone,
   formId,
 }: {
   initial: SectionTimingDraft;
-  inherited: number | null;
-  meter: string;
+  /** The tempo and metre in force just before this section. */
+  before: Tempo;
+  /** This section's bar count, where a change can fall. */
+  bars: number | null;
+  /** Its automatic count with this timing, for ½× and 2×. */
+  barsAt?: (timing: SectionTimingDraft) => number | undefined;
   /** Where the section would sit with this timing, or null without a tempo or timed lyrics. */
   preview: (timing: SectionTimingDraft) => TimingPreview | null;
-  /** Shown under the controls for the timing as it stands, such as estimates it would change. */
-  aside?: (timing: SectionTimingDraft) => ReactNode;
-  onDone: (timing: SectionTimingDraft) => void;
+  /** Shown above the controls, such as estimates this timing would change. Like `onDone`, it is
+   * given nothing until something here changes: looking at the page must not alter a count. */
+  aside?: (timing?: SectionTimingDraft) => ReactNode;
+  onDone: (timing?: SectionTimingDraft) => void;
   formId: string;
 }) {
   const [value, setValue] = useState(String(initial.bpm ?? ''));
   const [scope, setScope] = useState(initial.bpmScope ?? (initial.bpm ? 'following' : 'section'));
+  const [meter, setMeter] = useState(initial.meter);
+  const [meterScope, setMeterScope] = useState<'section' | 'following'>(
+    initial.meter && !initial.meterScope ? 'following' : 'section',
+  );
+  // A typed BPM stores its own unit, so the choice is kept here for when it is cleared.
+  const [relation, setRelation] = useState(() =>
+    initial.bpm ? undefined : meterRelation(before, initial.meter, initial.tempoUnit),
+  );
+  const [changes, setChanges] = useState(initial.changes);
+  // Changes saved before there was a choice carry on, so they are shown doing so.
+  const [changeScope, setChangeScope] = useState<'section' | 'following'>(
+    initial.changeScope ?? (initial.changes.some(changesTiming) ? 'following' : 'section'),
+  );
   const [offset, setOffset] = useState(vocalOffset(initial));
   // While the vocal entry is held, the estimates listed below wait for the release, so
   // the sheet never changes height under the finger.
-  const [heldTiming, setHeldTiming] = useState<SectionTimingDraft | null>(null);
+  const [held, setHeld] = useState<{ changed?: SectionTimingDraft } | null>(null);
   const tap = useTapTempo((next) => setValue(String(next)));
   const bpm = numeric(value);
-  const tempo = { bpm, bpmScope: bpm ? scope : undefined };
+  const { inherited } = stateTempo(before, { meter, bpm, relation });
+  const start = { ...inherited, bpm: bpm ?? inherited.bpm };
+  const statedTempo = (value: number | null) => ({
+    bpm: value,
+    bpmScope: value ? scope : undefined,
+    meter,
+    meterScope: meter && meterScope === 'section' ? ('section' as const) : undefined,
+    tempoUnit:
+      // Timing from before units were stored keeps what it counted until its tempo or metre changes.
+      value === initial.bpm && meter === initial.meter && relation === undefined
+        ? initial.tempoUnit
+        : stateTempo(before, { meter, bpm: value, relation }).tempoUnit,
+    changes: changes.filter(saysSomething),
+    changeScope:
+      changeScope === 'section' && changes.some(changesTiming) ? ('section' as const) : undefined,
+  });
+  const tempo = statedTempo(bpm);
   const timing: SectionTimingDraft = { ...tempo, ...withVocalOffset(offset) };
+  const [opened] = useState(() => JSON.stringify(timing));
+  const changed = JSON.stringify(timing) === opened ? undefined : timing;
   const shown = preview(timing);
   const auto = offset === undefined ? shown : preview({ ...tempo, ...withVocalOffset(undefined) });
   // Automatic timing places the downbeat itself: read back where it landed.
   const autoOffset = auto ? Math.round((auto.lyric.time - auto.current.start) / auto.beat) : 0;
   const effective = offset ?? autoOffset;
   const step = (beats: number) => setOffset(clamp(effective + beats));
-  const entry = keepOne(vocalEntryLabel(effective, meter));
+  const counting = tempoUnitText(start.meter, start.unit, true);
+  const entry = keepOne(vocalEntryLabel(effective, start.meter, start.unit));
 
   // A short screen's sheet scrolls instead of growing, so a list appearing above would
   // push the controls down. Scroll by however far they moved, so they stay put.
@@ -132,14 +181,14 @@ export function SectionTiming({
           event.currentTarget.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
           return;
         }
-        onDone(timing);
+        onDone(changed);
       }}
     >
       {/* The sheet grows upwards from the bar, so the list goes first: when it appears,
           the steppers and ruler below it stay under the finger. */}
-      {aside?.(heldTiming ?? timing)}
+      {aside?.(held ? held.changed : changed)}
       <div ref={firstControl} className={styles.line}>
-        <span>Tempo · BPM</span>
+        <span>Tempo · {counting}</span>
         <button
           type="button"
           disabled={!value}
@@ -148,41 +197,67 @@ export function SectionTiming({
             setValue('');
           }}
         >
-          {inherited ? `Inherit · ${inherited}` : 'Clear tempo'}
+          {inherited.bpm ? `Inherit · ${inherited.bpm}` : 'Clear tempo'}
         </button>
       </div>
       <TempoControls
         label="Section BPM"
         value={value}
         onChange={setValue}
-        placeholder={inherited}
+        placeholder={inherited.bpm || null}
         tap={tap}
+        barsAt={
+          barsAt &&
+          ((value) => {
+            const count = barsAt({ ...statedTempo(value), ...withVocalOffset(offset) });
+            return count ? pluralize(count, 'bar') : null;
+          })
+        }
+        counting={counting === 'BPM' ? undefined : counting}
       />
-      <div className={styles.scope} role="group" aria-label="Apply tempo to">
-        <button
-          type="button"
-          aria-pressed={scope === 'section'}
-          onClick={() => setScope('section')}
-        >
-          This section
-        </button>
-        <button
-          type="button"
-          aria-pressed={scope === 'following'}
-          onClick={() => setScope('following')}
-        >
-          From here
-        </button>
+      <ScopeChoice label="Apply tempo to" value={scope} onChange={setScope} />
+      <div className={styles.block}>
+        <div className={styles.line}>
+          <span>Time signature</span>
+          <button type="button" disabled={!meter} onClick={() => setMeter('')}>
+            {`Inherit · ${before.meter}`}
+          </button>
+        </div>
+        <MeterPicker
+          value={meter}
+          inherited={before.meter}
+          onChange={(next) => setMeter(next === before.meter ? '' : next)}
+        />
+        {meter && !bpm && (
+          <RelationChoice before={before} meter={meter} value={relation} onChange={setRelation} />
+        )}
+        {meter && (
+          <ScopeChoice
+            label="Apply time signature to"
+            value={meterScope}
+            onChange={setMeterScope}
+          />
+        )}
       </div>
+      <SectionChanges
+        changes={changes}
+        // As stored, not as shown: a change takes its unit from the number it follows.
+        start={nextTempo(before, tempo)}
+        bars={bars}
+        onChange={setChanges}
+      />
+      {changes.some(changesTiming) && (
+        <ScopeChoice label="Apply these changes to" value={changeScope} onChange={setChangeScope} />
+      )}
       <div className={styles.vocal}>
         {shown && (
           <TimingRuler
             preview={shown}
-            meter={meter}
+            meter={start.meter}
             entry={entry}
             value={effective}
             onOffset={setOffset}
-            onHold={(held) => setHeldTiming(held ? timing : null)}
+            onHold={(down) => setHeld(down ? { changed } : null)}
           />
         )}
         <div className={styles.readout}>

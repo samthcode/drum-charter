@@ -107,6 +107,9 @@ textarea:focus {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
+[data-pointer-focus]:focus-visible {
+  outline: none !important;
+}
 h1,
 h2,
 h3,

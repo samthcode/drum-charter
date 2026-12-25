@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AppearanceSchema } from './appearance';
 import { DrumSheetSchema, ScoreFolderSchema } from './drum-schema';
 import { PreferencesSchema } from './preferences';
+import { MAX_LRCLIB_ID, MAX_PAST_LYRICS } from './lrclib-source';
 import { ROLES, adoptPickupText } from './model-core';
 import {
   ChartEditsSchema,
@@ -32,12 +33,17 @@ const optionalNumber = z.number().positive().max(999).nullable();
 // Optional v1 drum notation on a section or written cue. Not capped per owner: merging two
 // owners must never truncate music. Each sheet bounds itself, and backups stay under 20 MB.
 const sheets = z.array(DrumSheetSchema).optional();
+export const LrclibIdSchema = z.number().int().positive().max(MAX_LRCLIB_ID);
 export const LineSchema = z.object({
   id,
   text: z.string().max(5000),
   stanza: z.number().int().min(0),
   time: z.number().min(0).nullable(),
 });
+const PastLyricsSchema = z
+  .array(LineSchema.pick({ id: true, text: true }))
+  .max(MAX_PAST_LYRICS)
+  .optional();
 export const MarkerSchema = z.object({
   at: z.number().int().min(0),
   name: short,
@@ -48,6 +54,8 @@ export const SourceSchema = z.object({
   lines: z.array(LineSchema).max(800),
   markers: z.array(MarkerSchema).max(300),
   provider: z.enum(['manual', 'demo', 'lrclib']),
+  // Optional v1 LRCLIB record ID, so shared lyrics can be fetched again rather than sent.
+  lrclibId: LrclibIdSchema.optional(),
   attribution: short,
   url: z.string().max(1000),
   // Legacy v1 export-inclusion flag; this is not evidence of a copyright licence.
@@ -62,11 +70,14 @@ export const SourceSchema = z.object({
     })
     .optional(),
 });
+// Optional v1 field: what a BPM counts. Absent means the metre's written beat.
+const TempoUnitSchema = z.enum(['dotted-quarter', 'quarter', 'eighth', 'half']);
 export const ChangeSchema = z.object({
   id,
   bar: z.number().int().min(1).max(9999),
   bpm: optionalNumber,
   meter: z.string().max(12),
+  tempoUnit: TempoUnitSchema.optional(),
   note: z.string().max(1000),
 });
 export const LyricRangeSchema = z
@@ -97,6 +108,11 @@ export const SectionSchema = z
     bpm: optionalNumber,
     meter: z.string().max(12),
     bpmScope: z.enum(['section', 'following']).optional(),
+    // Optional v1 marker: this section's metre goes back afterwards instead of carrying on.
+    meterScope: z.literal('section').optional(),
+    // Optional v1 marker: changes inside this section end with it.
+    changeScope: z.literal('section').optional(),
+    tempoUnit: TempoUnitSchema.optional(),
     pickupBeats: z.number().min(0).max(16).optional(),
     vocalDelayBeats: z.number().positive().max(16).optional(),
     pickup: short,
@@ -172,6 +188,12 @@ export const SongSchema = z.object({
   // Optional v1 cached song tempo and provenance (auto-detected or manual).
   bpm: optionalNumber.optional(),
   bpmSource: z.enum(['freqblog', 'deezer', 'manual']).optional(),
+  // Optional v1 video beside the chart. Audio files of a song are never in the library.
+  youtubeId: z
+    .string()
+    .regex(/^[\w-]{11}$/)
+    .optional(),
+  youtubeOffset: z.number().min(-3600).max(3600).optional(),
   // Optional v1 song-wide reading preference. A backup merge keeps the local choice.
   hideSheetMusic: z.boolean().optional(),
 });
@@ -204,7 +226,9 @@ export const ChartContentSchema = z.object({
   bpm: optionalNumber,
   // Optional v1 marker: true when BPM was auto-populated, false when explicitly edited/cleared.
   bpmAuto: z.boolean().optional(),
+  // Legacy v1 field, never shown or read. `tempoUnit` says what the BPM counts.
   beatUnit: z.enum(['quarter', 'dotted-quarter', 'eighth', 'half']),
+  tempoUnit: TempoUnitSchema.optional(),
   meter: z.string().max(12),
   notes: z.string().max(10_000),
   sections: z.array(SectionSchema).max(300),
@@ -219,6 +243,8 @@ export const ChartSchema = z.object({
   updatedAt: z.string().datetime(),
   source: SourceSchema,
   originalSource: SourceSchema.optional(),
+  // Optional v1: LRCLIB lines from earlier editions that section copies may still hold.
+  pastLyrics: PastLyricsSchema,
   initialTimingPending: z.boolean().optional(),
   content: ChartContentSchema,
   workspace: WorkspaceSchema.nullable(),
@@ -254,6 +280,7 @@ export const VersionSchema = z.object({
   sourceWarnings: z.array(z.string().max(1000)).max(100).default([]),
   // New snapshots retain lyrics-only songs; older v1 snapshots derive lyrics from sections.
   source: SourceSchema.optional(),
+  pastLyrics: PastLyricsSchema,
 });
 export const SetlistEntryViewSchema = z.enum(['chart', 'lyrics']);
 export const SetlistSchema = z.object({
@@ -271,6 +298,10 @@ export const SetlistSchema = z.object({
         // Optional v1 per-entry view preferences; live on the setlist entry, never on ChartVersion.
         pinnedView: SetlistEntryViewSchema.optional(),
         lastView: SetlistEntryViewSchema.optional(),
+        gigOkay: z
+          .array(z.enum(['copy', 'empty', 'tempo', 'bars']))
+          .max(4)
+          .optional(),
       }),
     )
     .max(300),
@@ -303,6 +334,7 @@ const deletedItem = z.discriminatedUnion('kind', [
     charts: z.array(ChartSchema).length(1),
     versions,
     index,
+    siblings: z.array(id).max(3000).optional(),
   }),
   z.object({ ...deletedMeta, kind: z.literal('setlist'), setlist: SetlistSchema, versions }),
 ]);

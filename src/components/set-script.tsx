@@ -2,32 +2,32 @@
 
 import { Code2 } from 'lucide-react';
 import { Fragment } from 'react';
-import { pluralize } from '@/lib/format';
-import { parseScriptLine, type ScriptLine } from '@/lib/quick-input';
+import type { Script } from '@/lib/quick-input';
 import { sheetDisplayRole } from '@/lib/sheet';
 import styles from './quick-input.module.css';
 
+/** The script itself, with what was understood marked behind the text. */
 export function SetScript({
   formId,
-  lines,
-  count,
+  text,
+  script,
+  summary,
+  notice,
   canReview,
-  limit,
-  oversizedLine,
   onChange,
   onReview,
 }: {
   formId: string;
-  lines: ScriptLine[];
-  count: number;
+  text: string;
+  script: Script;
+  /** What the script comes to, beside its label. */
+  summary: string;
+  notice?: string;
   canReview: boolean;
-  limit: number;
-  oversizedLine: number;
   onChange: (text: string) => void;
   onReview: () => void;
 }) {
-  const text = lines.map((line) => line.text).join('\n');
-
+  const { tokens } = script;
   return (
     <form
       id={formId}
@@ -41,40 +41,25 @@ export function SetScript({
         <label id="script-heading" htmlFor="arrangement-script" tabIndex={-1}>
           <Code2 size={17} aria-hidden="true" /> Arrangement script
         </label>
-        <span>{pluralize(count, 'section')}</span>
+        <span aria-live="polite">{summary}</span>
       </div>
       <div className={styles.scriptEditor}>
         <div className={styles.scriptScroll}>
           <div className={styles.scriptContent}>
             <div className={styles.scriptMirror} aria-hidden="true">
-              {lines.map(({ text }, index) => {
-                const { role, tokens } = parseScriptLine(text);
-                let end = 0;
-                return (
-                  <Fragment key={index}>
-                    {index > 0 && '\n'}
-                    {tokens.map((token) => {
-                      const gap = text.slice(end, token.start);
-                      end = token.end;
-                      return (
-                        <Fragment key={token.kind}>
-                          {gap}
-                          <span
-                            data-part={token.kind}
-                            data-role={
-                              token.kind === 'role' && role ? sheetDisplayRole(role) : undefined
-                            }
-                          >
-                            {text.slice(token.start, token.end)}
-                          </span>
-                        </Fragment>
-                      );
-                    })}
-                    {text.slice(end)}
-                  </Fragment>
-                );
-              })}
-              {text.endsWith('\n') && '\u200b'}
+              {tokens.map((token, index) => (
+                <Fragment key={token.start}>
+                  {text.slice(tokens[index - 1]?.end ?? 0, token.start)}
+                  <span
+                    data-part={token.kind}
+                    data-role={token.role && sheetDisplayRole(token.role)}
+                  >
+                    {text.slice(token.start, token.end)}
+                  </span>
+                </Fragment>
+              ))}
+              {text.slice(tokens.at(-1)?.end ?? 0)}
+              {text.endsWith('\n') && '​'}
             </div>
             <textarea
               id="arrangement-script"
@@ -83,10 +68,8 @@ export function SetScript({
               spellCheck={false}
               autoCapitalize="off"
               autoCorrect="off"
-              rows={8}
-              placeholder={
-                'intro | 8 | sparse guitar\nverse, 16, cross-stick\nchorus; 8; open hats'
-              }
+              rows={5}
+              placeholder={'124 bpm\nIntro 4\nV1 16, cross-stick\nCh 8, open hats'}
               onChange={(event) => onChange(event.target.value)}
               onKeyDown={(event) => {
                 if (
@@ -103,26 +86,22 @@ export function SetScript({
           </div>
         </div>
       </div>
-      <div className={styles.scriptGuide} id="script-help">
+      {notice && (
+        <p className={styles.scriptNotice} role="alert">
+          {notice}
+        </p>
+      )}
+      <div className={script.entries.length ? 'sr-only' : styles.scriptGuide} id="script-help">
         <span data-part="role">Section</span>
         <span data-part="bars">Bars</span>
+        <span data-part="tempo">Tempo or metre</span>
         <span data-part="notes">Notes</span>
         <p>
-          One section per line. Use spaces, <code>|</code>, <code>,</code>, <code>;</code> or{' '}
-          <code>-</code>.
+          A section to a line, or several with commas: <code>V1 8, Ch 16, 7/4, 124bpm</code>. V, Ch,
+          PC, Br and Inst all work.
         </p>
+        <p>A tempo or time signature beside a section is for that section only.</p>
       </div>
-      {oversizedLine ? (
-        <p className={styles.scriptNotice} role="alert">
-          Shorten line {oversizedLine}.
-        </p>
-      ) : (
-        count > limit && (
-          <p className={styles.scriptNotice} role="alert">
-            Room for {limit} sections.
-          </p>
-        )
-      )}
     </form>
   );
 }

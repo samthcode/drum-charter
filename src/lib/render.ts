@@ -1,9 +1,14 @@
+import { sectionBars } from './bar-count';
 import { sectionTimings, vocalEntryText, vocalOffset } from './section-tempo';
-import type { ChartContent, LyricSource, Role, Section, Song } from './model-core';
+import { songTempo } from './song-tempo';
+import { sameTempo, tempoUnitText, tempoWords, type Tempo } from './tempo-unit';
+import type { ChartContent, LyricSource, Role, Section, SectionChange, Song } from './model-core';
 import { newSection, resolveSectionTitles, validMeter } from './model-core';
 import type { DrumSheet } from './drums';
 import { lyricCuesForSection } from './cut';
+import { inPlayOrder } from './score-placement';
 import { parseLyrics } from './sectioning';
+import { noteText } from './sheet';
 import { STAND, sectionLook, type ChartLook, type SectionException } from './print/look';
 
 export interface RenderSection {
@@ -39,6 +44,8 @@ export interface RenderDocument {
   artist: string;
   arrangement: string;
   bpm: number | null;
+  /** What the BPM counts, in words: `BPM`, or `dotted crotchet` where a number is ambiguous. */
+  bpmUnit: string;
   meter: string;
   /** Total bars, or null when a section's count is unknown. */
   totalBars: number | null;
@@ -62,11 +69,18 @@ export type RenderOptions = {
 };
 
 /** On the 1 is the default reading, so only an offset or an older note prints. */
-function vocalEntryLabel(section: Section, meter: string) {
+function vocalEntryLabel(section: Section, { meter, unit }: Tempo) {
   const offset = vocalOffset(section);
-  return [offset ? vocalEntryText(offset, meter) : '', section.pickup.trim()]
+  return [offset ? vocalEntryText(offset, meter, unit) : '', section.pickup.trim()]
     .filter(Boolean)
     .join(' · ');
+}
+
+/** A change inside a section prints the tempo it starts, in the unit in force there. */
+function changeTempo(change: SectionChange, runs: readonly (Tempo & { offset: number })[]) {
+  if (change.bpm === null) return '';
+  const run = runs.findLast((item) => item.offset < change.bar) ?? runs[0];
+  return tempoWords({ ...run, bpm: change.bpm });
 }
 
 const MARK_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -82,13 +96,6 @@ function markFor(index: number, marks: ChartLook['marks']) {
   } while (n >= 0);
   return mark;
 }
-
-const UNITS = {
-  quarter: 'quarter-note',
-  'dotted-quarter': 'dotted-quarter',
-  eighth: 'eighth-note',
-  half: 'half-note',
-} as const;
 
 /**
  * The one document model behind every export: PDF pages and Markdown and plain text are all
@@ -141,37 +148,36 @@ export function buildRenderDocument(
   )
     warnings.push('Review the invalid time signature before performance.');
   const songSections = sections.filter((s) => !s.cue);
-  const totalBars = songSections.some((s) => s.bars === null)
+  const totalBars = songSections.some((s) => sectionBars(s) === null)
     ? null
-    : songSections.reduce((n, s) => n + (s.bars ?? 0), 0);
+    : songSections.reduce((n, s) => n + sectionBars(s)!, 0);
   const metadata = [
-    content.bpm ? `${content.bpm} ${UNITS[content.beatUnit]} BPM` : 'BPM unknown',
+    content.bpm ? tempoWords(songTempo(content)) : 'BPM unknown',
     content.meter || 'Meter unknown',
     `${songSections.length} section${songSections.length === 1 ? '' : 's'}`,
     totalBars === null ? 'Bar total incomplete' : `${totalBars} bars`,
   ].join(' · ');
-  const timings = sectionTimings(sections, content.bpm, content.meter);
-  const normBpm = (value: number | null) => (value !== null && value > 0 ? value : null);
+  const timings = sectionTimings(sections, content.bpm, content.meter, content.tempoUnit);
   let markIndex = 0;
-  let prevBpm = normBpm(content.bpm);
-  let prevMeter = content.meter;
+  let previous = songTempo(content);
+  let row = previous.meter;
   const rendered = sections.map((s): RenderSection => {
     const exception = exceptions[s.id];
     const own = sectionLook(look, exception);
     const runs = timings.get(s.id)!.runs;
-    const { bpm, meter } = runs[0];
-    const curBpm = normBpm(bpm);
-    const lastRun = runs.at(-1)!;
+    const start = runs[0];
+    const { meter } = start;
     const expression = s.expression?.trim();
+    const bars = sectionBars(s);
     const changes = s.changes
       .slice()
       .sort((a, b) => a.bar - b.bar)
       .map((c) => {
-        if (s.bars !== null && c.bar > s.bars)
+        if (bars !== null && c.bar > bars)
           warnings.push(`${s.name}: change at bar ${c.bar} is outside its bar count.`);
         return {
           bar: `Bar ${c.bar}`,
-          text: [c.bpm !== null ? `${c.bpm} BPM` : '', c.meter, c.note].filter(Boolean).join(' · '),
+          text: [changeTempo(c, runs), c.meter, c.note].filter(Boolean).join(' · '),
         };
       });
     const cues =
@@ -181,45 +187,44 @@ export function buildRenderDocument(
             sheets: visibleSheets(cue.sheets, own),
           }))
         : [];
-    const musical = [curBpm ? `${curBpm} BPM` : '', meter].filter(Boolean).join(' · ');
+    const musical = [start.bpm ? tempoWords(start) : '', meter].filter(Boolean).join(' · ');
     let tempoLabel = '';
     if (!s.cue && !lyricsOnly) {
       if (look.showTempo === 'all') tempoLabel = musical;
-      else if (look.showTempo === 'changes') {
-        const bpmChanged = curBpm !== null && curBpm !== prevBpm;
-        const meterChanged = !!meter && meter !== prevMeter;
-        tempoLabel = [bpmChanged ? `${curBpm} BPM` : '', meterChanged ? meter : '']
+      else if (look.showTempo === 'changes')
+        tempoLabel = [
+          start.bpm && !sameTempo(start, previous) ? tempoWords(start) : '',
+          meter && (meter !== previous.meter || meter !== row) ? meter : '',
+        ]
           .filter(Boolean)
           .join(' · ');
-      }
       // Advance tracker: if internal changes were printed, the player already saw the ending state.
-      const end = own.showChanges ? lastRun : runs[0];
-      prevBpm = normBpm(end.bpm);
-      prevMeter = end.meter;
+      previous = own.showChanges ? runs.at(-1)! : start;
+      row = meter;
     }
     return {
       id: s.id,
       role: s.role,
       // A cue row reads as its own words, as on the chart.
-      name: s.cue ? s.notes.trim() || 'Cue' : s.name || 'Unnamed section',
+      name: s.cue ? noteText(s).trim() || 'Cue' : s.name || 'Unnamed section',
       cue: !!s.cue,
       mark: s.cue || lyricsOnly ? '' : markFor(markIndex++, look.marks),
-      bars: s.bars,
-      count: expression || (s.bars === null ? '?' : String(s.bars)),
-      countWord: expression ? '' : s.bars === 1 ? 'bar' : 'bars',
+      bars,
+      count: expression || (bars === null ? '?' : String(bars)),
+      countWord: expression ? '' : bars === 1 ? 'bar' : 'bars',
       musical,
       tempoLabel,
-      vocalEntry: own.showEntry ? vocalEntryLabel(s, meter) : '',
+      vocalEntry: own.showEntry ? vocalEntryLabel(s, start) : '',
       lyrics: !permitted
         ? []
         : lyricsOnly
           ? stanzaLines(s.lines)
           : visibleLyrics(s, own, exception?.lyrics),
-      // A freeform count expression replaced notes as the place for "14 + 2 stop" text.
-      notes: own.showNotes && !s.cue && !expression ? s.notes.trim() : '',
+      notes: own.showNotes && !s.cue ? s.notes.trim() : '',
       changes: own.showChanges ? changes : [],
       cues: cues.filter((cue) => cue.text.trim() || cue.sheets.length),
-      sheets: visibleSheets(s.sheets, own),
+      // A cue takes no time, so its scores keep the order they were added in.
+      sheets: s.cue ? visibleSheets(s.sheets, own) : inPlayOrder(visibleSheets(s.sheets, own)),
       look: own,
       excepted: !!exception && Object.keys(exception).length > 0,
     };
@@ -230,6 +235,7 @@ export function buildRenderDocument(
     artist: song.artist,
     arrangement: content.name,
     bpm: content.bpm,
+    bpmUnit: tempoUnitText(content.meter, content.tempoUnit, true),
     meter: content.meter,
     totalBars,
     metadata,
@@ -239,6 +245,33 @@ export function buildRenderDocument(
     attribution: hasPrintedLyrics ? (options.attribution ?? '') : '',
     lyricsOnly,
     look,
+  };
+}
+
+export type LyricUse = {
+  /** Some lyrics print. A cue row never prints its own. */
+  included: boolean;
+  /** Something else is left without them: false when every song is lyrics only. */
+  omittable: boolean;
+};
+
+/** What a chart's or setlist's documents do with lyrics, whatever setting put them there. */
+export function lyricUse(documents: readonly RenderDocument[]): LyricUse {
+  return {
+    included: documents.some((doc) =>
+      doc.sections.some((s) => !s.cue && s.lyrics.some((line) => line.trim())),
+    ),
+    omittable: documents.some((doc) => !doc.lyricsOnly),
+  };
+}
+
+/** The same document with no lyrics at all. Turning the look's lyrics off is not enough: section
+ * exceptions, older sections' own lyric modes and lyrics-only songs all print theirs regardless. */
+export function withoutLyrics(doc: RenderDocument): RenderDocument {
+  return {
+    ...doc,
+    attribution: '',
+    sections: doc.sections.map((section) => ({ ...section, lyrics: [] })),
   };
 }
 

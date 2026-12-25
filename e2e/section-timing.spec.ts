@@ -1,75 +1,7 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { emptyLibrary, newSong, newChart, newSection } from '../src/lib/model';
-import { parseLyrics } from '../src/lib/sectioning';
-import { moreAction } from './pill-helpers';
-
-async function openChart(
-  page: Page,
-  withBeats = true,
-  prepare?: (chart: ReturnType<typeof newChart>, song: ReturnType<typeof newSong>) => void,
-  beatFailures = 0,
-) {
-  const song = newSong('Night Drive', 'Test band');
-  Object.assign(song, {
-    provider: 'itunes',
-    providerId: '123',
-    duration: 80,
-    bpm: 100,
-    bpmSource: 'freqblog',
-  });
-  const chart = newChart(song.id, parseLyrics('[00:00.00]First\n[00:20.00]Next\n[00:40.00]Again'));
-  chart.reviewed = true;
-  chart.content.bpm = 100;
-  chart.content.bpmAuto = true;
-  chart.content.sections = chart.source.lines.map((line, i) =>
-    newSection('Part ' + i, i ? 'verse' : 'intro', [line]),
-  );
-  prepare?.(chart, song);
-  const library = emptyLibrary();
-  library.songs.push(song);
-  library.charts.push(chart);
-  await page.route('**/api/music?**', (route) => {
-    const action = new URL(route.request().url()).searchParams.get('action');
-    if (action === 'beats' && beatFailures-- > 0)
-      return route.fulfill({
-        status: 429,
-        headers: { 'Retry-After': '0' },
-        json: { error: 'The music source asked us to slow down. Please retry later.' },
-      });
-    if (action === 'bpm')
-      return route.fulfill({ json: { data: { status: 'miss', bpm: null, source: null } } });
-    const beats = Array.from({ length: 188 }, (_, i) =>
-      i < 32 ? (i * 60) / 96 : 20 + ((i - 32) * 60) / 156,
-    );
-    return route.fulfill({
-      json: {
-        data:
-          action === 'beats' && withBeats
-            ? { mbid: 'test', sequences: [beats, beats.map((b) => b + 0.03)] }
-            : [],
-      },
-    });
-  });
-  await page.goto('/settings/backup');
-  await page.locator('input[type=file]').setInputFiles({
-    name: 'timing.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(
-      JSON.stringify({
-        format: 'drumcharter-project',
-        schemaVersion: 1,
-        exportedAt: new Date().toISOString(),
-        library,
-      }),
-    ),
-  });
-  await page.getByRole('button', { name: 'Import safely', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
-  await page.goto('/charts/' + chart.id + '/edit');
-  await expect(page.getByRole('heading', { name: song.title })).toBeVisible();
-  return chart.id;
-}
+import { openChart } from './chart-fixture';
+import { moreAction, seeWhatIsThere } from './pill-helpers';
 
 test('Verse 2 returns to 156 BPM inline, and vocal entries stay off the chart and gig sheet', async ({
   page,
@@ -130,6 +62,7 @@ test('Chart and Cut share a cancellable timing draft, including scoped BPM and a
   await button('From here').click();
   await bpm.fill('118');
   await button('Done').click();
+  await seeWhatIsThere(page);
   await button('Save').click();
   await expect(page.getByText(/118 BPM · 1-beat pickup/)).toBeVisible();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -199,6 +132,7 @@ test('tap, inherit and explicit zero work without recording beats', async ({ pag
   await button('Move the vocal one beat earlier').click();
   await expect(page.getByRole('dialog')).toContainText('Set by you');
   await button('Done').click();
+  await seeWhatIsThere(page);
   await button('Save').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: 'Edit Intro type' }).click();
@@ -258,6 +192,7 @@ test('one bar late moves the downbeat and survives re-detection and reopening Cu
   await expect(counts).toContainText(/^Verse 1 · 8 → 9 bars/);
   await expect(counts.getByRole('switch', { name: /^Verse 1/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await seeWhatIsThere(page);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Verse 1 · 1-bar delay')).toBeVisible();
   await moreAction(page, 'Re-detect with edits');
@@ -291,6 +226,7 @@ test('a neighbouring estimate changes only when the drummer chooses to update it
   await lateVerse();
   // Cancel leaves both counts as they were.
   await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Edit Intro bars: 8/ })).toBeVisible();
 
@@ -299,6 +235,46 @@ test('a neighbouring estimate changes only when the drummer chooses to update it
   await save.click();
   await expect(page.getByRole('button', { name: /^Edit Intro bars: 7/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Edit Verse 1 bars: 9/ })).toBeVisible();
+});
+
+test('looking at Timing changes nothing, even where an automatic count is out of date', async ({
+  page,
+}) => {
+  await openChart(page, false, (chart) => {
+    chart.content.bpmAuto = false;
+    // 20 seconds at 100 BPM is 8 bars.
+    for (const section of chart.content.sections) Object.assign(section, { bars: 8 });
+    Object.assign(chart.content.sections[0], { bars: 4, barsAuto: true });
+  });
+  const dialog = page.getByRole('dialog');
+  const button = (name: string | RegExp) =>
+    dialog.getByRole('button', { name, exact: typeof name === 'string' });
+  const estimates = dialog.getByRole('group', { name: 'Bar counts this changes' });
+  const bars = page.getByRole('button', { name: 'Edit Intro bars: 4' });
+  await bars.click();
+  await button(/^Timing/).click();
+  await expect(page.getByLabel('Section BPM')).toBeVisible();
+  await expect(estimates).toHaveCount(0);
+  await button('Done').click();
+  await expect(page.getByLabel('Bar count or expression')).toHaveValue('4');
+  await button('Cancel').click();
+  await expect(dialog).toHaveCount(0);
+
+  await bars.click();
+  await button(/^Timing/).click();
+  await button('Done').click();
+  await seeWhatIsThere(page);
+  await button('Save').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(bars).toBeVisible();
+
+  // A change to the timing brings the estimate up to date, and says so.
+  await bars.click();
+  await button(/^Timing/).click();
+  await page.getByLabel('Section BPM').fill('200');
+  await expect(estimates).toContainText('Intro · 4 →');
+  await page.getByLabel('Section BPM').fill('');
+  await expect(estimates).toHaveCount(0);
 });
 
 test('a count the drummer set does not follow the timing, so no change is stated', async ({

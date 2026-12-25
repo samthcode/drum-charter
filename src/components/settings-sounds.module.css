@@ -1,0 +1,139 @@
+.lights {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 560;
+}
+.lights span {
+  opacity: 0.7;
+}
+.note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.kit {
+  display: flex;
+  align-items: center;
+}
+.kit button,
+.part button,
+.reset {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.kit button:focus-visible,
+.part button:focus-visible,
+.reset:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.choose {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 60px;
+  padding: 8px 8px 8px 0;
+  border-radius: 10px;
+  text-align: left;
+}
+.choose > :last-child {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.choose strong {
+  font-size: 15px;
+  font-weight: 520;
+  letter-spacing: -0.01em;
+}
+.choose small {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.tick {
+  flex: none;
+  display: grid;
+  width: 22px;
+}
+.hear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+}
+.hear:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.kit .hear[data-playing] {
+  background: var(--text);
+  color: var(--canvas);
+}
+
+.part.part {
+  display: grid;
+  grid-template: none / 66px minmax(0, 1fr) 46px 118px;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0;
+  font-size: 15px;
+}
+.part.part > * {
+  grid-area: auto;
+}
+.part output {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.part button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  height: 44px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.part button[data-own] {
+  color: var(--text);
+}
+/* Beside its name and kit, a phone would leave the slider too short to set. */
+@media (max-width: 480px) {
+  .part.part {
+    grid-template: 'name level kit' 44px 'range range range' / 1fr 46px 118px;
+    row-gap: 0;
+  }
+  .part.part > input {
+    grid-area: range;
+  }
+}
+.reset {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 48px;
+  padding: 0 4px 0 0;
+  color: var(--muted);
+  font-size: 13.5px;
+}

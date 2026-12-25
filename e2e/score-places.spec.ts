@@ -1,0 +1,349 @@
+import { expect, test, type Page } from '@playwright/test';
+import { linkedMusicCopy, newDrumSheet, type DrumSheet } from '../src/lib/drums';
+import { openChart } from './chart-fixture';
+import { sideways } from './pill-helpers';
+
+test.use({ viewport: { width: 360, height: 780 } });
+
+const dialog = (page: Page) => page.getByRole('dialog');
+const button = (page: Page, name: string | RegExp) =>
+  dialog(page).getByRole('button', { name, exact: typeof name === 'string' });
+const row = (page: Page, name: string) => button(page, new RegExp(`^${name} `));
+const plays = (page: Page, name: string) =>
+  dialog(page)
+    .getByRole('group', { name: 'Play with the chart' })
+    .getByRole('button', { name, exact: true });
+const map = (page: Page, name: string) =>
+  dialog(page).getByRole('radiogroup', { name: `Bar where ${name} starts` });
+const bar = (page: Page, name: string, at: number) =>
+  map(page, name).getByRole('radio', { name: new RegExp(`^Bar ${at}(,|$)`) });
+const openVerse = (page: Page) => page.getByRole('button', { name: /^Edit Verse 1 bars/ }).click();
+/** The scores on the chart itself, in the order they are drawn. */
+const onChart = (page: Page) => page.getByRole('button', { name: /^Preview / });
+
+const score = (name: string, playsFrom?: DrumSheet['playsFrom']): DrumSheet => ({
+  ...newDrumSheet('4/4'),
+  name,
+  ...(playsFrom && { playsFrom }),
+});
+const withScores =
+  (...sheets: DrumSheet[]): Parameters<typeof openChart>[2] =>
+  (chart) => {
+    chart.content.bpmAuto = false;
+    chart.content.sections.forEach((section) =>
+      Object.assign(section, { bars: 8, barsAuto: false }),
+    );
+    chart.content.sections[1].sheets = sheets;
+  };
+
+test('one tap plays a groove through the whole section', async ({ page }) => {
+  await openChart(page, false, withScores(score('Groove')));
+  await openVerse(page);
+  await expect(row(page, 'Groove')).toContainText('Silent');
+  await plays(page, 'Loop').click();
+  await expect(row(page, 'Groove')).toContainText('From bar 1');
+  await expect(bar(page, 'Groove', 1)).toBeChecked();
+  // Settings had left scores out of Play, so that is offered where it matters.
+  const playing = dialog(page).getByRole('switch', { name: /^Hear scores when playing charts/ });
+  await expect(playing).not.toBeChecked();
+  await playing.click();
+  await expect(playing).toBeChecked();
+  await button(page, 'Save').click();
+  await expect(dialog(page)).toHaveCount(0);
+  // A groove all the way through goes without saying.
+  await expect(onChart(page)).toHaveAccessibleName(/^Preview Groove · 1 bar · Verse 1/);
+  await page.keyboard.press('Control+z');
+  await openVerse(page);
+  await expect(row(page, 'Groove')).toContainText('Silent');
+});
+
+test(
+  'a fill goes to the end, and a tap, a drag or the keys move it',
+  { tag: '@safari' },
+  async ({ page }) => {
+    await openChart(
+      page,
+      false,
+      withScores(score('Fill'), score('Groove', { bar: 1, loop: true })),
+    );
+    await openVerse(page);
+    await row(page, 'Fill').click();
+    await plays(page, 'Once').click();
+    await expect(bar(page, 'Fill', 8)).toBeChecked();
+    await expect(bar(page, 'Fill', 7)).toHaveAccessibleName('Bar 7, plays Groove');
+    expect(await sideways(page)).toEqual([0]);
+    // A finger can land anywhere in a bar's cell. Safari sizes a radio button its own way.
+    const unpressable = await map(page, 'Fill')
+      .locator('label')
+      .evaluateAll((cells) =>
+        cells.filter((cell) => {
+          const radio = cell.querySelector('input')!.getBoundingClientRect();
+          const box = cell.getBoundingClientRect();
+          return radio.height < box.height - 4 || radio.width < box.width - 4;
+        }),
+      );
+    expect(unpressable).toHaveLength(0);
+
+    await bar(page, 'Fill', 4).click();
+    await expect(row(page, 'Fill')).toContainText('Bar 4');
+    const from = (await bar(page, 'Fill', 4).boundingBox())!;
+    const to = (await bar(page, 'Fill', 6).boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await expect(bar(page, 'Fill', 6)).toBeChecked();
+    await bar(page, 'Fill', 6).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(bar(page, 'Fill', 7)).toBeChecked();
+    await page.keyboard.press('Home');
+    await expect(bar(page, 'Fill', 1)).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(bar(page, 'Fill', 8)).toBeChecked();
+
+    // On the chart they stand in the order they play, whichever was added first.
+    await button(page, 'Save').click();
+    await expect(onChart(page)).toHaveCount(2);
+    await expect(onChart(page).first()).toHaveAccessibleName(/^Preview Groove .*plays from bar 1/);
+    await expect(onChart(page).last()).toHaveAccessibleName(/^Preview Fill .*plays bar 8/);
+    await expect(onChart(page).last()).toContainText('Bar 8');
+  },
+);
+
+test('a start past the end of a shortened section is kept and explained', async ({ page }) => {
+  await openChart(page, false, withScores(score('Fill', { bar: 8 })));
+  await openVerse(page);
+  const count = page.getByLabel('Bar count or expression');
+  await count.fill('4');
+  await expect(row(page, 'Fill')).toContainText('Bar 8, not heard');
+  await expect(dialog(page).getByText(/^Not heard: /)).toBeVisible();
+  // With no count to draw, the bar is stepped to or typed.
+  await count.fill('');
+  const start = dialog(page).getByRole('textbox', { name: 'Start bar' });
+  await expect(start).toHaveValue('8');
+  await button(page, 'One bar later').click();
+  await expect(start).toHaveValue('9');
+  await start.fill('12');
+  await count.fill('8+8');
+  await expect(bar(page, 'Fill', 12)).toBeChecked();
+  await button(page, 'Save').click();
+  await expect(onChart(page)).toContainText('Bar 12');
+});
+
+test('splitting a section shares its scores out, and Undo puts them back', async ({ page }) => {
+  await openChart(
+    page,
+    false,
+    withScores(score('Groove', { bar: 1, loop: true }), score('Fill', { bar: 8 })),
+  );
+  await expect(onChart(page)).toHaveCount(2);
+  await openVerse(page);
+  await button(page, /^Arrange/).click();
+  await button(page, /^Split in two/).click();
+  await button(page, /^Split after bar/).click();
+  await expect(onChart(page)).toHaveCount(3);
+  await expect(onChart(page).last()).toHaveAccessibleName(/^Preview Fill .*plays bar 4/);
+  await button(page, 'Cancel').click();
+  await expect(dialog(page)).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await expect(onChart(page)).toHaveCount(2);
+  await expect(onChart(page).last()).toHaveAccessibleName(/^Preview Fill .*plays bar 8/);
+});
+
+test('a part split in the middle goes on from there, and the open sheet says how', async ({
+  page,
+}) => {
+  const part = score('Long part', { bar: 1 });
+  part.bars = Array.from({ length: 8 }, () => structuredClone(part.bars[0]));
+  await openChart(page, false, withScores(part));
+  await openVerse(page);
+  await button(page, /^Arrange/).click();
+  await button(page, /^Split in two/).click();
+  await button(page, /^Split after bar/).click();
+  await expect(
+    dialog(page).getByText('Verse 2 has its own copy of bars 5–8 of “Long part”'),
+  ).toBeVisible();
+  await expect(onChart(page)).toHaveCount(2);
+  // Each half names only the bars it has.
+  await expect(onChart(page).first()).toHaveAccessibleName(/plays bars 1–4 · Verse 1/);
+  await expect(onChart(page).last()).toHaveAccessibleName(/^Preview .* 4 bars · plays bars 1–4/);
+});
+
+test('joining a section with no bar count says that scores will not play', async ({ page }) => {
+  await openChart(page, false, (chart, song) => {
+    withScores(score('Groove', { bar: 1, loop: true }), score('Fill', { bar: 8 }))!(chart, song);
+    chart.content.sections[0].bars = null;
+  });
+  await page.getByRole('button', { name: 'Add bars for Intro', exact: true }).click();
+  await button(page, /^Arrange/).click();
+  await button(page, /^Merge/).click();
+  await expect(
+    dialog(page).getByText('2 scores no longer play, with no bar count to place them'),
+  ).toBeVisible();
+});
+
+test('a cue says nothing of when its scores play', async ({ page }) => {
+  await openChart(page, false, (chart, song) => {
+    withScores(score('Groove', { bar: 1, loop: true }), score('Fill', { bar: 8 }))!(chart, song);
+    Object.assign(chart.content.sections[1], { cue: true, expression: 'Stop' });
+  });
+  await expect(onChart(page)).toHaveCount(2);
+  for (const music of await onChart(page).all()) {
+    await expect(music).not.toHaveAccessibleName(/plays/);
+    await expect(music).not.toContainText(/bar \d/i);
+  }
+});
+
+test('one fill goes to another section in two places', async ({ page }) => {
+  await openChart(page, false, withScores(score('Fill', { bar: 4 }), score('Fill', { bar: 8 })));
+  await openVerse(page);
+  const rows = dialog(page).getByRole('button', { name: /^Fill / });
+  const other = dialog(page)
+    .getByRole('group', { name: 'Also use Fill in' })
+    .getByRole('button', { name: 'Verse 2', exact: true });
+  for (const i of [0, 1]) {
+    await rows.nth(i).click();
+    await expect(other).toHaveAttribute('aria-pressed', 'false');
+    await other.click();
+    await expect(other).toHaveAttribute('aria-pressed', 'true');
+  }
+  await button(page, 'Save').click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(onChart(page)).toHaveCount(4);
+  await expect(onChart(page).nth(2)).toHaveAccessibleName(/plays bar 4 · Verse 2/);
+  await expect(onChart(page).nth(3)).toHaveAccessibleName(/plays bar 8 · Verse 2/);
+});
+
+test('half the tempo keeps a fill at the end, and says what no longer plays', async ({ page }) => {
+  await openChart(page, false, (chart) => {
+    chart.content.bpmAuto = false;
+    chart.content.sections.forEach((section) =>
+      Object.assign(section, { bars: 8, barsAuto: true }),
+    );
+    chart.content.sections[1].sheets = [score('Stop', { bar: 6 }), score('Fill', { bar: 8 })];
+  });
+  await page.getByRole('button', { name: /show preview and tap tempo/i }).click();
+  await page.getByRole('button', { name: /^Preview and tempo details/ }).click();
+  await button(page, /^Half the tempo/).click();
+  await button(page, 'Close dialog').click();
+  const said = page.getByText('1 score now starts past the end of its section, so it won’t play');
+  await expect(said).toBeVisible();
+  await expect(onChart(page).first()).toHaveAccessibleName(/^Preview Fill .*plays bar 4/);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(onChart(page).nth(1)).toHaveAccessibleName(/^Preview Fill .*plays bar 8/);
+});
+
+test('a fill at the end follows its own section’s timing in the form, and back', async ({
+  page,
+}) => {
+  await openChart(page, false, (chart) => {
+    chart.content.bpmAuto = false;
+    chart.content.sections.forEach((section) =>
+      Object.assign(section, { bars: 8, barsAuto: true }),
+    );
+    chart.content.sections[1].sheets = [
+      score('Groove', { bar: 1, loop: true }),
+      score('Fill', { bar: 8 }),
+    ];
+  });
+  const count = page.getByLabel('Bar count or expression');
+  /** Change the timing, and expect the fill on whatever bar the count now ends at. */
+  const time = async (change: () => Promise<unknown>) => {
+    await button(page, /^Timing/).click();
+    await change();
+    await button(page, 'Done').click();
+    const bars = await count.inputValue();
+    await expect(row(page, 'Fill')).toContainText(`Bar ${bars} ·`);
+    await row(page, 'Fill').click();
+    await expect(bar(page, 'Fill', Number(bars))).toBeChecked();
+    return Number(bars);
+  };
+  const tempo = (bpm: string) => time(() => page.getByLabel('Section BPM').fill(bpm));
+
+  await openVerse(page);
+  expect(await tempo('60')).toBeLessThan(8);
+  expect(await tempo('200')).toBeGreaterThan(8);
+  expect(await tempo('100')).toBe(8);
+  const inThree = await time(() => button(page, '3/4').click());
+  expect(inThree).toBeGreaterThan(8);
+
+  // Nothing is kept until it is saved.
+  await button(page, 'Cancel').click();
+  await button(page, 'Discard').click();
+  await expect(dialog(page)).toHaveCount(0);
+  const fill = onChart(page).nth(1);
+  await expect(fill).toHaveAccessibleName(/plays bar 8/);
+
+  await openVerse(page);
+  const slow = await tempo('60');
+  await button(page, 'Save').click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(fill).toHaveAccessibleName(new RegExp(`plays bar ${slow} `));
+  await expect(page.getByRole('button', { name: `Edit Verse 1 bars: ${slow}` })).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect(fill).toHaveAccessibleName(/plays bar 8/);
+  await expect(page.getByRole('button', { name: 'Edit Verse 1 bars: 8' })).toBeVisible();
+});
+
+test('using the estimate keeps the bar map and a fill at the end', async ({ page }) => {
+  await openChart(page, false, (chart, song) => {
+    withScores(score('Fill', { bar: 4 }))!(chart, song);
+    chart.content.sections[1].bars = 4;
+  });
+  await openVerse(page);
+  await button(page, /^Use estimate/).click();
+  await expect(bar(page, 'Fill', 8)).toBeChecked();
+  await button(page, 'Automatic').click();
+  await expect(bar(page, 'Fill', 4)).toBeChecked();
+});
+
+test('a count tried on the way to the estimate leaves the other fills where they were', async ({
+  page,
+}) => {
+  await openChart(page, false, (chart, song) => {
+    withScores(score('Middle', { bar: 4 }), score('Fill', { bar: 6 }))!(chart, song);
+    chart.content.sections[1].bars = 6;
+  });
+  await openVerse(page);
+  const count = page.getByLabel('Bar count or expression');
+  await count.fill('4');
+  await button(page, 'Use estimate · 8').click();
+  await expect(row(page, 'Fill')).toContainText('Bar 8 ·');
+  await expect(row(page, 'Middle')).toContainText('Bar 4 ·');
+  await count.fill('6');
+  await expect(row(page, 'Fill')).toContainText('Bar 6 ·');
+  await expect(row(page, 'Middle')).toContainText('Bar 4 ·');
+});
+
+test('a choice of other sections holds when the timing then moves the fill', async ({ page }) => {
+  const fill = score('Fill');
+  const placed = (at: number) => ({ ...linkedMusicCopy(fill), playsFrom: { bar: at } });
+  await openChart(page, false, (chart) => {
+    chart.content.bpmAuto = false;
+    chart.content.sections.forEach((section) =>
+      Object.assign(section, { bars: 8, barsAuto: true }),
+    );
+    chart.content.sections[1].sheets = [placed(3), placed(8)];
+    chart.content.sections[2].sheets = [placed(8)];
+  });
+  await expect(onChart(page)).toHaveCount(3);
+  await openVerse(page);
+  const last = dialog(page)
+    .getByRole('button', { name: /^Fill / })
+    .nth(1);
+  const other = dialog(page)
+    .getByRole('group', { name: 'Also use Fill in' })
+    .getByRole('button', { name: 'Verse 2', exact: true });
+  await last.click();
+  await expect(other).toHaveAttribute('aria-pressed', 'true');
+  await other.click();
+  await button(page, /^Timing/).click();
+  await page.getByLabel('Section BPM').fill('60');
+  await button(page, 'Done').click();
+  await expect(last).not.toContainText('Bar 8 ·');
+  await last.click();
+  await expect(other).toHaveAttribute('aria-pressed', 'false');
+  await button(page, 'Save').click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(onChart(page)).toHaveCount(2);
+});

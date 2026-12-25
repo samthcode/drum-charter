@@ -1,0 +1,82 @@
+.songs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.songs > li {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+.songs > li:first-child {
+  padding-top: 2px;
+}
+.songs h3 {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.songs h3 span {
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.issue {
+  padding: 8px 0 0 28px;
+}
+.issue p {
+  margin: 0;
+  font-size: 14px;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.issue small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.issue[data-done='true'] p {
+  color: var(--muted);
+}
+/* The same height for a fix and its result, so a fixed line never moves the ones below. */
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+}
+.actions :global(.button) {
+  padding: 0 14px;
+}
+.done {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+}
+.done svg,
+.offline svg {
+  flex: none;
+}
+.tempo {
+  display: flex;
+  gap: 8px;
+}
+.tempo input {
+  width: 76px;
+  min-height: 44px;
+}
+.offline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.offline > button {
+  margin-left: auto;
+}

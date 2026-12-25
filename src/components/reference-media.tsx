@@ -1,0 +1,1682 @@
+'use client';
+
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+} from 'react';
+import {
+  ExternalLink,
+  Gauge,
+  Pause,
+  Play,
+  Repeat,
+  RotateCcw,
+  Scissors,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
+import { durationLabel } from '@/lib/format';
+import { sectionBars } from '@/lib/bar-count';
+import type { Chart, Role } from '@/lib/model-core';
+import { prefersReducedMotion } from '@/lib/motion';
+import { formatElapsed, type FollowTimeline, type Tempo } from '@/lib/play-follow';
+import { sectionTimings } from '@/lib/section-tempo';
+import type { Analysis } from '@/lib/reference-media/analysis';
+import { peakPyramid } from '@/lib/reference-media/peaks';
+import type { MediaSource, ReferencePlayer } from '@/lib/reference-media/player';
+import {
+  HEIGHTS,
+  nextHeight,
+  readStage,
+  settle,
+  tallest,
+  writeStage,
+  type StageLook,
+} from '@/lib/reference-media/stage';
+import {
+  beatGrid,
+  clamp,
+  mediaSections,
+  nextRate,
+  placeText,
+  preciseTime,
+  RATES,
+  sectionAt,
+  tidyOffset,
+  toMedia,
+  type BeatGrid,
+  type MediaSection,
+} from '@/lib/reference-media/sync';
+import {
+  findNearestSeam,
+  planTapSplit,
+  seamDeltaForTime,
+  seamPreviewTime,
+  waveformSeams,
+  type WaveformSeam,
+} from '@/lib/reference-media/tap-split';
+import {
+  drawTape,
+  PIXELS_PER_SECOND,
+  tapeMiddle,
+  ZOOMS,
+  type DragSeamPreview,
+  type TapeColours,
+} from '@/lib/reference-media/tape';
+import { youTubeWatchUrl } from '@/lib/reference-media/youtube';
+import { createYouTubeEngine } from '@/lib/reference-media/youtube-engine';
+import { usePlayerState, type ReferenceMedia, type ReferenceSession } from './use-reference-media';
+import styles from './reference-media.module.css';
+
+type Paint = (time: number, now: number) => boolean | void;
+
+/**
+ * One loop for everything on the stage that moves. It runs while the recording does (or while a
+ * painter asks for another frame) and writes to the page directly, never through React.
+ */
+function useFrames(player: ReferencePlayer) {
+  const painters = useRef(new Set<Paint>());
+  const frame = useRef(0);
+  const schedule = useCallback(() => {
+    if (frame.current) return;
+    const loop = (now: number) => {
+      player.tick(performance.now());
+      const time = player.time(now);
+      let more = player.running();
+      for (const paint of painters.current) if (paint(time, now)) more = true;
+      frame.current = more ? requestAnimationFrame(loop) : 0;
+    };
+    frame.current = requestAnimationFrame(loop);
+  }, [player]);
+  useEffect(() => {
+    const unsubscribe = player.subscribe(schedule);
+    schedule();
+    return () => {
+      unsubscribe();
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+    };
+  }, [player, schedule]);
+  const add = useCallback(
+    (paint: Paint) => {
+      painters.current.add(paint);
+      schedule();
+      return () => {
+        painters.current.delete(paint);
+      };
+    },
+    [schedule],
+  );
+  return useMemo(() => ({ add, schedule }), [add, schedule]);
+}
+type Frames = ReturnType<typeof useFrames>;
+
+/** A press that moves less than this is a tap. */
+const TAP = 4;
+
+/**
+ * Keep a drag from selecting words on the page, which in Safari the next drag would carry off
+ * instead. What is pressed still takes the keyboard.
+ */
+function selectNothing(event: MouseEvent<HTMLElement>) {
+  event.preventDefault();
+  event.currentTarget.focus({ preventScroll: true });
+}
+
+/** Drag to move through the recording, or tap a place to go there. */
+function useScrub(
+  player: ReferencePlayer,
+  /** The moment a drag has reached. */
+  dragged: (event: { x: number; startX: number; startTime: number; box: DOMRect }) => number,
+  /** The moment under a tap. */
+  tapped: (x: number, box: DOMRect) => number,
+  /** Stop playback when the user starts dragging (precision scrubbing in Split mode). */
+  stopOnDrag = false,
+) {
+  const press = useRef<{ id: number; x: number; time: number; box: DOMRect; moved: boolean }>(null);
+  const stopOnDragRef = useRef(stopOnDrag);
+  useLayoutEffect(() => {
+    stopOnDragRef.current = stopOnDrag;
+  });
+  const finish = (event: PointerEvent<HTMLElement>, commitTap: boolean) => {
+    const held = press.current;
+    if (!held || held.id !== event.pointerId) return;
+    press.current = null;
+    // Once a drag has moved the tape visually, always land where it ended up — even on
+    // pointercancel — so the waveform never snaps back to the start of the drag.
+    if (held.moved) player.scrubEnd(true);
+    else if (commitTap) player.seek(tapped(event.clientX - held.box.left, held.box));
+  };
+  // Put away in the middle of a drag, keep where the tape visually got to.
+  useEffect(
+    () => () => {
+      if (press.current?.moved) player.scrubEnd(true);
+    },
+    [player],
+  );
+  return {
+    onMouseDown: selectNothing,
+    onPointerDown(event: PointerEvent<HTMLElement>) {
+      if (event.button !== 0 || press.current) return;
+      press.current = {
+        id: event.pointerId,
+        x: event.clientX,
+        time: player.time(performance.now()),
+        box: event.currentTarget.getBoundingClientRect(),
+        moved: false,
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    onPointerMove(event: PointerEvent<HTMLElement>) {
+      const held = press.current;
+      if (!held || held.id !== event.pointerId) return;
+      if (!held.moved) {
+        if (Math.abs(event.clientX - held.x) < TAP) return;
+        held.moved = true;
+        // From here on, so the tape doesn't jump by the few pixels that made it a drag.
+        held.x = event.clientX;
+        held.time = player.time(performance.now());
+        if (stopOnDragRef.current) player.pause();
+        player.scrubStart();
+      }
+      player.scrubTo(
+        dragged({ x: event.clientX, startX: held.x, startTime: held.time, box: held.box }),
+      );
+    },
+    onPointerUp: (event: PointerEvent<HTMLElement>) => finish(event, true),
+    onPointerCancel: (event: PointerEvent<HTMLElement>) => finish(event, false),
+  };
+}
+
+function Rail({
+  player,
+  frames,
+  length,
+  sections,
+  timeline,
+  loopId,
+  tape,
+  stopOnDrag = false,
+}: {
+  player: ReferencePlayer;
+  frames: Frames;
+  length: number;
+  sections: (MediaSection & { role: Role })[];
+  timeline: FollowTimeline | null;
+  loopId: string | undefined;
+  /** Over the tape, which can lend it some height to press. */
+  tape: boolean;
+  stopOnDrag?: boolean;
+}) {
+  const rail = useRef<HTMLDivElement>(null);
+  const needle = useRef<HTMLSpanElement>(null);
+  const played = useRef<HTMLSpanElement>(null);
+  const width = useRef(0);
+  const { offset } = usePlayerState(player);
+  useEffect(() => {
+    const element = rail.current!;
+    const observer = new ResizeObserver(() => {
+      width.current = element.clientWidth;
+      frames.schedule();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [frames]);
+  useEffect(() => {
+    let second = -1;
+    return frames.add((time) => {
+      const at = length ? clamp(time / length, 0, 1) : 0;
+      needle.current!.style.transform = `translateX(${(at * width.current).toFixed(2)}px)`;
+      if (played.current) played.current.style.transform = `scaleX(${at.toFixed(5)})`;
+      if (Math.floor(time) === second) return;
+      second = Math.floor(time);
+      rail.current!.setAttribute('aria-valuenow', String(second));
+      rail.current!.setAttribute(
+        'aria-valuetext',
+        placeText(durationLabel(second), timeline, time - offset),
+      );
+    });
+  }, [frames, length, offset, timeline]);
+  const timeAt = (x: number, box: DOMRect) => clamp(x / box.width, 0, 1) * length;
+  const scrub = useScrub(
+    player,
+    ({ x, box }) => timeAt(x - box.left, box),
+    // A tap near the start edge snaps to 0:00 so a thumb doesn't have to hit a sliver.
+    (x, box) => (x <= 12 ? 0 : timeAt(x, box)),
+    stopOnDrag,
+  );
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const time = player.time(performance.now());
+    // Back goes to the start of this section first, as a music player does.
+    const starts = sections.map((section) => section.start);
+    const to = {
+      ArrowLeft: time - 5,
+      ArrowDown: time - 5,
+      ArrowRight: time + 5,
+      ArrowUp: time + 5,
+      PageUp: starts.find((start) => start > time + 0.05) ?? time,
+      PageDown: starts.findLast((start) => start < time - 1) ?? 0,
+      Home: 0,
+      End: Math.max(0, length - 1),
+    }[event.key];
+    if (to !== undefined) player.seek(to);
+    else if (event.key === ' ' || event.key === 'Enter') player.toggle();
+    else return;
+    event.preventDefault();
+  }
+
+  return (
+    <div
+      ref={rail}
+      className={styles.rail}
+      data-over-tape={tape || undefined}
+      role="slider"
+      tabIndex={0}
+      aria-label="Place in the recording"
+      aria-valuemin={0}
+      aria-valuemax={Math.round(length)}
+      aria-valuenow={0}
+      onKeyDown={onKeyDown}
+      {...scrub}
+    >
+      <span className={styles.track} data-empty={!sections.length || undefined}>
+        {length > 0 &&
+          sections.map((section) => (
+            <span
+              key={section.id}
+              className={styles.block}
+              data-role={section.role}
+              data-section={section.id}
+              data-dim={(loopId !== undefined && loopId !== section.id) || undefined}
+              title={section.label}
+              style={{
+                left: `${(section.start / length) * 100}%`,
+                width: `${((section.end - section.start) / length) * 100}%`,
+              }}
+            />
+          ))}
+        {!sections.length && <span ref={played} className={styles.played} />}
+      </span>
+      <span ref={needle} className={styles.needle} />
+    </div>
+  );
+}
+
+export type StageSplitControls = {
+  chart: Chart;
+  canUndo: boolean;
+  onUndo: () => void;
+  onTapSplit: (mediaTime: number) => {
+    ok: boolean;
+    leftId: string | null;
+    snappedTime?: number;
+    message: string;
+  };
+  onAdjustBoundary: (leftSectionId: string, deltaBars: number) => { ok: boolean; message: string };
+  onMergeSection: (leftSectionId: string) => void;
+};
+
+const CUT_FLASH_MS = 260;
+const SEAM_HIT_PX = 14;
+
+function Tape({
+  player,
+  frames,
+  media,
+  length,
+  sections,
+  timeline,
+  tempo,
+  zoom,
+  split,
+  splitActive,
+  seams,
+  cutFlash,
+  startPromptLeft,
+  onAdjustBoundary,
+}: {
+  player: ReferencePlayer;
+  frames: Frames;
+  media: ReferenceMedia;
+  length: number;
+  sections: MediaSection[];
+  timeline: FollowTimeline | null;
+  tempo: Tempo;
+  zoom: number;
+  split?: StageSplitControls;
+  splitActive: boolean;
+  seams: readonly WaveformSeam[];
+  cutFlash: { time: number; at: number } | null;
+  startPromptLeft?: string | null;
+  onAdjustBoundary?: (leftSectionId: string, deltaBars: number) => void;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const size = useRef({ width: 0, height: 0, ratio: 1 });
+  const scale = useRef(PIXELS_PER_SECOND * zoom);
+  const middle = useRef(0);
+  const [hoveringSeam, setHoveringSeam] = useState(false);
+  const dragSeam = useRef<{
+    pointerId: number;
+    seam: WaveformSeam;
+    leftBars: number;
+    rightBars: number;
+    deltaBars: number;
+    previewTime: number;
+  } | null>(null);
+  const { offset, loop } = usePlayerState(player);
+  const analysis = media.audio?.analysis ?? null;
+  const peaks = media.audio?.peaks;
+  const pyramid = useMemo(() => (peaks ? peakPyramid(peaks) : null), [peaks]);
+  const { bpm, meter, unit } = tempo;
+  const grid = useMemo(
+    () => beatGrid(timeline, { bpm, meter, unit }),
+    [timeline, bpm, meter, unit],
+  );
+  const audioGrid = useMemo<BeatGrid | null>(() => {
+    if (grid || !analysis?.tempo?.beats?.length) return null;
+    const beats = analysis.tempo.beats;
+    const meterName = analysis.tempo.meter?.meter;
+    const perBar = meterName === '3/4' ? 3 : meterName === '6/8' ? 2 : 4;
+    const downbeat = analysis.tempo.downbeatIndex ?? 0;
+    return {
+      times: Float64Array.from(beats),
+      accents: Uint8Array.from(beats, (_, i) =>
+        i >= downbeat && (i - downbeat) % perBar === 0 ? 1 : 0,
+      ),
+    };
+  }, [analysis, grid]);
+  const cues = analysis?.cues;
+  const splitMode = splitActive;
+  const chartSections = split?.chart.content.sections;
+  const timings = useMemo(
+    () => (chartSections ? sectionTimings(chartSections, bpm, meter || '4/4', unit) : undefined),
+    [bpm, chartSections, meter, unit],
+  );
+  const splitRef = useRef(split);
+  useLayoutEffect(() => {
+    splitRef.current = split;
+  });
+  const seamsRef = useRef(seams);
+  useLayoutEffect(() => {
+    seamsRef.current = seams;
+    frames.schedule();
+  }, [frames, seams]);
+  const cutFlashRef = useRef(cutFlash);
+  useLayoutEffect(() => {
+    cutFlashRef.current = cutFlash;
+  });
+  const startPromptLeftRef = useRef(startPromptLeft ?? null);
+  useLayoutEffect(() => {
+    startPromptLeftRef.current = startPromptLeft ?? null;
+    frames.schedule();
+  }, [frames, startPromptLeft]);
+  // Exiting Split mode (e.g. via Escape mid-drag) cancels any active seam drag immediately.
+  useEffect(() => {
+    if (!splitMode && dragSeam.current) {
+      dragSeam.current = null;
+      frames.schedule();
+    }
+  }, [frames, splitMode]);
+
+  useLayoutEffect(() => {
+    const element = canvas.current!;
+    const ctx = element.getContext('2d')!;
+    // The rail's blocks carry the role colours, so the palette in use reaches the tape too.
+    const root = getComputedStyle(document.documentElement);
+    const tokens = (name: string) => root.getPropertyValue(name).trim();
+    const colours: TapeColours = {
+      ink: tokens('--text') || '#f4f4f6',
+      muted: tokens('--muted') || '#b3b3b3',
+      ground: tokens('--canvas') || '#08080c',
+      accent: tokens('--role-chorus') || tokens('--selection-ink') || '#c084fc',
+      sections: new Map(
+        [
+          ...element
+            .closest('[data-reference-stage]')!
+            .querySelectorAll<HTMLElement>('[data-section]'),
+        ].map((block) => [block.dataset.section!, getComputedStyle(block).backgroundColor]),
+      ),
+    };
+    let last = 0;
+    const paint = (time: number, now: number) => {
+      const { width, height, ratio } = size.current;
+      if (!width || !height) return;
+      const still = prefersReducedMotion();
+      const target = PIXELS_PER_SECOND * zoom;
+      const dt = last ? Math.max(0, Math.min(0.05, (now - last) / 1000)) : 0.016;
+      last = now;
+      const logCur = Math.log2(scale.current);
+      const logTarget = Math.log2(target);
+      const logGap = logTarget - logCur;
+      const zooming = !still && Math.abs(logGap) > 0.004;
+      scale.current = zooming ? 2 ** (logCur + logGap * (1 - Math.exp(-dt / 0.06))) : target;
+      middle.current = tapeMiddle(time, width, scale.current, still);
+
+      const activeSplit = splitRef.current;
+      let splitTargetTime: number | null = null;
+      if (splitMode && activeSplit) {
+        const planned = planTapSplit({
+          chart: activeSplit.chart,
+          mediaTime: time,
+          offset,
+          duration: length,
+          timeline,
+          tempo: { bpm, meter, unit },
+          analysis,
+          timings,
+          sections,
+        });
+        if (
+          planned.kind === 'split-section' ||
+          planned.kind === 'start-chart' ||
+          planned.kind === 'append-section' ||
+          planned.kind === 'fill-open-section'
+        ) {
+          splitTargetTime = planned.snappedTime;
+        }
+      }
+
+      const activeDrag = dragSeam.current;
+      const dragPreview: DragSeamPreview | null = activeDrag
+        ? {
+            leftId: activeDrag.seam.leftId,
+            originalTime: activeDrag.seam.time,
+            previewTime: activeDrag.previewTime,
+            label: `${activeDrag.leftBars + activeDrag.deltaBars} · ${activeDrag.rightBars - activeDrag.deltaBars}`,
+          }
+        : null;
+
+      const latestFlash = cutFlashRef.current;
+      let flash: { time: number; progress: number } | null = null;
+      let flashing = false;
+      if (!still && latestFlash) {
+        // rAF's `now` can slightly precede `performance.now()` recorded during a key/click event;
+        // clamp negative elapsed to 0 so the flash always animates cleanly to completion.
+        const elapsed = Math.max(0, now - latestFlash.at);
+        if (elapsed < CUT_FLASH_MS) {
+          flash = { time: latestFlash.time, progress: elapsed / CUT_FLASH_MS };
+          flashing = true;
+        } else {
+          cutFlashRef.current = null;
+        }
+      }
+
+      const activeSeamLeftId = splitMode
+        ? (findNearestSeam(seamsRef.current, time)?.leftId ?? null)
+        : null;
+      const promptLeft = startPromptLeftRef.current;
+      const promptCenter =
+        promptLeft == null ? null : promptLeft === '50%' ? width / 2 : parseFloat(promptLeft);
+      const promptBand =
+        promptCenter !== null && Number.isFinite(promptCenter)
+          ? { left: promptCenter - 68, right: promptCenter + 68 }
+          : null;
+
+      drawTape(ctx, {
+        width,
+        height,
+        ratio,
+        pixelsPerSecond: scale.current,
+        middle: middle.current,
+        time,
+        duration: length,
+        offset,
+        pyramid,
+        sections,
+        grid,
+        audioGrid,
+        cues,
+        seams: seamsRef.current,
+        activeSeamLeftId,
+        splitMode,
+        splitTargetTime,
+        dragSeam: dragPreview,
+        cutFlash: flash,
+        promptBand,
+        loop: loop && toMedia(loop, offset, length),
+        colours,
+        roomy: height >= 80,
+      });
+      if (!zooming) last = 0;
+      return zooming || flashing;
+    };
+    const observer = new ResizeObserver(() => {
+      const { clientWidth: width, clientHeight: height } = element;
+      const ratio = Math.min(3, window.devicePixelRatio || 1);
+      size.current = { width, height, ratio };
+      element.width = Math.round(width * ratio);
+      element.height = Math.round(height * ratio);
+      // Sizing a canvas empties it, so it is drawn again before anybody sees.
+      const now = performance.now();
+      if (paint(player.time(now), now)) frames.schedule();
+    });
+    observer.observe(element);
+    const remove = frames.add(paint);
+    return () => {
+      observer.disconnect();
+      remove();
+    };
+  }, [
+    analysis,
+    audioGrid,
+    bpm,
+    cues,
+    frames,
+    grid,
+    length,
+    loop,
+    meter,
+    offset,
+    player,
+    pyramid,
+    sections,
+    splitMode,
+    timeline,
+    timings,
+    unit,
+    zoom,
+  ]);
+
+  const scrub = useScrub(
+    player,
+    ({ x, startX, startTime }) =>
+      // With reduced motion the tape holds still, so the needle is what is dragged.
+      startTime + (prefersReducedMotion() ? x - startX : startX - x) / scale.current,
+    (x, box) => middle.current + (x - box.width / 2) / scale.current,
+    splitMode,
+  );
+
+  function seamUnderPointer(event: PointerEvent<HTMLElement>): WaveformSeam | null {
+    if (!splitMode || !seams.length || !split) return null;
+    const box = event.currentTarget.getBoundingClientRect();
+    const pointerTime = middle.current + (event.clientX - box.left - box.width / 2) / scale.current;
+    return findNearestSeam(seams, pointerTime, SEAM_HIT_PX / scale.current);
+  }
+
+  function finishSeamDrag(event: PointerEvent<HTMLElement>, commit: boolean) {
+    const held = dragSeam.current;
+    if (!held || held.pointerId !== event.pointerId) return false;
+    dragSeam.current = null;
+    frames.schedule();
+    if (commit && splitMode && held.deltaBars !== 0)
+      onAdjustBoundary?.(held.seam.leftId, held.deltaBars);
+    return true;
+  }
+
+  return (
+    <div
+      className={styles.tape}
+      data-reference-tape
+      data-split-mode={splitMode || undefined}
+      data-seam-hover={(splitMode && hoveringSeam) || undefined}
+      onMouseDown={scrub.onMouseDown}
+      onPointerDown={(event) => {
+        if (event.button === 0 && !dragSeam.current) {
+          const seam = seamUnderPointer(event);
+          if (seam && split) {
+            const left = split.chart.content.sections.find((s) => s.id === seam.leftId);
+            const right = split.chart.content.sections.find((s) => s.id === seam.rightId);
+            const leftBars = left ? sectionBars(left) : null;
+            const rightBars = right ? sectionBars(right) : null;
+            if (leftBars !== null && rightBars !== null) {
+              dragSeam.current = {
+                pointerId: event.pointerId,
+                seam,
+                leftBars,
+                rightBars,
+                deltaBars: 0,
+                previewTime: seam.time,
+              };
+              event.currentTarget.setPointerCapture(event.pointerId);
+              frames.schedule();
+              return;
+            }
+          }
+        }
+        scrub.onPointerDown(event);
+      }}
+      onPointerMove={(event) => {
+        const held = dragSeam.current;
+        if (held && held.pointerId === event.pointerId) {
+          const box = event.currentTarget.getBoundingClientRect();
+          const pointerTime =
+            middle.current + (event.clientX - box.left - box.width / 2) / scale.current;
+          const clamped = seamDeltaForTime(held.seam, pointerTime);
+          if (clamped !== held.deltaBars) {
+            held.deltaBars = clamped;
+            held.previewTime = seamPreviewTime(held.seam, clamped);
+            frames.schedule();
+          }
+          return;
+        }
+        if (splitMode && event.pointerType === 'mouse' && event.buttons === 0) {
+          setHoveringSeam(seamUnderPointer(event) !== null);
+        }
+        scrub.onPointerMove(event);
+      }}
+      onPointerUp={(event) => {
+        if (!finishSeamDrag(event, true)) scrub.onPointerUp(event);
+      }}
+      onPointerCancel={(event) => {
+        if (!finishSeamDrag(event, false)) scrub.onPointerCancel(event);
+      }}
+      onPointerLeave={() => {
+        if (hoveringSeam) setHoveringSeam(false);
+      }}
+    >
+      <canvas ref={canvas} className={styles.canvas} aria-hidden="true" />
+    </div>
+  );
+}
+
+function Video({
+  session,
+  title,
+  resizing,
+}: {
+  session: ReferenceSession;
+  title: string;
+  resizing: boolean;
+}) {
+  const { player, id } = session;
+  const host = useRef<HTMLDivElement>(null);
+  const [attempt, setAttempt] = useState(0);
+  const { failure } = usePlayerState(player);
+  const first = useRef(title);
+  useEffect(() => {
+    const events = player.events();
+    player.attach(createYouTubeEngine(host.current!, id, first.current, events));
+    return () => player.detach();
+  }, [attempt, id, player]);
+  return (
+    <div className={styles.video} data-reference-video data-resizing={resizing || undefined}>
+      <div ref={host} className={styles.host} hidden={failure !== null} />
+      {failure && (
+        <div className={styles.failure} role="alert">
+          <p>{failure.message}</p>
+          <div>
+            {failure.retry && (
+              <button
+                type="button"
+                className={styles.chip}
+                onClick={() => setAttempt((count) => count + 1)}
+              >
+                <RotateCcw size={13} aria-hidden="true" />
+                Try again
+              </button>
+            )}
+            <a className={styles.chip} href={youTubeWatchUrl(id)} target="_blank" rel="noreferrer">
+              Open on YouTube
+              <ExternalLink size={13} aria-hidden="true" />
+            </a>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Which section is playing, for the few controls that name it. It changes once a section. */
+function useHere(frames: Frames, sections: MediaSection[]) {
+  const [here, setHere] = useState<string | null>(null);
+  useEffect(() => {
+    let last: string | null | undefined;
+    return frames.add((time) => {
+      const id = sectionAt(sections, time)?.id ?? null;
+      if (id === last) return;
+      last = id;
+      setHere(id);
+    });
+  }, [frames, sections]);
+  return sections.find((section) => section.id === here) ?? null;
+}
+
+/** Closest internal section boundary to the playhead, driving −1, +1 and Merge in Split mode. */
+function useNearestSeam(frames: Frames, seams: readonly WaveformSeam[]) {
+  const [leftId, setLeftId] = useState<string | null>(null);
+  useEffect(() => {
+    let last: string | null | undefined;
+    return frames.add((time) => {
+      const id = findNearestSeam(seams, time)?.leftId ?? null;
+      if (id === last) return;
+      last = id;
+      setLeftId(id);
+    });
+  }, [frames, seams]);
+  return seams.find((seam) => seam.leftId === leftId) ?? null;
+}
+
+/** Whether the playhead is paused at/near the first boundary (bar 1) and away from the current offset. */
+function isNearFirstBoundary(
+  time: number,
+  offset: number,
+  seams: readonly WaveformSeam[],
+  duration: number,
+  analysis: Analysis | null,
+) {
+  if (Math.abs(time - offset) <= 0.05) return false;
+  if (time < offset) return true;
+  const detectedStart = analysis?.tempo?.firstBeat ?? 0;
+  if (offset === 0 && detectedStart > 0.1 && Math.abs(time - detectedStart) <= 2) return true;
+  const firstSeam = seams[0]?.time ?? null;
+  if (firstSeam === null) {
+    const cap = duration > 0 ? Math.min(30, Math.max(12, duration * 0.35)) : 30;
+    return time <= offset + cap;
+  }
+  return Math.abs(time - offset) < Math.abs(time - firstSeam);
+}
+
+/** What the stage has besides the waveform or the video: its rail, its controls and its handle. */
+const FURNITURE = { audio: 33, youtube: 69 };
+/** Chart always left in view between the stage and the dock. */
+const CHART_ROOM = 96;
+/** The song's header under a stage, where it sticks there. It takes a moment to shrink to this. */
+const HEAD = 60;
+
+/** The tallest the waveform or the video can be on this screen, with some chart left below it. */
+function mostHere(source: MediaSource, stage?: HTMLElement) {
+  const head = document.querySelector('.sheet-head');
+  // Derive the resting dock top directly from `.pill-dock` minus any visible persistent
+  // `.pill-shelf-inner` (like `.play-transport`), never from `.pill-dock-stage`'s animated box,
+  // so opening, holding, or spring-closing a toast never moves the stage by even 1px.
+  const stageDock = document.querySelector('.pill-dock-stage');
+  const pillRect = stageDock?.querySelector('.pill-dock')?.getBoundingClientRect();
+  let dockTop = window.innerHeight;
+  if (pillRect?.height) {
+    dockTop = pillRect.top;
+    const shelf = stageDock?.querySelector('.pill-shelf:not([data-hidden="true"])');
+    const persistent = shelf?.querySelector('.pill-shelf-inner:not([hidden])');
+    const shelfRect = persistent?.getBoundingClientRect();
+    if (shelf && shelfRect?.height) {
+      const style = getComputedStyle(shelf);
+      const padTop = parseFloat(style.paddingTop) || 0;
+      const marginBottom = parseFloat(style.marginBottom) || 0;
+      dockTop -= shelfRect.height + padTop + marginBottom;
+    }
+  } else {
+    const stageRect = stageDock?.getBoundingClientRect();
+    if (stageRect?.height) dockTop = stageRect.top;
+  }
+  // While it is on its way in or out it sticks for that long only.
+  const sticks = head && !stage?.dataset.carrying && getComputedStyle(head).position === 'sticky';
+  const notch = stage ? parseFloat(getComputedStyle(stage).paddingTop) : 0;
+  const available =
+    dockTop -
+    (sticks ? Math.min(HEAD, head.getBoundingClientRect().height) : 0) -
+    notch -
+    FURNITURE[source];
+  // Keep the full 96px chart margin whenever the chips bar fits; on short landscape screens
+  // (~331–350px tall), allow the chips floor (128px) while still leaving >= 74px (one row + clearance).
+  const room =
+    source === 'audio' &&
+    available - CHART_ROOM < HEIGHTS.audio.chips &&
+    available - HEIGHTS.audio.chips >= 74
+      ? HEIGHTS.audio.chips
+      : available - CHART_ROOM;
+  return tallest(source, room);
+}
+
+/** How tall it is, and how much of the controls below the waveform that uncovers, from 0 to 1. */
+function paneStyle(height: number) {
+  const { bare, chips } = HEIGHTS.audio;
+  return {
+    '--pane': `${height}px`,
+    '--reveal': String(clamp((height - bare) / (chips - bare), 0, 1)),
+  };
+}
+
+/**
+ * The recording's place above the chart: the whole song as a slim rail, then its waveform running
+ * under a fixed needle, or the video. It is there only while a recording is out.
+ */
+export function ReferenceStage({
+  session,
+  media,
+  title,
+  songLength,
+  timeline,
+  roles,
+  tempo,
+  standby = false,
+  split,
+}: {
+  session: ReferenceSession;
+  media: ReferenceMedia;
+  title: string;
+  /** The song's own length, until the recording says its own. */
+  songLength: number | null;
+  timeline: FollowTimeline | null;
+  roles: ReadonlyMap<string, Role>;
+  tempo: Tempo;
+  /** An outgoing setlist page sliding off screen. */
+  standby?: boolean;
+  split?: StageSplitControls;
+}) {
+  const { source, player } = session;
+  const isTape = source === 'audio';
+  const frames = useFrames(player);
+  const state = usePlayerState(player);
+  const { rate, loop, offset, status, blocked, failure } = state;
+  const length =
+    state.duration || Math.max(0, songLength ?? 0, timeline ? timeline.total + offset : 0);
+  const sections = useMemo(
+    () =>
+      mediaSections(timeline, offset, length).map((section) => ({
+        ...section,
+        role: roles.get(section.id) ?? ('unknown' as Role),
+      })),
+    [timeline, offset, length, roles],
+  );
+  const here = useHere(frames, sections);
+  const [most, setMost] = useState(() => mostHere(source));
+  const [look, setLook] = useState<StageLook>(() => {
+    const stored = readStage();
+    // Mounting directly into Split mode (e.g. from Hidden via the sheet) opens expanded cleanly.
+    if (
+      isTape &&
+      media.splitMode &&
+      stored.audio < HEIGHTS.audio.chips &&
+      mostHere(source) >= HEIGHTS.audio.chips
+    ) {
+      return { ...stored, audio: Math.min(mostHere(source), HEIGHTS.audio.expanded) };
+    }
+    return stored;
+  });
+  const [resizing, setResizing] = useState(false);
+  const [settling, setSettling] = useState(false);
+  const [prevSplitMode, setPrevSplitMode] = useState(media.splitMode);
+  const [prevMost, setPrevMost] = useState(most);
+  const [cutFlash, setCutFlash] = useState<{ time: number; at: number } | null>(null);
+  const [splitAnnouncement, setSplitAnnouncement] = useState('');
+  const [startPrompt, setStartPrompt] = useState<{
+    time: number;
+    label: string;
+    left: string;
+  } | null>(null);
+  const windowRef = useRef<HTMLDivElement>(null);
+  const chipRowRef = useRef<HTMLDivElement>(null);
+  const splitHereRef = useRef<HTMLButtonElement>(null);
+  const splitToggleRef = useRef<HTMLButtonElement>(null);
+  const returnChipFocusRef = useRef<'enter' | 'exit' | null>(null);
+  // Entering Split mode (or gaining room once the mounted stage un-sticks the header on landscape
+  // phones) lifts a compact tape so Split and normal chips share the same expanded height.
+  if (media.splitMode !== prevSplitMode || most !== prevMost) {
+    const enteredSplit = media.splitMode && !prevSplitMode;
+    const roomGrew = most > prevMost && prevMost < HEIGHTS.audio.chips;
+    if (media.splitMode !== prevSplitMode) setPrevSplitMode(media.splitMode);
+    if (most !== prevMost) setPrevMost(most);
+    if (
+      isTape &&
+      media.splitMode &&
+      (enteredSplit || roomGrew) &&
+      look.audio < HEIGHTS.audio.chips &&
+      most >= HEIGHTS.audio.chips
+    ) {
+      if (enteredSplit) setSettling(true);
+      setLook((cur) => ({ ...cur, audio: Math.min(most, HEIGHTS.audio.expanded) }));
+    }
+  }
+  const seams = useMemo(
+    () => (isTape && split ? waveformSeams(split.chart, sections, tempo) : []),
+    [isTape, sections, split, tempo],
+  );
+  const targetSeam = useNearestSeam(frames, seams);
+  // What was chosen is kept for a screen with room for it, such as this one turned upright.
+  const height = Math.min(look[source], most);
+  // Suspend Split mode visuals/shortcuts when a very short viewport hides the chip bar (e.g.
+  // rotating to 568×320), resuming automatically if the user rotates back to a taller view.
+  const splitActive = isTape && Boolean(split) && media.splitMode && height >= HEIGHTS.audio.chips;
+  const { min } = HEIGHTS[source];
+  const stage = useRef<HTMLElement>(null);
+  const pane = useRef<HTMLDivElement>(null);
+  const handle = useRef<HTMLDivElement>(null);
+  const playButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const clock = useRef<HTMLSpanElement>(null);
+
+  const performTapSplit = useCallback(() => {
+    if (!isTape || !split) return;
+    const time = player.time(performance.now());
+    const outcome = split.onTapSplit(time);
+    setSplitAnnouncement(outcome.message);
+    if (outcome.ok) {
+      setCutFlash({ time: outcome.snappedTime ?? time, at: performance.now() });
+      frames.schedule();
+    }
+  }, [frames, isTape, player, split]);
+
+  const onSplitKey = useEffectEvent(performTapSplit);
+
+  const performAdjustBoundary = useCallback(
+    (leftSectionId: string, deltaBars: number) => {
+      if (!split) return;
+      const outcome = split.onAdjustBoundary(leftSectionId, deltaBars);
+      if (outcome.message) setSplitAnnouncement(outcome.message);
+    },
+    [split],
+  );
+
+  // Keyboard shortcuts while Split mode is active: `S` splits at the playhead; `Escape` exits.
+  useEffect(() => {
+    if (!isTape || !split || !media.splitMode || session.leaving) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (media.sheetOpen || document.querySelector('dialog[open]')) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (chipRowRef.current?.contains(document.activeElement)) {
+          returnChipFocusRef.current = 'exit';
+        }
+        media.setSplitMode(false);
+        return;
+      }
+      if ((event.key === 's' || event.key === 'S') && splitActive && !event.repeat) {
+        event.preventDefault();
+        onSplitKey();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isTape, media, session.leaving, split, splitActive]);
+
+  function keep(patch: Partial<StageLook>) {
+    const next = { ...look, ...patch };
+    setLook(next);
+    writeStage(next);
+    if (isTape && next.audio < HEIGHTS.audio.chips && media.splitMode) {
+      media.setSplitMode(false);
+    }
+  }
+
+  useEffect(() => {
+    let second = -1;
+    return frames.add((time) => {
+      if (Math.floor(time) === second || !clock.current) return;
+      second = Math.floor(time);
+      clock.current.textContent = formatElapsed(second);
+    });
+  }, [frames]);
+
+  useLayoutEffect(() => {
+    const measure = () => setMost(mostHere(source, stage.current!));
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const element of document.querySelectorAll('.sheet-head, .pill-dock-stage'))
+      observer.observe(element);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [source]);
+
+  // It opens and closes in step with the chart below it. Beside the chart it slides in and out,
+  // and the page, its header and the dock make way on the same clock.
+  const { from, leaving } = session;
+  const cut = useRef<{ stage: Keyframe; inset: string; head: string; body: string }>(null);
+  const slide = useEffectEvent((closing: boolean) => {
+    const element = stage.current!;
+    // How the header sits is only known once the stage is above it, which is after `most` was.
+    if (!closing) {
+      const measuredMost = mostHere(source, element);
+      const openingHeight =
+        isTape &&
+        media.splitMode &&
+        look.audio < HEIGHTS.audio.chips &&
+        measuredMost >= HEIGHTS.audio.chips
+          ? Math.min(measuredMost, HEIGHTS.audio.expanded)
+          : Math.min(look[source], measuredMost);
+      draw(openingHeight);
+    }
+    const shell = element.closest('.app-shell')!;
+    // The stylesheet gives this only where a video stands beside the chart.
+    const hasSide = getComputedStyle(shell).getPropertyValue('--video-inset') !== '';
+    const beside = hasSide && !isTape;
+    const glides = hasSide && (beside || (!closing && from === 'youtube'));
+    // Taking another recording's place, it only has something to move there.
+    if (!closing && !cut.current && from && (from === source || !glides)) return;
+    // Vertical open/close animates GPU-composited `translate` on the stage, header and chart below
+    // so the browser never reflows the document or YouTube iframe mid-slide.
+    const notch = parseFloat(getComputedStyle(element).paddingTop) || 0;
+    const travel = Math.max(0, element.offsetHeight - notch);
+    const awayY = `0px ${-travel}px`;
+    const away = beside ? { opacity: 0 } : { translate: awayY };
+    const here = beside ? { opacity: 1 } : { translate: '0px 0px' };
+    const inset = 'var(--video-inset)';
+    // A header that scrolls away under a recording, and has, leaves or returns with it.
+    const page = element.parentElement!;
+    const head = page.querySelector<HTMLElement>('.sheet-head')!;
+    const followers = beside
+      ? []
+      : ([...page.children].filter(
+          (child) =>
+            child instanceof HTMLElement &&
+            child !== element &&
+            child !== head &&
+            child.tagName !== 'DIALOG' &&
+            getComputedStyle(child).position !== 'fixed',
+        ) as HTMLElement[]);
+    const passed = Math.max(0, -page.getBoundingClientRect().top);
+    const carries =
+      passed > 0 &&
+      head.offsetHeight > 0 &&
+      getComputedStyle(head).position === 'relative' &&
+      (closing || !from || cut.current !== null);
+    const gone = `0px ${-Math.min(passed, head.offsetHeight)}px`;
+    // Behind an open sheet nothing sticks, so there it is held in place as the sheet does it.
+    const hold = (by: number) => {
+      const { dataset, style } = document.documentElement;
+      if (carries && dataset.scrollLocked) style.setProperty('--sheet-head-lock-y', `${by}px`);
+    };
+    const headOpen = carries ? gone : '0px 0px';
+    const headClosed = beside ? '0px 0px' : awayY;
+    // Turned back part-way, it carries on from where it had got to.
+    const start = cut.current ?? {
+      stage: closing ? here : away,
+      inset: closing === beside ? inset : '0px',
+      head: closing ? headOpen : headClosed,
+      body: closing ? '0px 0px' : awayY,
+    };
+    cut.current = null;
+    const timing = { duration: 340, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' };
+    const fill: FillMode = closing ? 'forwards' : 'none';
+    element.dataset.sliding = '';
+    const motion = element.animate([start.stage, closing ? away : here], { ...timing, fill });
+    if (glides) element.dataset.gliding = '';
+    const glide = glides
+      ? shell.animate(
+          { '--beside-video': [start.inset, beside && !closing ? inset : '0px'] },
+          timing,
+        )
+      : null;
+    if (carries) element.dataset.carrying = 'true';
+    hold(passed);
+    const headMotion =
+      carries || !beside
+        ? head.animate(
+            { translate: [start.head, closing ? headClosed : headOpen] },
+            { ...timing, fill },
+          )
+        : null;
+    const bodyMotions = followers.map((child) =>
+      child.animate({ translate: [start.body, closing ? awayY : '0px 0px'] }, { ...timing, fill }),
+    );
+    const readTranslate = (el: Element) => {
+      const value = getComputedStyle(el).translate;
+      return !value || value === 'none' ? '0px 0px' : value;
+    };
+    const rest = () => {
+      delete element.dataset.sliding;
+      delete element.dataset.gliding;
+      delete element.dataset.carrying;
+    };
+    motion.onfinish = () => {
+      // Commit the resting inset before `data-gliding` leaves, or a late frame can launch a CSS
+      // width transition on the dock after its position has already landed.
+      if (glides) {
+        glide?.cancel();
+        void shell.getBoundingClientRect();
+      }
+      if (closing) {
+        // On a notched phone the header regains its top safe-area padding in the exact frame the
+        // stage unmounts and transforms clear; skip its CSS height transition for that frame.
+        if (!beside && notch > 0) {
+          head.style.transition = 'none';
+          requestAnimationFrame(() => {
+            head.style.transition = '';
+          });
+        }
+        media.hidden();
+        return;
+      }
+      rest();
+      hold(0);
+    };
+    return () => {
+      if (motion.playState === 'running') {
+        cut.current = {
+          stage: beside
+            ? { opacity: getComputedStyle(element).opacity }
+            : { translate: readTranslate(element) },
+          inset: getComputedStyle(shell).getPropertyValue('--beside-video'),
+          head: headMotion ? readTranslate(head) : start.head,
+          body: followers[0] ? readTranslate(followers[0]) : start.body,
+        };
+      }
+      motion.cancel();
+      glide?.cancel();
+      headMotion?.cancel();
+      for (const anim of bodyMotions) anim.cancel();
+      rest();
+    };
+  });
+  const closed = useEffectEvent(() => media.hidden());
+  useLayoutEffect(() => {
+    if (!prefersReducedMotion()) return slide(leaving);
+    if (leaving) closed();
+  }, [from, leaving]);
+  // Brought back from the keyboard (or attached from the header), it takes focus once unblocked.
+  const { sheetOpen, takeFocus } = media;
+  useLayoutEffect(() => {
+    if (!leaving && !sheetOpen && takeFocus('stage')) {
+      const target = playButton.current?.disabled ? closeButton.current : playButton.current;
+      target?.focus({ preventScroll: true });
+    }
+  }, [leaving, sheetOpen, takeFocus]);
+
+  // The song's header sticks under the stage, whatever height that is just now.
+  useLayoutEffect(() => {
+    const element = stage.current!;
+    const page = element.parentElement!;
+    const measure = () =>
+      page.style.setProperty('--reference-stage', `${element.getBoundingClientRect().height}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      page.style.removeProperty('--reference-stage');
+    };
+  }, []);
+
+  // A loop follows its section when the chart around it is edited, and goes when it does.
+  const loopId = loop?.id;
+  useEffect(() => {
+    if (!loopId || !timeline) return;
+    const segment = timeline.segments.find((item) => item.id === loopId);
+    const now = player.get().loop;
+    if (!segment) player.setLoop(null);
+    else if (
+      now &&
+      (now.start !== segment.start ||
+        now.end !== segment.start + segment.duration ||
+        now.label !== segment.label)
+    )
+      player.setLoop({
+        id: segment.id,
+        label: segment.label,
+        start: segment.start,
+        end: segment.start + segment.duration,
+      });
+  }, [loopId, player, timeline]);
+
+  const grab = useRef<{ id: number; y: number; from: number; to: number; moved: boolean }>(null);
+  /** Straight onto the page, for a drag. */
+  function draw(to: number) {
+    for (const [name, value] of Object.entries(paneStyle(to)))
+      pane.current!.style.setProperty(name, value);
+    handle.current!.setAttribute('aria-valuenow', String(Math.round(to)));
+  }
+  function toggleHeight() {
+    setSettling(true);
+    keep({ [source]: nextHeight(source, height, most) });
+  }
+  function letGo(event: PointerEvent<HTMLElement>, keepIt: boolean) {
+    const held = grab.current;
+    if (!held || held.id !== event.pointerId) return;
+    grab.current = null;
+    setResizing(false);
+    if (!held.moved) {
+      if (keepIt) toggleHeight();
+      return;
+    }
+    const to = settle(source, held.to);
+    if (to !== held.to) setSettling(true);
+    draw(to);
+    if (to !== height) keep({ [source]: to });
+  }
+
+  const running = status === 'playing' || status === 'waiting' || player.running();
+  const analysis = media.audio?.analysis ?? null;
+  const promptEligible =
+    splitActive &&
+    !running &&
+    status !== 'loading' &&
+    status !== 'error' &&
+    !failure &&
+    !blocked &&
+    !media.analysing;
+
+  // Clear immediately when leaving paused Split mode so pausing far away never flashes a stale pill.
+  if (!promptEligible && startPrompt !== null) setStartPrompt(null);
+
+  useEffect(() => {
+    if (!promptEligible) return;
+    let lastKey: string | null = null;
+    return frames.add((time) => {
+      if (player.clock.scrubbing() || !isNearFirstBoundary(time, offset, seams, length, analysis)) {
+        if (lastKey !== '') {
+          lastKey = '';
+          setStartPrompt(null);
+        }
+        return;
+      }
+      const snapped = tidyOffset(time);
+      const label = preciseTime(snapped);
+      let left = '50%';
+      if (prefersReducedMotion()) {
+        const w = windowRef.current?.clientWidth ?? 0;
+        if (w > 0) {
+          const pxPerSec = PIXELS_PER_SECOND * look.zoom;
+          const mid = tapeMiddle(time, w, pxPerSec, true);
+          const rawX = (time - mid) * pxPerSec + w / 2;
+          const clamped = w > 240 ? clamp(rawX, 118, w - 118) : w / 2;
+          left = `${Math.round(clamped)}px`;
+        }
+      }
+      const key = `${snapped.toFixed(2)}|${left}`;
+      if (key !== lastKey) {
+        lastKey = key;
+        setStartPrompt({ time: snapped, label, left });
+      }
+    });
+  }, [analysis, frames, length, look.zoom, offset, player, promptEligible, seams]);
+  const looped = loop ?? here;
+  // The section's name is on the stage already, and here would push the other controls about.
+  const loopLabel = looped ? `Loop ${looped.label}` : 'Loop';
+  const play = (
+    <button
+      ref={playButton}
+      type="button"
+      className={styles.play}
+      aria-label={running ? 'Pause the recording' : 'Play the recording'}
+      aria-busy={status === 'waiting' || (status === 'loading' && player.running()) || undefined}
+      disabled={status === 'error'}
+      onClick={player.toggle}
+    >
+      {running ? (
+        <Pause size={18} aria-hidden="true" />
+      ) : (
+        <Play size={18} fill="currentColor" aria-hidden="true" />
+      )}
+    </button>
+  );
+  const close = (
+    <button
+      ref={closeButton}
+      type="button"
+      className={styles.close}
+      aria-label={isTape ? 'Hide reference audio' : 'Hide YouTube video'}
+      onClick={() => {
+        if (stage.current!.contains(document.activeElement)) media.sendFocus('restore');
+        media.hide();
+      }}
+    >
+      <X size={16} aria-hidden="true" />
+    </button>
+  );
+  const readouts = (
+    <>
+      <span ref={clock} className={styles.time}>
+        0:00
+      </span>
+      <span className={styles.here}>{here?.label}</span>
+    </>
+  );
+  const activeLeftBars =
+    targetSeam && split
+      ? sectionBars(split.chart.content.sections.find((s) => s.id === targetSeam.leftId)!)
+      : null;
+  const activeRightBars =
+    targetSeam && split
+      ? sectionBars(split.chart.content.sections.find((s) => s.id === targetSeam.rightId)!)
+      : null;
+  const seamPair = targetSeam ? `${targetSeam.leftLabel} and ${targetSeam.rightLabel}` : '';
+
+  useLayoutEffect(() => {
+    const move = returnChipFocusRef.current;
+    returnChipFocusRef.current = null;
+    if (move === 'enter' && media.splitMode) {
+      splitHereRef.current?.focus({ preventScroll: true });
+    } else if (move === 'exit' && !media.splitMode) {
+      splitToggleRef.current?.focus({ preventScroll: true });
+    }
+  }, [media.splitMode]);
+
+  const splitChips = split && (
+    <>
+      <button
+        ref={splitHereRef}
+        type="button"
+        className={`${styles.chip} ${styles.chipPrimary}`}
+        aria-label={here ? `Split here in ${here.label}` : undefined}
+        onClick={performTapSplit}
+      >
+        <Scissors size={13} aria-hidden="true" />
+        Split here
+      </button>
+      <span className={styles.speeds} role="group" aria-label="Adjust boundary">
+        <button
+          type="button"
+          className={styles.chip}
+          title={seamPair ? `Move boundary between ${seamPair} 1 bar earlier` : undefined}
+          aria-label={
+            seamPair
+              ? `Move boundary between ${seamPair} 1 bar earlier`
+              : 'Move boundary 1 bar earlier'
+          }
+          disabled={!targetSeam || (activeLeftBars !== null && activeLeftBars <= 1)}
+          onClick={() => targetSeam && performAdjustBoundary(targetSeam.leftId, -1)}
+        >
+          −1
+        </button>
+        <button
+          type="button"
+          className={styles.chip}
+          title={seamPair ? `Move boundary between ${seamPair} 1 bar later` : undefined}
+          aria-label={
+            seamPair ? `Move boundary between ${seamPair} 1 bar later` : 'Move boundary 1 bar later'
+          }
+          disabled={!targetSeam || (activeRightBars !== null && activeRightBars <= 1)}
+          onClick={() => targetSeam && performAdjustBoundary(targetSeam.leftId, 1)}
+        >
+          +1
+        </button>
+      </span>
+      <button
+        type="button"
+        className={styles.chip}
+        title={seamPair ? `Merge ${seamPair}` : undefined}
+        aria-label={seamPair ? `Merge ${seamPair}` : 'Merge'}
+        disabled={!targetSeam}
+        onClick={() => {
+          if (!targetSeam) return;
+          split.onMergeSection(targetSeam.leftId);
+        }}
+      >
+        Merge
+      </button>
+      <button
+        type="button"
+        className={styles.chip}
+        disabled={!split.canUndo}
+        onClick={split.onUndo}
+      >
+        Undo
+      </button>
+      <button
+        type="button"
+        className={styles.chip}
+        onClick={() => {
+          if (chipRowRef.current?.contains(document.activeElement)) {
+            returnChipFocusRef.current = 'exit';
+          }
+          media.setSplitMode(false);
+        }}
+      >
+        Done
+      </button>
+    </>
+  );
+
+  const chips = (
+    <>
+      <button
+        type="button"
+        className={styles.chip}
+        aria-label={loopLabel}
+        title={loopLabel}
+        aria-pressed={loop !== null}
+        disabled={!looped}
+        onClick={() =>
+          player.setLoop(
+            loop || !here
+              ? null
+              : {
+                  id: here.id,
+                  label: here.label,
+                  start: here.start - offset,
+                  end: here.end - offset,
+                },
+          )
+        }
+      >
+        <Repeat size={13} aria-hidden="true" />
+        <span className={styles.loopLabel}>Loop</span>
+      </button>
+      {isTape && split && (
+        <button
+          ref={splitToggleRef}
+          type="button"
+          className={styles.chip}
+          aria-label="Split sections"
+          aria-pressed={media.splitMode}
+          onClick={() => {
+            const next = !media.splitMode;
+            if (chipRowRef.current?.contains(document.activeElement)) {
+              returnChipFocusRef.current = next ? 'enter' : 'exit';
+            }
+            media.setSplitMode(next);
+          }}
+        >
+          <Scissors size={13} aria-hidden="true" />
+          Split
+        </button>
+      )}
+      {isTape ? (
+        <span className={styles.speeds} role="group" aria-label="Speed">
+          {RATES.map((value) => (
+            <button
+              key={value}
+              type="button"
+              className={styles.chip}
+              aria-pressed={rate === value}
+              onClick={() => player.setRate(value)}
+            >
+              {value}×
+            </button>
+          ))}
+        </span>
+      ) : (
+        // These share one line with everything else, so there is one button for all three.
+        <button
+          type="button"
+          className={`${styles.chip} ${styles.speed}`}
+          aria-label={`Speed ${rate}×`}
+          aria-pressed={rate !== 1}
+          onClick={() => player.setRate(nextRate(rate))}
+        >
+          <Gauge size={13} aria-hidden="true" />
+          {rate}×
+        </button>
+      )}
+      {isTape && (
+        <button
+          type="button"
+          className={styles.chip}
+          onClick={() => keep({ zoom: ZOOMS[(ZOOMS.indexOf(look.zoom) + 1) % ZOOMS.length] })}
+        >
+          Zoom {look.zoom}×
+        </button>
+      )}
+      <button
+        type="button"
+        className={`${styles.chip} ${styles.iconOnly}`}
+        aria-label="Reference settings"
+        aria-haspopup="dialog"
+        onClick={media.openSheet}
+      >
+        <SlidersHorizontal size={14} aria-hidden="true" />
+      </button>
+    </>
+  );
+
+  const handleNode = (
+    <div
+      ref={handle}
+      className={styles.handle}
+      role="separator"
+      tabIndex={0}
+      aria-orientation="horizontal"
+      aria-label={isTape ? 'Waveform height' : 'Video height'}
+      aria-valuemin={min}
+      aria-valuemax={most}
+      aria-valuenow={Math.round(height)}
+      onMouseDown={selectNothing}
+      onPointerDown={(event) => {
+        if (event.button !== 0 || grab.current) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        grab.current = {
+          id: event.pointerId,
+          y: event.clientY,
+          from: height,
+          to: height,
+          moved: false,
+        };
+        setSettling(false);
+      }}
+      onPointerMove={(event) => {
+        const held = grab.current;
+        if (!held || held.id !== event.pointerId) return;
+        const by = event.clientY - held.y;
+        if (!held.moved && Math.abs(by) < TAP) return;
+        if (!held.moved) setResizing(true);
+        held.moved = true;
+        held.to = clamp(held.from + by, min, most);
+        draw(held.to);
+      }}
+      onPointerUp={(event) => letGo(event, true)}
+      onPointerCancel={(event) => letGo(event, false)}
+      onKeyDown={(event) => {
+        const by = { ArrowUp: -16, ArrowDown: 16, Home: -Infinity, End: Infinity }[event.key];
+        if (by !== undefined) {
+          const to = Math.min(most, settle(source, clamp(height + by, min, most), by));
+          setSettling(true);
+          if (to !== height) keep({ [source]: to });
+        } else if (event.key === 'Enter' || event.key === ' ') toggleHeight();
+        else return;
+        event.preventDefault();
+      }}
+    />
+  );
+
+  return (
+    <section
+      ref={stage}
+      className={styles.stage}
+      aria-label={isTape ? 'Reference audio' : 'Reference video'}
+      data-reference-stage
+      data-sticky-lock
+      data-source={source}
+      data-standby={standby || undefined}
+      data-leaving={leaving || undefined}
+      data-settling={settling || undefined}
+      onTransitionEnd={() => setSettling(false)}
+    >
+      <div className={styles.inner}>
+        <Rail
+          player={player}
+          frames={frames}
+          length={length}
+          sections={sections}
+          timeline={timeline}
+          loopId={loopId}
+          tape={isTape}
+          stopOnDrag={splitActive}
+        />
+        <div ref={pane} className={styles.pane} style={paneStyle(height) as CSSProperties}>
+          {isTape ? (
+            <>
+              <div ref={windowRef} className={styles.window}>
+                <Tape
+                  player={player}
+                  frames={frames}
+                  media={media}
+                  length={length}
+                  sections={sections}
+                  timeline={timeline}
+                  tempo={tempo}
+                  zoom={look.zoom}
+                  split={split}
+                  splitActive={splitActive}
+                  seams={seams}
+                  cutFlash={cutFlash}
+                  startPromptLeft={promptEligible && startPrompt ? startPrompt.left : null}
+                  onAdjustBoundary={performAdjustBoundary}
+                />
+                {play}
+                {readouts}
+                {close}
+                {promptEligible && startPrompt && (
+                  <button
+                    type="button"
+                    className={styles.startPrompt}
+                    style={{ '--needle-x': startPrompt.left } as CSSProperties}
+                    aria-label={`Set song start (bar 1) to ${startPrompt.label}`}
+                    onMouseDown={(event) => event.stopPropagation()}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={() => {
+                      media.setOffset(startPrompt.time, true);
+                      setSplitAnnouncement(`Bar 1 set to ${startPrompt.label}`);
+                    }}
+                  >
+                    Set start · {startPrompt.label}
+                  </button>
+                )}
+                <span className="sr-only" role="status" aria-live="polite">
+                  {splitAnnouncement}
+                </span>
+                {failure ? (
+                  <p className={styles.note} role="alert">
+                    {failure.message}
+                  </p>
+                ) : blocked ? (
+                  <p className={styles.note} role="status">
+                    Your browser stopped it. Press Play again.
+                  </p>
+                ) : media.analysing ? (
+                  <p className={styles.note} role="status">
+                    Drawing the waveform…
+                  </p>
+                ) : null}
+              </div>
+              <div className={styles.chips} inert={height < HEIGHTS.audio.chips}>
+                <div ref={chipRowRef} className={styles.chipRow}>
+                  {media.splitMode && splitChips ? splitChips : chips}
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <Video session={session} title={title} resizing={resizing} />
+              <div className={styles.controls}>
+                {play}
+                <span className={styles.place}>{readouts}</span>
+                {handleNode}
+                {chips}
+                {close}
+              </div>
+              {blocked && (
+                <p className={styles.blocked} role="status">
+                  Press play on the video to start it.
+                </p>
+              )}
+            </>
+          )}
+        </div>
+        {isTape && handleNode}
+      </div>
+    </section>
+  );
+}

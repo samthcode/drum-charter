@@ -61,6 +61,7 @@ const chartShape = {
   showEntry: z.boolean(),
   notation: z.enum(['inline', 'first', 'none']),
   notationSize: percent(40, 120),
+  showScoreNames: z.boolean(),
   simile: z.boolean(),
   cover: z.boolean(),
   transitions: z.boolean(),
@@ -117,6 +118,7 @@ export const STAND: ChartLook = {
   showEntry: true,
   notation: 'inline',
   notationSize: 80,
+  showScoreNames: false,
   simile: true,
   cover: true,
   transitions: true,
@@ -618,6 +620,12 @@ export const CHART_CONTROLS: readonly ControlGroup<ChartLook>[] = [
         120,
         (look) => look.notation !== 'none',
       ),
+      {
+        key: 'showScoreNames',
+        label: 'Score names',
+        type: 'toggle',
+        when: (look) => look.notation !== 'none',
+      },
       {
         key: 'simile',
         label: 'Repeat signs for repeated bars',

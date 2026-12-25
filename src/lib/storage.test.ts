@@ -1,16 +1,16 @@
 import 'fake-indexeddb/auto';
+import { openDB } from 'idb';
 import { moveToDeleted, restoreDeleted } from './recently-deleted';
 import { resolveSetlistEntry } from './setlists';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDemo } from './demo';
 import { newDrumSheet } from './drums';
 import { backupJson } from './backup';
-import { MAX_BACKUP_BYTES } from './library-store';
+import { MAX_BACKUP_BYTES, selectBackupLibrary } from './library-store';
 import {
   deleteChart,
   deleteSong,
   duplicateChart,
-  newSection,
   emptyLibrary,
   now,
   uid,
@@ -146,6 +146,33 @@ describe('local transactional repository', () => {
     await expect(saveLibrary(library, 1)).rejects.toThrow('immutable');
     expect((await readLibrary()).versions[0].content.notes).not.toBe('Unexpected version rewrite');
   });
+  it('saves on after opening repairs an older library, and leaves its saved versions as stored', async () => {
+    const library = fixture();
+    // Versions made in the app and in older releases have their keys in other orders, and
+    // lack fields added since.
+    const { content, ...rest } = library.versions[0];
+    const stored = { content, ...rest } as Partial<ChartVersion>;
+    delete stored.sourceWarnings;
+    library.versions[0] = stored as ChartVersion;
+    delete (library.charts[0].content.sections[0] as { boundaryConfidence?: unknown })
+      .boundaryConfidence;
+    const db = await openDB('drumcharter', 1);
+    await db.put('library', { ...library, revision: 1 }, 'root');
+    const opened = await readLibrary();
+    opened.charts[0].content.notes = 'Brushes';
+    // Telling a filled-in version from a changed one starts the save over: once, not every time.
+    const abort = vi.spyOn(IDBTransaction.prototype, 'abort');
+    expect(await saveLibrary(structuredClone(opened), 1)).toBe(2);
+    expect(await saveLibrary(structuredClone(opened), 2)).toBe(3);
+    expect(abort).toHaveBeenCalledTimes(1);
+    abort.mockRestore();
+    const after = (await db.get('library', 'root')) as Library;
+    db.close();
+    expect(after.charts[0].content.notes).toBe('Brushes');
+    expect(JSON.stringify(after.versions[0])).toBe(JSON.stringify(stored));
+    opened.versions[0].content.notes = 'Unexpected version rewrite';
+    await expect(saveLibrary(opened, 3)).rejects.toThrow('immutable');
+  });
   it('can still save after importing beside a frozen version containing named sheet music', async () => {
     const library = fixture();
     const sheet = newDrumSheet('4/4');
@@ -236,6 +263,22 @@ describe('deleting working charts', () => {
     deleteChart(library, chart.id);
     const restored = mergeBackup(library, parseBackup(JSON.stringify(project)));
     expect(restored).toEqual(previous);
+  });
+  it('packs several chosen songs into one project and nothing else', () => {
+    const library = fixture();
+    const copies = ['One', 'Two', 'Three'].map((title) => {
+      const song = { ...structuredClone(library.songs[0]), id: `song-${title}`, title };
+      const chart = duplicateChart(library.charts[0], 'Main chart');
+      chart.songId = song.id;
+      library.songs.push(song);
+      library.charts.push(chart);
+      return chart;
+    });
+    const chosen = selectBackupLibrary(library, [copies[0].id, copies[2].id]);
+    expect(chosen.songs.map((song) => song.title)).toEqual(['One', 'Three']);
+    expect(chosen.charts).toHaveLength(2);
+    expect(chosen.setlists).toEqual([]);
+    expect(selectBackupLibrary(library, []).songs).toEqual([]);
   });
   it('exports and restores setlist dependencies even when the source chart has been deleted', () => {
     const library = fixture();

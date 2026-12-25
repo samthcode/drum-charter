@@ -1,11 +1,14 @@
+import { mainChart } from './chart-names';
 import { importMusic } from './drums';
 import {
   BackupSchema,
   LibrarySchema,
+  VersionSchema,
   now,
   renumberChartNames,
   uid,
   type Backup,
+  type ChartVersion,
   chartImportKey,
   type Library,
 } from './model';
@@ -29,13 +32,18 @@ export function validateLibrary(input: unknown): Library {
   return checkLibraryIntegrity(library);
 }
 
+/** A saved version with the schema's defaults filled in, or undefined if it is not one. */
+export function normaliseVersion(version: ChartVersion): ChartVersion | undefined {
+  return VersionSchema.safeParse(version).data;
+}
+
 export function createBackup(
   library: Library,
   chartId?: string,
   setlistId?: string,
   preferences?: Backup['preferences'],
 ): Backup {
-  const selected = selectBackupLibrary(library, chartId, setlistId);
+  const selected = selectBackupLibrary(library, chartId ? [chartId] : undefined, setlistId);
   return {
     format: 'drumcharter-project',
     schemaVersion: 1,
@@ -135,6 +143,8 @@ export function mergeBackupWithIds(
     const record = { ...song };
     delete record.mainChartId;
     delete record.hideSheetMusic;
+    delete record.youtubeId;
+    delete record.youtubeOffset;
     return JSON.stringify(record);
   };
   for (const song of incoming.songs) {
@@ -158,13 +168,21 @@ export function mergeBackupWithIds(
     );
   for (const song of incoming.songs) {
     const stored = merged.songs.find((item) => item.id === songMap.get(song.id))!;
-    const preferredId = song.mainChartId && chartMap.get(song.mainChartId);
+    const local = current.songs.find((item) => item.id === stored.id);
+    // Even a lone arrangement here is already the main one, so an import never replaces it.
+    const preferredId =
+      song.mainChartId &&
+      ((local && mainChart(current.charts, local)?.id) ?? chartMap.get(song.mainChartId));
     if (
       !stored.mainChartId &&
       preferredId &&
       merged.charts.some((chart) => chart.id === preferredId && chart.songId === stored.id)
     )
       stored.mainChartId = preferredId;
+    if (!stored.youtubeId && song.youtubeId) {
+      stored.youtubeId = song.youtubeId;
+      stored.youtubeOffset = song.youtubeOffset;
+    }
   }
   // A deleted song may be absent from the live part of a full backup.
   // Reserve one new identity for its arrangements and all frozen references
@@ -279,6 +297,7 @@ export function mergeBackupWithIds(
       } else {
         item.song.id = songMap.get(item.song.id) ?? item.song.id;
         if (item.song.mainChartId) item.song.mainChartId = importedChartId(item.song.mainChartId);
+        if (item.siblings) item.siblings = item.siblings.map(importedChartId);
         for (const chart of item.charts) {
           chart.songId = item.song.id;
           chart.id = importedChartId(chart.id);

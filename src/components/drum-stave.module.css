@@ -18,6 +18,10 @@
   gap: inherit;
   grid-template-columns: minmax(0, 1fr);
 }
+.line {
+  display: block;
+  flex: none;
+}
 .large {
   /* WebKit can retain grid row heights from a narrower frame of the morph. */
   display: flex;

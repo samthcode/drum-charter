@@ -1,0 +1,36 @@
+.toggle {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  min-height: 24px;
+  /* Its text, not its background, lines up with the edge. */
+  margin-right: -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 560;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-instant) ease,
+    color var(--dur-instant) ease;
+}
+/* Room for a finger. */
+.toggle::after {
+  content: '';
+  position: absolute;
+  inset: -8px 0;
+}
+/* A tap would leave this on. */
+@media (hover: hover) {
+  .toggle:hover {
+    background: var(--selection-fill);
+    color: var(--text);
+  }
+}

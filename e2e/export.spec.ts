@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { newDrumSheet } from '../src/lib/drums';
 import type { Library } from '../src/lib/model';
 import { setlistFixture } from './setlist-fixture';
 
@@ -98,34 +99,78 @@ test('a look saves as a preset that can be renamed, made the default, deleted an
   await expect(mine).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('on a phone the pages go by one at a time and the settings fold away', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 780 });
+for (const reducedMotion of ['no-preference', 'reduce'] as const)
+  test(`a sheet reopens from a tap the moment it closes (motion: ${reducedMotion})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion });
+    const fixture = setlistFixture();
+    await importLibrary(page, fixture.library);
+    await page.goto(`/charts/${fixture.first.chart.id}/export`);
+    const manage = page.getByRole('button', { name: /^Manage preset/ });
+    await manage.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    // Tap as soon as the page can be tapped, before anything else can run.
+    await manage.evaluate((button: HTMLElement) => {
+      const open = document.querySelector('dialog[open]')!;
+      new MutationObserver((_, observer) => {
+        if (open.hasAttribute('open')) return;
+        observer.disconnect();
+        button.dataset.tapped = 'true';
+        button.click();
+      }).observe(open, { attributes: true });
+    });
+    await page.keyboard.press('Escape');
+    await expect(manage).toHaveAttribute('data-tapped', 'true');
+    await expect(dialog).toBeVisible();
+  });
+
+test(
+  'on a phone the pages go by one at a time and the settings fold away',
+  { tag: '@safari' },
+  async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    const fixture = setlistFixture();
+    await importLibrary(page, fixture.library);
+    await page.goto(`/setlists/${fixture.setlist.id}/export`);
+    const pager = page.getByRole('group', { name: 'Preview page' });
+    const dot = (n: number) => pager.getByRole('button', { name: `Page ${n}`, exact: true });
+    await expect(dot(1)).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('button', { name: 'Previous page' })).toBeHidden();
+    await page.getByRole('button', { name: 'Next page' }).click();
+    await expect(dot(2)).toHaveAttribute('aria-current', 'page');
+    await dot(4).click();
+    await expect(dot(4)).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('button', { name: 'Next page' })).toBeHidden();
+
+    const compactPreset = page.getByRole('button', { name: 'Compact', exact: true });
+    await page.getByRole('button', { name: 'Hide settings' }).click();
+    await expect(compactPreset).toBeHidden();
+    await page.getByRole('button', { name: 'Show settings' }).click();
+    await expect(compactPreset).toBeVisible();
+    // Tapping the page brings hidden settings back with the tapped element's controls.
+    await page.getByRole('button', { name: 'Hide settings' }).click();
+    await page
+      .getByRole('group', { name: /^Page 4 of/ })
+      .getByRole('button', { name: 'Title' })
+      .click();
+    await expect(page.getByRole('button', { name: 'Hide settings' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'All settings' })).toBeVisible();
+  },
+);
+
+test('held sideways, the settings stay on screen for every format', async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
   const fixture = setlistFixture();
   await importLibrary(page, fixture.library);
-  await page.goto(`/setlists/${fixture.setlist.id}/export`);
-  const pager = page.getByRole('group', { name: 'Preview page' });
-  const dot = (n: number) => pager.getByRole('button', { name: `Page ${n}`, exact: true });
-  await expect(dot(1)).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('button', { name: 'Previous page' })).toBeHidden();
-  await page.getByRole('button', { name: 'Next page' }).click();
-  await expect(dot(2)).toHaveAttribute('aria-current', 'page');
-  await dot(4).click();
-  await expect(dot(4)).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('button', { name: 'Next page' })).toBeHidden();
-
-  const compactPreset = page.getByRole('button', { name: 'Compact', exact: true });
-  await page.getByRole('button', { name: 'Hide settings' }).click();
-  await expect(compactPreset).toBeHidden();
-  await page.getByRole('button', { name: 'Show settings' }).click();
-  await expect(compactPreset).toBeVisible();
-  // Tapping the page brings hidden settings back with the tapped element's controls.
-  await page.getByRole('button', { name: 'Hide settings' }).click();
-  await page
-    .getByRole('group', { name: /^Page 4 of/ })
-    .getByRole('button', { name: 'Title' })
-    .click();
-  await expect(page.getByRole('button', { name: 'Hide settings' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'All settings' })).toBeVisible();
+  await page.goto(`/charts/${fixture.first.chart.id}/export`);
+  for (const format of [/^Text/, /^MD/, /^PDF/]) {
+    await page.getByRole('button', { name: format }).click();
+    await expect(page.getByRole('button', { name: 'Compact', exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+  }
 });
 
 test('tapping a section on the page edits it, for every section or only that one', async ({
@@ -175,16 +220,44 @@ test('Markdown shows the real output and copies it', async ({ page, context }) =
   expect(copied).toContain('Open hats');
 });
 
-test('Save PDF downloads the pages as previewed, named after the song', async ({ page }) => {
+test(
+  'Save PDF downloads the pages as previewed, named after the song',
+  { tag: '@safari' },
+  async ({ page }) => {
+    const fixture = setlistFixture();
+    await importLibrary(page, fixture.library);
+    await page.goto(`/charts/${fixture.first.chart.id}/export`);
+    await expect(preview(page)).toContainText('Northbound');
+    await expect(page).toHaveTitle(/^Northbound/);
+    const downloading = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Save PDF' }).click();
+    const download = await downloading;
+    // Playwright's WebKit writes spaces in a file's name as underscores.
+    expect(download.suggestedFilename().replaceAll('_', ' ')).toBe(`${await page.title()}.pdf`);
+    const bytes = await readFile((await download.path())!);
+    expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
+  },
+);
+
+test('score names stay off chart exports until they are switched on', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
   const fixture = setlistFixture();
+  const score = { ...newDrumSheet('4/4'), name: 'Verse pocket' };
+  score.bars[0][0].hits.push({ drum: 'snare', tick: 0 });
+  fixture.first.chart.content.sections[1].sheets = [score];
   await importLibrary(page, fixture.library);
   await page.goto(`/charts/${fixture.first.chart.id}/export`);
   await expect(preview(page)).toContainText('Northbound');
-  await expect(page).toHaveTitle(/^Northbound/);
-  const downloading = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save PDF' }).click();
-  const download = await downloading;
-  expect(download.suggestedFilename()).toBe(`${await page.title()}.pdf`);
-  const bytes = await readFile((await download.path())!);
-  expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
+  await expect(preview(page)).not.toContainText('Verse pocket');
+
+  await page.getByRole('button', { name: /^Sheet music, Verse 1/ }).click();
+  const names = page.getByRole('switch', { name: 'Score names', exact: true });
+  await expect(names).toHaveAttribute('aria-checked', 'false');
+  await names.click();
+  await expect(preview(page)).toContainText('Verse pocket');
+  await saved(page);
+  await page.reload();
+  await expect(preview(page)).toContainText('Verse pocket');
+  await page.getByRole('button', { name: 'MD, Markdown', exact: true }).click();
+  await expect(page.getByLabel('Markdown output')).toContainText('Verse pocket');
 });

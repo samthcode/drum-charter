@@ -1,0 +1,217 @@
+.meter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 76px;
+  align-items: center;
+  gap: 8px;
+}
+.meter > span {
+  grid-column: 1 / -1;
+  font-size: 13px;
+}
+.rail {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* The last metre fades out, so it is clear there are more to reach. */
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  padding-right: 24px;
+}
+.rail::-webkit-scrollbar {
+  display: none;
+}
+.rail button,
+.choice button,
+.stepper button,
+.head button,
+.remove {
+  appearance: none;
+  flex: none;
+  min-height: 44px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--selection-radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.rail button {
+  min-width: 48px;
+  padding: 0 10px;
+}
+.rail button[aria-pressed='true'],
+.choice button[aria-pressed='true'] {
+  background: var(--selection-fill);
+  border-color: var(--selection-ink);
+  color: var(--selection-ink);
+}
+/* The song's own metre, in force but not chosen here. */
+.rail button[data-inherited] {
+  border-color: var(--border-control);
+  color: var(--muted);
+}
+.meter input[aria-label],
+.bpm input[inputmode],
+.fields .note {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  font-size: 16px;
+}
+.meter input[aria-label],
+.bpm input[inputmode] {
+  padding: 0 10px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.choice {
+  display: flex;
+  gap: 8px;
+}
+.choice button {
+  flex: 1;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.choice small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.changes {
+  display: grid;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  padding: 0;
+  color: var(--role-chorus);
+  font-size: 13px;
+}
+.head button:disabled,
+.stepper button:disabled {
+  opacity: 0.4;
+}
+.changes ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.changes li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+.change {
+  display: flex;
+  align-items: center;
+}
+.change > button:first-child {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+}
+.change strong {
+  flex: none;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.change span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.change svg {
+  flex: none;
+}
+.remove {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  margin-right: -10px;
+  border: 0;
+  color: var(--muted);
+}
+.fields {
+  display: grid;
+  gap: 10px;
+  padding: 2px 0 14px;
+}
+.pair {
+  display: flex;
+  gap: 8px;
+}
+.stepper {
+  display: flex;
+  align-items: center;
+  flex: 1;
+}
+.stepper span {
+  flex: 1;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.stepper button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+}
+.bpm {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.bpm span {
+  flex: none;
+}
+.rail button:focus-visible,
+.choice button:focus-visible,
+.stepper button:focus-visible,
+.changes button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}

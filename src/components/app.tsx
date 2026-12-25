@@ -8,12 +8,14 @@ import {
   registerRoutePreloader,
   useAppPathname,
   useAppRouter,
+  usePlayingPath,
 } from '@/lib/navigation';
 import {
   resolvePageTransitionDirection,
   routeTransitionKey,
   setLastRouteDirection,
 } from '@/lib/route-transition';
+import { parsePlayPath } from '@/lib/play-route';
 import { isSettingsPageId } from '@/lib/settings-catalogue';
 import { useWorkspaceReady } from './workspace';
 import { Busy } from './ui';
@@ -38,6 +40,8 @@ export const StandaloneGigViewLazy = lazyView(() =>
   import('./gig').then((m) => m.StandaloneGigView),
 );
 export const ExportPageLazy = lazyView(() => import('./export-page').then((m) => m.ExportPage));
+const ShareViewLazy = lazyView(() => import('./share-view').then((m) => m.ShareView));
+const PlayViewLazy = lazyView(() => import('./play-view').then((m) => m.PlayView));
 export const NotFoundPageLazy = lazyView(() => import('./not-found').then((m) => m.NotFoundPage));
 
 import { CutPageLazy, GigDockLazy, QuickInputLazy, SectionEditSheetLazy } from './chart-subviews';
@@ -57,8 +61,18 @@ function preloadRouteForHref(href: string) {
     void SongsViewLazy.preload();
     return;
   }
+  if (pathname === '/s') {
+    void ShareViewLazy.preload();
+    void EditorViewLazy.preload();
+    void GigDockLazy.preload();
+    return;
+  }
   if (pathname === '/recently-deleted') {
     void RecentlyDeletedLazy.preload();
+    return;
+  }
+  if (parsePlayPath(pathname)) {
+    void PlayViewLazy.preload();
     return;
   }
   if (pathname.startsWith('/sheet-music/')) {
@@ -77,7 +91,7 @@ function preloadRouteForHref(href: string) {
     void SetlistsViewLazy.preload();
     return;
   }
-  if (/^\/songs\/[\w-]+$/.test(pathname)) {
+  if (/^\/songs\/(?!export$)[\w-]+$/.test(pathname)) {
     void SongHubLazy.preload();
     return;
   }
@@ -108,7 +122,7 @@ function preloadRouteForHref(href: string) {
     void QuickInputLazy.preload();
     return;
   }
-  if (/^\/(charts|setlists)\/[\w-]+\/export$/.test(pathname)) {
+  if (pathname === '/songs/export' || /^\/(charts|setlists)\/[\w-]+\/export$/.test(pathname)) {
     void ExportPageLazy.preload();
     return;
   }
@@ -159,6 +173,7 @@ const IDLE_PRELOAD_QUEUE: readonly {
   { check: () => HomeViewLazy.isLoaded(), load: () => HomeViewLazy.preload() },
   { check: () => SheetMusicViewLazy.isLoaded(), load: () => SheetMusicViewLazy.preload() },
   { check: () => SettingsViewLazy.isLoaded(), load: () => SettingsViewLazy.preload() },
+  { check: () => ShareViewLazy.isLoaded(), load: () => ShareViewLazy.preload() },
 ];
 
 function useIdleRouteWarmup(ready: boolean) {
@@ -229,6 +244,7 @@ function useIdleRouteWarmup(ready: boolean) {
 export function DrumCharterApp({ hasMusicProviders = false }: { hasMusicProviders?: boolean }) {
   const ready = useWorkspaceReady();
   const path = useAppPathname();
+  const playing = usePlayingPath();
   useIdleRouteWarmup(ready);
 
   const incomingRef = useRef<HTMLDivElement>(null);
@@ -304,6 +320,12 @@ export function DrumCharterApp({ hasMusicProviders = false }: { hasMusicProvider
           <ActiveRoute path={path} hasMusicProviders={hasMusicProviders} />
         </Suspense>
       </div>
+      {/* Over the page, which stays as it is beneath, with any draft it holds. */}
+      {playing && (
+        <Suspense>
+          <PlayViewLazy key={playing} path={playing} />
+        </Suspense>
+      )}
     </div>
   );
 }
@@ -321,11 +343,13 @@ function ActiveRoute({ path, hasMusicProviders }: { path: string; hasMusicProvid
   if (settingsPage && isSettingsPageId(settingsPage[1]))
     return <SettingsViewLazy page={settingsPage[1]} />;
   if (path === '/setlists') return <SetlistsViewLazy />;
+  if (path === '/s') return <ShareViewLazy />;
   if (path === '/recently-deleted') return <RecentlyDeletedLazy />;
   const scoreExport = path.match(/^\/sheet-music\/([\w-]+)\/export$/);
   if (scoreExport)
     return <ExportPageLazy key={path} target={{ kind: 'score', id: scoreExport[1] }} />;
   if (path === '/sheet-music') return <SheetMusicViewLazy />;
+  if (path === '/songs/export') return <ExportPageLazy key={path} target={{ kind: 'songs' }} />;
   const song = path.match(/^\/songs\/([\w-]+)$/);
   if (song) return <SongHubLazy key={song[1]} id={song[1]} />;
   const setlist = path.match(/^\/setlists\/([\w-]+)$/);

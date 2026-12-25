@@ -64,6 +64,7 @@ describe('export looks', () => {
       expect(ChartLookSchema.parse(preset.look)).toEqual(preset.look);
     for (const preset of SCORE_PRESETS)
       expect(ScoreLookSchema.parse(preset.look)).toEqual(preset.look);
+    expect(CHART_PRESETS.every((preset) => !preset.look.showScoreNames)).toBe(true);
     expect(CHART_PRESETS[0]).toMatchObject({ id: 'stand', look: STAND });
   });
 
@@ -72,6 +73,10 @@ describe('export looks', () => {
       ...STAND,
       font: 'legible',
     });
+    // A look saved before score names were optional opens with them off.
+    const { showScoreNames, ...older } = STAND;
+    expect(showScoreNames).toBe(false);
+    expect(ChartLookSchema.parse(older)).toEqual(STAND);
     // Legacy layout and boolean showTempo values migrate cleanly on parse.
     expect(ChartLookSchema.parse({ layout: 'roadmap', showTempo: true })).toMatchObject({
       layout: 'grid',
@@ -195,6 +200,37 @@ describe('page layout', () => {
     expect(hitAt(page.hits, 1, page.height - 1, 8)?.el).toBe('page');
   });
 
+  it('numbers the form strip only as far as the bars are known', () => {
+    const { song, chart } = demo();
+    chart.content.sections = [4, 8, null, 8].map((bars, i) => ({
+      ...newSection(`Part ${i + 1}`, 'custom'),
+      titleMode: 'custom' as const,
+      bars,
+    }));
+    const strip = () => {
+      const [page] = layoutChart(chartDocument(chart, song, { ...STAND, form: 'timeline' }));
+      const form = page.hits.find((hit) => hit.el === 'form')!;
+      return page.items
+        .filter((item) => item.kind === 'text')
+        .filter((item) => item.y >= form.y && item.y <= form.y + form.h && /^\d+$/.test(item.text))
+        .map((item) => Number(item.text));
+    };
+    // The third section starts at a known bar; nothing after it does, nor the end.
+    expect(strip()).toEqual([1, 5, 13]);
+    chart.content.sections[2].expression = '2 x 4 (rpt)';
+    expect(strip()).toEqual([1, 5, 13, 21, 28]);
+  });
+
+  it('prints a note beside a written count, and totals the count', () => {
+    const { song, chart } = demo();
+    const section = { ...newSection('Verse', 'verse'), notes: 'Tight hats', bars: 8 };
+    chart.content.sections = [{ ...section, expression: '8+8+4' }];
+    const doc = chartDocument(chart, song);
+    expect(doc.totalBars).toBe(20);
+    expect(texts(layoutChart(doc)[0])).toContain('Tight hats');
+    expect(chartText(doc, true)).toContain('**Notes:** Tight hats');
+  });
+
   it('prints sheet music inline with repeat signs, and leaves it out when hidden', () => {
     const music = (page: Page) => page.items.filter((item) => item.kind === 'music');
     const { song, chart, doc } = demo();
@@ -208,6 +244,34 @@ describe('page layout', () => {
     // Empty (all-rest) bars are never marked as one-bar repeats.
     const emptyBar = [0, 1, 2, 3].map(() => ({ division: 2 as const, hits: [] }));
     expect([...repeatedBars(sheet([emptyBar, emptyBar]))]).toEqual([]);
+  });
+
+  it('prints score names only when asked, and always says a first bar is an extract', () => {
+    const { song, chart, doc } = demo();
+    const captions = (look: Partial<ChartLook>) => {
+      const next = chartDocument(chart, song, { ...STAND, ...look });
+      return { page: texts(layoutChart(next)[0]), md: chartText(next, true) };
+    };
+    const height = (look: Partial<ChartLook>) =>
+      layoutChart(chartDocument(chart, song, { ...STAND, ...look }))[0].hits.find(
+        (hit) => hit.el === 'notation',
+      )!.h;
+    expect(texts(layoutChart(doc)[0])).not.toContain('Groove');
+    expect(chartText(doc, true)).not.toContain('Groove');
+    expect(chartText(doc, false)).not.toContain('Groove');
+    const named = captions({ showScoreNames: true });
+    expect(named.page).toContain('Groove');
+    expect(named.md).toContain('*Groove*\n\n```');
+    // Without a name there is no empty caption line above the staff.
+    expect(height({})).toBeLessThan(height({ showScoreNames: true }));
+
+    const first = captions({ notation: 'first' });
+    expect(first.page).toContain('bar 1 of 3');
+    expect(first.page).not.toContain('Groove');
+    expect(first.md).toContain('*bar 1 of 3*');
+    const both = captions({ notation: 'first', showScoreNames: true });
+    expect(both.page).toContain('Groove · bar 1 of 3');
+    expect(both.md).toContain('*Groove · bar 1 of 3*');
   });
 
   it('places attribution in the header only when lyrics print, and toggles form marks independently', () => {

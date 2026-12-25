@@ -1,10 +1,12 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * Open Chart Sheet's two-page More PillSheet and click an action button inside it,
  * following "More options" when the action lives on the second page.
  */
 export async function moreAction(page: Page, name: string | RegExp) {
+  // Save, in the sheet that often comes before this, is in the same place.
+  await seeWhatIsThere(page);
   await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'More chart actions', exact: true });
   const action = dialog.getByRole(
@@ -13,7 +15,10 @@ export async function moreAction(page: Page, name: string | RegExp) {
   );
   const moreOptions = dialog.getByRole('button', { name: 'More options', exact: true });
   await expect(action.or(moreOptions).first()).toBeVisible();
-  if (!(await action.isVisible())) await moreOptions.click();
+  if (!(await action.isVisible())) {
+    await moreOptions.click();
+    await seeWhatIsThere(page);
+  }
   await action.click();
 }
 
@@ -49,6 +54,7 @@ export async function pillAtRest(page: Page) {
 
 /** Open the More sheet straight to its second page ("More options"). */
 export async function openMoreOptions(page: Page) {
+  await seeWhatIsThere(page);
   await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'More chart actions', exact: true });
   await dialog.getByRole('button', { name: 'More options', exact: true }).click();
@@ -124,4 +130,46 @@ export async function openPillSearch(page: Page) {
   }
   await expect(searchbox).toBeVisible();
   return searchbox;
+}
+
+/**
+ * For a moment after a sheet closes, the app drops a repeat tap on the same spot, so that a double
+ * tap never presses what appears there. Wait that out before pressing something in the place of
+ * the button that closed the sheet, as a person does who has to see it first.
+ */
+export async function seeWhatIsThere(page: Page) {
+  await page.waitForTimeout(350);
+}
+
+/** How far each open sheet could be scrolled sideways, which should be nowhere. */
+export const sideways = (page: Page) =>
+  page
+    .locator('dialog[open] .pill-sheet-body')
+    .evaluateAll((bodies) => bodies.map((body) => body.scrollWidth - body.clientWidth));
+
+/** Drag a finger down over an element by each of `steps` pixels in turn. Made by hand, as only
+ * Chromium can be sent real touches. */
+export async function dragDown(target: Locator, steps: number[]) {
+  await target.evaluate(async (el, steps) => {
+    const box = el.getBoundingClientRect();
+    const clientX = box.left + box.width / 2;
+    const top = box.top + box.height / 2;
+    const send = (type: string, clientY: number) => {
+      const touch = { identifier: 1, target: el, clientX, clientY };
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(event, {
+        touches: type === 'touchend' ? [] : [touch],
+        changedTouches: [touch],
+      });
+      el.dispatchEvent(event);
+    };
+    send('touchstart', top);
+    for (const step of steps) {
+      await new Promise(requestAnimationFrame);
+      send('touchmove', top + step);
+    }
+    // Held still for a moment, so that lifting is not a flick.
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    send('touchend', top + steps.at(-1)!);
+  }, steps);
 }

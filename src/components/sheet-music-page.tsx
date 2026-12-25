@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   Music,
   Minus,
@@ -10,28 +10,34 @@ import {
   SlidersHorizontal,
   FolderInput,
   Copy,
+  Share,
   Trash2,
   ChevronDown,
 } from 'lucide-react';
 import { pluralize } from '@/lib/format';
+import { lazyView } from '@/lib/lazy-view';
 import { DrumEditor } from './drum-editor';
-import { DrumPreview } from './sheet-music';
+import { DrumPreview, useLinkedSave, useLinkedTargets } from './sheet-music';
 import {
   scoreFolders,
   scoreCopyName,
   scoreName,
-  scoreRange,
+  openingBars,
   METRES,
+  signatures,
   scoreMeta,
   scoreMatches,
   newDrumSheet,
+  linkedSaveMessage,
   saveMusic,
   sameScore,
+  syncLinkedScore,
   type DrumSheet,
 } from '@/lib/drums';
 import { useScoreList, useScoreLabels } from './score-list';
 import { DrumScore } from './drum-stave';
 import { CoverWash } from './cover-wash';
+import { useDiscardGuard } from './discard-guard';
 import { usePreferences } from './preferences';
 import { moveToDeleted, restoreDeleted } from '@/lib/recently-deleted';
 import { ActionMenu } from './action-menu';
@@ -42,6 +48,8 @@ import { Button, EmptyState, PillSheet, type PillSheetHandle } from './ui';
 import { focusInPlace } from './use-visual-viewport';
 import { useWorkspace } from './workspace';
 import styles from './sheet-music-page.module.css';
+
+const ShareSheet = lazyView(() => import('./share-sheet').then((m) => m.ShareSheet));
 
 const SEARCH_LABEL = 'Search sheet music';
 
@@ -71,8 +79,11 @@ export function SheetMusicView() {
   const [creating, setCreating] = useState<DrumSheet | null>(null);
   const [deleting, setDeleting] = useState<DrumSheet | null>(null);
   const confirmation = useRef<PillSheetHandle>(null);
+  const [sharing, setSharing] = useState<DrumSheet | null>(null);
   const [previewing, setPreviewing] = useState<DrumSheet | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  // A score's sheet morphs into it, so it must be ready to take over.
+  useEffect(() => void ShareSheet.preload(), []);
   const all = library.sheetMusic ?? [];
   const trimmed = query.trim();
   const {
@@ -93,6 +104,11 @@ export function SheetMusicView() {
   const currentFolder = folder && !folders.includes(folder) ? null : folder;
   const moving = folderEdit && 'score' in folderEdit ? folderEdit.score : null;
   const renaming = folderEdit && 'name' in folderEdit ? folderEdit.name : null;
+  const discardFolder = useDiscardGuard({
+    dirty: !!folderEdit && destination.trim() !== (renaming ?? moving?.folder ?? ''),
+    sheet: dialog,
+    what: moving ? 'The score will stay where it is.' : 'The folder will keep its name.',
+  });
   const duplicate =
     !!renaming && destination.trim() !== renaming && folders.includes(destination.trim());
   const invalidName =
@@ -120,12 +136,12 @@ export function SheetMusicView() {
   function preview(sheet: DrumSheet) {
     return scorePreview === 'Full' || scorePreview >= sheet.bars.length
       ? sheet
-      : scoreRange(sheet, 0, scorePreview);
+      : openingBars(sheet, scorePreview);
   }
   const filtered = all.filter(
     (s) =>
       (currentFolder === null || (s.folder ?? '') === currentFolder) &&
-      (!meter || (s.meters ?? [s.meter]).some((m) => m === meter)) &&
+      (!meter || signatures(s).some((m) => m === meter)) &&
       (!length || (length === 'short' ? s.bars.length <= 4 : s.bars.length > 4)),
   );
   if (scoreSort === 'Name')
@@ -208,16 +224,51 @@ export function SheetMusicView() {
   }, [library.sheetMusic, creating, previewing]);
 
   function startNew() {
-    setCreating(newDrumSheet('4/4'));
+    // In its folder from the start, so that a copy left behind goes back there.
+    setCreating({ ...newDrumSheet('4/4'), folder: currentFolder || undefined });
   }
 
   function saveNew(sheet: DrumSheet) {
     revealSaved.current = true;
-    mutate((lib) => saveMusic(lib, { ...sheet, folder: currentFolder || undefined }));
+    mutate((lib) => saveMusic(lib, sheet));
     setLength('');
     setMeter('');
     setQuery('');
     showToast('Score saved');
+  }
+
+  const linkedTargets = useLinkedTargets();
+  const { askLinked, linkedPrompt } = useLinkedSave();
+  function saveEdit(original: DrumSheet, next: DrumSheet) {
+    if (sameScore(next, original)) return;
+    const targets = linkedTargets(original.id);
+    if (!targets.places.length) return changeScore(original, next);
+    const charts = new Set(targets.places.map((place) => place.chartId)).size;
+    askLinked({
+      original,
+      next,
+      title: `Update linked ${charts === 1 ? 'chart' : 'charts'}?`,
+      message: linkedSaveMessage(targets, 'library'),
+      copyLabel: 'Make a copy',
+      updateLabel: targets.places.length === 1 ? 'Update linked' : 'Update all',
+      onCopy: saveCopy,
+      onUpdate: (edited) => changeScore(original, edited),
+    });
+  }
+
+  function saveCopy(sheet: DrumSheet) {
+    revealSaved.current = true;
+    mutate((lib) => saveMusic(lib, sheet));
+    keepInView(sheet);
+    showToast('Copy saved');
+  }
+
+  /** Drop only the filters that would hide a score just saved. */
+  function keepInView(sheet: DrumSheet) {
+    if (meter && !signatures(sheet).some((m) => m === meter)) setMeter('');
+    const newLength = sheet.bars.length <= 4 ? 'short' : 'long';
+    if (length && length !== newLength) setLength('');
+    if (!scoreMatches(sheet, query)) setQuery('');
   }
 
   function scoreActions(sheet: DrumSheet) {
@@ -237,6 +288,12 @@ export function SheetMusicView() {
     }
 
     return [
+      {
+        label: 'Share',
+        icon: <Share size={17} aria-hidden="true" />,
+        opensSheet: true,
+        onClick: () => setSharing(sheet),
+      },
       {
         label: 'Move to folder',
         icon: <FolderInput size={17} aria-hidden="true" />,
@@ -261,7 +318,8 @@ export function SheetMusicView() {
     ];
   }
 
-  // Only an explicit library edit or deletion changes this entry. Neither touches chart copies.
+  // Only an explicit edit or deletion changes this entry. An edit reaches the chart placements
+  // linked to it; a deletion leaves them in place.
   function changeScore(original: DrumSheet, replacement?: DrumSheet) {
     // A BroadcastChannel refresh may have arrived while this editor was open.
     const latest = getLibrary().sheetMusic ?? [];
@@ -276,19 +334,13 @@ export function SheetMusicView() {
       return;
     }
     if (replacement && sameScore(replacement, original)) return;
-    if (replacement) {
-      revealSaved.current = true;
-      if (meter && !(replacement.meters ?? [replacement.meter]).some((m) => m === meter))
-        setMeter('');
-      const newLength = replacement.bars.length <= 4 ? 'short' : 'long';
-      if (length && length !== newLength) setLength('');
-    }
+    if (replacement) revealSaved.current = true;
     let deletedId: string | undefined;
     mutate((lib) => {
-      if (replacement) saveMusic(lib, replacement, original.id);
+      if (replacement) syncLinkedScore(lib, original.id, replacement);
       else deletedId = moveToDeleted(lib, 'score', original.id);
     });
-    if (replacement && !scoreMatches(replacement, query)) setQuery('');
+    if (replacement) keepInView(replacement);
     showToast(replacement ? 'Score saved' : 'Moved to Recently deleted', {
       action: {
         label: 'Undo',
@@ -308,6 +360,7 @@ export function SheetMusicView() {
             return;
           }
           mutate((lib) => {
+            syncLinkedScore(lib, original.id, original);
             const saved = (lib.sheetMusic ??= []);
             const current = saved.findIndex((item) => item.id === original.id);
             const latestFolder = saved[current]?.folder;
@@ -377,7 +430,7 @@ export function SheetMusicView() {
         <>
           <div className={styles.tools}>
             <ActionMenu
-              label="Sort scores"
+              label={`Sort scores: ${scoreSort}`}
               trigger={
                 <>
                   {scoreSort}
@@ -639,6 +692,7 @@ export function SheetMusicView() {
           title={moving ? 'Move to folder' : 'Rename folder'}
           subtitle={moving ? scoreName(moving) : undefined}
           sheetRef={dialog}
+          onBeforeDismiss={discardFolder.onBeforeDismiss}
           onClose={() => setFolderEdit(null)}
           initialFocus="input"
           actions={
@@ -686,6 +740,7 @@ export function SheetMusicView() {
           </form>
         </PillSheet>
       )}
+      {discardFolder.prompt}
       {deletingFolder && (
         <PillSheet
           title="Delete folder?"
@@ -739,14 +794,21 @@ export function SheetMusicView() {
           </p>
         </PillSheet>
       )}
+      {sharing && (
+        <Suspense fallback={null}>
+          <ShareSheet target={{ kind: 'score', sheet: sharing }} onClose={() => setSharing(null)} />
+        </Suspense>
+      )}
       {previewing && (
         <DrumPreview
           sheet={previewing}
           onClose={() => setPreviewing(null)}
-          onEdit={(sheet) => changeScore(previewing, sheet)}
+          onEdit={(sheet) => saveEdit(previewing, sheet)}
           libraryActions={scoreActions(previewing)}
+          usedIn={linkedTargets(previewing.id).places}
         />
       )}
+      {linkedPrompt}
     </div>
   );
 }

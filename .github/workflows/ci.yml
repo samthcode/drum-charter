@@ -68,7 +68,7 @@ jobs:
           path: .next/cache
           key: ${{ steps.next-cache.outputs.cache-primary-key }}
       # Uses the runner image's Google Chrome (see playwright.config.ts), so no browser download.
-      - run: npx playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           PLAYWRIGHT_PRODUCTION: '1'
       - uses: actions/upload-artifact@v4
@@ -78,11 +78,42 @@ jobs:
           path: test-results/
           retention-days: 7
 
+  # A few tests, tagged @safari, of things Safari does its own way.
+  safari:
+    name: Safari tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/cache/restore@v4
+        with:
+          path: .next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('src/**', '!src/**/*.test.ts', 'public/**', 'next.config.ts', 'tsconfig.json') }}
+          restore-keys: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+      - run: npm run build
+        env:
+          NEXT_SKIP_TYPECHECK: '1'
+      - run: npx playwright install --with-deps webkit
+      - run: npx playwright test --project=safari
+        env:
+          PLAYWRIGHT_PRODUCTION: '1'
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-diagnostics-safari
+          path: test-results/
+          retention-days: 7
+
   # The main ruleset requires a status check named "check"; it passes only when every job above does.
   # Keep `always()`: with `!cancelled()` a skipped "check" would count as passing.
   check:
     if: always()
-    needs: [static, e2e]
+    needs: [static, e2e, safari]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

@@ -76,6 +76,17 @@ export function focusInPlace(el: HTMLElement | null | undefined) {
   el?.focus({ preventScroll: true });
 }
 
+/** What a press on `target` works, if anything. A text field's label is left to the browser. */
+function actionAt(target: EventTarget | null): Element | null {
+  if (!(target instanceof Element)) return null;
+  const action = target.closest(
+    'button, a[href], [role="button"], [role="option"], input[type="checkbox"], label',
+  );
+  if (action instanceof HTMLLabelElement && !action.control?.matches('input[type="checkbox"]'))
+    return null;
+  return action;
+}
+
 /** A tap produces a compatibility mousedown before click. Letting it blur the
  * field can move the target before WebKit dispatches the click. Cancelling
  * pointerdown also suppresses the click in WebKit, so cancel only mousedown. */
@@ -88,22 +99,35 @@ function keepFieldFocused(event: MouseEvent<HTMLElement>) {
     !isTextEntryElement(active) ||
     !event.currentTarget.contains(active) ||
     !(target instanceof Element) ||
-    !event.currentTarget.contains(target)
+    !event.currentTarget.contains(target) ||
+    !actionAt(target)
   )
-    return;
-  const action = target.closest(
-    'button, a[href], [role="button"], [role="option"], input[type="checkbox"], label',
-  );
-  if (!action) return;
-  if (action instanceof HTMLLabelElement && !action.control?.matches('input[type="checkbox"]'))
     return;
   event.preventDefault();
 }
 
+const LONG_PRESS_MS = 500;
+
+type Tap = {
+  target: Element;
+  /** The field to focus, or else the action to press if the keyboard moves it. */
+  field: HTMLElement | null;
+  action: Element | null;
+  /** `Fits.count` when the finger went down. */
+  fits: number;
+  time: number;
+  x: number;
+  y: number;
+  id: number;
+};
+
+/** How often the element has been fitted to the viewport, and whether it is about to be again. */
+type Fits = { count: number; pending: boolean };
+
 /** Delegate at the dock or sheet. Leave scrolling, selection and subsequent
  * taps on a focused field to the browser. */
-function useKeyboardInteractions() {
-  const tap = useRef<{ field: HTMLElement; x: number; y: number; id: number } | null>(null);
+function useKeyboardInteractions(fits: RefObject<Fits>) {
+  const tap = useRef<Tap | null>(null);
   const moved = (touch: React.Touch) => {
     const start = tap.current;
     return (
@@ -116,15 +140,27 @@ function useKeyboardInteractions() {
     onMouseDownCapture: keepFieldFocused,
     onTouchStart(event: TouchEvent<HTMLElement>) {
       const touch = event.touches[0];
-      const el = event.target;
-      tap.current =
-        event.touches.length === 1 &&
-        el instanceof HTMLElement &&
-        event.currentTarget.contains(el) &&
-        document.activeElement !== el &&
-        isTextEntryElement(el)
-          ? { field: el, x: touch.clientX, y: touch.clientY, id: touch.identifier }
-          : null;
+      const target = event.target;
+      tap.current = null;
+      if (
+        event.touches.length !== 1 ||
+        !(target instanceof Element) ||
+        !event.currentTarget.contains(target)
+      )
+        return;
+      const field = target instanceof HTMLElement && isTextEntryElement(target) ? target : null;
+      const action = field ? null : actionAt(target);
+      if (field ? document.activeElement === field : !action) return;
+      tap.current = {
+        target,
+        field,
+        action,
+        fits: fits.current.count,
+        time: event.timeStamp,
+        x: touch.clientX,
+        y: touch.clientY,
+        id: touch.identifier,
+      };
     },
     onTouchMove(event: TouchEvent<HTMLElement>) {
       if (event.touches.length !== 1 || moved(event.touches[0])) tap.current = null;
@@ -143,13 +179,34 @@ function useKeyboardInteractions() {
         event.touches.length ||
         !event.cancelable ||
         event.defaultPrevented ||
-        event.target !== start.field ||
-        document.activeElement === start.field ||
-        !start.field.isConnected
+        event.target !== start.target ||
+        !start.target.isConnected
       )
         return;
+      if (start.field) {
+        if (document.activeElement === start.field) return;
+        event.preventDefault();
+        focusInPlace(start.field);
+        return;
+      }
+      // The browser looks for the click's target again after the finger lifts. If the keyboard has
+      // moved the sheet, that is whatever slid under the finger: press what was tapped. A long
+      // press has done its own work by now.
+      if (!start.action || start.action.matches(':disabled')) return;
+      if (event.timeStamp - start.time > LONG_PRESS_MS) return;
+      if (fits.current.count === start.fits && !fits.current.pending) return;
       event.preventDefault();
-      focusInPlace(start.field);
+      start.action.dispatchEvent(
+        new MouseEvent('click', {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          view: window,
+          detail: 1,
+          clientX: touch.clientX,
+          clientY: touch.clientY,
+        }),
+      );
     },
   };
 }
@@ -209,10 +266,12 @@ export function heldDismissViewport({
 }
 
 export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
+  const fitsRef = useRef<Fits>({ count: 0, pending: false });
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!viewport) return;
 
+    const fits = fitsRef.current;
     let frame = 0;
     let trackUntil = 0;
     let current: Viewport | null = null;
@@ -220,8 +279,15 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
     let glide: { from: Viewport; start: number; holdUntil: number; originHeight: number } | null =
       null;
 
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(fit);
+      fits.pending = true;
+    };
+
     const fit = (now: number) => {
       frame = 0;
+      fits.count += 1;
+      fits.pending = false;
       const element = ref.current;
       if (!element) return;
       const zoomed = viewport.scale > 1.05;
@@ -287,14 +353,14 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
       element.dataset.keyboard = String(raised);
       element.dataset.shortViewport = String(available < 500);
 
-      if (glide || (now < trackUntil && textFocused)) frame = requestAnimationFrame(fit);
+      if (glide || (now < trackUntil && textFocused)) schedule();
     };
 
     // Resolve focus once per frame. A field-to-field hand-off (including a
     // null relatedTarget) must never start a dismissal between the two events.
     const track = () => {
       trackUntil = performance.now() + 480;
-      if (!frame) frame = requestAnimationFrame(fit);
+      schedule();
     };
 
     fit(performance.now());
@@ -306,6 +372,7 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
     document.addEventListener('focusout', track);
     return () => {
       cancelAnimationFrame(frame);
+      fits.pending = false;
       viewport.removeEventListener('resize', track);
       viewport.removeEventListener('scroll', track);
       window.removeEventListener('resize', track);
@@ -314,5 +381,5 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
       document.removeEventListener('focusout', track);
     };
   }, [ref]);
-  return useKeyboardInteractions();
+  return useKeyboardInteractions(fitsRef);
 }

@@ -1,9 +1,11 @@
+import { sectionBars } from './bar-count';
 import {
   applyAutoTimingToChart,
   recordDismissedSpot,
   suggestBarsForSection,
 } from './bar-detection';
 import type { DrumSheet } from './drums';
+import { isLrclibSource, isSameRecord, keptPastLines, leavingLrclibLines } from './lrclib-source';
 import { toggleLyricCue } from './lyric-links';
 import {
   MUSIC_CUE_TEXT,
@@ -24,6 +26,8 @@ import {
   type Section,
 } from './model-core';
 import { normalizeLine, suggestSectionRoles } from './sectioning';
+import { carryPlace, cutScores, mergeScores, moveScores, shiftPlaces } from './score-moves';
+import { barMeters } from './section-tempo';
 import {
   captureAnalysis,
   hasAnalysisBaseline,
@@ -45,6 +49,11 @@ export const defaultBarCountSuggester: BarCountSuggester = (section, source, cha
 export type SectionMetadataClipboard = {
   bpm?: Section['bpm'];
   bpmScope?: Section['bpmScope'];
+  meter?: Section['meter'];
+  meterScope?: Section['meterScope'];
+  changeScope?: Section['changeScope'];
+  tempoUnit?: Section['tempoUnit'];
+  changes?: Section['changes'];
   pickupBeats?: Section['pickupBeats'];
   vocalDelayBeats?: Section['vocalDelayBeats'];
   role: Role;
@@ -384,6 +393,7 @@ export function ensureCutRanges(chart: Chart): void {
   delete chart.content.cueLines;
 
   const visible = cutSections(chart.content.sections);
+  const byId = new Map(source.lines.map((line, index) => [line.id, index]));
   let cursor = 0;
 
   for (const section of visible) {
@@ -395,6 +405,13 @@ export function ensureCutRanges(chart: Chart): void {
       cursor = end;
     } else if (!section.lines.length) {
       section.lyricRange = { start: cursor, end: cursor };
+    } else if (section.lines.some((line) => byId.has(line.id))) {
+      // A copy with lines added or taken out still covers the song's lines it was made from.
+      const known = section.lines.flatMap((line) => byId.get(line.id) ?? []);
+      const start = Math.max(cursor, Math.min(...known));
+      const end = Math.max(start, Math.max(...known) + 1);
+      section.lyricRange = { start, end };
+      cursor = end;
     } else {
       // Legacy section whose lines didn't align cleanly by ID: match first/last by normalized text.
       const firstText = normalizeLine(section.lines[0].text);
@@ -412,6 +429,80 @@ export function ensureCutRanges(chart: Chart): void {
   }
 
   syncChartRanges(chart);
+}
+
+/**
+ * Run an edit that works in ranges of the song's lines, then give each section that had words of
+ * its own those words back. A line that changed sections takes its own wording with it.
+ */
+export function keepOwnWords<T>(chart: Chart, edit: () => T): T {
+  const { lines: source } = chart.source;
+  const own = cutSections(chart.content.sections)
+    .filter((s) => !s.lyricRange && s.lines.length && !exactSourceSlice(s.lines, source))
+    .map(({ id, lines, cueIds }) => structuredClone({ id, lines, cueIds }));
+  if (!own.length) return edit();
+  // Where each copy sits among the song's lines, which is all the edit will know about it.
+  const placed = structuredClone(chart);
+  ensureCutRanges(placed);
+  const find = (from: Chart, id: string) =>
+    from.content.sections.find((section) => section.id === id);
+  const result = edit();
+
+  const pins = new Set(own.flatMap((copy) => copy.cueIds));
+  /** What stands in for each line of the song, and anything after it. Row -1 comes first of all. */
+  const wording = new Map<number, LyricLine[]>();
+  /** Words that match none of the song's lines, and so stay with their section. */
+  const unmatched = new Map<string, LyricLine[]>();
+  for (const { id, lines } of own) {
+    const { start, end } = find(placed, id)!.lyricRange!;
+    const section = find(chart, id);
+    // Still a copy: the edit was not one that works in ranges.
+    if (section && !section.lyricRange) continue;
+    if (section && start === end) {
+      unmatched.set(id, lines);
+      continue;
+    }
+    for (let row = start; row < end; row++) wording.set(row, []);
+    let at = start < end ? start : start - 1;
+    for (const line of lines) {
+      const row = source.findIndex((item) => item.id === line.id);
+      if (row > at && row < end) at = row;
+      if (!wording.has(at)) wording.set(at, at < 0 ? [] : [structuredClone(source[at])]);
+      wording.get(at)!.push(line);
+    }
+  }
+  const held = new Set(
+    chart.content.sections.flatMap(({ lyricRange }) =>
+      lyricRange
+        ? Array.from({ length: lyricRange.end - lyricRange.start }, (_, i) => lyricRange.start + i)
+        : [],
+    ),
+  );
+  let first = true;
+  for (const section of cutSections(chart.content.sections)) {
+    if (!section.lyricRange) continue;
+    const { start, end } = section.lyricRange;
+    const rows = Array.from({ length: end - start }, (_, i) => start + i);
+    if (first) rows.unshift(-1);
+    first = false;
+    const spare = unmatched.get(section.id);
+    // A line pushed out of every section leaves behind the ones written after it.
+    const was = own.some(({ id }) => id === section.id) && find(placed, section.id)?.lyricRange;
+    if (was) for (let row = start - 1; row >= was.start && !held.has(row); row--) rows.unshift(row);
+    if (!spare && !rows.some((row) => wording.has(row))) continue;
+    section.lines = [
+      ...rows.flatMap((row) =>
+        row < 0 || held.has(row)
+          ? (wording.get(row) ?? structuredClone(source[row]) ?? [])
+          : (wording.get(row) ?? []).filter((line) => line.id !== source[row].id),
+      ),
+      ...(spare ?? []),
+    ];
+    const pinned = new Set([...section.cueIds, ...pins]);
+    section.cueIds = section.lines.map((line) => line.id).filter((id) => pinned.has(id));
+    delete section.lyricRange;
+  }
+  return result;
 }
 
 /** Build ordered segments (sections, standalone cues, and unassigned lyric spans) covering 0..source.lines.length. */
@@ -490,6 +581,59 @@ function applySuggestedRoles(chart: Chart, targetIds: Set<string>): void {
   }
 }
 
+function setSheets(section: Section, sheets: DrumSheet[] | undefined) {
+  if (sheets?.length) section.sheets = sheets;
+  else delete section.sheets;
+}
+/** A section's length and scores, to work from once new counts have moved them. */
+const musicOf = (section: Section) => ({ bars: sectionBars(section), sheets: section.sheets });
+
+/** Join a heading's scores with those of the section that has taken its words. The count has to
+ * have grown to take in the heading's bars too, or there is nowhere to place them. */
+function joinScores(
+  chart: Chart,
+  receiver: Section,
+  own: ReturnType<typeof musicOf>,
+  heading: ReturnType<typeof musicOf>,
+  headingFirst: boolean,
+) {
+  const now = sectionBars(receiver);
+  if (now === null || now <= (own.bars ?? 0)) {
+    const silent = shiftPlaces(heading.sheets ?? [], null);
+    setSheets(
+      receiver,
+      headingFirst ? mergeSheetLists(silent, own.sheets) : mergeSheetLists(own.sheets, silent),
+    );
+    return;
+  }
+  const [first, second] = headingFirst ? [heading, own] : [own, heading];
+  // Rounding can leave the new count a bar out, so the second part is placed from the end.
+  const shift = second.bars === null ? first.bars : Math.max(0, now - second.bars);
+  const meters = barMeters(chart.content.sections, receiver.id, chart.content) ?? [];
+  setSheets(
+    receiver,
+    mergeScores(first.sheets, second.sheets, { bars: first.bars, shift, meters }),
+  );
+}
+
+/** Scores go with the bars that a heading's move has taken from one section to the other. */
+function carryScores(
+  upper: { section: Section; was: ReturnType<typeof musicOf> } | null,
+  lower: { section: Section; was: ReturnType<typeof musicOf> },
+) {
+  const now = sectionBars(lower.section);
+  const { bars } = lower.was;
+  if (!bars || !now || bars === now) return;
+  const moved = moveScores(
+    upper?.was.sheets ?? [],
+    lower.was.sheets ?? [],
+    { upper: upper?.was.bars ?? 0, lower: bars },
+    { upper: (upper?.was.bars && sectionBars(upper.section)) || 0, lower: now },
+  );
+  if (upper) setSheets(upper.section, moved.upper);
+  setSheets(lower.section, moved.lower);
+}
+
 /**
  * Cut the lyrics at `lineIndex` (0..source.lines.length - 1) to start a new section.
  * - Inside an existing section: splits it into [start, lineIndex) and [lineIndex, end).
@@ -498,6 +642,13 @@ function applySuggestedRoles(chart: Chart, targetIds: Set<string>): void {
  * Existing section metadata and all line-indexed cues are preserved untouched.
  */
 export function cutAtLine(
+  chart: Chart,
+  lineIndex: number,
+  options?: { barSuggester?: BarCountSuggester },
+): string | null {
+  return keepOwnWords(chart, () => cutAtLineInRanges(chart, lineIndex, options));
+}
+function cutAtLineInRanges(
   chart: Chart,
   lineIndex: number,
   options?: { barSuggester?: BarCountSuggester },
@@ -515,6 +666,8 @@ export function cutAtLine(
     const range = section.lyricRange!;
     if (range.start < lineIndex && lineIndex < range.end) {
       const oldEnd = range.end;
+      const bars = sectionBars(section) ?? 0;
+      const { sheets } = section;
       range.end = lineIndex;
       section.boundaryLocked = true;
       const created = makeCutSection(chart.source, lineIndex, oldEnd, suggester, chart);
@@ -523,6 +676,17 @@ export function cutAtLine(
       applySuggestedRoles(chart, new Set([created.id]));
       syncChartRanges(chart);
       if (!options?.barSuggester) applyAutoTimingToChart(chart, { spotGaps: false });
+      // A shorter count has given its last bars to the new section, and their scores go too.
+      const left = sectionBars(section);
+      if (sheets && left && left < bars) {
+        const { first, second } = cutScores(sheets, left);
+        const count = sectionBars(created);
+        setSheets(section, first);
+        setSheets(
+          created,
+          second.map((s) => ({ ...s, playsFrom: carryPlace(s, bars - left, count) })),
+        );
+      }
       return created.id;
     }
   }
@@ -573,6 +737,9 @@ export function cutAtLine(
  * so its sheets go with it (compare `contentSheetIds` to warn and offer Undo).
  */
 export function removeSectionHeading(chart: Chart, sectionId: string): boolean {
+  return keepOwnWords(chart, () => removeSectionHeadingInRanges(chart, sectionId));
+}
+function removeSectionHeadingInRanges(chart: Chart, sectionId: string): boolean {
   const direct = chart.content.sections.find((section) => section.id === sectionId);
   if (!direct || direct.candidate) return false;
   if (direct.cue) {
@@ -589,12 +756,12 @@ export function removeSectionHeading(chart: Chart, sectionId: string): boolean {
   const target = visible[index];
   const tRange = target.lyricRange!;
   const hasLyrics = tRange.end > tRange.start;
+  const receiver = visible[index > 0 ? index - 1 : 1];
+  const own = receiver && musicOf(receiver);
 
-  // The section absorbing the lyrics takes the heading's music too, in reading order.
   if (index > 0) {
-    const upper = visible[index - 1];
+    const upper = receiver;
     const uRange = upper.lyricRange!;
-    if (target.sheets?.length) upper.sheets = mergeSheetLists(upper.sheets, target.sheets);
     if (hasLyrics) {
       upper.lyricRange =
         uRange.start === uRange.end
@@ -606,9 +773,8 @@ export function removeSectionHeading(chart: Chart, sectionId: string): boolean {
     }
     upper.boundaryLocked = true;
   } else if (visible.length > 1) {
-    const next = visible[1];
+    const next = receiver;
     const nRange = next.lyricRange!;
-    if (target.sheets?.length) next.sheets = mergeSheetLists(target.sheets, next.sheets);
     if (hasLyrics) {
       next.lyricRange =
         nRange.start === nRange.end
@@ -629,6 +795,8 @@ export function removeSectionHeading(chart: Chart, sectionId: string): boolean {
   if (rawIndex >= 0) chart.content.sections.splice(rawIndex, 1);
   syncChartRanges(chart);
   applyAutoTimingToChart(chart, { spotGaps: false });
+  // The section absorbing the lyrics takes the heading's music too, in reading order.
+  if (receiver) joinScores(chart, receiver, own, musicOf(target), index === 0);
   return true;
 }
 
@@ -677,6 +845,9 @@ export function canMoveBoundary(
  * - 'down': moves the header down one line (leaving `sectionId`'s first line in the section above).
  */
 export function moveBoundary(chart: Chart, sectionId: string, direction: 'up' | 'down'): boolean {
+  return keepOwnWords(chart, () => moveBoundaryInRanges(chart, sectionId, direction));
+}
+function moveBoundaryInRanges(chart: Chart, sectionId: string, direction: 'up' | 'down'): boolean {
   const allVisible = chart.content.sections.filter((section) => !section.candidate);
   const rowIndex = allVisible.findIndex((section) => section.id === sectionId);
   if (rowIndex < 0) return false;
@@ -702,6 +873,10 @@ export function moveBoundary(chart: Chart, sectionId: string, direction: 'up' | 
   const lower = index < visible.length - 1 ? visible[index + 1] : undefined;
   const curRange = current.lyricRange!;
   const curEmpty = curRange.end <= curRange.start;
+  const before = {
+    upper: upper ? { section: upper, was: musicOf(upper) } : null,
+    lower: { section: current, was: musicOf(current) },
+  };
 
   if (direction === 'down') {
     if (curEmpty && lower && lower.lyricRange!.end <= lower.lyricRange!.start) {
@@ -727,6 +902,7 @@ export function moveBoundary(chart: Chart, sectionId: string, direction: 'up' | 
     current.boundaryLocked = true;
     syncChartRanges(chart);
     applyAutoTimingToChart(chart, { spotGaps: false });
+    carryScores(before.upper, before.lower);
     return true;
   }
 
@@ -751,6 +927,7 @@ export function moveBoundary(chart: Chart, sectionId: string, direction: 'up' | 
     current.boundaryLocked = true;
     syncChartRanges(chart);
     applyAutoTimingToChart(chart, { spotGaps: false });
+    carryScores(before.upper, before.lower);
     return true;
   }
 
@@ -767,11 +944,18 @@ export function moveBoundary(chart: Chart, sectionId: string, direction: 'up' | 
   current.boundaryLocked = true;
   syncChartRanges(chart);
   applyAutoTimingToChart(chart, { spotGaps: false });
+  carryScores(before.upper, before.lower);
   return true;
 }
 
 /** Insert a lyric-free section (e.g. Intro, Instrumental, Solo, Outro) or standalone cue at the given index. */
 export function insertEmptyCutSection(
+  chart: Chart,
+  options?: { atIndex?: number; role?: Role; bars?: number | null; cue?: boolean; note?: string },
+): string | null {
+  return keepOwnWords(chart, () => insertEmptyCutSectionInRanges(chart, options));
+}
+function insertEmptyCutSectionInRanges(
   chart: Chart,
   options?: { atIndex?: number; role?: Role; bars?: number | null; cue?: boolean; note?: string },
 ): string | null {
@@ -1062,6 +1246,7 @@ export function applyFoundLyrics(
   sections: Section[] | null,
 ): { droppedCues: LyricCue[] } {
   const original = chart.originalSource;
+  const leaving = leavingLrclibLines(chart);
   const replace = sections !== null && chart.content.sections.length > 0;
   let droppedCues: LyricCue[];
   let lines: LyricLine[];
@@ -1099,6 +1284,9 @@ export function applyFoundLyrics(
     if (chart.view !== 'lyrics') chart.view = 'chart';
   }
   chart.originalSource = original ?? structuredClone(chart.source);
+  chart.pastLyrics = keptPastLines(chart, leaving);
+  // A chart's first lyrics have no past.
+  if (!original && !chart.pastLyrics.length) delete chart.pastLyrics;
   return { droppedCues };
 }
 
@@ -1115,6 +1303,11 @@ export function copySectionMetadata(section: Section, fromLabel: string): Sectio
     sheets: structuredClone(section.sheets ?? []),
     bpm: section.bpm,
     bpmScope: section.bpmScope,
+    meter: section.meter,
+    meterScope: section.meterScope,
+    changeScope: section.changeScope,
+    tempoUnit: section.tempoUnit,
+    changes: structuredClone(section.changes),
     pickupBeats: section.pickupBeats,
     vocalDelayBeats: section.vocalDelayBeats,
     fromLabel,
@@ -1123,7 +1316,8 @@ export function copySectionMetadata(section: Section, fromLabel: string): Sectio
 
 /**
  * Paste copied metadata into a target section without modifying its lyric range or cues.
- * Copied music replaces the target's sheets as independent copies with fresh IDs.
+ * Copied music replaces the target's sheets under fresh IDs, keeping any links to Sheet Music.
+ * `editChart` then drops a link whose score has changed since the copy.
  */
 export function pasteSectionMetadata(target: Section, clipboard: SectionMetadataClipboard): void {
   target.role = clipboard.role;
@@ -1140,6 +1334,15 @@ export function pasteSectionMetadata(target: Section, clipboard: SectionMetadata
     target.pickupBeats = clipboard.pickupBeats;
     target.vocalDelayBeats = clipboard.vocalDelayBeats;
   }
+  if (clipboard.meter !== undefined) {
+    target.meter = clipboard.meter;
+    target.meterScope = clipboard.meterScope;
+    target.tempoUnit = clipboard.tempoUnit;
+  }
+  if (clipboard.changes) {
+    target.changes = clipboard.changes.map((change) => ({ ...change, id: uid() }));
+    target.changeScope = clipboard.changeScope;
+  }
   if (clipboard.sheets?.length) target.sheets = copySheets(clipboard.sheets);
   else if (clipboard.sheets) delete target.sheets;
   target.locked = true;
@@ -1150,6 +1353,13 @@ export function pasteSectionMetadata(target: Section, clipboard: SectionMetadata
  * when `lineIndex === null`), preserving its metadata verbatim.
  */
 export function stampQuickSection(
+  chart: Chart,
+  template: Section,
+  lineIndex: number | null,
+): string | null {
+  return keepOwnWords(chart, () => stampQuickSectionInRanges(chart, template, lineIndex));
+}
+function stampQuickSectionInRanges(
   chart: Chart,
   template: Section,
   lineIndex: number | null,
@@ -1346,6 +1556,33 @@ export function matchLyricLineIndices(
 }
 
 /**
+ * Carry sections' ranges, in order and never overlapping, onto new lines through a mapping of the
+ * old ones. A range runs from its first surviving line to its last; one with none left is empty.
+ * An empty one stays in front of the line that followed it, or at the end of the song.
+ */
+export function remapRanges(
+  ranges: readonly LyricRange[],
+  oldToNew: readonly (number | null)[],
+  newCount: number,
+): LyricRange[] {
+  let cursor = 0;
+  return ranges.map(({ start, end }) => {
+    const kept = oldToNew.slice(start, end).filter((index) => index !== null);
+    if (kept.length) {
+      const from = clamp(kept[0], cursor, newCount);
+      cursor = clamp(kept.at(-1)! + 1, from, newCount);
+      return { start: from, end: cursor };
+    }
+    if (start === end) {
+      const following =
+        start < oldToNew.length ? oldToNew.slice(start).find((index) => index !== null) : newCount;
+      cursor = clamp(following ?? cursor, cursor, newCount);
+    }
+    return { start: cursor, end: cursor };
+  });
+}
+
+/**
  * Update chart.source with edited lyrics while remapping pinned lines, written lyric cues,
  * and every range-backed section's lyricRange. Any other section keeps its own copy of the
  * words: editing the whole song never refreshes it. A pin or cue is dropped only when its
@@ -1428,72 +1665,32 @@ export function remapLyricsAndCues(chart: Chart, parsed: LyricSource): { dropped
   }
 
   if (hasRanges) {
-    // Remap every range-backed section's lyricRange monotonically.
-    const visible = ranged;
-    const maxNew = remappedLines.length;
-    let cursor = 0;
-
-    for (let sIdx = 0; sIdx < visible.length; sIdx++) {
-      const section = visible[sIdx];
-      const oldRange = sectionLineRange(section, oldSource)!;
-      if (oldRange.start === oldRange.end) {
-        // Anchor empty section near its previous old index.
-        let mappedPos = cursor;
-        for (let k = oldRange.start; k < oldLines.length; k++) {
-          if (oldToNew[k] !== null) {
-            mappedPos = Math.max(cursor, oldToNew[k]!);
-            break;
-          }
-        }
-        section.lyricRange = {
-          start: clamp(mappedPos, cursor, maxNew),
-          end: clamp(mappedPos, cursor, maxNew),
-        };
-        continue;
-      }
-
-      let firstMapped: number | null = null;
-      let lastMapped: number | null = null;
-      for (let k = oldRange.start; k < oldRange.end; k++) {
-        const m = oldToNew[k];
-        if (m !== null && m !== undefined) {
-          if (firstMapped === null) firstMapped = m;
-          lastMapped = m;
-        }
-      }
-
-      if (firstMapped !== null && lastMapped !== null) {
-        const start = clamp(Math.max(cursor, firstMapped), 0, maxNew);
-        // Extend to include lines inserted right before the next section's first surviving line.
-        let nextStart = maxNew;
-        for (let nIdx = sIdx + 1; nIdx < visible.length; nIdx++) {
-          const nr = visible[nIdx].lyricRange!;
-          for (let k = nr.start; k < nr.end; k++) {
-            if (oldToNew[k] !== null && oldToNew[k] !== undefined) {
-              nextStart = oldToNew[k]!;
-              break;
-            }
-          }
-          if (nextStart < maxNew) break;
-        }
-        const end = clamp(Math.max(start, lastMapped + 1), start, nextStart);
-        section.lyricRange = { start, end };
-        cursor = end;
-      } else {
-        section.lyricRange = { start: cursor, end: cursor };
-      }
-    }
+    const oldRanges = ranged.map((section) => sectionLineRange(section, oldSource)!);
+    remapRanges(oldRanges, oldToNew, remappedLines.length).forEach((range, index) => {
+      ranged[index].lyricRange = range;
+    });
   }
 
+  // Past the first edition, the untouched record is nowhere else: once a line is edited out of the
+  // song, only this tells a copy's words from typed ones.
+  const leaving =
+    chart.originalSource &&
+    isLrclibSource(oldSource) &&
+    !isSameRecord(chart.originalSource, oldSource)
+      ? leavingLrclibLines(chart)
+      : null;
   chart.originalSource ??= structuredClone(oldSource);
   chart.source = {
     ...parsed,
     lines: remappedLines,
     permitted: oldSource.permitted || parsed.permitted,
+    // Edited words are still that record's words: the ID stays with the attribution.
+    ...(oldSource.lrclibId !== undefined && { lrclibId: oldSource.lrclibId }),
     attribution: oldSource.attribution || parsed.attribution,
     url: oldSource.url || parsed.url,
   };
   if (hasRanges) syncChartRanges(chart);
+  if (leaving) chart.pastLyrics = keptPastLines(chart, leaving);
   return { droppedCues };
 }
 

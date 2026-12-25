@@ -116,6 +116,11 @@ test('Settings Delete library uses a confirmation modal and Setlists menu suppor
     [],
   );
 
+  // The Cut page's prompts and numbers sit back from the lyrics but stay readable.
+  await page.goto(`/charts/${fixture.first.chart.id}/cut`);
+  await expect(page.getByRole('button', { name: /^Add note for/ }).first()).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
   // Settings is a list of flat pages; Backup & storage gates Delete local library behind a modal.
   await page.goto('/settings');
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
@@ -153,9 +158,9 @@ test('Main arrangement is unified into tabs on /songs and exposed in overflow me
   await page.goto('/songs');
   const row = page.getByRole('article', { name: fixture.first.song.title, exact: true });
   await expect(row.locator('.song-art')).toBeVisible();
-  await row.getByRole('button', { name: /^1 alternative for/ }).click();
+  await row.getByRole('button', { name: /^2 arrangements of/ }).click();
   await row.getByRole('button', { name: 'Make main arrangement: Live', exact: true }).click();
-  await expect(row.getByRole('tab', { name: 'Live Main chart', exact: true })).toBeVisible();
+  await expect(row.getByRole('tab', { name: 'Live Main arrangement', exact: true })).toBeVisible();
   // The confirmation toast fades into the shelf; check contrast once it has settled.
   await expect(page.locator('.pill-shelf-toast-message')).toHaveText(
     'Live is now the main arrangement',
@@ -180,7 +185,7 @@ test('Main arrangement is unified into tabs on /songs and exposed in overflow me
   await page.goto('/songs');
   await page
     .getByRole('article', { name: fixture.first.song.title, exact: true })
-    .getByRole('link', { name: /^Open main chart/ })
+    .getByRole('link', { name: /^Open main arrangement/ })
     .click();
   await expect(page).toHaveURL(new RegExp(`/charts/${live.id}/edit$`));
 });
@@ -241,10 +246,10 @@ test('Home empty state offers sample song or demo only when empty', async ({ pag
     await saved(page);
 
     // Deleting the chart leaves the song record with no charts; re-opening must still fetch lyrics and sections.
-    await moreAction(page, 'Delete chart');
+    await moreAction(page, 'Delete arrangement');
     await page
       .getByRole('dialog')
-      .getByRole('button', { name: 'Delete chart', exact: true })
+      .getByRole('button', { name: 'Delete arrangement', exact: true })
       .click();
     await expect(tryButton).toBeVisible();
     await tryButton.click();
@@ -281,8 +286,9 @@ test('Edit lyrics PillSheet exposes Find lyrics and saves edits cleanly', async 
   await editor.fill('Fresh edited verse line\nSecond edited line');
   await sheet.getByRole('button', { name: 'Save lyrics', exact: true }).click();
   await expect(page.locator('.lyric-sheet')).toContainText('Fresh edited verse line');
-  // The dock fades back in as the sheet closes; check contrast once it has settled.
+  // The dock fades back in once the sheet's closing copy lands on it; check contrast after both.
   await expect(sheet).toBeHidden();
+  await expect(page.locator('.pill-sheet-ghost')).toHaveCount(0);
   await page.waitForFunction(() =>
     (document.querySelector('.pill-dock-stage')?.getAnimations({ subtree: true }) ?? []).every(
       (animation) => animation.effect?.getComputedTiming().endTime === Infinity,

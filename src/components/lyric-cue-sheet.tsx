@@ -4,6 +4,8 @@ import { useId, useRef, useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import { SheetAttachments, useHoldChart } from './sheet-music';
 import { MUSIC_CUE_TEXT, type LyricCue } from '@/lib/model';
+import { sheetsDraft, type SheetsDraft } from '@/lib/drums';
+import { useDiscardGuard } from './discard-guard';
 import { PillHeroButton } from './pill-dock';
 import { Button, PillSheet, type PillSheetHandle } from './ui';
 
@@ -101,6 +103,8 @@ export function LyricCueSheet({
   isLastLine = false,
   initial,
   meter,
+  tempo,
+  sectionLabel,
   onSave,
   onDelete,
   onClose,
@@ -110,16 +114,27 @@ export function LyricCueSheet({
   isLastLine?: boolean;
   initial?: LyricCue;
   meter: string;
-  onSave: (text: string, sheets: LyricCue['sheets']) => void;
-  onDelete?: () => void;
+  tempo?: number;
+  /** The section holding this line, when it has one. */
+  sectionLabel?: string;
+  onSave: (text: string, music: SheetsDraft) => void;
+  onDelete?: (music: SheetsDraft) => void;
   onClose: () => void;
 }) {
   const editing = Boolean(initial);
-  const [sheets, setSheets] = useState(initial?.sheets ?? []);
-  const [text, setText] = useState(
+  const [music, setMusic] = useState(() => sheetsDraft(initial?.sheets));
+  const { sheets } = music;
+  const [written] = useState(
     initial?.text === MUSIC_CUE_TEXT && initial.sheets?.length ? '' : (initial?.text ?? ''),
   );
+  const [text, setText] = useState(written);
   const sheetRef = useRef<PillSheetHandle>(null);
+  const discard = useDiscardGuard({
+    dirty:
+      text.trim() !== written.trim() || JSON.stringify(sheets) !== JSON.stringify(music.original),
+    sheet: sheetRef,
+    what: 'Your changes to this cue have not been saved.',
+  });
   const id = useId();
   const inputId = `${id}-input`;
   useHoldChart();
@@ -136,72 +151,82 @@ export function LyricCueSheet({
           : `Between lines · after "${truncateLine(lineText)}"`;
 
   return (
-    <PillSheet
-      sheetRef={sheetRef}
-      title={editing ? 'Edit lyric cue' : 'Add lyric cue'}
-      subtitle={subtitle}
-      onClose={onClose}
-      closeLabel="Cancel"
-      initialFocus={`#${CSS.escape(inputId)}`}
-      className="lyric-cue-sheet"
-      actions={
-        <>
-          {editing && onDelete && (
-            <Button
-              kind="ghost"
-              className="lyric-cue-delete-btn"
-              onClick={() => {
-                onDelete();
-                sheetRef.current?.close({ bump: false });
-              }}
-            >
-              <Trash2 size={15} aria-hidden="true" />
-              Delete
-            </Button>
-          )}
-          <PillHeroButton type="submit" form={formId} disabled={!trimmed}>
-            {editing ? 'Save cue' : 'Add cue'}
-          </PillHeroButton>
-        </>
-      }
-    >
-      <form
-        id={formId}
-        className="lyric-cue-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!trimmed) return;
-          // An untouched music-only caption is distinct from authored words
-          // when a second tab has added a caption to this slot.
-          onSave(text.trim() || (initial ? trimmed : ''), sheets);
-          sheetRef.current?.close({ bump: true });
-        }}
+    <>
+      <PillSheet
+        sheetRef={sheetRef}
+        title={editing ? 'Edit lyric cue' : 'Add lyric cue'}
+        subtitle={subtitle}
+        onBeforeDismiss={discard.onBeforeDismiss}
+        onClose={onClose}
+        closeLabel="Cancel"
+        initialFocus={`#${CSS.escape(inputId)}`}
+        className="lyric-cue-sheet"
+        actions={
+          <>
+            {editing && onDelete && (
+              <Button
+                kind="ghost"
+                className="lyric-cue-delete-btn"
+                onClick={() => {
+                  onDelete(music);
+                  sheetRef.current?.close({ bump: false });
+                }}
+              >
+                <Trash2 size={15} aria-hidden="true" />
+                Delete
+              </Button>
+            )}
+            <PillHeroButton type="submit" form={formId} disabled={!trimmed}>
+              {editing ? 'Save cue' : 'Add cue'}
+            </PillHeroButton>
+          </>
+        }
       >
-        <label className="field" htmlFor={inputId}>
-          <span>Cue note</span>
-          <input
-            id={inputId}
-            type="text"
-            className="lyric-cue-input"
-            value={text}
-            maxLength={300}
-            placeholder={
-              sheets.length
-                ? MUSIC_CUE_TEXT
-                : placement === 'end'
-                  ? 'e.g. Rim click on 4'
-                  : 'e.g. 2-bar tom build'
-            }
-            onChange={(event) => setText(event.target.value)}
+        <form
+          id={formId}
+          className="lyric-cue-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!trimmed) return;
+            // An untouched music-only caption is distinct from authored words
+            // when a second tab has added a caption to this slot.
+            onSave(text.trim() || (initial ? trimmed : ''), music);
+            sheetRef.current?.close({ bump: true });
+          }}
+        >
+          <label className="field" htmlFor={inputId}>
+            <span>Cue note</span>
+            <input
+              id={inputId}
+              type="text"
+              className="lyric-cue-input"
+              value={text}
+              maxLength={300}
+              placeholder={
+                sheets.length
+                  ? MUSIC_CUE_TEXT
+                  : placement === 'end'
+                    ? 'e.g. Rim click on 4'
+                    : 'e.g. 2-bar tom build'
+              }
+              onChange={(event) => setText(event.target.value)}
+            />
+          </label>
+          <SheetAttachments
+            draft={music}
+            onChange={setMusic}
+            meter={meter}
+            tempo={tempo}
+            label={sectionLabel ?? 'Cue'}
           />
-        </label>
-        <SheetAttachments sheets={sheets} onChange={setSheets} meter={meter} />
-        <p className="field-hint">
-          {placement === 'end'
-            ? 'Shown directly beneath this line in lyrics view, and on the chart when this line is pinned.'
-            : 'Shown as a beat divider in lyrics view, and on the chart when its line is pinned.'}
-        </p>
-      </form>
-    </PillSheet>
+          <p className="field-hint">
+            {placement === 'end'
+              ? 'Shown directly beneath this line in lyrics view, and on the chart when this line is pinned.'
+              : 'Shown as a beat divider in lyrics view, and on the chart when its line is pinned.'}
+          </p>
+        </form>
+      </PillSheet>
+      {discard.prompt}
+    </>
   );
 }

@@ -1,6 +1,9 @@
 import { z } from 'zod';
+import { CROSS_STICKS } from './drum-style';
+import { EXTRA_SONG_SORTS } from './collection-sort';
 import { DEFAULT_LISTEN_PROVIDER, LISTEN_PROVIDERS, parseListenProviders } from './listen';
 import { DEFAULT_SHEET_MUSIC_SCALE, SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN } from './drums';
+import { parsePlayback, parsePlayer } from './playback/settings';
 import { legacyRecentRows, parsePresets } from './preferences-core';
 
 export * from './preferences-core';
@@ -12,6 +15,7 @@ export const DefaultViewSchema = z.preprocess(
 );
 export const WideLayoutSchema = z.enum(['both', 'single']);
 export const ChartDensitySchema = z.enum(['standard', 'compact']);
+export const DrumPasteModeSchema = z.enum(['overwrite', 'new-bar']);
 export const DefaultHighlightsSchema = z.enum(['chorus-bridge', 'chorus-only', 'none']);
 export const HighlightPaletteSchema = z.enum(['orchid', 'highvis', 'minimal']);
 export const MotionPreferenceSchema = z.enum(['system', 'always']);
@@ -51,6 +55,8 @@ const PreferencesFields = z.object({
     .max(SHEET_MUSIC_SCALE_MAX)
     .default(DEFAULT_SHEET_MUSIC_SCALE),
   chartDensity: ChartDensitySchema.default('standard'),
+  drumPasteMode: DrumPasteModeSchema.default('overwrite'),
+  crossStick: z.enum(CROSS_STICKS).default('cross'),
   defaultHighlights: DefaultHighlightsSchema.default('chorus-bridge'),
   highlightPalette: HighlightPaletteSchema.default('orchid'),
   showPinnedCues: z.boolean().default(true),
@@ -68,7 +74,9 @@ const PreferencesFields = z.object({
   pinnedSetlistId: z.string().max(120).nullable().default(null),
   recentRows: RecentRowsSchema.default(2),
   homeSongTarget: HomeSongTargetSchema.default('latest'),
+  // Keep to these four: earlier versions refuse a whole backup over a value they don't know.
   songsSort: CollectionSortValueSchema.default('name-asc'),
+  songsExtraSort: z.enum(EXTRA_SONG_SORTS).nullable().catch(null),
   setlistsSort: CollectionSortValueSchema.default('edited-desc'),
   arrangementsSort: ArrangementSortValueSchema.default('original'),
   searchProvider: SearchProviderSchema.default('itunes'),
@@ -89,11 +97,14 @@ const PreferencesFields = z.object({
   listenDrumCams: z.boolean().default(true),
   timingInspector: z.boolean().default(false),
   visualBeatFlash: z.boolean().default(true),
+  playback: z.unknown().default(null).transform(parsePlayback),
+  player: z.unknown().default(null).transform(parsePlayer),
 
   // Gig & Stage
   keepAwake: KeepAwakeModeSchema.default('gig'),
   gigStartFocus: z.boolean().default(false),
   gigSwipeNav: z.boolean().default(true),
+  gigShowEstimates: z.boolean().default(true),
   gigUniformScale: z.boolean().default(false),
   gigShowUpNext: z.boolean().default(true),
   pedalNext: z.string().max(32).default('PageDown'),
@@ -110,6 +121,7 @@ const PreferencesFields = z.object({
   scoreSort: z.enum(['Latest first', 'Name', 'Most bars']).default('Latest first'),
   backupReminder: BackupReminderSchema.default('quarterly'),
   includePrefsInBackup: z.boolean().default(true),
+  lyricsNoticeSeen: z.boolean().default(false),
 
   // Presets are tidied as they parse (`parsePresets`), so one odd preset never blocks a backup.
   presets: z.unknown().default([]).transform(parsePresets),

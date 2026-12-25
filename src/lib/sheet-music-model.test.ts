@@ -16,12 +16,23 @@ import {
 import { createDemo } from './demo';
 import {
   clampSheetMusicScale,
+  cueLabel,
+  describeLinkedTargets,
+  generatedScoreName,
+  linkedMusicCopy,
+  linkedSaveMessage,
   musicCopy,
   newDrumSheet,
   reconcileSheets,
+  relinkMusic,
   preserveRemovedMusic,
   saveMusic,
   scoreCopyName,
+  scoreName,
+  syncLinkedScore,
+  uniqueGeneratedScoreName,
+  unlinkedMusic,
+  updateLinkedDraft,
   type DrumSheet,
 } from './drums';
 import { checkLibraryIntegrity } from './library-store';
@@ -47,10 +58,11 @@ import {
   type Library,
 } from './model';
 import { parseLyrics } from './sectioning';
-import { applySectionEditDraft, type SectionEditDraft } from './sheet';
+import { applySectionEditDraft, sheetLabel, type SectionEditDraft } from './sheet';
 import { isUntouchedLyricStart } from './slicing-state';
 import { createBackup, mergeBackup, parseBackup } from './storage';
 import { recoveryFiles } from './backup';
+import { moveToDeleted, restoreDeleted } from './recently-deleted';
 
 const LYRICS = [
   'Streetlights hum along the empty lane',
@@ -746,4 +758,428 @@ it('matches the full passage when the first or last identical lyric is edited', 
     expect(remapLyricsAndCues(chart, parseLyrics(text)).droppedCues).toEqual([]);
     expect(chart.content.lyricCues).toEqual(original);
   }
+});
+
+describe('generated score names', () => {
+  it('names a score after its song and section, or the section alone', () => {
+    expect(generatedScoreName(' Superstition ', 'Chorus 1')).toBe('Superstition — Chorus 1');
+    expect(generatedScoreName('  ', 'Chorus 1')).toBe('Chorus 1');
+    expect(cueLabel('Stop on beat 1\nThen build')).toBe('Stop on beat 1');
+    expect(cueLabel(' ')).toBe('Cue');
+  });
+
+  it('numbers clashes in parentheses, filling the first free number', () => {
+    const base = 'Superstition — Chorus 1';
+    expect(uniqueGeneratedScoreName(base, [])).toBe(base);
+    expect(uniqueGeneratedScoreName(base, ['Superstition — Chorus 2'])).toBe(base);
+    expect(uniqueGeneratedScoreName(base, [base])).toBe(`${base} (2)`);
+    expect(uniqueGeneratedScoreName(base, [base, `${base} (2)`])).toBe(`${base} (3)`);
+    expect(uniqueGeneratedScoreName(base, [`${base} `, `${base} (3)`])).toBe(`${base} (2)`);
+  });
+
+  it('stays within the name limit without splitting an emoji or losing the section', () => {
+    const base = 'A'.repeat(75) + '🥁🥁🥁';
+    expect(uniqueGeneratedScoreName(base, [])).toBe('A'.repeat(75) + '🥁🥁');
+    const odd = 'A'.repeat(75) + '🥁' + 'B'.repeat(9);
+    expect(uniqueGeneratedScoreName(odd, [odd.slice(0, 80)])).toBe('A'.repeat(75) + ' (2)');
+    const split = 'A'.repeat(79) + '🥁';
+    expect(uniqueGeneratedScoreName(split, [])).toBe('A'.repeat(79));
+
+    const long = generatedScoreName('🥁'.repeat(150), 'Chorus 1');
+    expect(long.isWellFormed()).toBe(true);
+    const second = uniqueGeneratedScoreName(long, [long]);
+    expect(second).toMatch(/… — Chorus 1 \(2\)$/);
+    expect(second.length).toBeLessThanOrEqual(80);
+  });
+
+  it('leaves clashing names people chose alone', () => {
+    const library = emptyLibrary();
+    saveMusic(library, { ...groove(), name: 'Pocket' });
+    saveMusic(library, { ...groove(), name: 'Pocket' });
+    expect(library.sheetMusic!.map(scoreName)).toEqual(['Pocket', 'Pocket']);
+  });
+});
+
+describe('linked scores', () => {
+  const label: Parameters<typeof describeLinkedTargets>[2] = (section, sections) =>
+    sheetLabel(section, sections) ?? 'Section';
+  const louder = (sheet: DrumSheet): DrumSheet => {
+    const next = structuredClone(sheet);
+    next.name = 'Louder';
+    next.bars[0][2].hits.push({ tick: 0, drum: 'crash' });
+    return next;
+  };
+
+  /** One library score placed twice in a chart (once hidden and scaled), in a lyric cue, in
+   * another song's chart and in a frozen version, beside one independent copy. */
+  function linkedLibrary() {
+    const { chart, verse, chorus } = cutChart();
+    verse.role = 'verse';
+    chorus.role = 'chorus';
+    const library = libraryWith(chart);
+    const score = saveMusic(library, { ...groove(), name: 'Pocket', folder: 'Takes' });
+    const first = linkedMusicCopy(score);
+    const second = { ...linkedMusicCopy(score), hidden: true, scale: 70 };
+    const loose = musicCopy(score);
+    verse.sheets = [first];
+    chorus.sheets = [second, loose];
+    upsertLyricCue(chart, {
+      line: 5,
+      placement: 'end',
+      text: 'Fill',
+      sheets: [linkedMusicCopy(score)],
+    });
+    const song = newSong('Wonderwall');
+    const other = newChart(song.id);
+    other.content.sections = [{ ...newSection('', 'bridge'), sheets: [linkedMusicCopy(score)] }];
+    library.songs.push(song);
+    library.charts.push(other);
+    library.versions.push({
+      id: uid(),
+      chartId: chart.id,
+      song: structuredClone(library.songs[0]),
+      number: 1,
+      createdAt: now(),
+      content: structuredClone(chart.content),
+      lyricsPermitted: true,
+      attribution: '',
+      sourceWarnings: [],
+    });
+    return { library, score, chart, other, verse, chorus, first, second, loose };
+  }
+
+  it('accepts an optional source ID and still opens scores without one', () => {
+    const { chart, verse } = cutChart();
+    expect(ChartSchema.parse(structuredClone(chart))).toEqual(chart);
+    verse.sheets![0].sourceId = 'score_1-a';
+    expect(ChartSchema.parse(structuredClone(chart))).toEqual(chart);
+    for (const bad of ['', 'not an id', 'x'.repeat(121)]) {
+      verse.sheets![0].sourceId = bad;
+      expect(ChartSchema.safeParse(structuredClone(chart)).success).toBe(false);
+    }
+  });
+
+  it('links only an explicit linked copy', () => {
+    const score = { ...groove(), name: 'Pocket', folder: 'Takes' };
+    const linked = linkedMusicCopy(score);
+    expect(linked).toMatchObject({ sourceId: score.id, name: 'Pocket', bars: score.bars });
+    expect(linked.id).not.toBe(score.id);
+    expect(linked.folder).toBeUndefined();
+    expect(linked.bars).not.toBe(score.bars);
+    expect(linkedMusicCopy(score, 'placed').id).toBe('placed');
+    expect(musicCopy(linked)).not.toHaveProperty('sourceId');
+    expect(unlinkedMusic(linked)).not.toHaveProperty('sourceId');
+    expect(linked.sourceId).toBe(score.id);
+    // A link is not music: the placement still matches its library score.
+    const library = { ...emptyLibrary(), sheetMusic: [score] };
+    const { chart, verse } = cutChart();
+    chart.content.sections = [{ ...verse, sheets: [linked] }];
+    preserveRemovedMusic(library, chart.content);
+    expect(library.sheetMusic).toEqual([score]);
+  });
+
+  it('describes every other live placement, never frozen versions', () => {
+    const { library, score, chart, second, first } = linkedLibrary();
+    const targets = describeLinkedTargets(library, score.id, label, {
+      chartId: chart.id,
+      placementId: first.id,
+    });
+    expect(targets.inLibrary).toBe(true);
+    expect(targets.places.map((p) => [p.song, p.label, p.sameChart])).toEqual([
+      ['Midnight Neon', 'Chorus 1', true],
+      ['Midnight Neon', 'Chorus 1 cue', true],
+      ['Wonderwall', 'Bridge', false],
+    ]);
+    expect(targets.places[0].placementId).toBe(second.id);
+    expect(describeLinkedTargets(library, score.id, label).places).toHaveLength(4);
+    expect(describeLinkedTargets(library, 'missing', label)).toEqual({
+      inLibrary: false,
+      places: [],
+    });
+  });
+
+  it('says exactly what a save will reach', () => {
+    const place = (song: string, text: string, sameChart: boolean) => ({
+      chartId: 'c',
+      placementId: text,
+      song,
+      label: text,
+      sameChart,
+    });
+    const here = place('Superstition', 'Chorus 2', true);
+    const bridge = place('Wonderwall', 'Bridge', false);
+    const message = (places: (typeof here)[], inLibrary = true) =>
+      linkedSaveMessage({ inLibrary, places }, 'chart');
+    expect(message([])).toBe(
+      'Saving will also update the linked score in Sheet Music, or you can keep this one as a separate copy.',
+    );
+    expect(message([here])).toBe(
+      'Saving will also update the linked score in Sheet Music and 1 other place in this chart (Chorus 2), or you can keep this one as a separate copy.',
+    );
+    expect(message([here, bridge])).toBe(
+      'Saving will also update the linked score in Sheet Music and 2 other places across your charts (Superstition — Chorus 2, Wonderwall — Bridge), or you can keep this one as a separate copy.',
+    );
+    expect(message([bridge], false)).toBe(
+      'Saving will also update 1 other place in another chart (Wonderwall — Bridge), or you can keep this one as a separate copy.',
+    );
+    expect(message([here, here, here, here, here])).toContain(
+      '(Chorus 2, Chorus 2, Chorus 2 and 2 more)',
+    );
+    expect(
+      linkedSaveMessage(
+        { inLibrary: true, places: [place('Superstition', 'Chorus 1', false), here] },
+        'library',
+      ),
+    ).toBe(
+      'This score is linked in 2 places (Superstition — Chorus 1, Chorus 2). Saving will update them too, or you can save a separate copy in Sheet Music.',
+    );
+  });
+
+  it('updates the library score and all live placements, keeping what belongs to each', () => {
+    const { library, score, chart, other, first, second, loose } = linkedLibrary();
+    const versions = structuredClone(library.versions);
+    const untouched = saveMusic(library, { ...groove(), name: 'Other' });
+    const next = { ...louder(first), hidden: true, scale: 50 };
+    syncLinkedScore(library, score.id, next);
+
+    const saved = library.sheetMusic!.find((s) => s.id === score.id)!;
+    expect(saved).toMatchObject({ name: 'Louder', folder: 'Takes', bars: next.bars });
+    for (const key of ['sourceId', 'hidden', 'scale']) expect(saved).not.toHaveProperty(key);
+    expect(library.sheetMusic).toHaveLength(2);
+    expect(library.sheetMusic).toContainEqual(untouched);
+
+    const [verse, chorus] = chart.content.sections;
+    const music = { name: 'Louder', bars: next.bars, sourceId: score.id };
+    expect(verse.sheets).toEqual([{ ...first, ...music }]);
+    expect(chorus.sheets![0]).toEqual({ ...second, ...music });
+    expect(chorus.sheets![1]).toEqual(loose);
+    expect(chart.content.lyricCues![0].sheets![0]).toMatchObject(music);
+    expect(other.content.sections[0].sheets![0]).toMatchObject(music);
+    expect(library.versions).toEqual(versions);
+  });
+
+  it('removes notation the edit removed, and keeps a drifted take in the library', () => {
+    const { library, score, chart, first } = linkedLibrary();
+    first.expressions = [{ at: { bar: 0, beat: 0, tick: 0 }, kind: 'dynamic', value: 'f' }];
+    syncLinkedScore(library, score.id, louder({ ...first, expressions: undefined }));
+    const [placed] = chart.content.sections[0].sheets!;
+    expect(placed.expressions).toBeUndefined();
+    expect(library.sheetMusic!.map((s) => [s.name, !!s.expressions])).toEqual([
+      ['Louder', false],
+      ['Pocket', true],
+    ]);
+  });
+
+  it('keeps a group linked when its library score was deleted', () => {
+    const { library, score, other, first } = linkedLibrary();
+    const { id } = score;
+    moveToDeleted(library, 'score', id);
+    syncLinkedScore(library, id, louder(first));
+    expect(library.sheetMusic!.map((s) => [s.id, s.name])).toEqual([[id, 'Louder']]);
+    expect(other.content.sections[0].sheets![0].name).toBe('Louder');
+    // The older take comes back beside it, not in its place.
+    restoreDeleted(library, library.deleted![0].id);
+    expect(library.sheetMusic!.filter((s) => s.id === id).map(scoreName)).toEqual(['Louder']);
+    expect(library.sheetMusic).toHaveLength(2);
+  });
+
+  it('reconnects when an unedited library score is deleted and restored', () => {
+    const { library, score } = linkedLibrary();
+    moveToDeleted(library, 'score', score.id);
+    expect(describeLinkedTargets(library, score.id, label)).toMatchObject({ inLibrary: false });
+    restoreDeleted(library, library.deleted![0].id);
+    const targets = describeLinkedTargets(library, score.id, label);
+    expect(targets.inLibrary).toBe(true);
+    expect(targets.places).toHaveLength(4);
+  });
+
+  it('undoes and redoes a linked edit everywhere', () => {
+    const { library, score, chart, other, first } = linkedLibrary();
+    const before = structuredClone(chart);
+    syncLinkedScore(library, score.id, louder(first));
+    const after = structuredClone(chart);
+    const names = () => [
+      library.sheetMusic!.find((s) => s.id === score.id)!.name,
+      other.content.sections[0].sheets![0].name,
+      library.charts[0].content.sections[0].sheets![0].name,
+    ];
+    restoreChartSnapshot(library, before);
+    expect(names()).toEqual(['Pocket', 'Pocket', 'Pocket']);
+    restoreChartSnapshot(library, after);
+    expect(names()).toEqual(['Louder', 'Louder', 'Louder']);
+    // Undoing a copy made from the score leaves the score alone.
+    const copied = structuredClone(after);
+    copied.content.sections[0].sheets = [{ ...unlinkedMusic(first), name: 'Own take' }];
+    library.charts[0] = copied;
+    restoreChartSnapshot(library, after);
+    expect(names()).toEqual(['Louder', 'Louder', 'Louder']);
+  });
+
+  it('drops a restored chart’s link when the score has since changed', () => {
+    const { library, score, chart, other, first } = linkedLibrary();
+    moveToDeleted(library, 'chart', other.id);
+    const unchanged = structuredClone(library);
+    restoreDeleted(unchanged, unchanged.deleted![0].id);
+    const restored = (lib: Library) =>
+      lib.charts.find((c) => c.id !== chart.id)!.content.sections[0].sheets![0];
+    expect(restored(unchanged).sourceId).toBe(score.id);
+
+    syncLinkedScore(library, score.id, louder(first));
+    restoreDeleted(library, library.deleted![0].id);
+    expect(restored(library).name).toBe('Pocket');
+    expect(restored(library)).not.toHaveProperty('sourceId');
+  });
+
+  it('reconciles unlinking like other changes to the placement alone', () => {
+    const score = groove();
+    const old = linkedMusicCopy(score);
+    const copy = unlinkedMusic(old);
+    const remote = { ...old, name: 'Remote' };
+    expect(reconcileSheets([old], [old], [old])).toEqual([old]);
+    // The copy keeps the music it was made from. The newer take is still in Sheet Music.
+    const [kept, ...rest] = reconcileSheets([old], [copy], [remote]);
+    expect(kept).toEqual(copy);
+    expect(kept).not.toHaveProperty('sourceId');
+    expect(rest).toEqual([]);
+    // Another tab unlinked it while this form was open.
+    expect(reconcileSheets([old], [{ ...old, hidden: true }], [copy])).toEqual([
+      { ...copy, hidden: true },
+    ]);
+    expect(reconcileSheets([old], [{ ...copy, name: 'Own take' }], [old])).toEqual([
+      { ...copy, name: 'Own take' },
+    ]);
+    expect(reconcileSheets([], [old], [])).toEqual([old]);
+  });
+
+  describe('updating a linked score from an open form', () => {
+    /** A section with two linked placements, and a form that has just updated the second. */
+    function openForm(change: (sheets: DrumSheet[]) => DrumSheet[]) {
+      const { library, score, chart, chorus, first, second } = linkedLibrary();
+      chorus.sheets = [{ ...first, id: 'first' }, second];
+      const opened = structuredClone(chorus);
+      const next = louder(second);
+      const music = updateLinkedDraft(
+        { sheets: change(opened.sheets!), original: opened.sheets! },
+        score.id,
+        next,
+      );
+      syncLinkedScore(library, score.id, next);
+      const save = () => {
+        applySectionEditDraft(
+          chart,
+          chorus.id,
+          {
+            ...draftFor(chart, chorus.id),
+            sheets: music.sheets,
+            originalSheets: music.original,
+          },
+          { original: opened },
+        );
+        return (chorus.sheets ?? []).map((s) => [s.id, s.name, s.sourceId]);
+      };
+      return { library, score, chorus, second, save };
+    }
+
+    it('keeps the copy made from a sibling', () => {
+      const { score, second, save } = openForm(([a, b]) => [unlinkedMusic(a), b]);
+      expect(save()).toEqual([
+        ['first', 'Pocket', undefined],
+        [second.id, 'Louder', score.id],
+      ]);
+    });
+
+    it('keeps a removed sibling removed', () => {
+      const { score, second, save } = openForm(([, b]) => [b]);
+      expect(save()).toEqual([[second.id, 'Louder', score.id]]);
+    });
+
+    it('still protects a later edit from another tab', () => {
+      const { library, score, chorus, second, save } = openForm(([, b]) => [b]);
+      syncLinkedScore(library, score.id, { ...louder(second), name: 'Remote' });
+      expect(save()).toEqual([
+        ['first', 'Remote', score.id],
+        [second.id, 'Remote', score.id],
+      ]);
+      expect(chorus.sheets).toHaveLength(2);
+    });
+  });
+
+  it('drops a pasted link when its score has changed since the copy', () => {
+    const { library, score, chart, verse, chorus, first } = linkedLibrary();
+    const clipboard = copySectionMetadata(verse, 'Verse');
+    const paste = () => {
+      pasteSectionMetadata(chorus, clipboard);
+      relinkMusic(library, chart.content);
+      return chorus.sheets!.map((s) => [s.name, s.sourceId]);
+    };
+    expect(paste()).toEqual([['Pocket', score.id]]);
+    syncLinkedScore(library, score.id, louder(first));
+    expect(paste()).toEqual([['Pocket', undefined]]);
+    expect(verse.sheets![0]).toMatchObject({ name: 'Louder', sourceId: score.id });
+  });
+
+  const roundTrip = (local: Library, source: Library, chartId?: string) =>
+    mergeBackup(local, parseBackup(JSON.stringify(createBackup(source, chartId))));
+  const links = (library: Library, title: string) => {
+    const song = library.songs.find((s) => s.title === title)!;
+    const chart = library.charts.find((c) => c.songId === song.id)!;
+    return chart.content.sections.flatMap((s) => s.sheets?.map((x) => x.sourceId) ?? []);
+  };
+
+  it('keeps links through full and scoped backups', () => {
+    const { library, score, chart } = linkedLibrary();
+    const full = roundTrip(emptyLibrary(), library);
+    expect(links(full, 'Midnight Neon')).toEqual([score.id, score.id, undefined]);
+    expect(links(full, 'Wonderwall')).toEqual([score.id]);
+
+    const scoped = roundTrip(emptyLibrary(), library, chart.id);
+    expect(scoped.sheetMusic!.map((s) => s.id)).toEqual([score.id]);
+    expect(scoped.sheetMusic![0]).not.toHaveProperty('sourceId');
+    expect(links(scoped, 'Midnight Neon')).toEqual([score.id, score.id, undefined]);
+  });
+
+  it.each([true, false])('remaps links when the score takes a new ID (full: %s)', (whole) => {
+    const { library, score, chart } = linkedLibrary();
+    const versions = structuredClone(library.versions);
+    const local = emptyLibrary();
+    local.sheetMusic = [{ ...louder(score), folder: undefined }];
+    const merged = roundTrip(local, library, whole ? undefined : chart.id);
+    const imported = merged.sheetMusic!.find((s) => s.name === 'Pocket')!;
+    expect(imported.id).not.toBe(score.id);
+    expect(links(merged, 'Midnight Neon')).toEqual([imported.id, imported.id, undefined]);
+    expect(merged.versions.map((v) => v.content)).toEqual(versions.map((v) => v.content));
+    // Importing the same file again recognises the relinked chart.
+    const again = roundTrip(merged, library, whole ? undefined : chart.id);
+    expect(again.charts).toHaveLength(merged.charts.length);
+    expect(again.sheetMusic).toHaveLength(merged.sheetMusic!.length);
+  });
+
+  it('keeps separately linked duplicate scores apart in a project backup', () => {
+    const { library, score, chorus, chart } = linkedLibrary();
+    const twin = saveMusic(library, score);
+    chorus.sheets = [linkedMusicCopy(twin)];
+    const scoped = roundTrip(emptyLibrary(), library, chart.id);
+    expect(links(scoped, 'Midnight Neon')).toEqual([score.id, twin.id]);
+    expect(scoped.sheetMusic!.map((s) => s.id).sort()).toEqual([score.id, twin.id].sort());
+  });
+
+  it('never links an imported chart to different music, and leaves a missing source to reconnect', () => {
+    const { library, score } = linkedLibrary();
+    library.sheetMusic = [];
+    expect(links(roundTrip(emptyLibrary(), library), 'Wonderwall')).toEqual([score.id]);
+    const local = emptyLibrary();
+    local.sheetMusic = [louder(score)];
+    expect(links(roundTrip(local, library), 'Wonderwall')).toEqual([undefined]);
+  });
+
+  it('reconnects charts to scores restored from recovery files under a new ID', () => {
+    const { library, score } = linkedLibrary();
+    const { scores, songs } = recoveryFiles(library);
+    let restored = emptyLibrary();
+    restored.sheetMusic = [louder(score)];
+    for (const file of [...scores, songs!]) restored = mergeBackup(restored, parseBackup(file));
+    const recovered = restored.sheetMusic!.find((s) => s.name === 'Pocket')!;
+    expect(recovered.id).not.toBe(score.id);
+    expect(links(restored, 'Wonderwall')).toEqual([recovered.id]);
+  });
 });

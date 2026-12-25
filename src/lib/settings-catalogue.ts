@@ -1,15 +1,22 @@
+import { KIT_NAMES } from './playback/settings';
+import { LISTEN_PROVIDER_NAMES, listenOrder } from './listen';
 import type { Preferences, SettingsGroup } from './preferences-core';
 
-/** Settings pages in the order the root lists them. Each preset group is one page. */
+/**
+ * Settings pages in the order the root lists them. Each preset group is one page; Listening
+ * and Backup hold personal choices and records, which presets never touch.
+ */
 export const SETTINGS_PAGES = [
   { id: 'sheet', title: 'Sheet' },
-  { id: 'colours', title: 'Colours' },
+  { id: 'colours', title: 'Colours & motion' },
   { id: 'click', title: 'Click' },
+  { id: 'sounds', title: 'Drum sounds' },
+  { id: 'listening', title: 'Listening' },
   { id: 'gig', title: 'Gig' },
   { id: 'new-songs', title: 'New songs' },
   { id: 'home', title: 'Home' },
   { id: 'backup', title: 'Backup & storage' },
-] as const satisfies readonly { id: SettingsGroup | 'backup'; title: string }[];
+] as const satisfies readonly { id: SettingsGroup | 'listening' | 'backup'; title: string }[];
 
 export type SettingsPageId = (typeof SETTINGS_PAGES)[number]['id'];
 
@@ -35,6 +42,15 @@ export type SettingsIndexEntry = {
   /** Row to flash instead when this one is hidden, e.g. the pinned setlist under Home order. */
   parent?: string;
 };
+
+/**
+ * Where a row's link should lead: the page it was made for, or the row's own page if it has
+ * moved since. Saved links and other pages' links to a moved row keep working.
+ */
+export function settingsRowPage(page: SettingsPageId, row: string): SettingsPageId {
+  const pages = SETTINGS_INDEX.filter((entry) => entry.id === row).map((entry) => entry.page);
+  return !pages.length || pages.includes(page) ? page : pages[0];
+}
 
 /** Every setting row, for Settings search. Keywords hold other words people use for it. */
 export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
@@ -87,24 +103,17 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: 'verse 1 chorus 2 numbering labels',
   },
   {
-    id: 'listen',
+    id: 'sheet-music-paste',
     page: 'sheet',
-    label: 'Tap to listen on',
+    label: 'Sheet music paste',
     keywords:
-      'listen on open in play cover art default apple music spotify youtube deezer tidal amazon soundcloud service streaming',
+      'copy clipboard drum editor score notation steps subdivisions beats bars new bar overwrite replace',
   },
   {
-    id: 'listen-services',
+    id: 'cross-stick',
     page: 'sheet',
-    label: 'Listen on services',
-    keywords:
-      'hold for cover art sheet show hide choose order reorder apple music spotify youtube deezer tidal amazon soundcloud streaming',
-  },
-  {
-    id: 'drum-videos',
-    page: 'sheet',
-    label: 'Drum videos',
-    keywords: 'drum covers drum cams drummer youtube videos playthrough listen on',
+    label: 'Cross-stick notehead',
+    keywords: 'rim click side stick snare drum notation symbol x circled sheet music score',
   },
   {
     id: 'timing-inspector',
@@ -175,6 +184,89 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: 'preview recording ribbon playback',
   },
   {
+    id: 'kit',
+    page: 'sounds',
+    label: 'Drum kit',
+    keywords:
+      'playback play score sheet music audio samples studio heavy jazz vintage brushes electronic machine 808',
+  },
+  {
+    id: 'kit-parts',
+    page: 'sounds',
+    label: 'Mix kits and levels',
+    keywords:
+      'instrument swap snare kick cymbals hi-hat toms ride cowbell mixer balance quieter louder',
+  },
+  {
+    id: 'score-volume',
+    page: 'sounds',
+    label: 'Playback volume',
+    keywords: 'loud quiet level drums score',
+  },
+  { id: 'room', page: 'sounds', label: 'Room', keywords: 'reverb ambience echo space dry wet' },
+  {
+    id: 'humanise',
+    page: 'sounds',
+    label: 'Human feel',
+    keywords: 'humanise humanize timing loose robotic machine tight groove',
+  },
+  {
+    id: 'swing',
+    page: 'sounds',
+    label: 'Swing amount',
+    keywords: 'shuffle triplet feel jazz straight',
+  },
+  {
+    id: 'score-click-volume',
+    page: 'sounds',
+    label: 'Click volume with scores',
+    keywords: 'metronome level loud quiet count-in',
+  },
+  {
+    id: 'audition',
+    page: 'sounds',
+    label: 'Hear notes as you write',
+    keywords: 'audition preview tap drum pad editor sound mute silent',
+  },
+  {
+    id: 'play-grooves',
+    page: 'sounds',
+    label: 'Hear scores when playing charts',
+    keywords: 'grooves with the chart follow sections backing attached sheet music',
+  },
+  {
+    id: 'through-silent',
+    page: 'sounds',
+    label: 'Play when the phone is silent',
+    keywords: 'iphone ipad mute ring switch silent mode',
+  },
+  {
+    id: 'sound-credits',
+    page: 'sounds',
+    label: 'Sound credits',
+    keywords: 'licence license samples recordings attribution drumgizmo karoryfer',
+  },
+  {
+    id: 'listen',
+    page: 'listening',
+    label: 'Tap to listen on',
+    keywords:
+      'listen on open in play cover art default apple music spotify youtube deezer tidal amazon soundcloud service streaming',
+  },
+  {
+    id: 'listen-services',
+    page: 'listening',
+    label: 'Listen on services',
+    keywords:
+      'hold for cover art sheet show hide choose order reorder apple music spotify youtube deezer tidal amazon soundcloud streaming',
+  },
+  {
+    id: 'drum-videos',
+    page: 'listening',
+    label: 'Drum videos',
+    keywords: 'drum covers drum cams drummer youtube videos playthrough listen on',
+  },
+  {
     id: 'screen-awake',
     page: 'gig',
     label: 'Keep screen awake',
@@ -199,6 +291,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: 'uniform scale consistent',
   },
   { id: 'up-next', page: 'gig', label: 'Show up next', keywords: 'next song peek' },
+  {
+    id: 'estimates',
+    page: 'gig',
+    label: 'Mark estimated bars',
+    keywords: 'question mark uncertain guess bar count',
+  },
   {
     id: 'pedals',
     page: 'gig',
@@ -391,6 +489,12 @@ export function resizeTogether(chart: number, lyric: number, next: number, gap: 
   return { chart: next, lyric: clampTextSize(next + kept), gap: kept };
 }
 
+/** Listening's line in the root list. It has no preset, so it is not a group. */
+export function listeningSummary(prefs: Preferences): string {
+  const services = listenOrder(prefs).length;
+  return `${LISTEN_PROVIDER_NAMES[prefs.listenProvider]} · ${services} ${services === 1 ? 'service' : 'services'}`;
+}
+
 /** A short reading of a page's current values, for the root list and the preset sheet. */
 export function groupSummary(group: SettingsGroup, prefs: Preferences): string {
   switch (group) {
@@ -411,6 +515,14 @@ export function groupSummary(group: SettingsGroup, prefs: Preferences): string {
       return prefs.clickSound === 'silent'
         ? 'Silent'
         : `${SOUND_LABELS[prefs.clickSound]} · ${prefs.clickVolume}%`;
+    case 'sounds':
+      return [
+        KIT_NAMES[prefs.playback.kit],
+        Object.keys(prefs.playback.parts).length ? 'Mixed' : '',
+        `${prefs.playback.volume}%`,
+      ]
+        .filter(Boolean)
+        .join(' · ');
     case 'gig':
       return [
         prefs.keepAwake === 'off'

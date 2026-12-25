@@ -32,6 +32,12 @@ describe.each([150, 250, 400])('search debounce at %i ms', (delay) => {
 });
 
 describe('shared music searches', () => {
+  it('looks a lyrics record up at once, and hands on null when it has been removed', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: null })));
+    vi.stubGlobal('fetch', fetcher);
+    expect(await createMusicApi()({ action: 'lyrics-by-id', id: '42' })).toBeNull();
+    expect(fetcher.mock.calls[0][0]).toBe('/api/music?action=lyrics-by-id&id=42');
+  });
   it('waits through word-length pauses in a long catalog title while keeping lyric searches responsive', async () => {
     vi.useFakeTimers();
     const fetcher = vi
@@ -176,5 +182,19 @@ describe('shared music searches', () => {
     await vi.advanceTimersByTimeAsync(250);
     expect(await limited).toContain('Retry after 60 seconds');
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it('says why a lookup never got out', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    const api = createMusicApi(0);
+    for (const [onLine, message] of [
+      [false, 'You’re offline'],
+      [true, 'Check your connection'],
+    ] as const) {
+      vi.stubGlobal('navigator', { onLine });
+      const work = api(lyrics).catch((error: Error) => error.message);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await work).toContain(message);
+    }
   });
 });

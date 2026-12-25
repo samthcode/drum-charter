@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { newDrumSheet } from '../src/lib/drums';
+import { makeShareLink } from '../src/lib/share/link';
 import { moreAction } from './pill-helpers';
 import { setlistFixture } from './setlist-fixture';
 
@@ -105,6 +106,24 @@ test('the first tab can create a chart and detect sections offline', async ({ pa
     .fill('[Intro]\nCold open\n\n[Chorus]\nSing it back\n');
   await page.getByRole('button', { name: 'Save lyrics', exact: true }).click();
   await expect(page.locator('.timeline-reading').getByText(/Chorus/)).toBeVisible();
+});
+
+test('a share link opens and saves offline', async ({ page, baseURL }) => {
+  test.skip(process.env.PLAYWRIGHT_PRODUCTION !== '1', 'Requires a production worker');
+  const { first } = setlistFixture();
+  const link = await makeShareLink(
+    { kind: 'chart', ...first },
+    { origin: baseURL!, lyrics: false },
+  );
+  if (link.size === 'none') throw new Error('The chart should fit a link');
+  await page.goto('/settings/backup');
+  await expect(page.getByRole('status').filter({ hasText: 'Ready for offline use' })).toBeVisible();
+  await goOffline(page);
+  await page.goto(link.url);
+  await expect(page.getByText('Original note')).toBeVisible();
+  await page.getByRole('button', { name: 'Save to library' }).click();
+  await expect(page).toHaveURL(/\/charts\/[\w-]+\/edit$/);
+  await expect(page.getByText('Original note')).toBeVisible();
 });
 
 test('Settings explains when offline setup is unavailable', async ({ page }) => {

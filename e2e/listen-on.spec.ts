@@ -78,7 +78,7 @@ test('Settings chooses and orders the services the sheet lists, and its drum vid
   const chartUrl = page.url();
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
 
-  await page.goto('/settings/sheet');
+  await page.goto('/settings/listening');
   const services = page.locator('#setting-listen-services');
   for (const name of ['Spotify', 'YouTube', 'Deezer', 'Amazon Music', 'SoundCloud']) {
     await services.getByRole('switch', { name, exact: true }).click();

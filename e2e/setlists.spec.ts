@@ -25,6 +25,9 @@ async function importSetlist(page: Page, fixture = setlistFixture()) {
   return fixture;
 }
 
+/** The song a gig is showing, apart from one still on its way out. */
+const onStage = (page: Page) => page.locator('.gig-page:not([data-standby])');
+
 test('gig focus stays compact across songs, with BPM restored when focus exits', async ({
   page,
 }) => {
@@ -51,7 +54,7 @@ test('gig focus stays compact across songs, with BPM restored when focus exits',
   await dock
     .getByRole('button', { name: 'Next song: Up next Paper Satellites', exact: true })
     .click();
-  await expect(page.locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
+  await expect(onStage(page).locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
   await expect(dock.getByRole('button', { name: 'Exit focus view', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dock.getByRole('button', { name: 'Focus view', exact: true })).toBeFocused();
@@ -88,17 +91,17 @@ test('a v1 setlist opens live songs, switches views and navigates through lyrics
     'The streetlights count the miles behind',
   );
   await page.getByRole('button', { name: 'Next song: Up next Paper Satellites' }).click();
-  await expect(page.locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
+  await expect(onStage(page).locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
   await expect(
     page.getByRole('button', { name: /Chart unavailable for this song/ }),
   ).toBeDisabled();
   await page.getByRole('button', { name: 'Previous song' }).click();
-  await expect(page.locator('.lyric-sheet')).toContainText(
+  await expect(onStage(page).locator('.lyric-sheet')).toContainText(
     'The streetlights count the miles behind',
   );
   await page.getByRole('button', { name: 'Next song: Up next Paper Satellites' }).click();
   await page.getByRole('button', { name: 'Next song: Up next Afterglow' }).click();
-  await expect(page.locator('.timeline')).toContainText('Open hats');
+  await expect(onStage(page).locator('.timeline')).toContainText('Open hats');
   await expect(
     page.getByRole('button', { name: /Lyrics unavailable for this song/ }),
   ).toBeDisabled();
@@ -137,8 +140,16 @@ test('arrangement edits flow into gig view and print, and drag reordering persis
   await expect(pages.filter({ hasText: 'Lanterns over empty streets' })).toHaveCount(1);
   // The setlist remembers the look it was exported with.
   const compact = page.getByRole('button', { name: 'Compact', exact: true });
+  // The look is stored just after the page redraws, so "Saved" may still mean the save before it.
+  const stored = page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        window.addEventListener('drumcharter:library-edit', () => resolve(), { once: true }),
+      ),
+  );
   await compact.click();
   await expect(compact).toHaveAttribute('aria-pressed', 'true');
+  await stored;
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();
   await expect(compact).toHaveAttribute('aria-pressed', 'true');
@@ -155,9 +166,17 @@ test('arrangement edits flow into gig view and print, and drag reordering persis
   if (!start || !end) throw new Error('Drag controls are unavailable');
   await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
   await page.mouse.down();
-  // A drag slots the row into a gap: past the middle of the last row is the gap below it.
+  // The row follows the pointer; Escape puts it back and the release then changes nothing.
   await page.mouse.move(end.x + end.width / 2, end.y + end.height * 0.75, { steps: 10 });
-  await expect(page.locator('.running-entry[data-drop="after"]')).toHaveCount(1);
+  await expect(page.locator('.running-entry[data-dragging="true"]')).toContainText('Northbound');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.running-entry[data-dragging="true"]')).toHaveCount(0);
+  await page.mouse.up();
+  await expect(page.locator('.running-song').first()).toContainText('Northbound');
+  await page.waitForFunction(() => document.getAnimations().length === 0);
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height * 0.75, { steps: 10 });
   await page.mouse.up();
   await expect(page.locator('.running-song').last()).toContainText('Northbound');
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
@@ -165,7 +184,181 @@ test('arrangement edits flow into gig view and print, and drag reordering persis
   await expect(page.locator('.running-song').last()).toContainText('Northbound');
 });
 
-test('setlist search prioritizes sets, searches their contents, and still opens songs and catalog recordings', async ({
+test('a song can be moved by keyboard and past the edge of a long running order', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = setlistFixture();
+  const [first, second, third] = fixture.setlist.entries;
+  fixture.setlist.entries = [
+    first,
+    second,
+    ...Array.from({ length: 24 }, (_, index) => ({ ...third, id: `more-${index}` })),
+  ];
+  await importSetlist(page, fixture);
+  const songs = page.locator('.running-song');
+  const handle = page.getByRole('button', { name: 'Reorder Northbound' });
+  await handle.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(songs.nth(1)).toContainText('Northbound');
+  await expect(handle).toBeFocused();
+  await expect(page.getByRole('status').filter({ hasText: 'moved to 2 of 26' })).toHaveCount(1);
+  await page.keyboard.press('ArrowUp');
+  await expect(songs.first()).toContainText('Northbound');
+  await page.waitForFunction(() => document.getAnimations().length === 0);
+
+  const start = await handle.boundingBox();
+  const dock = await page.locator('.pill-dock').boundingBox();
+  if (!start || !dock) throw new Error('Drag controls are unavailable');
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  // A finger held still by the dock keeps the page moving until the end of the list.
+  await page.mouse.move(start.x + start.width / 2, dock.y - 4, { steps: 10 });
+  await expect(songs.last()).toBeInViewport();
+  await page.waitForFunction(
+    () => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1,
+  );
+  await page.mouse.up();
+  await expect(songs.last()).toContainText('Northbound');
+});
+
+test('a song removed from a setlist comes back with its note by Undo', async ({ page }) => {
+  await importSetlist(page);
+  const songs = page.locator('.running-song');
+  await page.getByRole('button', { name: 'Options for song 2' }).click();
+  const options = page.getByRole('dialog', { name: 'Paper Satellites' });
+  await expect(options).toContainText('Song 2 of 3');
+  await options.getByRole('button', { name: 'Remove from setlist' }).click();
+  await expect(songs).toHaveCount(2);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(songs).toHaveCount(3);
+  await expect(songs.nth(1)).toContainText('Paper Satellites');
+  await expect(page.locator('.running-entry').nth(1)).toContainText('Acoustic interlude');
+});
+
+test('unsaved transition notes are only thrown away after asking', async ({ page }) => {
+  await importSetlist(page);
+  await page.goto('/setlists');
+  await page.getByRole('link', { name: /Friday Night/ }).click();
+  await page.getByRole('button', { name: 'Options for song 1' }).click();
+  const options = page.getByRole('dialog', { name: 'Northbound' });
+  const prompt = page.getByRole('dialog', { name: 'Discard changes?' });
+  // Nothing typed: it closes without a question.
+  await options.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(options).toHaveCount(0);
+  await expect(prompt).toHaveCount(0);
+  await page.getByRole('button', { name: 'Options for song 1' }).click();
+  const notes = page.getByLabel('Transition notes');
+  await notes.fill('Straight into the next one');
+  await page.keyboard.press('Escape');
+  await prompt.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(prompt).toHaveCount(0);
+  await expect(notes).toHaveValue('Straight into the next one');
+  // The browser's Back asks too, and stays on the setlist.
+  const url = page.url();
+  await page.goBack();
+  await expect(prompt).toBeVisible();
+  await expect(page).toHaveURL(url);
+  await prompt.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(options).toHaveCount(0);
+  await expect(page.locator('.running-entry').first()).not.toContainText('Straight into');
+  await page.getByRole('button', { name: 'Options for song 1' }).click();
+  await notes.fill('Straight into the next one');
+  await options.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(prompt).toHaveCount(0);
+  await expect(page.locator('.running-entry').first()).toContainText('Straight into');
+});
+
+test('gig view keeps the question mark on estimated bars until it is turned off', async ({
+  page,
+}) => {
+  const fixture = setlistFixture();
+  Object.assign(fixture.first.chart.content.sections[1], { barsAuto: true, barsConfident: false });
+  fixture.setlist.entries[0].chartId = fixture.first.chart.id;
+  await importSetlist(page, fixture);
+  await page.getByRole('link', { name: 'Start set', exact: true }).click();
+  const verse = page.locator('.timeline-row').filter({ hasText: 'Verse 1' });
+  await expect(verse.locator('.timeline-bars')).toHaveText('8?');
+  await page.goto('/settings/gig');
+  await page.getByRole('switch', { name: 'Mark estimated bars' }).click();
+  await page.goto(`/setlists/${fixture.setlist.id}/play/${fixture.setlist.entries[0].id}/chart`);
+  await expect(verse.locator('.timeline-bars')).toHaveText('8');
+});
+
+test('the pre-gig check fixes gaps in place, undoes them and ends ready', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const fixture = setlistFixture();
+  const { first, setlist, library } = fixture;
+  setlist.entries[0].chartId = first.chart.id;
+  Object.assign(first.chart.content.sections[1], { barsAuto: true, barsConfident: false });
+  library.charts[1].content.bpm = null;
+  await importSetlist(page, fixture);
+  await page.getByRole('button', { name: '2 to check' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Before the gig' });
+  const songs = page.getByRole('list', { name: 'Songs to check' });
+  await expect(sheet).toBeVisible();
+  await expect(songs.getByRole('listitem')).toHaveCount(2);
+  await expect(songs).toContainText('1 bar count is an estimate');
+
+  const confirm = songs.getByRole('button', { name: 'It’s right' });
+  await confirm.click();
+  await expect(songs).toContainText('1 bar count confirmed');
+  await songs.getByRole('button', { name: 'Undo' }).click();
+  await confirm.click();
+
+  await songs.getByRole('button', { name: 'Fine as it is' }).click();
+  await songs.getByRole('listitem').nth(1).getByRole('button', { name: 'Undo' }).click();
+  await songs.getByRole('textbox', { name: 'Tempo for Paper Satellites, BPM' }).fill('96');
+  await page.keyboard.press('Enter');
+  await expect(songs).toContainText('The tempo is 96 BPM');
+  await expect(songs.getByRole('listitem')).toHaveCount(2);
+  await page.getByRole('dialog').getByRole('button', { name: 'Close dialog' }).click();
+  await expect(page.getByRole('button', { name: 'Ready to play' })).toBeVisible();
+  await expect(page.locator('.running-entry').nth(1)).toContainText('96 BPM');
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Ready to play' }).click();
+  await expect(page.getByRole('dialog', { name: 'Ready to play' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Start set' }).last()).toBeVisible();
+});
+
+test('the pre-gig check never calls bar counts confirmed once undoing the tempo takes them away', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = setlistFixture();
+  const { chart } = fixture.first;
+  chart.source = parseLyrics(
+    '[00:08.00]One for the road\n[00:16.00]Two for the bend\n[00:25.50]Three for the river\n[00:34.00]Four for the end',
+  );
+  chart.content.bpm = null;
+  chart.content.sections = chart.content.sections.slice(0, 2).map((section, index) => ({
+    ...section,
+    cue: undefined,
+    bars: null,
+    expression: undefined,
+    bpm: null,
+    changes: [],
+    lines: chart.source.lines.slice(index * 2, index * 2 + 2),
+  }));
+  fixture.setlist.entries = [{ ...fixture.setlist.entries[0], chartId: chart.id }];
+  await importSetlist(page, fixture);
+  await page.getByRole('button', { name: '1 to check' }).click();
+  const songs = page.getByRole('list', { name: 'Songs to check' });
+  await songs.getByRole('textbox', { name: /^Tempo for/ }).fill('117');
+  await page.keyboard.press('Enter');
+  await expect(songs).toContainText('The tempo is 117 BPM');
+  await songs.getByRole('button', { name: /right$/ }).click();
+  await expect(songs).toContainText('confirmed');
+
+  await songs.getByRole('button', { name: 'Undo' }).first().click();
+  await expect(songs).toContainText('No tempo.');
+  await expect(songs).not.toContainText('confirmed');
+  await expect(songs.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Before the gig' })).toBeVisible();
+});
+
+test('setlist search opens the closest name, finds sets by their contents, and opens songs and recordings', async ({
   page,
 }) => {
   const recording = {
@@ -187,9 +380,17 @@ test('setlist search prioritizes sets, searches their contents, and still opens 
   let search = await openPillSearch(page);
   const results = page.getByRole('region', { name: 'Search matches' });
   await search.fill('Northbound');
-  await expect(results.getByRole('button').first()).toContainText('Friday Night');
+  await expect(results.locator('[data-highlighted]')).toContainText('Northbound');
+  await expect(
+    results.getByRole('group', { name: 'Setlists with a match' }).getByRole('button'),
+  ).toContainText('Friday Night');
   await expect(results.getByRole('button', { name: /Northbound live/ })).toBeVisible();
   await expect(results.getByRole('button', { name: /^Northbound DrumCharter demo/ })).toBeVisible();
+  await search.press('Enter');
+  await expect(page).toHaveURL(`/charts/${fixture.first.chart.id}/edit`);
+  await page.goto('/setlists');
+  search = await openPillSearch(page);
+  await search.fill('Friday');
   await search.press('Enter');
   await expect(page).toHaveURL(`/setlists/${fixture.setlist.id}`);
   await page.goto('/setlists');
@@ -246,7 +447,7 @@ test('multiple arrangements can be selected across searches and added in selecti
   await page.reload();
   await expect(page.locator('.running-entry')).toHaveCount(5);
   await page.locator('.running-song').last().click();
-  await expect(page.locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
+  await expect(onStage(page).locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
   await expect(page.getByRole('button', { name: 'End of set' })).toBeDisabled();
   await expect(page).toHaveURL(new RegExp(`/setlists/${fixture.setlist.id}/play/`));
 });
@@ -328,7 +529,9 @@ for (const mode of ['live arrangement', 'section copies only', 'saved copy']) {
     await dock
       .getByRole('button', { name: 'Next song: Up next Paper Satellites', exact: true })
       .click();
-    await expect(page.locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
+    await expect(onStage(page).locator('.lyric-sheet')).toContainText(
+      'Lanterns over empty streets',
+    );
     await page.getByRole('button', { name: 'Lyric text size', exact: true }).click();
     await expect(slider).toHaveAttribute('aria-valuenow', '29');
     await slider.press('Escape');
@@ -652,4 +855,74 @@ test('left-edge swipes are left to the browser while gig song swipes work from t
     );
   });
   await expect(page).toHaveURL(new RegExp(`/play/${fixture.setlist.entries[0].id}`));
+});
+
+test.describe('gig pages under a finger', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('songs follow the finger, turn or go back, and never leave the stage empty', async ({
+    page,
+  }) => {
+    const fixture = setlistFixture();
+    await importSetlist(page, fixture);
+    await page.getByRole('link', { name: 'Start set' }).click();
+    const [first, second] = fixture.setlist.entries;
+    const stage = onStage(page);
+    const passing = page.locator('.gig-page[data-standby]');
+    const dock = await page.locator('.gig-dock').elementHandle();
+    await expect(stage.getByRole('heading', { name: 'Northbound', exact: true })).toBeVisible();
+
+    const session = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number, y = 400) =>
+      session.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: x === undefined ? [] : [{ x, y }],
+      });
+    const drag = async (from: number, to: number) => {
+      await touch('touchStart', from);
+      for (let step = 1; step <= 6; step++)
+        await touch('touchMove', from + ((to - from) * step) / 6);
+    };
+    const left = () => stage.evaluate((element) => element.getBoundingClientRect().left);
+
+    // The next song comes in beside the finger, and goes back when the finger does.
+    await drag(300, 180);
+    await expect(passing).toContainText('Paper Satellites');
+    expect(await left()).toBeLessThan(-80);
+    await touch('touchMove', 295);
+    await touch('touchEnd');
+    await expect(passing).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/play/${first.id}`));
+    await expect.poll(left).toBe(0);
+
+    // There is nothing before the first song: the page gives a little and returns.
+    await drag(100, 300);
+    expect(await left()).toBeLessThan(150);
+    await touch('touchEnd');
+    await expect.poll(left).toBe(0);
+    await expect(page).toHaveURL(new RegExp(`/play/${first.id}`));
+
+    // Far enough turns the page. The dock is the same one throughout.
+    await drag(320, 120);
+    await touch('touchEnd');
+    await expect(page).toHaveURL(new RegExp(`/play/${second.id}`));
+    await expect(
+      stage.getByRole('heading', { name: 'Paper Satellites', exact: true }),
+    ).toBeVisible();
+    await expect(passing).toHaveCount(0);
+    expect(
+      await page.locator('.gig-dock').evaluate((element, before) => element === before, dock),
+    ).toBe(true);
+  });
+
+  test('a keyboard keeps its place in the dock from song to song', async ({ page }) => {
+    const fixture = setlistFixture();
+    await importSetlist(page, fixture);
+    await page.getByRole('link', { name: 'Start set' }).click();
+    await page.getByRole('button', { name: 'Next song: Up next Paper Satellites' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Next song: Up next Afterglow' })).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(page).toHaveURL(new RegExp(`/play/${fixture.setlist.entries[0].id}`));
+  });
 });

@@ -1,0 +1,324 @@
+'use client';
+
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { barMeter, beatLengths, type DrumSheet } from '@/lib/drums';
+import { prefersReducedMotion } from '@/lib/motion';
+import type { Position } from '@/lib/playback/player';
+import { scoreLines } from '@/lib/score-lines';
+import { computeSystem, staveNotes, type BarLayout } from './drum-stave';
+import styles from './score-player.module.css';
+
+type Note = { tick: number; x: number; y: number };
+type Line = {
+  /** Score ticks this line covers. */
+  from: number;
+  to: number;
+  width: number;
+  above: number;
+  height: number;
+  /** Where a tick of this line is drawn. */
+  x: (tick: number) => number;
+  notes: Note[];
+};
+
+export type Beats = { at: number; layout: BarLayout['parts'][number]['layouts'][number] }[];
+/** Where each beat of a score starts, in ticks. */
+export function beatStarts(sheet: DrumSheet) {
+  const starts: number[][] = [];
+  let tick = 0;
+  sheet.bars.forEach((_, bar) => {
+    starts.push(
+      beatLengths(barMeter(sheet, bar)).map((length) => {
+        tick += length;
+        return tick - length;
+      }),
+    );
+  });
+  return (bar: number, beat: number) => starts[bar][beat] ?? starts[bar + 1]?.[0] ?? tick;
+}
+export const drawnBeats = (
+  { parts }: Pick<BarLayout, 'parts'>,
+  starts: ReturnType<typeof beatStarts>,
+): Beats =>
+  parts.flatMap((part) =>
+    part.layouts.map((layout, i) => ({ at: starts(part.indexBar, part.from + i), layout })),
+  );
+/** Where a tick is drawn on a line made of these beats. */
+export function drawnAt(beats: Beats, at: number) {
+  const beat = beats.findLast((b) => b.at <= at + 1e-6) ?? beats[0];
+  const { layout } = beat;
+  const inside = Math.min(layout.length, at - beat.at);
+  return layout.region
+    ? layout.region.xAt(layout.at + inside)
+    : layout.start + layout.width * layout.place(inside);
+}
+
+/** Where everything is on a score drawn `width` pixels wide, in ticks from its start. This reads
+ * the engraving's own layout, so the playhead can never drift from the notes. */
+export function stageLines(sheet: DrumSheet, width: number): Line[] {
+  const starts = beatStarts(sheet);
+  return scoreLines(sheet, width, true).map((stave) => {
+    const meter = barMeter(sheet, stave.ranges[0].bar);
+    const system = computeSystem(sheet.bars, meter, stave, false, false, sheet);
+    const beats = drawnBeats(system, starts);
+    const last = beats.at(-1)!;
+    return {
+      from: beats[0].at,
+      to: last.at + last.layout.length,
+      width: system.width + 2,
+      above: system.above,
+      height: system.height,
+      x: (at) => drawnAt(beats, at),
+      notes: staveNotes(system as unknown as BarLayout).map((n) => ({
+        tick: starts(n.bar, n.beat) + n.tick,
+        x: n.x,
+        y: n.y,
+      })),
+    };
+  });
+}
+
+/** The playhead over the one stave the score editor draws. */
+export function StavePlayhead({
+  sheet,
+  view,
+  moving,
+  position,
+}: {
+  sheet: DrumSheet;
+  view: Pick<BarLayout, 'parts' | 'viewBoxWidth'>;
+  moving: boolean;
+  position: () => Position | null;
+}) {
+  const head = useRef<HTMLSpanElement>(null);
+  const read = useRef({ sheet, view, position });
+  const draw = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    read.current = { sheet, view, position };
+    draw.current();
+  });
+  useEffect(() => {
+    const marker = head.current!;
+    const still = prefersReducedMotion();
+    let drawn: DrumSheet | undefined;
+    let parts: unknown;
+    let beats: Beats = [];
+    draw.current = () => {
+      const { sheet, view, position } = read.current;
+      if (sheet !== drawn || view.parts !== parts) {
+        drawn = sheet;
+        parts = view.parts;
+        beats = drawnBeats(view, beatStarts(sheet));
+      }
+      const at = position();
+      const end = beats.at(-1)!.at + beats.at(-1)!.layout.length;
+      const shown = at && at.from >= beats[0].at - 1e-6 && at.from < end - 1e-6;
+      marker.style.opacity = shown ? '1' : '0';
+      if (!shown) return;
+      const from = drawnAt(beats, at.from);
+      const to = at.to < end - 1e-6 ? drawnAt(beats, at.to) : view.viewBoxWidth - 3;
+      const x = still ? from : from + (Math.max(from, to) - from) * at.share;
+      marker.style.transform = `translateX(${(x / view.viewBoxWidth) * 100}%)`;
+    };
+    let frame = 0;
+    const tick = () => {
+      draw.current();
+      if (moving) frame = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, [moving]);
+  return <span ref={head} className={styles.staveHead} aria-hidden="true" />;
+}
+
+const HALOS = 8;
+/** Rings that light the notes being struck. They sit over the engraving, out of its way. */
+export function NoteLights({ ref }: { ref: RefObject<HTMLSpanElement | null> }) {
+  return (
+    <span ref={ref} className={styles.halos} aria-hidden="true">
+      {Array.from({ length: HALOS }, (_, i) => (
+        <span key={i}>
+          <i />
+        </span>
+      ))}
+    </span>
+  );
+}
+export function lightNotes(
+  { children }: HTMLElement,
+  notes: { x: number; y: number }[],
+  size: number,
+) {
+  const still = prefersReducedMotion();
+  notes.slice(0, HALOS).forEach((note, i) => {
+    const spot = children[i] as HTMLElement;
+    spot.style.width = spot.style.height = `${size}px`;
+    spot.style.transform = `translate(${note.x - size / 2}px, ${note.y - size / 2}px)`;
+    spot.firstElementChild!.animate(
+      still
+        ? [{ opacity: 0.5 }, { opacity: 0 }]
+        : [
+            { opacity: 0.62, transform: 'scale(0.8)' },
+            { opacity: 0, transform: 'scale(1.3)' },
+          ],
+      { duration: 420, easing: 'ease-out' },
+    );
+  });
+}
+
+/** How long scrolling by hand holds the music back from scrolling itself. */
+const HANDS_OFF = 4000;
+
+/** Draws the playhead over a full-size score and keeps the line being played in view. */
+export function ScoreStage({
+  sheet,
+  moving,
+  shown,
+  position,
+  children,
+}: {
+  sheet: DrumSheet;
+  /** Whether the music is running. */
+  moving: boolean;
+  /** Whether there is a place to show, playing or paused. */
+  shown: boolean;
+  position: () => Position | null;
+  /** The score itself, as `DrumScore` draws it large. */
+  children: ReactNode;
+}) {
+  const stage = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLSpanElement>(null);
+  const halos = useRef<HTMLSpanElement>(null);
+  const read = useRef(position);
+  const redraw = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    read.current = position;
+    // Paused, the place only changes when something is pressed.
+    if (!moving) redraw.current?.();
+  });
+
+  useEffect(() => {
+    const root = stage.current;
+    const marker = head.current;
+    const score = root?.firstElementChild;
+    if (!shown || !root || !marker || !(score instanceof HTMLElement)) return;
+    const body = root.closest<HTMLElement>('.pill-sheet-body');
+    const scroller = body ?? document.documentElement;
+    /** What shows of the music: a sheet's body, or the page between its bar and its dock. */
+    const showing = () => {
+      if (body) return body.getBoundingClientRect();
+      const top = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0;
+      const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect().top;
+      return { top, height: (dock ?? window.innerHeight) - top };
+    };
+    const still = prefersReducedMotion();
+    let lines: Line[] = [];
+    let boxes: { left: number; top: number; width: number; scale: number }[] = [];
+    let frame = 0;
+    let lit = '';
+    let lineShown = -1;
+    let touched = -Infinity;
+
+    const measure = () => {
+      if (!score.clientWidth) return;
+      lines = stageLines(sheet, score.clientWidth);
+      const base = root.getBoundingClientRect();
+      boxes = [...score.querySelectorAll('svg')].map((svg, i) => {
+        const box = svg.getBoundingClientRect();
+        return {
+          left: box.left - base.left,
+          top: box.top - base.top,
+          width: box.width,
+          scale: box.width / (lines[i]?.width ?? 1),
+        };
+      });
+      lit = '';
+    };
+    const glow = (line: Line, box: (typeof boxes)[number], tick: number) => {
+      if (!halos.current) return;
+      const notes = line.notes
+        .filter((n) => Math.abs(n.tick - tick) < 0.51)
+        .map((n) => ({
+          x: box.left + n.x * box.scale,
+          y: box.top + (n.y + line.above) * box.scale,
+        }));
+      lightNotes(halos.current, notes, 26 * box.scale);
+    };
+    const reveal = (i: number) => {
+      const box = boxes[i];
+      if (!box || performance.now() - touched < HANDS_OFF) return;
+      const view = showing();
+      const top = root.getBoundingClientRect().top + box.top - view.top;
+      const bottomOf = (n: number) => boxes[n].top + lines[n].height * boxes[n].scale;
+      const room = view.height;
+      // Eyes read ahead of the playhead, so keep the next line in view too where both fit.
+      const pair = boxes[i + 1] ? bottomOf(i + 1) - box.top : Infinity;
+      const height = pair + 16 <= room ? pair : bottomOf(i) - box.top;
+      if (top >= 4 && top + height <= room) return;
+      const rest = Math.max(8, Math.min(room * 0.2, (room - height) / 2));
+      scroller.scrollTo({
+        top: scroller.scrollTop + top - rest,
+        behavior: still ? 'auto' : 'smooth',
+      });
+    };
+    const draw = () => {
+      const at = read.current();
+      const i = at ? lines.findIndex((l) => at.from >= l.from - 1e-6 && at.from < l.to - 1e-6) : -1;
+      const line = lines[i];
+      const box = boxes[i];
+      if (!at || !line || !box) {
+        marker.style.opacity = '0';
+        return;
+      }
+      const from = line.x(at.from);
+      const to = at.to < line.to - 1e-6 ? line.x(at.to) : line.width - 3;
+      // Without motion it steps from note to note.
+      const x = still ? from : from + (Math.max(from, to) - from) * at.share;
+      marker.style.opacity = at.count === undefined ? '1' : '0.5';
+      marker.style.height = `${line.height * box.scale}px`;
+      marker.style.transform = `translate(${box.left + x * box.scale}px, ${box.top}px)`;
+      const key = `${at.pass}:${at.from}:${at.time < 0.02}`;
+      if (key !== lit && at.count === undefined) {
+        if (moving) glow(line, box, at.from);
+        lit = key;
+      }
+      if (i !== lineShown) {
+        lineShown = i;
+        reveal(i);
+      }
+    };
+    const tick = () => {
+      draw();
+      if (moving) frame = requestAnimationFrame(tick);
+    };
+    measure();
+    tick();
+    redraw.current = draw;
+    const observer = new ResizeObserver(() => {
+      measure();
+      if (!moving) draw();
+    });
+    observer.observe(score);
+    const byHand = () => {
+      touched = performance.now();
+    };
+    scroller.addEventListener('wheel', byHand, { passive: true });
+    scroller.addEventListener('touchmove', byHand, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      redraw.current = null;
+      observer.disconnect();
+      scroller.removeEventListener('wheel', byHand);
+      scroller.removeEventListener('touchmove', byHand);
+      marker.style.opacity = '0';
+    };
+  }, [sheet, moving, shown]);
+
+  return (
+    <div ref={stage} className={styles.stage}>
+      {children}
+      <NoteLights ref={halos} />
+      <span ref={head} className={styles.playhead} aria-hidden="true" />
+    </div>
+  );
+}

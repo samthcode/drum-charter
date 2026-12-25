@@ -2,21 +2,21 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 import {
-  beatsPerBar,
   countInBeats,
   countInBeatSounds,
   scheduleClick,
   type ClickSound,
   type CountInLength,
 } from '@/lib/count-in';
+import { barLength } from '@/lib/section-tempo';
+import { clicksPerBar } from '@/lib/tempo-unit';
 import { songClicks, type Click, type FollowTimeline, type Tempo } from '@/lib/play-follow';
+import { songOffset } from '@/lib/song-clock';
 import type { PlayStatus } from './use-play-follow';
 
 /** How far ahead clicks are handed to Web Audio, and how often the queue is topped up. */
 const LOOKAHEAD = 0.14;
 const PUMP_MS = 35;
-/** Re-align audio time to the song clock when they drift further apart than this. */
-const RESYNC = 0.02;
 /**
  * How late a run's first click may be found (the tap's render, a slow device) and still
  * sound, a moment late, rather than be skipped.
@@ -32,7 +32,8 @@ export type PlayCount = Tempo & { length: CountInLength };
  * Play's click, timed from the follow clock: the count-in before the song, then (with
  * `through`) every beat under the song at the chart's tempo, meter and changes. It stops with
  * a pause, Stop or the end; Resume and From here pick the beat up where the clock is. With
- * the Silent sound (or no Web Audio) only `onBeat` fires, for the screen-edge flash.
+ * the Silent sound (or no Web Audio) only `onBeat` fires, for the screen-edge flash. `rate` is
+ * given when a recording keeps the clock, which may run slow and be sent anywhere.
  */
 export function usePlayClick({
   status,
@@ -46,6 +47,7 @@ export function usePlayClick({
   accentBeatOne,
   volume,
   onBeat,
+  rate,
 }: {
   status: PlayStatus;
   run: () => object;
@@ -58,6 +60,7 @@ export function usePlayClick({
   accentBeatOne: boolean;
   volume: number;
   onBeat: (isDownbeat: boolean) => void;
+  rate?: () => number;
 }) {
   const onBeatRef = useRef(onBeat);
   useEffect(() => {
@@ -68,16 +71,20 @@ export function usePlayClick({
   useEffect(() => {
     if (!running || !timeline || !count) return;
     let audio = sound === 'silent' ? null : audioRef.current;
-    const beatSeconds = 60 / count.bpm;
-    const leadBeats = countInBeats(count.length, count.meter);
-    const barBeats = beatsPerBar(count.meter);
+    const leadBeats = countInBeats(count.length, count.meter, count.unit);
+    const barBeats = clicksPerBar(count.meter, count.unit);
+    const beatSeconds = barLength(count) / barBeats;
 
     // The count-in's beats run up to the downbeat at 0, skipping the rests of a called one.
     const countClicks = (from: number, to: number): Click[] => {
       const clicks: Click[] = [];
       for (let i = 0; i < leadBeats; i++) {
         const time = -(leadBeats - i) * beatSeconds;
-        if (time >= from && time < to && countInBeatSounds(count.length, i, count.meter))
+        if (
+          time >= from &&
+          time < to &&
+          countInBeatSounds(count.length, i, count.meter, count.unit)
+        )
           clicks.push({ time, accent: i % barBeats === 0 });
       }
       return clicks;
@@ -87,8 +94,13 @@ export function usePlayClick({
     const pending = new Set<() => void>();
     let current: object | null = null;
     let scheduledTo = 0;
-    // Audio time minus song time, fixed for a run so beats don't jitter with each read.
-    let offset: number | null = null;
+    /** Drop everything queued just ahead. */
+    const hush = () => {
+      for (const id of timers) window.clearTimeout(id);
+      timers.clear();
+      for (const cancel of pending) cancel();
+      pending.clear();
+    };
 
     const pump = () => {
       const now = performance.now();
@@ -98,28 +110,33 @@ export function usePlayClick({
         // A run that has just begun (Play, Resume, From here) clicks from its first beat (the
         // count-in's first, or where its clock starts), so that beat is heard even a moment
         // late. Picked up part-way (the chart changed while playing), it carries on from now.
+        if (rate && current) hush();
         current = clock;
         const { base } = clock as { base: number };
         const first = t < 0 ? -leadBeats * beatSeconds : base;
         scheduledTo = t - first < LATE_START ? Math.min(t, first) : t;
-        offset = null;
       }
-      if (audio) {
-        const fresh = audio.currentTime - t;
-        if (offset === null || Math.abs(fresh - offset) > RESYNC) offset = fresh;
-      }
+      const speed = rate?.() ?? 1;
+      // Still loading, or held: a click now would come before its beat.
+      if (!speed) return;
+      const offset = audio && !rate ? songOffset(clock, audio, t) : null;
       const to = t + LOOKAHEAD;
       if (to <= scheduledTo) return;
       const clicks = countClicks(scheduledTo, to);
       if (through) {
-        const fallback = timeline.startTempo ?? { bpm: count.bpm, meter: count.meter };
+        const fallback = timeline.startTempo ?? count;
         clicks.push(...songClicks(timeline, fallback, Math.max(0, scheduledTo), to));
       }
       scheduledTo = to;
       for (const click of clicks) {
         const accent = click.accent && accentBeatOne;
         let cancel: (() => void) | null = null;
-        const at = offset === null ? null : click.time + offset;
+        const at =
+          audio && rate
+            ? audio.currentTime + (click.time - t) / speed
+            : offset === null
+              ? null
+              : click.time + offset;
         // A click due now or just past starts a moment from now: scheduled in the past, its
         // short envelope would already have ended and it would make no sound. One long past
         // (the page was throttled) stays silent rather than join a burst.
@@ -137,7 +154,7 @@ export function usePlayClick({
             if (cancel) pending.delete(cancel);
             onBeatRef.current(accent);
           },
-          Math.max(0, (click.time - t) * 1000),
+          Math.max(0, ((click.time - t) / speed) * 1000),
         );
         timers.add(id);
       }
@@ -161,11 +178,20 @@ export function usePlayClick({
     return () => {
       cancelled = true;
       window.clearInterval(interval);
-      for (const id of timers) window.clearTimeout(id);
-      timers.clear();
       // A click queued just ahead of a pause or Stop stays silent.
-      for (const cancel of pending) cancel();
-      pending.clear();
+      hush();
     };
-  }, [accentBeatOne, audioRef, count, elapsed, run, running, sound, through, timeline, volume]);
+  }, [
+    accentBeatOne,
+    audioRef,
+    count,
+    elapsed,
+    rate,
+    run,
+    running,
+    sound,
+    through,
+    timeline,
+    volume,
+  ]);
 }

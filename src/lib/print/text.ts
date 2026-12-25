@@ -1,12 +1,24 @@
 import {
+  gridTicks,
   barMeter,
+  meterLabel,
+  meterText,
+  openingBars,
+  barDirections,
+  signAt,
+  canLink,
+  strokeOf,
+  KIT,
+  isCymbal,
   beatLengths,
   scoreName,
   type Drum,
   type DrumHit,
   type DrumSheet,
 } from '../drums';
+import { shownGrouping } from '../score-marks';
 import type { RenderDocument, RenderSection } from '../render';
+import { chartPlaysText } from '../score-placement';
 import type { ChartLook, ScoreLook } from './look';
 
 /* ───────────── Drum tab ───────────── */
@@ -15,10 +27,17 @@ const TAB_ROWS: readonly (readonly [string, readonly Drum[]])[] = [
   ['CR', ['crash']],
   ['RD', ['ride']],
   ['HH', ['hat', 'open']],
+  ['C2', ['crash2']],
+  ['CH', ['china']],
+  ['SP', ['splash']],
+  ['RB', ['bell']],
+  ['CB', ['cowbell']],
   ['T1', ['high']],
   ['T2', ['mid']],
   ['SD', ['snare']],
   ['FT', ['floor']],
+  ['F2', ['floor2']],
+  ['B2', ['kick2']],
   ['BD', ['kick']],
   ['HF', ['pedal']],
 ];
@@ -39,10 +58,12 @@ function countCells(beat: number, cells: number, length: number) {
 }
 
 function hitChar(hit: DrumHit) {
+  if (strokeOf(hit) === 'flam') return 'f';
+  if (hit.stroke) return hit.stroke === 'drag' ? 'd' : 'z';
   if (hit.mark === 'ghost') return 'g';
-  if (hit.mark === 'flam') return 'f';
-  const char = hit.drum === 'open' ? 'o' : CYMBALS.has(hit.drum) ? 'x' : 'o';
-  return hit.mark === 'accent' ? char.toUpperCase() : char;
+
+  const char = hit.drum === 'open' ? 'o' : CYMBALS.has(hit.drum) || isCymbal(hit.drum) ? 'x' : 'o';
+  return hit.mark === 'accent' || hit.mark === 'marcato' ? char.toUpperCase() : char;
 }
 
 type TabBar = { counts: string; rows: Map<string, string> };
@@ -70,49 +91,96 @@ function tabBar(sheet: DrumSheet, index: number): TabBar {
   return { counts, rows };
 }
 
+const rhythmsFrom = (sheet: DrumSheet, index: number) =>
+  (sheet.polyrhythms ?? []).filter((p) => p.bar === index);
 const barHasHits = (sheet: DrumSheet, index: number) =>
-  sheet.bars[index].some((beat) => beat.hits.length > 0);
+  [...sheet.bars[index], ...rhythmsFrom(sheet, index)].some((beat) => beat.hits.length > 0);
 
+const inOrder = (hits: DrumHit[]) =>
+  hits
+    .slice()
+    .sort(
+      (a, b) =>
+        a.tick - b.tick ||
+        a.drum.localeCompare(b.drum) ||
+        (a.mark ?? '').localeCompare(b.mark ?? ''),
+    );
 const barKey = (sheet: DrumSheet, index: number) =>
-  barMeter(sheet, index) +
-  JSON.stringify(
+  meterText(barMeter(sheet, index)) +
+  JSON.stringify([
     sheet.bars[index].map((beat) => ({
       division: beat.division,
       split: beat.split ?? null,
-      hits: beat.hits
-        .slice()
-        .sort(
-          (a, b) =>
-            a.tick - b.tick ||
-            a.drum.localeCompare(b.drum) ||
-            (a.mark ?? '').localeCompare(b.mark ?? ''),
-        ),
+      hits: inOrder(beat.hits),
     })),
-  );
+    rhythmsFrom(sheet, index)
+      .filter((p) => p.hits.length)
+      .map(({ beat, beats, steps, hits }) => ({ beat, beats, steps, hits: inOrder(hits) })),
+  ]);
 
 /** Bars a one-bar repeat sign may stand in for: each non-empty bar matching the one before it
  * (empty rest bars are never repeated with a `%` sign in standard notation). */
-export function repeatedBars(sheet: DrumSheet): Set<number> {
+export function repeatedBars(sheet: DrumSheet, auto = true): Set<number> {
   const repeated = new Set<number>();
-  for (let i = 1; i < sheet.bars.length; i++)
-    if (barHasHits(sheet, i) && barKey(sheet, i) === barKey(sheet, i - 1)) repeated.add(i);
+  for (let i = 1; i < sheet.bars.length; i++) {
+    const sign = signAt(sheet, i);
+    if (
+      sign?.kind === 'one' ||
+      (!sign &&
+        signAt(sheet, i - 1)?.kind !== 'two' &&
+        auto &&
+        canLink(sheet, i, 1) &&
+        barHasHits(sheet, i) &&
+        barKey(sheet, i) === barKey(sheet, i - 1))
+    )
+      repeated.add(i);
+  }
   return repeated;
 }
+
+/** Whether a bar has directions of its own to print, or follows a sign that ends the bar before. */
+const standsAlone = (sheet: DrumSheet, bar: number) =>
+  !!sheet.expressions?.some((e) => e.at.bar === bar) ||
+  !!sheet.passages?.some((p) => p.endings?.some((e) => e.bar === bar)) ||
+  !!sheet.jumps?.some(
+    (j) => j.bar === bar || (j.bar === bar - 1 && j.kind !== 'segno' && j.kind !== 'coda'),
+  );
 
 /**
  * Plain-text drum tab, two bars to a line so it stays readable on a phone. With `simile`, a
  * run of identical non-empty bars collapses to one bar marked ×N, as the printed repeat signs do.
  */
 export function drumTab(sheet: DrumSheet, simile = true): string {
+  const repeats = repeatedBars(sheet, simile);
   const groups: { index: number; times: number }[] = [];
   for (let i = 0; i < sheet.bars.length; i++) {
     const last = groups.at(-1);
-    if (simile && last && barHasHits(sheet, i) && barKey(sheet, i) === barKey(sheet, last.index))
-      last.times++;
+    if (last && repeats.has(i) && !standsAlone(sheet, i)) last.times++;
     else groups.push({ index: i, times: 1 });
   }
   const lines: string[] = [];
   for (let g = 0; g < groups.length; g += 2) {
+    for (const { index } of groups.slice(g, g + 2)) {
+      const grouping = shownGrouping(sheet, index);
+      const label = (grouping ? `Grouped ${grouping}. ` : '') + barDirections(sheet, index);
+      if (label) lines.push('Bar ' + (index + 1) + ' · ' + label.trim());
+      for (const [b, beat] of sheet.bars[index].entries())
+        for (const h of beat.hits)
+          if (h.technique || h.hand || h.graceFrom || h.mark === 'marcato' || (h.stroke && h.mark))
+            lines.push(
+              [
+                `Bar ${index + 1} beat ${b + 1} step ${gridTicks(beat, beatLengths(barMeter(sheet, index))[b]).indexOf(h.tick) + 1}`,
+                KIT[h.drum].name,
+                h.mark,
+                h.stroke,
+                h.graceFrom && 'from ' + KIT[h.graceFrom].name,
+                h.technique,
+                h.hand,
+              ]
+                .filter(Boolean)
+                .join(' '),
+            );
+    }
     const line = groups.slice(g, g + 2).map((group) => ({
       ...tabBar(sheet, group.index),
       tail: group.times > 1 ? ` ×${group.times}` : '',
@@ -132,7 +200,8 @@ export function drumTab(sheet: DrumSheet, simile = true): string {
   return lines.join('\n').trimEnd();
 }
 
-export const TAB_KEY = 'x cymbal · o drum · X/O accent · g ghost · f flam · ×N repeats';
+export const TAB_KEY =
+  'x cymbal · o drum · X/O accent · g ghost · f flam · d drag · z buzz · ×N repeats';
 
 /* ───────────── Markdown and plain text ───────────── */
 
@@ -143,21 +212,27 @@ export const escapeMarkdown = (s: string) =>
     .replace(/>/g, '&gt;')
     .replace(/([\\`*_{}\[\]()#+.!|>~-])/g, '\\$1');
 
-const firstBar = (sheet: DrumSheet): DrumSheet => ({
-  ...sheet,
-  bars: sheet.bars.slice(0, 1),
-  ...(sheet.meters ? { meters: sheet.meters.slice(0, 1) } : {}),
-});
-
-function sheetText(sheet: DrumSheet, look: ChartLook, md: boolean) {
-  const shown = look.notation === 'first' ? firstBar(sheet) : sheet;
-  // As on the page, an untitled score goes without a name.
-  const caption = [
-    sheet.name?.trim(),
-    look.notation === 'first' && sheet.bars.length > 1 && `bar 1 of ${sheet.bars.length}`,
+type Printed = { sheets: readonly DrumSheet[]; bars?: number | null; cue?: boolean };
+/** The line above a chart's score. Names are optional, but a cut-down score always says so. */
+export function sheetCaption(
+  sheet: DrumSheet,
+  look: ChartLook,
+  /** Where it is printed, with everything beside it. A cue takes no time to play it in. */
+  { sheets, bars, cue }: Printed,
+) {
+  const total = sheet.bars.length;
+  const shown = look.notation === 'first' ? openingBars(sheet).bars.length : total;
+  return [
+    look.showScoreNames && sheet.name?.trim(),
+    !cue && chartPlaysText(sheet, sheets, bars),
+    shown < total && `${shown > 1 ? `bars 1–${shown}` : 'bar 1'} of ${total}`,
   ]
     .filter(Boolean)
     .join(' · ');
+}
+function sheetText(sheet: DrumSheet, look: ChartLook, md: boolean, printed: Printed) {
+  const shown = look.notation === 'first' ? openingBars(sheet) : sheet;
+  const caption = sheetCaption(sheet, look, printed);
   const tab = drumTab(shown, look.simile);
   if (md) return `${caption ? `*${escapeMarkdown(caption)}*\n\n` : ''}\`\`\`\n${tab}\n\`\`\``;
   return caption ? `${caption}\n${tab}` : tab;
@@ -187,9 +262,9 @@ function sectionText(s: RenderSection, doc: RenderDocument, md: boolean, tabs: {
         ? `> **${e(s.name)}**${detail.length ? ` — ${e(detail.join(' · '))}` : ''}`
         : `!! ${s.name.toUpperCase()}${detail.length ? ` — ${detail.join(' · ')}` : ''}`,
     );
-    return out;
-  }
-  if (!doc.lyricsOnly) {
+    // As on the chart, a cue row shows only its words and its own scores.
+    s = { ...s, lyrics: [], vocalEntry: '', changes: [] };
+  } else if (!doc.lyricsOnly) {
     const heading = [
       `${s.mark ? `${s.mark}. ` : ''}${s.name}`,
       `${s.count}${s.countWord ? ` ${s.countWord}` : ''}`,
@@ -207,7 +282,7 @@ function sectionText(s: RenderSection, doc: RenderDocument, md: boolean, tabs: {
     if (cue.text.trim()) out.push(`↳ ${e(cue.text)}`);
     if (doc.look.tabText)
       for (const sheet of cue.sheets) {
-        out.push(sheetText(sheet, look, md));
+        out.push(sheetText(sheet, look, md, cue));
         tabs.used = true;
       }
   }
@@ -219,7 +294,7 @@ function sectionText(s: RenderSection, doc: RenderDocument, md: boolean, tabs: {
     );
   if (doc.look.tabText)
     for (const sheet of s.sheets) {
-      out.push(sheetText(sheet, look, md));
+      out.push(sheetText(sheet, look, md, s));
       tabs.used = true;
     }
   return out;
@@ -291,7 +366,7 @@ export function setlistText(
 
 export function scoreText(sheet: DrumSheet, look: ScoreLook, md: boolean): string {
   const e = md ? escapeMarkdown : (t: string) => t;
-  const meta = `Drums · ${sheet.meters ? 'Mixed metre' : sheet.meter} · ${sheet.bars.length} bar${sheet.bars.length === 1 ? '' : 's'}`;
+  const meta = `Drums · ${meterLabel(sheet).replace('Mixed', 'Mixed metre')} · ${sheet.bars.length} bar${sheet.bars.length === 1 ? '' : 's'}`;
   const parts = [md ? `# ${e(scoreName(sheet))}` : scoreName(sheet)];
   if (look.showMeta) parts.push(md ? `*${e(meta)}*` : meta);
   const tabs = { used: look.tabText };

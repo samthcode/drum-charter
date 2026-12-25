@@ -13,7 +13,7 @@ import {
 } from 'react';
 import { ChevronLeft, ChevronRight, ChevronUp, Copy, Download, FileDown } from 'lucide-react';
 import { chartDisplayNames, chartsForSong, mainChart, songHubHref } from '@/lib/chart-names';
-import { scoreMeta, scoreName } from '@/lib/drums';
+import { musicKey, scoreMeta, scoreName } from '@/lib/drums';
 import {
   EXPORT_FORMATS,
   MAX_PRESETS,
@@ -32,6 +32,7 @@ import { pluralize } from '@/lib/format';
 import { downloadFile } from '@/lib/library-store';
 import type { Library } from '@/lib/model-core';
 import { useAppSearchParams as useSearchParams } from '@/lib/navigation';
+import { onPageLeave } from '@/lib/page-leave';
 import type { Hit, Page } from '@/lib/print/display';
 import { unprintable } from '@/lib/print/fonts';
 import { layoutChart, layoutScore, layoutSet } from '@/lib/print/layout';
@@ -51,6 +52,8 @@ import {
   type SectionKey,
 } from '@/lib/print/look';
 import { chartText, scoreText, setlistText } from '@/lib/print/text';
+import { readExportSelection, selectionSetlist } from '@/lib/export-selection';
+import { lyricUse, withoutLyrics, type LyricUse } from '@/lib/render';
 import { resolveSetlistEntry, setlistExport } from '@/lib/setlists';
 import {
   CreatePresetSheet,
@@ -64,20 +67,31 @@ import {
   type Selection,
 } from './export-inspector';
 import { AppLink as Link } from './app-link';
+import { useLyricNotice } from './lyric-notice';
 import { NotFoundPage } from './not-found';
 import { PillAnchorLink, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { PRINT_FONT_CSS, PrintPage, type HitHandlers } from './print-page';
 import { useToast } from './toast';
+import { useCrossStick } from './use-cross-stick';
 import { EmptyState } from './ui';
 import { useWorkspace } from './workspace';
 import styles from './export-page.module.css';
 
-export type ExportTarget = { kind: 'chart' | 'setlist' | 'score'; id: string };
+export type ExportTarget =
+  { kind: 'chart' | 'setlist' | 'score'; id: string } | { kind: 'songs'; id?: undefined };
 
 type Groups = readonly ControlGroup<AnyLook>[];
 type Sections = Record<string, SectionException>;
-type Choice = { preset: string; edits: Partial<AnyLook>; sections: Sections };
-type Output = { pages: () => Page[]; text: (md: boolean) => string };
+type Choice = {
+  preset: string;
+  edits: Partial<AnyLook>;
+  sections: Sections;
+  /** Chosen from the lyric notice: nothing prints lyrics, not even a setlist's charts with
+   * settings of their own. Never saved, and over once a lyric setting is changed. */
+  lyricFree?: boolean;
+};
+type Output = { pages: () => Page[]; text: (md: boolean) => string; lyrics: LyricUse };
+const NO_LYRICS: LyricUse = { included: false, omittable: false };
 
 type Subject = {
   kind: LookKind;
@@ -95,7 +109,7 @@ type Subject = {
   sections: ReadonlyMap<string, string> | undefined;
   /** Why this can't be exported, if it can't. */
   blocked: string;
-  produce: (look: AnyLook, sections: Sections) => Output;
+  produce: (look: AnyLook, sections: Sections, lyricFree?: boolean) => Output;
   /** The first page alone, for preset thumbnails. */
   thumb: (look: AnyLook, sections: Sections) => Page | undefined;
   store: (library: Library, choice: Choice) => void;
@@ -116,6 +130,7 @@ function useSubject(target: ExportTarget): Subject | null {
   const { library } = useWorkspace();
   // Opened from an arrangement on the song hub: Back returns there, keeping its Current.
   const hub = useSearchParams().get('hub');
+  const [chosen] = useState(() => (target.kind === 'songs' ? readExportSelection() : []));
   return useMemo((): Subject | null => {
     if (target.kind === 'chart') {
       const chart = library.charts.find((item) => item.id === target.id);
@@ -124,9 +139,14 @@ function useSubject(target: ExportTarget): Subject | null {
       const name = chartDisplayNames(library.charts).get(chart.id) ?? chart.content.name;
       const isMain = mainChart(library.charts, song)?.id === chart.id;
       const names = new Map(chartDocument(chart, song).sections.map((s) => [s.id, s.name]));
-      const produce = (look: AnyLook, sections: Sections): Output => {
-        const doc = chartDocument(chart, song, look as ChartLook, sections);
-        return { pages: () => layoutChart(doc), text: (md) => chartText(doc, md) };
+      const produce = (look: AnyLook, sections: Sections, lyricFree = false): Output => {
+        const full = chartDocument(chart, song, look as ChartLook, sections);
+        const doc = lyricFree ? withoutLyrics(full) : full;
+        return {
+          pages: () => layoutChart(doc),
+          text: (md) => chartText(doc, md),
+          lyrics: lyricUse([doc]),
+        };
       };
       return {
         kind: 'chart',
@@ -154,22 +174,31 @@ function useSubject(target: ExportTarget): Subject | null {
         },
       };
     }
-    if (target.kind === 'setlist') {
-      const setlist = library.setlists.find((item) => item.id === target.id);
-      if (!setlist) return null;
+    if (target.kind === 'setlist' || target.kind === 'songs') {
+      const selection = target.kind === 'songs';
+      const setlist = selection
+        ? selectionSetlist(library, chosen)
+        : library.setlists.find((item) => item.id === target.id);
+      if (!setlist || (selection && !setlist.entries.length)) return null;
       const build = (look: AnyLook) => setlistExport(library, setlist, look as ChartLook);
       const missing = setlist.entries.some((entry) => !resolveSetlistEntry(library, entry));
       const firstEntry = setlist.entries[0];
       const firstResolved = firstEntry ? resolveSetlistEntry(library, firstEntry) : undefined;
       return {
         kind: 'chart',
-        groups: SETLIST_CONTROLS as Groups,
+        // Chosen songs have no transitions between them to print.
+        groups: (selection
+          ? SETLIST_CONTROLS.map((group) => ({
+              ...group,
+              controls: group.controls.filter((control) => control.key !== 'transitions'),
+            }))
+          : SETLIST_CONTROLS) as Groups,
         title: setlist.name,
-        sub: `Setlist · ${pluralize(setlist.entries.length, 'song')}`,
-        backHref: `/setlists/${setlist.id}`,
-        backLabel: 'Back to setlist',
+        sub: `${selection ? 'Selection' : 'Setlist'} · ${pluralize(setlist.entries.length, 'song')}`,
+        backHref: selection ? '/songs' : `/setlists/${setlist.id}`,
+        backLabel: selection ? 'Back to Songs' : 'Back to setlist',
         fileName: exportFileName({ title: setlist.name }),
-        contentKey: `setlist:${setlist.id}:${setlist.updatedAt}:${firstResolved?.chart.updatedAt ?? ''}`,
+        contentKey: `setlist:${selection ? firstEntry.id : setlist.id}:${setlist.updatedAt}:${firstResolved?.chart.updatedAt ?? ''}`,
         stored: setlist.exportLook,
         sections: undefined,
         blocked: missing
@@ -177,10 +206,19 @@ function useSubject(target: ExportTarget): Subject | null {
           : setlist.entries.length
             ? ''
             : 'Add songs to this setlist to export it.',
-        produce: (look) => {
-          const { cover, entries } = build(look);
+        produce: (look, _sections, lyricFree = false) => {
+          const { cover, entries: full } = build(look);
+          const entries = lyricFree
+            ? full.map((entry) => ({ ...entry, document: withoutLyrics(entry.document) }))
+            : full;
           return {
-            pages: () => layoutSet(cover, entries, look as ChartLook),
+            lyrics: lyricUse(entries.map((entry) => entry.document)),
+            pages: () =>
+              layoutSet(
+                selection ? { ...cover, kind: 'Selection' } : cover,
+                entries,
+                look as ChartLook,
+              ),
             text: (md) => setlistText(setlist, entries, look as ChartLook, md),
           };
         },
@@ -197,6 +235,7 @@ function useSubject(target: ExportTarget): Subject | null {
     const produce = (look: AnyLook): Output => ({
       pages: () => layoutScore(sheet, look as ScoreLook),
       text: (md) => scoreText(sheet, look as ScoreLook, md),
+      lyrics: NO_LYRICS,
     });
     return {
       kind: 'score',
@@ -206,7 +245,7 @@ function useSubject(target: ExportTarget): Subject | null {
       backHref: '/sheet-music',
       backLabel: 'Back to Sheet Music',
       fileName: exportFileName({ title: scoreName(sheet) }),
-      contentKey: `score:${sheet.id}:${JSON.stringify([sheet.name ?? '', sheet.meter, sheet.meters ?? null, sheet.bars])}`,
+      contentKey: `score:${sheet.id}:${musicKey(sheet)}`,
       stored:
         library.looks?.scoreLooks?.[sheet.id] ??
         (!library.looks?.scoreLooks && !library.looks?.defaultScorePreset
@@ -222,7 +261,7 @@ function useSubject(target: ExportTarget): Subject | null {
         lib.looks.scoreLooks[sheet.id] = stored(choice);
       },
     };
-  }, [library, target.kind, target.id, hub]);
+  }, [library, target.kind, target.id, hub, chosen]);
 }
 
 // A landscape phone is too short for a bottom sheet, so it gets the side-by-side layout too.
@@ -258,7 +297,7 @@ function useDocumentTitle(title: string) {
   }, [title]);
 }
 
-type PdfJob = { pages: Page[]; bytes?: Uint8Array; promise: Promise<Uint8Array> };
+type PdfJob = { pages: Page[]; bytes?: Uint8Array; failed?: boolean; promise: Promise<Uint8Array> };
 
 function makePdf(pages: Page[], title: string): PdfJob {
   const job: PdfJob = {
@@ -269,7 +308,9 @@ function makePdf(pages: Page[], title: string): PdfJob {
     (bytes) => {
       job.bytes = bytes;
     },
-    () => {},
+    () => {
+      job.failed = true;
+    },
   );
   return job;
 }
@@ -290,7 +331,9 @@ export function ExportPage({ target }: { target: ExportTarget }) {
   if (!subject)
     return (
       <NotFoundPage title="Nothing to export here">
-        This {target.kind === 'score' ? 'score' : target.kind} isn’t saved on this device.
+        {target.kind === 'songs'
+          ? 'Choose some songs in Songs, then export them from there.'
+          : `This ${target.kind} isn’t saved on this device.`}
       </NotFoundPage>
     );
   return <ExportEditor key={`${target.kind}:${target.id}`} subject={subject} />;
@@ -371,9 +414,9 @@ function ExportEditor({ subject }: { subject: Subject }) {
   }, [choice, flush]);
   useEffect(() => {
     // Leaving the page (or the tab) saves at once.
-    window.addEventListener('pagehide', flush);
+    const stop = onPageLeave(flush, { first: true });
     return () => {
-      window.removeEventListener('pagehide', flush);
+      stop();
       flush();
     };
   }, [flush]);
@@ -381,9 +424,15 @@ function ExportEditor({ subject }: { subject: Subject }) {
   // Layout follows the controls a beat behind, so sliders and drags stay smooth on long charts.
   const deferredLook = useDeferredValue(look);
   const deferredSections = useDeferredValue(choice.sections);
+  // Another preset or Undo can bring lyrics back without touching their setting.
+  const lyricFree = useDeferredValue(
+    Boolean(choice.lyricFree) && (look as ChartLook).lyrics === 'none',
+  );
+  const crossStick = useCrossStick();
   const output = useMemo(
-    () => subject.produce(deferredLook, deferredSections),
-    [subject, deferredLook, deferredSections],
+    () => subject.produce(deferredLook, deferredSections, lyricFree),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the engraving reads the cross-stick style
+    [subject, deferredLook, deferredSections, lyricFree, crossStick],
   );
   const pages = useMemo(() => (format === 'pdf' ? output.pages() : []), [output, format]);
   const text = useMemo(
@@ -397,7 +446,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
   const thumbs = useMemo(
     () =>
       options.map((option): Preset => {
-        const key = `${subject.contentKey}|${option.id}|${JSON.stringify(option.look)}`;
+        const key = `${crossStick}|${subject.contentKey}|${option.id}|${JSON.stringify(option.look)}`;
         return {
           id: option.id,
           name: option.name,
@@ -405,7 +454,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
           thumb: cachedThumb(key, () => subject.thumb(option.look, {})),
         };
       }),
-    [options, subject],
+    [options, subject, crossStick],
   );
   const currentPreset = thumbs.find((item) => item.id === preset.id) ?? thumbs[0];
 
@@ -423,30 +472,40 @@ function ExportEditor({ subject }: { subject: Subject }) {
   }, [pages, format, subject.blocked, subject.fileName]);
 
   const deliver = useCallback(
-    (bytes: Uint8Array) => {
+    (bytes: Uint8Array, undoChoice?: Choice) => {
       const name = `${subject.fileName}.pdf`;
       const file = new File([bytes as BlobPart], name, { type: 'application/pdf' });
+      const undo = undoChoice
+        ? { action: { label: 'Undo', onClick: () => setChoice(undoChoice) } }
+        : undefined;
       const download = () => {
         downloadFile(name, file, 'application/pdf');
-        showToast('PDF downloaded');
+        showToast(undoChoice ? 'PDF downloaded without lyrics' : 'PDF downloaded', undo);
       };
       if (!shareable(file)) return download();
-      navigator.share({ files: [file] }).catch((error: unknown) => {
-        // Closing the share sheet is a choice, not a failure.
-        if ((error as { name?: string })?.name !== 'AbortError') download();
-      });
+      navigator.share({ files: [file] }).then(
+        () => {
+          if (undoChoice) showToast('Exported without lyrics', undo);
+        },
+        (error: unknown) => {
+          // Closing the share sheet is a choice, not a failure.
+          if ((error as { name?: string })?.name !== 'AbortError') download();
+          else if (undoChoice) showToast('Lyrics turned off', undo);
+        },
+      );
     },
     [subject.fileName, showToast],
   );
 
-  async function savePdf() {
-    if (subject.blocked || !pages.length) return;
+  async function savePdf(printed: Page[], undoChoice?: Choice) {
+    if (subject.blocked || !printed.length) return;
     let job = pdf.current;
-    if (job?.pages !== pages) job = pdf.current = makePdf(pages, subject.fileName);
-    if (job.bytes) return deliver(job.bytes);
+    if (!job || job.failed || job.pages !== printed)
+      job = pdf.current = makePdf(printed, subject.fileName);
+    if (job.bytes) return deliver(job.bytes, undoChoice);
     setSaving(true);
     try {
-      deliver(await job.promise);
+      deliver(await job.promise, undoChoice);
     } catch {
       pdf.current = null;
       showToast('Couldn’t make the PDF. Check your connection and try again.', { tone: 'notice' });
@@ -456,20 +515,84 @@ function ExportEditor({ subject }: { subject: Subject }) {
   }
 
   const markdown = format === 'markdown';
-  function downloadText() {
+  function downloadText(text: string, undoChoice?: Choice) {
     downloadFile(
       `${subject.fileName}.${markdown ? 'md' : 'txt'}`,
       text,
       markdown ? 'text/markdown;charset=utf-8' : undefined,
     );
-    showToast(markdown ? 'Markdown downloaded' : 'Plain text downloaded');
+    const label = markdown ? 'Markdown downloaded' : 'Plain text downloaded';
+    showToast(
+      undoChoice ? `${label} without lyrics` : label,
+      undoChoice ? { action: { label: 'Undo', onClick: () => setChoice(undoChoice) } } : undefined,
+    );
   }
-  function copyText() {
+  function copyText(text: string, undoChoice?: Choice) {
+    const label = markdown ? 'Markdown copied' : 'Plain text copied';
     void navigator.clipboard?.writeText(text).then(
-      () => showToast(markdown ? 'Markdown copied' : 'Plain text copied'),
+      () =>
+        showToast(
+          undoChoice ? `${label} without lyrics` : label,
+          undoChoice
+            ? { action: { label: 'Undo', onClick: () => setChoice(undoChoice) } }
+            : undefined,
+        ),
       () => showToast('Couldn’t copy. Use Download instead.', { tone: 'notice' }),
     );
   }
+
+  /* ── The lyric notice ── */
+
+  const notice = useLyricNotice({ mode: 'export', lyrics: output.lyrics });
+  /** This export with no lyrics: what it is set to, and what that prints. */
+  const lyricFreeExport = useCallback(() => {
+    const bare = { ...look, lyrics: 'none' } as AnyLook;
+    const sections: Sections = {};
+    for (const [id, exception] of Object.entries(choice.sections)) {
+      const rest = { ...exception };
+      delete rest.lyrics;
+      if (Object.keys(rest).length) sections[id] = rest;
+    }
+    return {
+      choice: { ...choice, edits: lookEdits(bare, preset.look), sections, lyricFree: true },
+      output: subject.produce(bare, sections, true),
+    };
+  }, [subject, choice, look, preset.look]);
+  // Made while the notice is read, so Without lyrics can also share straight from its tap.
+  const lyricFreePdf = useRef<PdfJob | null>(null);
+  const offerLyricFree = notice.open && output.lyrics.omittable && format === 'pdf';
+  useEffect(() => {
+    if (!offerLyricFree) return;
+    // Once the sheet has landed: laying out a long setlist would hold up its spring.
+    const timer = setTimeout(() => {
+      lyricFreePdf.current = makePdf(lyricFreeExport().output.pages(), subject.fileName);
+    }, 500);
+    return () => {
+      clearTimeout(timer);
+      lyricFreePdf.current = null;
+    };
+  }, [offerLyricFree, lyricFreeExport, subject.fileName]);
+
+  /** Hands over what the preview shows, asking about its lyrics first if need be. */
+  const exportPdf = () =>
+    notice.gate((omitLyrics) => {
+      if (!omitLyrics) return void savePdf(pages);
+      const before = choice;
+      const free = lyricFreeExport();
+      setChoice(free.choice);
+      const ready =
+        lyricFreePdf.current && !lyricFreePdf.current.failed ? lyricFreePdf.current : null;
+      if (ready) pdf.current = ready;
+      void savePdf(ready?.pages ?? free.output.pages(), before);
+    });
+  const exportText = (handOver: (text: string, undoChoice?: Choice) => void) =>
+    notice.gate((omitLyrics) => {
+      if (!omitLyrics) return handOver(text);
+      const before = choice;
+      const free = lyricFreeExport();
+      setChoice(free.choice);
+      handOver(free.output.text(markdown), before);
+    });
 
   /* ── Changing the look ── */
 
@@ -482,7 +605,11 @@ function ExportEditor({ subject }: { subject: Subject }) {
       setChoice((previous) => {
         const currentLook = { ...preset.look, ...previous.edits } as AnyLook;
         const nextLook = { ...currentLook, [key]: value } as AnyLook;
-        return { ...previous, edits: lookEdits(nextLook, preset.look) };
+        return {
+          ...previous,
+          edits: lookEdits(nextLook, preset.look),
+          lyricFree: (key !== 'lyrics' || value === 'none') && previous.lyricFree,
+        };
       });
     },
     [preset.look],
@@ -500,7 +627,11 @@ function ExportEditor({ subject }: { subject: Subject }) {
       const sections = { ...previous.sections };
       if (Object.keys(next).length) sections[id] = next;
       else delete sections[id];
-      return { ...previous, sections };
+      return {
+        ...previous,
+        sections,
+        lyricFree: (key !== 'lyrics' || value === 'none') && previous.lyricFree,
+      };
     });
   }
   function removeException(id: string, key: SectionKey) {
@@ -528,7 +659,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
     if (id === choice.preset && !dirty) return;
     const before = choice;
     const targetName = options.find((item) => item.id === id)?.name ?? 'preset';
-    setChoice((previous) => ({ ...previous, preset: id, edits: {} }));
+    setChoice((previous) => ({ ...previous, preset: id, edits: {}, lyricFree: false }));
     if (hasEdits(before.edits)) {
       showToast(`Switched to “${targetName}”`, {
         action: { label: 'Undo', onClick: () => setChoice(before) },
@@ -539,7 +670,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
   }
   function revert() {
     const before = choice;
-    setChoice((previous) => ({ ...previous, edits: {} }));
+    setChoice((previous) => ({ ...previous, edits: {}, lyricFree: false }));
     showToast(`Back to ${preset.name}`, {
       action: { label: 'Undo', onClick: () => setChoice(before) },
     });
@@ -551,7 +682,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
       if (!saved) return;
       updateLookPreset(saved, subject.kind, look as never);
     });
-    setChoice((previous) => ({ ...previous, edits: {} }));
+    setChoice((previous) => ({ ...previous, edits: {}, lyricFree: false }));
     showToast(`Saved “${preset.name}”`);
   }
   const atPresetLimit = (library.looks?.presets.length ?? 0) >= MAX_PRESETS;
@@ -568,7 +699,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
       if (lib.looks.presets.length >= MAX_PRESETS) return;
       lib.looks.presets.push(created);
     });
-    setChoice((previous) => ({ ...previous, preset: created.id, edits: {} }));
+    setChoice((previous) => ({ ...previous, preset: created.id, edits: {}, lyricFree: false }));
     showToast(`Saved preset “${trimmed}”`);
   }
   function rename(name: string) {
@@ -609,7 +740,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
     });
     if (wasActive) {
       const fallback = wasDefault ? options[0].id : defaultPresetId(subject.kind, library);
-      setChoice((previous) => ({ ...previous, preset: fallback, edits: {} }));
+      setChoice((previous) => ({ ...previous, preset: fallback, edits: {}, lyricFree: false }));
     }
     showToast(`Deleted “${removed.name}”`, {
       action: {
@@ -892,7 +1023,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
           <>
             <span className="pill-mode-hint">{summary}</span>
             {isPdf ? (
-              <PillHeroButton disabled={Boolean(subject.blocked) || saving} onClick={savePdf}>
+              <PillHeroButton disabled={Boolean(subject.blocked) || saving} onClick={exportPdf}>
                 <FileDown size={15} aria-hidden="true" />
                 {saving ? 'Preparing…' : 'Save PDF'}
               </PillHeroButton>
@@ -901,11 +1032,14 @@ function ExportEditor({ subject }: { subject: Subject }) {
                 <PillIconCell
                   label={`Download ${markdown ? 'Markdown' : 'plain text'} file`}
                   disabled={Boolean(subject.blocked)}
-                  onClick={downloadText}
+                  onClick={() => exportText(downloadText)}
                 >
                   <Download size={18} aria-hidden="true" />
                 </PillIconCell>
-                <PillHeroButton disabled={Boolean(subject.blocked)} onClick={copyText}>
+                <PillHeroButton
+                  disabled={Boolean(subject.blocked)}
+                  onClick={() => exportText(copyText)}
+                >
                   <Copy size={15} aria-hidden="true" />
                   Copy
                 </PillHeroButton>
@@ -950,6 +1084,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
           onCreate={createPreset}
         />
       )}
+      {notice.sheet}
     </div>
   );
 }
