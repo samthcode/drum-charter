@@ -116,7 +116,7 @@ export function MixerPage() {
       <SettingsGroup
         title="Levels"
         id="kit-parts"
-        footer="Songs and scores start with this mix. One you change in its own mixer keeps its own."
+        footer="Songs and scores start with this mix. Change it in a song or score and that one keeps its own."
       >
         <MixerConsole
           control={mixing}

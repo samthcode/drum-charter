@@ -122,8 +122,15 @@ export function isHeard(strip: Strip, muted: readonly Strip[], solo: readonly St
   return isPart(strip) && !oneDrum && solo.includes('drums') && !muted.includes(strip);
 }
 /** Whether anything comes out of a strip, which for one drum needs all of them let through too. */
-export const isSilent = (strip: Strip, muted: readonly Strip[], solo: readonly Strip[]) =>
-  !isHeard(strip, muted, solo) || (isPart(strip) && !isHeard('drums', muted, solo));
+export const isSilent = (
+  strip: Strip,
+  muted: readonly Strip[],
+  solo: readonly Strip[],
+  levels: Mix['levels'] = {},
+) => {
+  const out = (s: Strip) => !isHeard(s, muted, solo) || levelIn(levels, s) <= OFF;
+  return out(strip) || (isPart(strip) && out('drums'));
+};
 
 /** Says what a mix leaves out, so a missing drum is never a puzzle. */
 export function mixLabel(muted: readonly Strip[], solo: readonly Strip[]) {

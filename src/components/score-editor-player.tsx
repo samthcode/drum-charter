@@ -184,11 +184,11 @@ export function PlaybackSheet({
             className={styles.mixer}
             aria-haspopup="dialog"
             aria-label={player.mixLabel ? `Mixer, ${player.mixLabel.long}` : 'Mixer'}
-            data-on={player.mixLabel ? true : undefined}
             onClick={() => setMixing(true)}
           >
             <SlidersVertical size={16} aria-hidden="true" />
             Mixer
+            {player.mixLabel && <small aria-hidden="true">{player.mixLabel.short}</small>}
           </button>
         }
         actions={

@@ -22,9 +22,9 @@ export function ChartMixerSheet({
   onWake: () => void;
   onClose: () => void;
 }) {
-  const { recording, hasRecording, fixed, parts } = mixer;
+  const { recording, fixed, parts } = mixer;
   const strips: Strip[] = [
-    ...(hasRecording ? (['recording'] as const) : []),
+    ...(recording ? (['recording'] as const) : []),
     'click',
     ...(parts.length ? (['drums', ...parts] as const) : []),
   ];
@@ -33,7 +33,7 @@ export function ChartMixerSheet({
     : !parts.length
       ? 'Drums join in when a score in this chart is set to Once or Loop.'
       : recording
-        ? 'With a recording, Click and Drums have mutes of their own.'
+        ? 'Click and Drums start muted when you play along with a recording.'
         : undefined;
   return (
     <MixerSheet
@@ -57,6 +57,7 @@ export function ChartMixerSheet({
         close: grooves.unmeter,
       }}
       note={note}
+      onWake={onWake}
       onPlay={onPlay}
       onClose={onClose}
     />

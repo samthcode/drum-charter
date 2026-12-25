@@ -11,10 +11,10 @@ export type MixOwner = { kind: 'song' | 'score' | 'defaults'; id: string };
 export const DEFAULTS: MixOwner = { kind: 'defaults', id: '' };
 
 /** Mixes not in storage: a fader still being moved, or a song or score that is not saved here. */
-const held = new Map<string, Mix>();
+const held = new Map<string, { mix: Mix; moving: boolean }>();
 const listeners = new Set<() => void>();
-function hold(key: string, mix: Mix | null) {
-  if (mix) held.set(key, mix);
+function hold(key: string, mix: Mix | null, moving = false) {
+  if (mix) held.set(key, { mix, moving });
   else held.delete(key);
   for (const listener of listeners) listener();
 }
@@ -54,7 +54,7 @@ export function useMix(owner: MixOwner) {
     () => held.get(key),
     () => undefined,
   );
-  const own = loose ?? stored;
+  const own = loose?.mix ?? stored;
   const mix = own ?? usual;
 
   const latest = useRef(mix);
@@ -70,24 +70,24 @@ export function useMix(owner: MixOwner) {
       latest.current = next ?? latest.current;
       if (kind === 'defaults' && next && !moving) updatePrefs((now) => asDefaults(next, now));
       const kept = isKept(getLibrary(), to);
-      hold(key, next && (moving || !kept) ? next : null);
+      hold(key, next && (moving || !kept) ? next : null, moving);
       if (kind !== 'defaults' && !moving && kept) mutate((lib) => store(lib, to, next));
     },
     [kind, id, key, updatePrefs, getLibrary, mutate],
   );
   /** Store what was held, if it came to anything. */
   const settle = useCallback(() => {
-    const next = held.get(key);
+    const next = held.get(key)?.mix;
     if (!next) return;
     if (JSON.stringify(next) === JSON.stringify(resting.current)) hold(key, null);
     else change(next);
   }, [key, change]);
   // A score that has just been saved takes the mix it was written with.
-  const settled = kind !== 'defaults' && !!loose && !stored && isKept(library, owner);
+  const saved = kind !== 'defaults' && !!loose && !loose.moving && isKept(library, owner);
   useEffect(() => {
     const mine = held.get(key);
-    if (settled && mine) change(mine);
-  }, [settled, key, change]);
+    if (saved && mine) change(mine.mix);
+  }, [saved, key, change]);
 
   return {
     owner,

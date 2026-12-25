@@ -2638,13 +2638,14 @@ html[data-scroll-locked='true'] .sheet-head {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--text);
+  color: var(--muted);
 }
 .shelf-mixer[data-on] {
-  color: var(--accent);
+  background: var(--selection-fill);
+  color: var(--selection-ink);
 }
 .shelf-mixer:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text);
   outline-offset: -2px;
 }
 

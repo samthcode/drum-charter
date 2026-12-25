@@ -63,9 +63,15 @@ export type ConsoleProps = {
 
 /** A strip for each sound: how loud it is let through, how loud it is, and whether it is in. */
 export function MixerConsole(props: ConsoleProps) {
-  const { strips, playing, meters, muted, solo } = props;
+  const { control, strips, playing, meters, muted, solo, fixed = [] } = props;
+  const { mix, settle } = control;
   const root = useRef<HTMLDivElement>(null);
-  useMeters(root, playing, meters, muted, solo);
+  const silent = strips.filter((strip) =>
+    isSilent(strip, muted, solo, fixed.includes(strip) ? {} : mix.levels),
+  );
+  useMeters(root, playing, meters, silent);
+  // A fader still being moved as the mixer closes is let go there.
+  useEffect(() => settle, [settle]);
   const pieces = strips.filter(isPart);
   return (
     <div ref={root} className={styles.console}>
@@ -73,13 +79,13 @@ export function MixerConsole(props: ConsoleProps) {
         {strips
           .filter((strip) => !isPart(strip))
           .map((strip) => (
-            <StripControls key={strip} strip={strip} {...props} />
+            <StripControls key={strip} strip={strip} silent={silent.includes(strip)} {...props} />
           ))}
       </div>
       {pieces.length > 0 && (
         <div className={styles.group} role="group" aria-label="Each drum">
           {pieces.map((strip) => (
-            <StripControls key={strip} strip={strip} {...props} />
+            <StripControls key={strip} strip={strip} silent={silent.includes(strip)} {...props} />
           ))}
         </div>
       )}
@@ -97,7 +103,8 @@ function StripControls({
   onSolo,
   fixed = [],
   under,
-}: ConsoleProps & { strip: Strip }) {
+  silent,
+}: ConsoleProps & { strip: Strip; silent: boolean }) {
   const name = STRIP_NAMES[strip];
   const buttons = canMute(strip);
   return (
@@ -106,7 +113,7 @@ function StripControls({
       role="group"
       aria-label={name}
       data-strip={strip}
-      data-silent={isSilent(strip, muted, solo) || undefined}
+      data-silent={silent || undefined}
     >
       <Fader strip={strip} control={control} fixed={fixed.includes(strip)} />
       <div className={styles.buttons}>
@@ -173,6 +180,8 @@ function Fader({ strip, control, fixed }: { strip: Strip; control: MixControl; f
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     if (fixed || !event.isPrimary || event.button) return;
+    // A finger beside the cap is there to scroll.
+    if (event.pointerType === 'touch' && !(event.target as Element).closest('[data-cap]')) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = { x: event.clientX, y: event.clientY, place: faderPlace(level), moved: false };
   }
@@ -246,7 +255,7 @@ function Fader({ strip, control, fixed }: { strip: Strip; control: MixControl; f
         <span className={styles.meter} data-meter={strip}>
           <span />
         </span>
-        <span className={styles.cap} />
+        <span className={styles.cap} data-cap="" />
       </span>
     </div>
   );
@@ -262,12 +271,11 @@ function useMeters(
   root: RefObject<HTMLDivElement | null>,
   playing: boolean,
   source: MeterSource | undefined,
-  muted: readonly Strip[],
-  solo: readonly Strip[],
+  silent: readonly Strip[],
 ) {
-  const latest = useRef({ source, muted, solo });
+  const latest = useRef({ source, silent });
   useEffect(() => {
-    latest.current = { source, muted, solo };
+    latest.current = { source, silent };
   });
   useEffect(() => () => latest.current.source?.close(), []);
   useEffect(() => {
@@ -278,10 +286,10 @@ function useMeters(
     const draw = (now: number) => {
       const fall = ((now - last) / 1000) * FALL;
       last = now;
-      const { source, muted, solo } = latest.current;
+      const { source, silent } = latest.current;
       for (const meter of root.current?.querySelectorAll('[data-meter]') ?? []) {
         const strip = meter.getAttribute('data-meter') as Strip;
-        const peak = isSilent(strip, muted, solo) ? 0 : (source?.read(strip) ?? 0);
+        const peak = silent.includes(strip) ? 0 : (source?.read(strip) ?? 0);
         const size = peak ? Math.max(0, Math.min(1, 1 - (20 * Math.log10(peak)) / FLOOR)) : 0;
         const before = shown.get(meter) ?? 0;
         const next = Math.max(size, before - fall, 0);
@@ -305,6 +313,7 @@ export function MixerSheet({
   about,
   note,
   onPlay,
+  onWake,
   onClose,
   ...console
 }: ConsoleProps & {
@@ -313,6 +322,8 @@ export function MixerSheet({
   note?: ReactNode;
   /** Nothing where there is nothing to play. */
   onPlay?: () => void;
+  /** Something may be about to sound that has not yet. Called inside the tap. */
+  onWake?: () => void;
   onClose: () => void;
 }) {
   const { control, strips, playing } = console;
@@ -353,6 +364,7 @@ export function MixerSheet({
               className={styles.defaults}
               disabled={!own && !before}
               onClick={() => {
+                onWake?.();
                 if (before) return change(before);
                 setBefore(mix);
                 change(null);

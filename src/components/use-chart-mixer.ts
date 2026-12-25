@@ -61,9 +61,13 @@ export function useChartMixer({
     if (audioRef.current) setClickLevel(audioRef.current, clickLevel);
   }, [audioRef, clickLevel]);
 
-  const { session, audio, youtubeId } = reference;
+  const { session, audio } = reference;
+  // YouTube plays at its own level where only the phone's buttons can change that.
+  const fixed = session?.source === 'youtube' && volumeIsFixed();
   const through = isHeard('recording', muted, solo)
-    ? faderGain(levelIn(mix.levels, 'recording'))
+    ? fixed
+      ? 1
+      : faderGain(levelIn(mix.levels, 'recording'))
     : 0;
   useEffect(() => session?.player.setLevel(through), [session, through]);
 
@@ -78,9 +82,7 @@ export function useChartMixer({
     clickLevel,
     /** Whether the click carries on under the song. */
     clicks: isHeard('click', muted, solo),
-    hasRecording: !!(audio || youtubeId),
-    /** YouTube plays at its own level where only the phone's buttons can change that. */
-    fixed: session?.source === 'youtube' && volumeIsFixed() ? (['recording'] as const) : NONE,
+    fixed: fixed ? (['recording'] as const) : NONE,
     /** Says what is missing that would usually be heard. */
     label: mixLabel(
       muted.filter((strip) =>

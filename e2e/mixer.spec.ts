@@ -101,6 +101,17 @@ test('a song follows the defaults until it is given a mix, then keeps it', async
   await button(mixer, 'Mute Drums').click();
   await button(mixer, 'Use my defaults').click();
 
+  // A fader put back before it is let go has changed nothing.
+  const box = (await fader(page, 'Snare').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 43, { steps: 8 });
+  await expect(button(mixer, 'Use my defaults')).toBeEnabled();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 4, { steps: 8 });
+  await expect(fader(page, 'Snare')).toHaveAttribute('aria-valuenow', '0');
+  await page.mouse.up();
+  await expect(button(mixer, 'Using your defaults')).toBeDisabled();
+
   await drag(page, fader(page, 'Snare'), 40);
   await expect(fader(page, 'Snare')).toHaveAttribute('aria-valuenow', /^-\d+$/);
   const snare = (await fader(page, 'Snare').getAttribute('aria-valuenow'))!;

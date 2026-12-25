@@ -247,7 +247,7 @@ export function SoundsPage() {
         <SwitchSetting
           id="play-grooves"
           label="Hear scores when playing charts"
-          detail="Scores set to Once or Loop play as drums at their bars"
+          detail="Scores set to Once or Loop play at their bars, unless a song has a mix of its own"
           checked={playback.grooves}
           onChange={(grooves) => set({ grooves })}
         />

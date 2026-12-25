@@ -304,14 +304,20 @@
   min-height: 44px;
   padding: 0 4px;
   border: 0;
+  border-radius: 8px;
   background: none;
   color: var(--text);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
 }
-.mixer[data-on] svg {
-  color: var(--accent);
+.mixer small {
+  color: var(--muted);
+  font-size: inherit;
+}
+.mixer:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
 }
 
 /* The editor's player: a few of its tools make way for these while it sounds. */

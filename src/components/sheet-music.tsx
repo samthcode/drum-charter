@@ -1290,6 +1290,7 @@ export function SheetAttachments({
   const [picking, setPicking] = useState(false);
   const [choosingMeter, setChoosingMeter] = useState(false);
   const saved = library.sheetMusic ?? [];
+  const songId = library.charts.find((c) => c.id === chartId)?.songId ?? '';
   const listed = useListOrder(sheets);
   const labels = useScoreLabels(listed);
   /** One score is open at a time, and a score on its own starts that way. */
@@ -1448,7 +1449,7 @@ export function SheetAttachments({
               onChange={(playsFrom) => replace({ ...sheet, playsFrom })}
             />
           )}
-          {meters !== undefined && sheet.playsFrom && <PlayScoresSwitch />}
+          {meters !== undefined && sheet.playsFrom && <PlayScoresSwitch songId={songId} />}
           <button
             type="button"
             className={styles.pick}
