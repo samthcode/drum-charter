@@ -807,9 +807,16 @@ html:has(.stage:not([data-leaving])) {
   background: var(--selection-fill);
   color: var(--text);
 }
+/* Gig mode never shows the empty button, so line the bare icon up with the chart edge. */
+:global(.sheet-page[data-gig='true']) .restore {
+  margin-right: -9px;
+}
 .restore[data-empty] {
   border: 1px solid var(--border-control);
   color: var(--text);
+}
+.restore[data-empty] > svg path {
+  fill: currentColor;
 }
 /* Bordered box has a 34px padding box, so -5px reaches the full 44px touch target. */
 .restore[data-empty]::after {
@@ -820,7 +827,7 @@ html:has(.stage:not([data-leaving])) {
   background: var(--selection-fill);
 }
 .restore[data-empty]:hover .badge {
-  box-shadow: 0 0 0 1.5px var(--selection-fill);
+  box-shadow: 0 0 0 1px var(--selection-fill);
 }
 .badge {
   position: absolute;
@@ -829,11 +836,11 @@ html:has(.stage:not([data-leaving])) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
   border-radius: 999px;
   background: var(--role-chorus);
-  box-shadow: 0 0 0 1.5px var(--sheet-chrome, var(--canvas));
+  box-shadow: 0 0 0 1px var(--sheet-chrome, var(--canvas));
   color: var(--canvas);
   pointer-events: none;
 }

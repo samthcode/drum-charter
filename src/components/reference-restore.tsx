@@ -29,6 +29,7 @@ export function ReferenceRestore({ media }: { media: ReferenceMedia }) {
       ref={button}
       type="button"
       className={styles.restore}
+      data-reference-restore
       data-empty={empty || undefined}
       aria-label={label}
       aria-haspopup={empty ? 'dialog' : undefined}

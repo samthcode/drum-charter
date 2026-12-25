@@ -221,6 +221,7 @@ export function useReferenceMedia({
     }
     lastOut.set(songId, source);
     const from = before && !latest.current!.leaving ? before.source : null;
+    if (document.activeElement?.hasAttribute('data-reference-restore')) focusNext.current = 'stage';
     setCurrent({ songId, source, player: next, id, from, leaving: false });
   }
   function show(source: MediaSource) {

@@ -545,6 +545,7 @@ export function ReferenceStage({
   const pane = useRef<HTMLDivElement>(null);
   const handle = useRef<HTMLDivElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const clock = useRef<HTMLSpanElement>(null);
 
   function keep(patch: Partial<StageLook>) {
@@ -713,8 +714,10 @@ export function ReferenceStage({
   // Brought back from the keyboard (or attached from the header), it takes focus once unblocked.
   const { sheetOpen, takeFocus } = media;
   useLayoutEffect(() => {
-    if (!leaving && !sheetOpen && takeFocus('stage'))
-      playButton.current?.focus({ preventScroll: true });
+    if (!leaving && !sheetOpen && takeFocus('stage')) {
+      const target = playButton.current?.disabled ? closeButton.current : playButton.current;
+      target?.focus({ preventScroll: true });
+    }
   }, [leaving, sheetOpen, takeFocus]);
 
   // The song's header sticks under the stage, whatever height that is just now.
@@ -802,6 +805,7 @@ export function ReferenceStage({
   );
   const close = (
     <button
+      ref={closeButton}
       type="button"
       className={styles.close}
       aria-label={isTape ? 'Hide reference audio' : 'Hide YouTube video'}

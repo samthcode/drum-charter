@@ -1589,16 +1589,26 @@ test('without a recording the chart has no stage, and Play is the silent timer',
   await expect(page.locator('.gig-crumb')).toBeVisible();
   await expect(page.locator('.gig-pill-dock')).toBeVisible();
   await page.evaluate(
-    () =>
+    (songId) =>
       new Promise<void>((done) => {
-        const req = indexedDB.open('drumcharter-reference-media');
+        const req = indexedDB.open('drumcharter-media');
         const finish = () => requestAnimationFrame(() => requestAnimationFrame(() => done()));
         req.onsuccess = () => {
-          req.result.close();
-          finish();
+          const db = req.result;
+          if (!db.objectStoreNames.contains('details')) {
+            db.close();
+            finish();
+            return;
+          }
+          const get = db.transaction('details', 'readonly').objectStore('details').get(songId);
+          get.onsuccess = get.onerror = () => {
+            db.close();
+            finish();
+          };
         };
         req.onerror = finish;
       }),
+    chart.songId,
   );
   await expect(add).toHaveCount(0);
 });
