@@ -1,9 +1,8 @@
 import type { Page } from '@playwright/test';
 import { drumTrack, RATE } from '../src/lib/reference-media/test-audio';
 
-/** A made-up drum track as a WAV file, so no recording is ever committed. */
-export function drumWav(track: Parameters<typeof drumTrack>[0], name = 'rehearsal take.wav') {
-  const samples = drumTrack(track);
+/** Encode any synthetic mono sample buffer as a 16-bit PCM WAV file for E2E uploads. */
+export function samplesToWav(samples: Float32Array, name = 'rehearsal take.wav') {
   const wav = Buffer.alloc(44 + samples.length * 2);
   wav.write('RIFF', 0);
   wav.writeUInt32LE(36 + samples.length * 2, 4);
@@ -19,6 +18,11 @@ export function drumWav(track: Parameters<typeof drumTrack>[0], name = 'rehearsa
   wav.writeUInt32LE(samples.length * 2, 40);
   samples.forEach((value, i) => wav.writeInt16LE(Math.round(value * 32_000), 44 + i * 2));
   return { name, mimeType: 'audio/wav', buffer: wav };
+}
+
+/** A made-up drum track as a WAV file, so no recording is ever committed. */
+export function drumWav(track: Parameters<typeof drumTrack>[0], name = 'rehearsal take.wav') {
+  return samplesToWav(drumTrack(track), name);
 }
 
 /**

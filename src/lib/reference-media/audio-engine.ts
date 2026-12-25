@@ -34,7 +34,7 @@ export function createAudioEngine(blob: Blob, events: EngineEvents): MediaEngine
   const gone = new AbortController();
   const on = (type: string, handle: () => void) =>
     audio.addEventListener(type, handle, { signal: gone.signal });
-  audio.preload = 'auto';
+  audio.preload = 'metadata';
   audio.preservesPitch = true;
   on('loadedmetadata', () => events.ready(audio.duration));
   on('durationchange', () => events.ready(audio.duration));

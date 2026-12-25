@@ -131,7 +131,22 @@ import { useTimingReview } from './use-timing-review';
 import { TempoLoading, TimingPrompt, type TimingController } from './timing-prompt';
 import { useSheetAudio } from './sheet-audio';
 import { useAudioActions } from './audio';
+import {
+  applyAudioBarFits,
+  buildSectionsFromAudio,
+  extractLyricHints,
+  planAudioBarFits,
+} from '@/lib/reference-media/reconcile';
+import {
+  adjustSectionBoundary,
+  applyTapSplit,
+  boundaryAdjustRefusal,
+  canApplyTapSplit,
+  planTapSplit,
+} from '@/lib/reference-media/tap-split';
+import { tidyOffset } from '@/lib/reference-media/sync';
 import { useReferenceMedia } from './use-reference-media';
+import type { StageSplitControls } from './reference-media';
 import { ReferenceRestore } from './reference-restore';
 import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
 import { sectionStart } from '@/lib/section-tempo';
@@ -577,10 +592,15 @@ function ChartReader({
   // Play is offered for any chart with sections (pointing to Tempo when there is no BPM) and
   // for lyrics-only songs whose lyrics carry timestamps.
   const playAvailable = lines.some(isFollowSection) || followTimeline !== null;
+  const lyricHints = useMemo(
+    () => (chartSource ? extractLyricHints(chartSource) : []),
+    [chartSource],
+  );
   const reference = useReferenceMedia({
     song,
     enabled: !gig?.shared && !snapshot && !quick && !cut && Boolean(chart),
     standby,
+    lyricHints,
     onStart: () => {
       playWaitingRef.current = false;
       stopClick();
@@ -603,6 +623,108 @@ function ChartReader({
     () => new Map(lines.map((section) => [section.id, section.role])),
     [lines],
   );
+  const offsetHistoryRef = useRef(
+    new WeakMap<Chart, { audioId: string; before: number; after: number }>(),
+  );
+  const stageSplit: StageSplitControls | undefined =
+    chart && !gig && !snapshot && !quick && !cut
+      ? {
+          chart,
+          canUndo: past.length > 0,
+          onUndo: () => undoRef.current(false),
+          onTapSplit(mediaTime) {
+            const offset = reference.audio?.offset ?? 0;
+            const duration =
+              referenceSession?.player.get().duration ||
+              reference.audio?.duration ||
+              songDuration ||
+              0;
+            const plan = planTapSplit({
+              chart,
+              mediaTime,
+              offset,
+              duration,
+              timeline: followTimeline,
+              tempo: referenceTempo,
+              analysis: reference.audio?.analysis ?? null,
+            });
+            if (plan.kind === 'no-tempo' || plan.kind === 'too-close') {
+              showToast(plan.reason, { tone: 'notice' });
+              return { ok: false, leftId: null, message: plan.reason };
+            }
+            if (!canApplyTapSplit(chart, plan)) {
+              const reason =
+                chart.content.sections.length >= 300
+                  ? 'This chart has reached the 300-section limit.'
+                  : 'Couldn’t split this section here.';
+              showToast(reason, { tone: 'notice' });
+              return { ok: false, leftId: null, message: reason };
+            }
+            const prevOffset = reference.audio?.offset ?? 0;
+            let outcome: ReturnType<typeof applyTapSplit> = {
+              ok: false,
+              leftId: null,
+              rightId: null,
+              message: '',
+              adoptedOffset: null,
+            };
+            const captured = change((current) => {
+              outcome = applyTapSplit(current, plan, songDuration);
+            });
+            if (outcome.ok) {
+              const adopted = outcome.adoptedOffset;
+              if (adopted !== null && reference.audio) {
+                const nextOffset = tidyOffset(adopted);
+                reference.setAudioOffset(nextOffset);
+                if (captured)
+                  offsetHistoryRef.current.set(captured, {
+                    audioId: reference.audio.id,
+                    before: tidyOffset(prevOffset),
+                    after: nextOffset,
+                  });
+              }
+              recalcToastIdRef.current = showToast(outcome.message, {
+                action: { label: 'Undo', onClick: () => undoRef.current(false) },
+              });
+            } else if (outcome.message) {
+              showToast(outcome.message, { tone: 'notice' });
+            }
+            return {
+              ok: outcome.ok,
+              leftId: outcome.leftId,
+              snappedTime: plan.snappedTime,
+              message: outcome.message,
+            };
+          },
+          onAdjustBoundary(leftSectionId, deltaBars) {
+            const refusal = boundaryAdjustRefusal(chart, leftSectionId, deltaBars);
+            if (refusal !== null) {
+              if (refusal) showToast(refusal, { tone: 'notice' });
+              return { ok: false, message: refusal };
+            }
+            let outcome = {
+              ok: false,
+              leftBars: null as number | null,
+              rightBars: null as number | null,
+              message: '',
+            };
+            change((current) => {
+              outcome = adjustSectionBoundary(current, leftSectionId, deltaBars);
+            });
+            if (outcome.ok && outcome.message) {
+              recalcToastIdRef.current = showToast(outcome.message, {
+                action: { label: 'Undo', onClick: () => undoRef.current(false) },
+              });
+            } else if (outcome.message) {
+              showToast(outcome.message, { tone: 'notice' });
+            }
+            return { ok: outcome.ok, message: outcome.message };
+          },
+          onMergeSection(leftSectionId) {
+            arrange(leftSectionId, { type: 'merge' });
+          },
+        }
+      : undefined;
   const playheadRef = useRef<HTMLSpanElement>(null);
   const follow = usePlayFollow({
     media: referenceClock,
@@ -1195,12 +1317,22 @@ function ChartReader({
     const previous = source.at(-1);
     if (!previous) return;
     clearRecalcToast();
+    const pushed = structuredClone(chart!);
+    const pairedOffset = offsetHistoryRef.current.get(previous);
+    if (pairedOffset && reference.audio?.id === pairedOffset.audioId) {
+      const expected = redo ? pairedOffset.before : pairedOffset.after;
+      // Only move Bar 1 if the drummer hasn't manually nudged it away since this step.
+      if (Math.abs((reference.audio.offset ?? 0) - expected) < 0.005) {
+        offsetHistoryRef.current.set(pushed, pairedOffset);
+        reference.setAudioOffset(redo ? pairedOffset.after : pairedOffset.before);
+      }
+    }
     if (redo) {
       setFuture((history) => history.slice(0, -1));
-      setPast((history) => [...history, structuredClone(chart!)]);
+      setPast((history) => [...history, pushed]);
     } else {
       setPast((history) => history.slice(0, -1));
-      setFuture((history) => [...history, structuredClone(chart!)]);
+      setFuture((history) => [...history, pushed]);
     }
     mutate((lib) => restoreChartSnapshot(lib, previous));
   }
@@ -1953,6 +2085,7 @@ function ChartReader({
             roles={sectionRoles}
             tempo={referenceTempo}
             standby={standby}
+            split={stageSplit}
           />
         </Suspense>
       )}
@@ -2576,6 +2709,89 @@ function ChartReader({
                       withSilenced(`Tempo set to ${bpmLabel({ ...chart.content, bpm }, '')}`),
                       () => undoRef.current(false),
                     );
+                  }
+            }
+            onUseMeter={
+              gig
+                ? undefined
+                : (meter) => {
+                    change((current) => {
+                      setSongMeter(current.content, meter);
+                      if (current.content.bpm != null) {
+                        applyAutoTimingToChart(current, {
+                          duration: song.duration,
+                          allowTempoAdjustment: false,
+                        });
+                      }
+                    });
+                    reference.tell(withSilenced(`Metre set to ${meter}`), () =>
+                      undoRef.current(false),
+                    );
+                  }
+            }
+            onBuildSections={
+              gig
+                ? undefined
+                : () => {
+                    const analysis = reference.audio?.analysis;
+                    if (!analysis?.sections?.length || chart.content.sections.some(isFollowSection))
+                      return;
+                    const prevOffset = reference.audio?.offset ?? 0;
+                    let built = {
+                      added: 0,
+                      bpmApplied: null as number | null,
+                      meterApplied: null as string | null,
+                    };
+                    let builtBpmText = '';
+                    const captured = change((current) => {
+                      built = buildSectionsFromAudio(current, analysis);
+                      if (built.bpmApplied !== null) builtBpmText = bpmLabel(current.content, '');
+                    });
+                    if (!built.added) return;
+                    const adoptedOffset =
+                      reference.audio &&
+                      prevOffset === 0 &&
+                      analysis.tempo &&
+                      analysis.tempo.firstBeat > 0.1
+                        ? analysis.tempo.firstBeat
+                        : null;
+                    if (adoptedOffset !== null && reference.audio) {
+                      const nextOffset = tidyOffset(adoptedOffset);
+                      reference.setAudioOffset(nextOffset);
+                      if (captured)
+                        offsetHistoryRef.current.set(captured, {
+                          audioId: reference.audio.id,
+                          before: tidyOffset(prevOffset),
+                          after: nextOffset,
+                        });
+                    }
+                    const parts = [
+                      `Built ${pluralize(built.added, 'section')} from audio`,
+                      builtBpmText,
+                      built.meterApplied ?? '',
+                    ].filter(Boolean);
+                    reference.tell(parts.join(' · '), () => undoRef.current(false));
+                  }
+            }
+            onFitBarCounts={
+              gig
+                ? undefined
+                : () => {
+                    const analysis = reference.audio?.analysis;
+                    const offset = reference.audio?.offset ?? 0;
+                    if (!analysis || planAudioBarFits(chart, analysis, offset).length === 0) return;
+                    let result = { updated: 0, tempoChanged: 0 };
+                    change((current) => {
+                      result = applyAudioBarFits(current, analysis, offset);
+                    });
+                    if (!result.updated) return;
+                    const note = [
+                      `Updated ${pluralize(result.updated, 'bar count')} from audio`,
+                      result.tempoChanged ? 'Updated tempo carry-over' : '',
+                    ]
+                      .filter(Boolean)
+                      .join('. ');
+                    reference.tell(withSilenced(note), () => undoRef.current(false));
                   }
             }
           />

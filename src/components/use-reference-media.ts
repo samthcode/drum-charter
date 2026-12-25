@@ -10,6 +10,7 @@ import {
 } from 'react';
 import type { Song } from '@/lib/model-core';
 import { analyseFile, readDuration } from '@/lib/reference-media/analyse-client';
+import { ANALYSIS_VERSION, type LyricHint } from '@/lib/reference-media/analysis';
 import { createAudioEngine } from '@/lib/reference-media/audio-engine';
 import {
   dropAudio,
@@ -64,6 +65,7 @@ export function useReferenceMedia({
   enabled,
   standby = false,
   onStart,
+  lyricHints,
 }: {
   song: Song | undefined;
   /** Only where there is a stage to show it on. */
@@ -72,6 +74,8 @@ export function useReferenceMedia({
   standby?: boolean;
   /** The recording has started, whoever pressed Play. Called inside the press when there is one. */
   onStart: () => void;
+  /** Optional numeric lyric timing anchors to refine structural section detection. */
+  lyricHints?: readonly LyricHint[];
 }) {
   const { mutate } = useWorkspaceActions();
   const { registerReference } = useAudioActions();
@@ -80,6 +84,7 @@ export function useReferenceMedia({
   const [held, setHeld] = useState<{ songId: string; audio: LocalAudio | null } | null>(null);
   const [current, setCurrent] = useState<ReferenceSession | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [splitMode, setSplitMode] = useState(false);
   const [adding, setAdding] = useState(false);
   /** What was just done from the sheet, which covers any toast. */
   const [notice, setNotice] = useState<{ text: string; undo?: () => void } | null>(null);
@@ -90,8 +95,12 @@ export function useReferenceMedia({
   /** Whether the sheet was opened from the header attach button (which may unmount on attach). */
   const sheetFromHeader = useRef(false);
   // Leaving the chart, or its song, puts the recording away.
-  if (current && (!enabled || current.songId !== songId)) setCurrent(null);
+  if (current && (!enabled || current.songId !== songId)) {
+    setCurrent(null);
+    if (splitMode) setSplitMode(false);
+  }
   if (standby && sheetOpen) setSheetOpen(false);
+  if (standby && splitMode) setSplitMode(false);
 
   useEffect(() => {
     if (!sheetOpen) sheetFromHeader.current = false;
@@ -171,22 +180,53 @@ export function useReferenceMedia({
     };
   }, [player, songId]);
 
-  const analysing =
+  const lyricHintsRef = useRef(lyricHints);
+  useLayoutEffect(() => {
+    lyricHintsRef.current = lyricHints;
+  });
+
+  const needsAnalysis =
     enabled &&
     audio !== null &&
-    !audio.peaks &&
+    (!audio.peaks || audio.analysis?.version !== ANALYSIS_VERSION) &&
     !analysisProblem &&
     (session?.source === 'audio' || sheetOpen);
+  /** True only while waveform peaks are still being built; deep structure runs quietly after. */
+  const analysing = needsAnalysis && !audio?.peaks;
+  /** True while Stage 2 (structure, beat grid, drummer cues) is still running in the background. */
+  const analysingDeep = needsAnalysis && Boolean(audio?.peaks);
   const audioLength = audio?.duration ?? 0;
   const fileId = audio?.id;
   useEffect(() => {
-    if (!analysing || !fileId) return;
+    if (!needsAnalysis || !fileId) return;
     const abort = new AbortController();
     void (async () => {
       try {
         const blob = await readAudioFile(songId);
-        if (!blob || abort.signal.aborted) return;
-        const { analysis, peaks } = await analyseFile(blob, audioLength, abort.signal);
+        if (abort.signal.aborted) return;
+        if (!blob) {
+          setAnalysisProblem('This file is no longer on this device.');
+          return;
+        }
+        const { analysis, peaks } = await analyseFile(blob, audioLength, abort.signal, {
+          lyricHints: lyricHintsRef.current,
+          onPeaks(nextPeaks) {
+            if (abort.signal.aborted) return;
+            setHeld((now) =>
+              now?.songId === songId && now.audio?.id === fileId
+                ? { songId, audio: { ...now.audio, peaks: nextPeaks } }
+                : now,
+            );
+          },
+          onFast(fastAnalysis) {
+            if (abort.signal.aborted) return;
+            setHeld((now) =>
+              now?.songId === songId && now.audio?.id === fileId
+                ? { songId, audio: { ...now.audio, analysis: fastAnalysis } }
+                : now,
+            );
+          },
+        });
         if (abort.signal.aborted) return;
         // Kept so it is only worked out once. Without room for it, it is worked out again.
         await updateAudio(songId, fileId, { analysis, peaks }).catch(() => {});
@@ -202,7 +242,7 @@ export function useReferenceMedia({
       }
     })();
     return () => abort.abort();
-  }, [analysing, audioLength, fileId, songId]);
+  }, [needsAnalysis, audioLength, fileId, songId]);
 
   function put(
     source: MediaSource,
@@ -220,6 +260,7 @@ export function useReferenceMedia({
       if (!before.clock.atStart()) next.clock.seekSong(before.clock.songTime(performance.now()));
     }
     lastOut.set(songId, source);
+    if (source !== 'audio') setSplitMode(false);
     const from = before && !latest.current!.leaving ? before.source : null;
     if (document.activeElement?.hasAttribute('data-reference-restore')) focusNext.current = 'stage';
     setCurrent({ songId, source, player: next, id, from, leaving: false });
@@ -236,7 +277,16 @@ export function useReferenceMedia({
   function hide() {
     if (!session) return;
     session.player.pause();
+    setSplitMode(false);
     setCurrent({ ...session, leaving: true });
+  }
+  /** Bring out the local audio waveform and enter live Tap-to-Split mode. */
+  function openSplitMode() {
+    if (!audio) return;
+    setSheetOpen(false);
+    setNotice(null);
+    show('audio');
+    setSplitMode(true);
   }
 
   function changeSong(change: (song: Song) => void) {
@@ -298,7 +348,10 @@ export function useReferenceMedia({
   async function removeFile() {
     if (!audio) return;
     const file = await readAudioFile(songId).catch(() => null);
-    if (session?.source === 'audio') setCurrent(null);
+    if (session?.source === 'audio') {
+      setCurrent(null);
+      setSplitMode(false);
+    }
     changeAudio(() => null);
     setAnalysisProblem('');
     try {
@@ -383,6 +436,11 @@ export function useReferenceMedia({
     const { source, id, player } = session;
     placeBar1(source, id, tidyOffset(seconds), jump ? player.get().offset : undefined);
   }
+  /** Set bar 1 on the stored local audio file directly, even while the stage is hidden. */
+  function setAudioOffset(seconds: number) {
+    if (!audio) return;
+    placeBar1('audio', audio.id, tidyOffset(seconds));
+  }
 
   const last = lastOut.get(songId);
   const saved: MediaSource | null =
@@ -410,6 +468,7 @@ export function useReferenceMedia({
     temporary: audio !== null && isTemporary(songId),
     adding,
     analysing,
+    analysingDeep,
     analysisProblem,
     show,
     hide,
@@ -433,6 +492,9 @@ export function useReferenceMedia({
       sheetFromHeader.current = true;
       setSheetOpen(true);
     }, []),
+    splitMode,
+    setSplitMode,
+    openSplitMode,
     closeSheet: () => {
       if (sheetFromHeader.current) {
         const live = latest.current;
@@ -455,6 +517,7 @@ export function useReferenceMedia({
     addYouTube,
     unlinkYouTube,
     setOffset,
+    setAudioOffset,
   };
 }
 export type ReferenceMedia = ReturnType<typeof useReferenceMedia>;

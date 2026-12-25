@@ -194,6 +194,9 @@ html:has(.stage:not([data-leaving])) {
 .tape:active {
   cursor: grabbing;
 }
+.tape[data-seam-hover] {
+  cursor: ew-resize;
+}
 .canvas {
   display: block;
   width: 100%;
@@ -348,6 +351,32 @@ html:has(.stage:not([data-leaving])) {
   border-color: var(--selection-ink);
   background: var(--selection-fill);
   color: var(--selection-ink);
+}
+.chipPrimary {
+  border-color: var(--role-chorus);
+  background: color-mix(in srgb, var(--role-chorus) 18%, transparent);
+  color: var(--text);
+}
+.chipPrimary:hover {
+  background: color-mix(in srgb, var(--role-chorus) 26%, transparent);
+}
+@media (max-width: 400px) {
+  .chipRow {
+    gap: 4px;
+    padding-inline: max(6px, env(safe-area-inset-left, 0px))
+      max(6px, env(safe-area-inset-right, 0px));
+  }
+  .chipRow .chip {
+    padding: 0 7px;
+    font-size: 11.5px;
+  }
+  /* Words outrank decorative icons on narrow phones so every control sits well inside 360px. */
+  .chipRow .chip:not(.iconOnly) svg {
+    display: none;
+  }
+  .chipRow .speeds {
+    gap: 3px;
+  }
 }
 /* Wide enough for any of its speeds. */
 .speed {
@@ -901,6 +930,10 @@ html:has(.stage:not([data-leaving])) {
 .wide,
 .choice button {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   flex: none;
   min-height: 44px;
   padding: 0 14px;
@@ -914,9 +947,6 @@ html:has(.stage:not([data-leaving])) {
   font-variant-numeric: tabular-nums;
 }
 .round {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 44px;
   padding: 0;
 }
@@ -989,6 +1019,82 @@ html:has(.stage:not([data-leaving])) {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.sectionsList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sectionChip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--border-control);
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sectionChip small {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.sectionDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: none;
+  background: var(--role, #8d8d96);
+}
+.sectionDot[data-role='intro'],
+.sectionDot[data-role='re-intro'] {
+  --role: var(--role-intro);
+}
+.sectionDot[data-role='outro'] {
+  --role: var(--role-outro);
+}
+.sectionDot[data-role='verse'] {
+  --role: var(--role-verse);
+}
+.sectionDot[data-role='pre-chorus'] {
+  --role: var(--role-pre-chorus);
+}
+.sectionDot[data-role='chorus'] {
+  --role: var(--role-chorus);
+}
+.sectionDot[data-role='post-chorus'] {
+  --role: var(--role-post-chorus);
+}
+.sectionDot[data-role='bridge'] {
+  --role: var(--role-bridge);
+}
+.sectionDot[data-role='breakdown'] {
+  --role: var(--role-breakdown);
+}
+.sectionDot[data-role='instrumental'] {
+  --role: var(--role-instrumental);
+}
+.sectionDot[data-role='solo'] {
+  --role: var(--role-solo);
+}
+.actionPrimary {
+  border-color: var(--role-chorus);
+  background: color-mix(in srgb, var(--role-chorus) 16%, transparent);
+}
+.actionPrimary:hover {
+  background: color-mix(in srgb, var(--role-chorus) 24%, transparent);
+}
+.cueTag {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
 }
 .hint {
   margin: 0;

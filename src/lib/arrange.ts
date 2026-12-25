@@ -111,7 +111,7 @@ export function changedTempos(chart: Chart, wanted: SectionRuns) {
 }
 
 /** Say how far a section's timing reaches, so that what came after it still does. */
-function carryOn(chart: Chart, section: Section, following: Tempo) {
+export function carryOn(chart: Chart, section: Section, following: Tempo) {
   const { bpmScope, meterScope, changeScope } = section;
   const only = {
     bpmScope: section.bpm ? ('section' as const) : undefined,

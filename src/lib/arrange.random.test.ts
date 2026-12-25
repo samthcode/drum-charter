@@ -12,6 +12,7 @@ import {
   unplacedTempo,
 } from './arrange';
 import { sectionBars } from './bar-count';
+import { adjustSectionBoundary } from './reference-media/tap-split';
 import {
   emptyLibrary,
   newChart,
@@ -261,6 +262,56 @@ describe('arranging any chart leaves every other section as it was', () => {
           parts.flatMap((part) => bars(runs, part.id, sectionBars(part))),
           `seed ${seed}`,
         ).toEqual(bars(sectionRuns(before), id, sectionBars(whole)));
+      },
+    );
+  });
+
+  it('adjustSectionBoundary preserves every bar’s tempo, metre and notes, including +n then -n', () => {
+    let second = '';
+    let moved = 0;
+    eachChart(
+      (chart, id) => {
+        const right = mergeTarget(chart.content.sections, id);
+        if (!right) return null;
+        second = right.id;
+        const leftCount = sectionBars(find(chart, id));
+        const rightCount = sectionBars(right);
+        if (leftCount === null || rightCount === null) return null;
+        moved = leftCount > 1 ? -1 : rightCount > 1 ? 1 : 0;
+        if (!moved) return null;
+        return adjustSectionBoundary(chart, id, moved).ok ? { touched: [id, second] } : null;
+      },
+      (before, after, id, seed) => {
+        const [aBefore, bBefore] = [find(before, id), find(before, second)];
+        const [aAfter, bAfter] = [find(after, id), find(after, second)];
+        const [x, y] = [sectionBars(aBefore)!, sectionBars(bBefore)!];
+        expect(sectionBars(aAfter)! + sectionBars(bAfter)!, `seed ${seed}`).toBe(x + y);
+        const beforeText = [aBefore, bBefore]
+          .flatMap((s) => [s.notes, ...s.changes.map((c) => c.note)])
+          .map((n) => n.trim())
+          .filter(Boolean);
+        const afterAllText = [aAfter, bAfter]
+          .flatMap((s) => [s.notes, ...s.changes.map((c) => c.note)])
+          .join('\n');
+        for (const note of beforeText) expect(afterAllText, `seed ${seed}`).toContain(note);
+        if (before.content.bpm === null) return;
+        const runsBefore = sectionRuns(before);
+        const expected = [...bars(runsBefore, id, x), ...bars(runsBefore, second, y)];
+        const runsAfter = sectionRuns(after);
+        const actual = [
+          ...bars(runsAfter, id, sectionBars(aAfter)),
+          ...bars(runsAfter, second, sectionBars(bAfter)),
+        ];
+        expect(actual, `seed ${seed}`).toEqual(expected);
+
+        // Moving back by `-moved` must also preserve every bar's tempo and metre.
+        const roundTrip = structuredClone(after);
+        expect(adjustSectionBoundary(roundTrip, id, -moved).ok, `seed ${seed}`).toBe(true);
+        const runsBack = sectionRuns(roundTrip);
+        expect(
+          [...bars(runsBack, id, x), ...bars(runsBack, second, y)],
+          `seed ${seed} round-trip`,
+        ).toEqual(expected);
       },
     );
   });
