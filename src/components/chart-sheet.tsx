@@ -2319,7 +2319,7 @@ function ChartReader({
                 <ReadingShelf
                   toolsRef={readingToolsRef}
                   controls={[
-                    playAvailable
+                    playAvailable || referenceClock !== null
                       ? (!focused || transportActive) && transport
                       : !focused && (
                           <ClickChip
@@ -2563,6 +2563,7 @@ function ChartReader({
             song={song}
             chart={chart}
             timeline={followTimeline}
+            readOnly={Boolean(gig)}
             onUseBpm={
               gig
                 ? undefined

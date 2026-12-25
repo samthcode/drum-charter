@@ -65,7 +65,12 @@ type Drag = {
 
 /** Something under the finger that needs sideways movement itself. */
 function movesSideways(target: Element, stage: Element) {
-  if (target.closest('input, textarea, select, [contenteditable], [role="slider"]')) return true;
+  if (
+    target.closest(
+      'input, textarea, select, [contenteditable], [role="slider"], [data-reference-stage]',
+    )
+  )
+    return true;
   for (let node: Element | null = target; node && node !== stage; node = node.parentElement) {
     if (node.scrollWidth <= node.clientWidth) continue;
     if (/auto|scroll/.test(getComputedStyle(node).overflowX)) return true;

@@ -18,13 +18,13 @@
 .stage[data-sliding] {
   overflow: clip;
 }
-.stage[data-sliding]:not([data-gliding]) {
+.stage[data-sliding]:not([data-source='youtube'][data-gliding]) {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   will-change: height;
 }
-.stage[data-sliding]:not([data-gliding]) > .inner {
+.stage[data-sliding]:not([data-source='youtube'][data-gliding]) > .inner {
   flex: none;
 }
 /* The chart moves down as the stage opens or grows above it, on a scrolled page too. Browsers that
@@ -39,7 +39,8 @@ html:has(.stage:not([data-leaving])) {
 :global(.sheet-page):has(> .stage) > :global(.sheet-head) {
   top: var(--reference-stage, 0px);
 }
-:global(.sheet-page):has(> .stage[data-sliding]:not([data-gliding])) > :global(.sheet-head) {
+:global(.sheet-page):has(> .stage[data-sliding]:not([data-source='youtube'][data-gliding]))
+  > :global(.sheet-head) {
   transition-duration: 340ms;
   transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
 }
@@ -423,7 +424,7 @@ html:has(.stage:not([data-leaving])) {
   padding: 0 7px;
 }
 .stage[data-source='youtube'] .speed {
-  width: 56px;
+  width: 64px;
   padding: 0 4px;
 }
 .place {
@@ -432,29 +433,15 @@ html:has(.stage:not([data-leaving])) {
   min-width: 36px;
 }
 .stage[data-source='youtube'] .place {
-  flex: 0 1 auto;
-  max-width: 110px;
+  flex: 0 1 78px;
+  width: 78px;
+  min-width: 44px;
 }
 .blocked {
   margin: 0;
   padding: 0 12px 6px;
   color: var(--warning);
   font-size: 12px;
-}
-@media (min-width: 761px) {
-  .stage[data-source='youtube'] .video {
-    width: min(100%, calc(var(--pane) * 16 / 9));
-  }
-  .stage[data-source='youtube'] .controls {
-    width: min(100%, 620px);
-    margin-inline: auto;
-  }
-  .stage[data-source='youtube'] .place {
-    max-width: 150px;
-  }
-  .stage[data-source='youtube'] .handle {
-    flex: 1 0 64px;
-  }
 }
 
 .handle {
@@ -484,7 +471,8 @@ html:has(.stage:not([data-leaving])) {
 /* Beside the video controls on the same row: saves the extra line while giving a thumb a tall,
    clear bay to grab. */
 .stage[data-source='youtube'] .handle {
-  flex: 1 0 52px;
+  flex: 1 1 52px;
+  min-width: 32px;
   align-self: stretch;
   height: auto;
   min-height: 40px;
@@ -501,6 +489,34 @@ html:has(.stage:not([data-leaving])) {
 .handle:hover::before,
 .handle:active::before {
   background: var(--text);
+}
+/* On narrow phones the Loop button keeps its icon and accessible label, freeing room so section
+   names and the grab handle stay uncramped. */
+@media (max-width: 410px) {
+  .stage[data-source='youtube'] .loopLabel {
+    display: none;
+  }
+  .stage[data-source='youtube'] .chip:has(.loopLabel) {
+    width: 30px;
+    padding: 0;
+  }
+}
+@media (min-width: 761px) {
+  .stage[data-source='youtube'] .video {
+    width: min(100%, calc(var(--pane) * 16 / 9));
+  }
+  .stage[data-source='youtube'] .controls,
+  .stage[data-source='youtube'] .blocked {
+    width: min(100%, 620px);
+    margin-inline: auto;
+  }
+  .stage[data-source='youtube'] .place {
+    flex: 0 0 150px;
+    width: 150px;
+  }
+  .stage[data-source='youtube'] .handle {
+    flex: 1 0 64px;
+  }
 }
 
 /* A video leaves a phone little room, and a phone on its side has little to start with. */
@@ -642,6 +658,7 @@ html:has(.stage:not([data-leaving])) {
   /* Two rows: what is playing, then what can be done with it. */
   .stage[data-source='youtube'] .place {
     flex: 1 1 calc(100% - 100px);
+    width: auto;
     max-width: none;
   }
   .stage[data-source='youtube'] .controls > .chip {

@@ -324,6 +324,7 @@ export function usePlayFollow({
       if (!line && media) {
         // Nothing says where its sections are, so the recording plays and the page stays put.
         const t = media.songTime(now);
+        setShift(0);
         markLines(undefined, false, now);
         readout.set({ ...START, seconds: Math.floor(Math.max(0, t)) });
         publish(mediaStatus(media, t, Infinity), true);
@@ -333,6 +334,7 @@ export function usePlayFollow({
         // The timeline went away (the last section deleted, the BPM cleared): stop.
         clock.current = { base: 0, startedAt: null };
         followingRef.current = true;
+        setShift(0);
         markLines(undefined, false, now);
         readout.set(START);
         if (published.current !== IDLE) {
@@ -537,9 +539,13 @@ export function usePlayFollow({
       });
       publish(status, following);
 
-      // Keep going while the clock runs; a pause or the end paints one last frame.
-      if (media) return running || (placing && reposition.current);
-      return clock.current.startedAt !== null;
+      // Keep going while the clock runs; a pause or the end paints one last frame and hands any
+      // sub-pixel transform back so scroll-locked overlays aren't overridden while stopped.
+      const more = media
+        ? running || (placing && reposition.current)
+        : clock.current.startedAt !== null;
+      if (!more) setShift(0);
+      return more;
     },
     [anchorAt, band, elapsed, markLines, ownRect, playheadRef, readout, rowOf, setShift],
   );

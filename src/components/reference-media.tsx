@@ -809,7 +809,7 @@ export function ReferenceStage({
         }
       >
         <Repeat size={13} aria-hidden="true" />
-        Loop
+        <span className={styles.loopLabel}>Loop</span>
       </button>
       {isTape ? (
         <span className={styles.speeds} role="group" aria-label="Speed">

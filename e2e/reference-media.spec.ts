@@ -1,7 +1,16 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { newDrumSheet } from '../src/lib/drums';
-import { emptyLibrary, newChart, newSection, newSong, type Library } from '../src/lib/model';
+import {
+  emptyLibrary,
+  newChart,
+  newSection,
+  newSong,
+  now,
+  uid,
+  type Library,
+} from '../src/lib/model';
+import { addChartsToSetlist } from '../src/lib/setlists';
 import { silentPreview } from './audio-fixture';
 import { moreAction, pillAtRest } from './pill-helpers';
 import { drumWav, mockYouTube, youTubeCalls } from './reference-fixture';
@@ -1039,7 +1048,24 @@ test('leaving the chart stops the recording, and gig mode can open it cleanly on
 }) => {
   await page.setViewportSize(PHONE);
   await mockYouTube(page);
-  const { chart } = await openWithAudio(page, { extra: { youtubeId: VIDEO } });
+  const made = chartLibrary({ youtubeId: VIDEO });
+  const secondSong = newSong('Second Song', 'The Tempos');
+  const secondChart = newChart(secondSong.id);
+  secondChart.content.bpm = 110;
+  secondChart.content.sections = [{ ...newSection('Intro', 'intro'), bars: 4, notes: '' }];
+  secondChart.reviewed = true;
+  made.library.songs.push(secondSong);
+  made.library.charts.push(secondChart);
+  const setlist: Library['setlists'][number] = {
+    id: uid(),
+    name: 'Soundcheck',
+    notes: '',
+    updatedAt: now(),
+    entries: [],
+  };
+  made.library.setlists.push(setlist);
+  addChartsToSetlist(made.library, setlist.id, [made.chart.id, secondChart.id]);
+  const { chart } = await openWithAudio(page, { made });
   await closeSheet(page);
   await stageOf(page).getByRole('button', { name: 'Play the recording' }).click();
   await expect.poll(async () => (await audioState(page)).playing).toBe(1);
@@ -1061,10 +1087,32 @@ test('leaving the chart stops the recording, and gig mode can open it cleanly on
 
   await page.getByRole('button', { name: 'Show reference audio' }).click();
   await expect(stageOf(page)).toBeVisible();
+  // Opening settings from the stage in gig mode keeps the sheet strictly read-only.
+  await handleOf(page).click();
+  await stageOf(page).getByRole('button', { name: 'Reference settings' }).click();
+  const gigSheet = sheetOf(page);
+  await expect(gigSheet.getByRole('button', { name: 'YouTube', exact: true })).toBeVisible();
+  await expect(gigSheet.getByRole('button', { name: 'Local audio', exact: true })).toBeVisible();
+  await expect(gigSheet.getByRole('button', { name: 'Remove', exact: true })).toHaveCount(0);
+  await expect(gigSheet.getByRole('button', { name: 'Unlink', exact: true })).toHaveCount(0);
+  await expect(gigSheet.getByRole('button', { name: 'Set bar 1 here', exact: true })).toHaveCount(
+    0,
+  );
+  await closeSheet(page);
   await stageOf(page).getByRole('button', { name: 'Play the recording' }).click();
   await expect.poll(async () => (await audioState(page)).playing).toBe(1);
   await stageOf(page).getByRole('button', { name: 'Hide reference audio' }).click();
   await expect(stageOf(page)).toHaveCount(0);
+
+  // In a setlist gig, dragging horizontally on the waveform scrubs instead of turning the page.
+  await page.goto(`/setlists/${setlist.id}/play/${setlist.entries[0].id}`);
+  await expect(page.locator('.gig-crumb')).toContainText('1 / 2');
+  await page.getByRole('button', { name: 'Show reference audio' }).click();
+  await expect(page.locator('[data-reference-tape]')).toBeVisible();
+  await pillAtRest(page);
+  await drag(page, page.locator('[data-reference-tape]'), { x: -160 });
+  await expect(page.locator('.gig-crumb')).toContainText('1 / 2');
+  await expect.poll(() => placeOf(page)).toBeGreaterThan(0);
 });
 
 test('the scrolling header glides with the chart and stays pinned behind an open sheet @safari', async ({
@@ -1157,10 +1205,12 @@ test('a YouTube video is only fetched when shown, stays at least 200 pixels tall
   await expect(video).toBeVisible();
   expect(await heightOf(video)).toBeGreaterThanOrEqual(200);
   expect((await video.boundingBox())!.width).toBeGreaterThanOrEqual(200);
-  // The resize handle shares the single bottom controls row with a generous thumb target.
+  // The resize handle shares the single bottom controls row with a generous thumb target,
+  // section names fit without truncation at 360px, and 320px does not overflow sideways.
   const bar = await page.evaluate(() => {
     const controls = document.querySelector('[data-reference-stage] [class*="controls"]')!;
     const handle = document.querySelector('[data-reference-stage] [role="separator"]')!;
+    const here = document.querySelector('[data-reference-stage] [class*="here"]')!;
     const c = controls.getBoundingClientRect();
     const h = handle.getBoundingClientRect();
     return {
@@ -1168,12 +1218,16 @@ test('a YouTube video is only fetched when shown, stays at least 200 pixels tall
       handleWidth: h.width,
       handleHeight: h.height,
       inside: h.top >= c.top - 1 && h.bottom <= c.bottom + 1,
+      hereOverflow: here.scrollWidth - here.clientWidth,
+      pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
     };
   });
   expect(bar.inside).toBe(true);
   expect(bar.controlsHeight).toBeLessThanOrEqual(48);
   expect(bar.handleWidth).toBeGreaterThanOrEqual(48);
   expect(bar.handleHeight).toBeGreaterThanOrEqual(40);
+  expect(bar.hereOverflow).toBeLessThanOrEqual(1);
+  expect(bar.pageOverflow).toBeLessThanOrEqual(0);
   await drag(page, handleOf(page), { y: -500 });
   expect(await heightOf(video)).toBeGreaterThanOrEqual(200);
   await handleOf(page).press('Home');

@@ -30,7 +30,15 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** Where bar 1 is in the recording, with Play beside it so it can be set by ear. */
-function Sync({ player, media }: { player: ReferencePlayer; media: ReferenceMedia }) {
+function Sync({
+  player,
+  media,
+  readOnly,
+}: {
+  player: ReferencePlayer;
+  media: ReferenceMedia;
+  readOnly?: boolean;
+}) {
   const { offset, status } = usePlayerState(player);
   const time = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -44,7 +52,7 @@ function Sync({ player, media }: { player: ReferencePlayer; media: ReferenceMedi
   }, [player]);
   const running = status === 'playing' || status === 'waiting';
   return (
-    <Group title="Sync">
+    <Group title={readOnly ? 'Playback' : 'Sync'}>
       <div className={styles.row}>
         <button
           type="button"
@@ -60,36 +68,40 @@ function Sync({ player, media }: { player: ReferencePlayer; media: ReferenceMedi
           )}
         </button>
         <span ref={time} className={styles.now} role="timer" aria-label="Place in the recording" />
-        <button
-          type="button"
-          className={styles.action}
-          disabled={status === 'error'}
-          onClick={() => media.setOffset(player.time(performance.now()), true)}
-        >
-          Set bar 1 here
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            className={styles.action}
+            disabled={status === 'error'}
+            onClick={() => media.setOffset(player.time(performance.now()), true)}
+          >
+            Set bar 1 here
+          </button>
+        )}
       </div>
-      <div className={styles.row}>
-        <span className={styles.label}>
-          Bar 1 at <output aria-label="Bar 1 is at">{preciseTime(offset)}</output>
-        </span>
-        <button
-          type="button"
-          className={styles.action}
-          aria-label="Bar 1 a tenth of a second earlier"
-          onClick={() => media.setOffset(offset - 0.1)}
-        >
-          −0.1s
-        </button>
-        <button
-          type="button"
-          className={styles.action}
-          aria-label="Bar 1 a tenth of a second later"
-          onClick={() => media.setOffset(offset + 0.1)}
-        >
-          +0.1s
-        </button>
-      </div>
+      {!readOnly && (
+        <div className={styles.row}>
+          <span className={styles.label}>
+            Bar 1 at <output aria-label="Bar 1 is at">{preciseTime(offset)}</output>
+          </span>
+          <button
+            type="button"
+            className={styles.action}
+            aria-label="Bar 1 a tenth of a second earlier"
+            onClick={() => media.setOffset(offset - 0.1)}
+          >
+            −0.1s
+          </button>
+          <button
+            type="button"
+            className={styles.action}
+            aria-label="Bar 1 a tenth of a second later"
+            onClick={() => media.setOffset(offset + 0.1)}
+          >
+            +0.1s
+          </button>
+        </div>
+      )}
     </Group>
   );
 }
@@ -157,7 +169,7 @@ function Findings({
   const sections = mediaSections(timeline, offset, duration);
   return (
     <Group title="In this recording">
-      <div className={styles.finding} data-wide={offers.length > 1 || undefined}>
+      <div className={styles.finding} data-wide={(onUseBpm && offers.length > 1) || undefined}>
         <span>
           Tempo
           <small>
@@ -247,12 +259,15 @@ export function ReferenceMediaSheet({
   song,
   chart,
   timeline,
+  readOnly,
   onUseBpm,
 }: {
   media: ReferenceMedia;
   song: Song;
   chart: Chart;
   timeline: FollowTimeline | null;
+  /** Gig mode: choose and control playback without mutating song, audio or chart data. */
+  readOnly?: boolean;
   onUseBpm?: (bpm: number) => void;
 }) {
   const { session, audio, youtubeId, adding } = media;
@@ -323,8 +338,10 @@ export function ReferenceMediaSheet({
             </div>
           </Group>
         )}
-        {session && <Sync key={session.source} player={session.player} media={media} />}
-        {audio && (session?.source === 'audio' || !session) && (
+        {session && (
+          <Sync key={session.source} player={session.player} media={media} readOnly={readOnly} />
+        )}
+        {!readOnly && audio && (session?.source === 'audio' || !session) && (
           <Findings
             media={media}
             player={session?.source === 'audio' ? session.player : null}
@@ -333,122 +350,126 @@ export function ReferenceMediaSheet({
             onUseBpm={onUseBpm}
           />
         )}
-        <Group title="Local audio">
-          {audio && (
-            <div className={styles.finding}>
-              <span className={styles.name}>
-                <span>{audio.name}</span>
-                <small>
-                  {[audio.duration ? durationLabel(audio.duration) : '', megabytes(audio.size)]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </small>
-              </span>
+        {!readOnly && (
+          <>
+            <Group title="Local audio">
+              {audio && (
+                <div className={styles.finding}>
+                  <span className={styles.name}>
+                    <span>{audio.name}</span>
+                    <small>
+                      {[audio.duration ? durationLabel(audio.duration) : '', megabytes(audio.size)]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </small>
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.action}
+                    onClick={() => void media.removeFile()}
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+              <input
+                ref={picker}
+                type="file"
+                accept={AUDIO_TYPES}
+                hidden
+                aria-label="Audio file"
+                onChange={async (event) => {
+                  const input = event.currentTarget;
+                  const file = input.files?.[0];
+                  if (!file) return;
+                  setFileError('');
+                  const problem = await media.addFile(file);
+                  // So the same file can be chosen again.
+                  input.value = '';
+                  setFileError(problem);
+                }}
+              />
               <button
                 type="button"
-                className={styles.action}
-                onClick={() => void media.removeFile()}
+                className={styles.wide}
+                disabled={adding}
+                onClick={() => picker.current?.click()}
               >
-                Remove
+                {adding ? 'Opening…' : audio ? 'Choose another file' : 'Choose an audio file'}
               </button>
-            </div>
-          )}
-          <input
-            ref={picker}
-            type="file"
-            accept={AUDIO_TYPES}
-            hidden
-            aria-label="Audio file"
-            onChange={async (event) => {
-              const input = event.currentTarget;
-              const file = input.files?.[0];
-              if (!file) return;
-              setFileError('');
-              const problem = await media.addFile(file);
-              // So the same file can be chosen again.
-              input.value = '';
-              setFileError(problem);
-            }}
-          />
-          <button
-            type="button"
-            className={styles.wide}
-            disabled={adding}
-            onClick={() => picker.current?.click()}
-          >
-            {adding ? 'Opening…' : audio ? 'Choose another file' : 'Choose an audio file'}
-          </button>
-          <ErrorMessage>{fileError}</ErrorMessage>
-          <p className={styles.hint}>
-            {media.temporary
-              ? 'There was no room to keep this file. It’s here until you close the page.'
-              : 'Stays on this device. It isn’t uploaded, shared or put in backups.'}
-          </p>
-        </Group>
-        <Group title="YouTube">
-          {youtubeId && (
-            <div className={styles.finding}>
-              <a
-                className={styles.name}
-                href={youTubeWatchUrl(youtubeId)}
-                target="_blank"
-                rel="noreferrer"
+              <ErrorMessage>{fileError}</ErrorMessage>
+              <p className={styles.hint}>
+                {media.temporary
+                  ? 'There was no room to keep this file. It’s here until you close the page.'
+                  : 'Stays on this device. It isn’t uploaded, shared or put in backups.'}
+              </p>
+            </Group>
+            <Group title="YouTube">
+              {youtubeId && (
+                <div className={styles.finding}>
+                  <a
+                    className={styles.name}
+                    href={youTubeWatchUrl(youtubeId)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <span>
+                      Linked video <ExternalLink size={12} aria-hidden="true" />
+                    </span>
+                    <small>youtu.be/{youtubeId}</small>
+                  </a>
+                  <button type="button" className={styles.action} onClick={media.unlinkYouTube}>
+                    Unlink
+                  </button>
+                </div>
+              )}
+              <form
+                className={styles.row}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  addLink();
+                }}
               >
-                <span>
-                  Linked video <ExternalLink size={12} aria-hidden="true" />
-                </span>
-                <small>youtu.be/{youtubeId}</small>
-              </a>
-              <button type="button" className={styles.action} onClick={media.unlinkYouTube}>
-                Unlink
-              </button>
-            </div>
-          )}
-          <form
-            className={styles.row}
-            onSubmit={(event) => {
-              event.preventDefault();
-              addLink();
-            }}
-          >
-            <label className="sr-only" htmlFor={linkId}>
-              YouTube link
-            </label>
-            <input
-              id={linkId}
-              value={link}
-              inputMode="url"
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              placeholder={youtubeId ? 'Paste another link' : 'Paste a YouTube link'}
-              aria-invalid={linkError ? true : undefined}
-              aria-describedby={linkError ? errorId : undefined}
-              onChange={(event) => {
-                setLink(event.target.value);
-                setLinkError('');
-              }}
-            />
-            <button type="submit" className={styles.action} disabled={!link.trim()}>
-              Add
-            </button>
-          </form>
-          <div id={errorId}>
-            <ErrorMessage>{linkError}</ErrorMessage>
-          </div>
-          <div className={styles.searches}>
-            {youTubeSearches(song).map(({ label, url }) => (
-              <a key={label} href={url} target="_blank" rel="noreferrer">
-                {label}
-                <ExternalLink size={12} aria-hidden="true" />
-              </a>
-            ))}
-          </div>
-          <p className={styles.hint}>
-            Nothing is loaded from YouTube until you show a video. Then YouTube can see that you’re
-            watching it.
-          </p>
-        </Group>
+                <label className="sr-only" htmlFor={linkId}>
+                  YouTube link
+                </label>
+                <input
+                  id={linkId}
+                  value={link}
+                  inputMode="url"
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  placeholder={youtubeId ? 'Paste another link' : 'Paste a YouTube link'}
+                  aria-invalid={linkError ? true : undefined}
+                  aria-describedby={linkError ? errorId : undefined}
+                  onChange={(event) => {
+                    setLink(event.target.value);
+                    setLinkError('');
+                  }}
+                />
+                <button type="submit" className={styles.action} disabled={!link.trim()}>
+                  Add
+                </button>
+              </form>
+              <div id={errorId}>
+                <ErrorMessage>{linkError}</ErrorMessage>
+              </div>
+              <div className={styles.searches}>
+                {youTubeSearches(song).map(({ label, url }) => (
+                  <a key={label} href={url} target="_blank" rel="noreferrer">
+                    {label}
+                    <ExternalLink size={12} aria-hidden="true" />
+                  </a>
+                ))}
+              </div>
+              <p className={styles.hint}>
+                Nothing is loaded from YouTube until you show a video. Then YouTube can see that
+                you’re watching it.
+              </p>
+            </Group>
+          </>
+        )}
       </div>
     </PillSheet>
   );
