@@ -194,8 +194,10 @@ export const SongSchema = z.object({
     .regex(/^[\w-]{11}$/)
     .optional(),
   youtubeOffset: z.number().min(-3600).max(3600).optional(),
-  // Optional v1 song-wide reading preference. A backup merge keeps the local choice.
+  // Optional v1 song-wide reading and playing preferences. A backup merge keeps the local choice.
   hideSheetMusic: z.boolean().optional(),
+  playClick: z.boolean().optional(),
+  referenceClick: z.boolean().optional(),
 });
 export const WorkspaceSchema = z.object({
   mode: z.enum(['auto', 'manual']),

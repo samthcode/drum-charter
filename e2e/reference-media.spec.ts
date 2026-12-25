@@ -790,6 +790,9 @@ test('the click under the song keeps to the recording, and stops with it', async
   await page.reload();
   await page.getByRole('button', { name: 'Show reference audio' }).click();
   await handleOf(page).click();
+  await stageOf(page).getByRole('button', { name: 'Reference settings' }).click();
+  await sheetOf(page).getByRole('switch', { name: 'Click with the recording' }).click();
+  await closeSheet(page);
   await stageOf(page).getByRole('button', { name: '0.5×' }).click();
   /** Where the recording was at each flash of the silent click. */
   const flashes = page.evaluate(
@@ -815,6 +818,51 @@ test('the click under the song keeps to the recording, and stops with it', async
   expect(heard[4] - heard[0]).toBeLessThan(2.3);
   await transportOf(page).getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(page.locator('.beat-flash-edge[data-beat]')).toHaveCount(0);
+});
+
+test('a recording has no click until its song asks for one, whatever Settings says', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  await page.evaluate(() => {
+    const key = 'drumcharter:prefs:v1';
+    const prefs = JSON.parse(localStorage.getItem(key) ?? '{}');
+    localStorage.setItem(
+      key,
+      JSON.stringify({ ...prefs, playClick: true, clickSound: 'silent', countInLength: 'none' }),
+    );
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Show reference audio' }).click();
+  await handleOf(page).click();
+  await page.evaluate(() => {
+    const beats = Object.assign(window, { beats: 0 });
+    new MutationObserver(() => beats.beats++).observe(document.querySelector('.beat-flash-edge')!, {
+      attributes: true,
+      attributeFilter: ['data-beat'],
+    });
+  });
+  const beats = () => page.evaluate(() => (window as unknown as { beats: number }).beats);
+  await transportOf(page).getByRole('button', { name: 'Play', exact: true }).click();
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(1.5);
+  expect(await beats()).toBe(0);
+
+  // Turned on while it plays, it joins in, and the recording plays on.
+  await stageOf(page).getByRole('button', { name: 'Reference settings' }).click();
+  const own = sheetOf(page).getByRole('switch', { name: 'Click with the recording' });
+  await expect(own).toHaveAttribute('aria-checked', 'false');
+  await own.click();
+  await expect(own).toHaveAttribute('aria-checked', 'true');
+  await expect.poll(beats).toBeGreaterThan(2);
+  expect(await audioState(page)).toMatchObject({ playing: 1 });
+  await pillAtRest(page);
+  expect((await new AxeBuilder({ page }).include('dialog[open]').analyze()).violations).toEqual([]);
+
+  // It is kept with the song.
+  await page.reload();
+  await moreAction(page, /^Reference audio/);
+  await expect(own).toHaveAttribute('aria-checked', 'true');
 });
 
 test('what the analysis finds is only offered, and can be undone', async ({ page }) => {

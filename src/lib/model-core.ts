@@ -175,6 +175,10 @@ export type Song = {
   bpmSource?: 'freqblog' | 'deezer' | 'manual';
   // Optional v1 reading preference across every arrangement; never part of song identity.
   hideSheetMusic?: boolean;
+  // Optional v1 choice of Click during Play. Without one the song follows Settings.
+  playClick?: boolean;
+  // Optional v1 click under a reference recording, off unless turned on for the song.
+  referenceClick?: boolean;
   // Optional v1 video to play beside the chart, and where bar 1 falls in it, in seconds.
   youtubeId?: string;
   youtubeOffset?: number;

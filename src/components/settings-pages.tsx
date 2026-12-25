@@ -517,7 +517,7 @@ export function ClickPage() {
         <SwitchSetting
           id="play-click"
           label="Click during Play"
-          detail="Keeps the beat under the song"
+          detail="Keeps the beat under the song. A song can have its own choice"
           checked={prefs.playClick}
           onChange={(value) => setPref('playClick', value)}
         />

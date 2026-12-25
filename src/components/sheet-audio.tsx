@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
+import { Suspense, useEffect, useId, useRef, useState, type CSSProperties, type Ref } from 'react';
 import {
   ChevronUp,
   ChevronRight,
@@ -32,6 +32,7 @@ import {
   ErrorMessage,
   MetronomeIcon,
   PillSheet,
+  Switch,
   type PillSheetHandle,
   durationLabel,
   numeric,
@@ -112,6 +113,46 @@ function ClickButton({
   );
 }
 
+/** Click during Play for this song, which follows Settings until it is changed here. */
+function PlayClickRow({
+  own,
+  onChoose,
+}: {
+  own: boolean | undefined;
+  onChoose: (on?: boolean) => void;
+}) {
+  const { prefs } = usePreferences();
+  const id = useId();
+  const row = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={row} className={timingStyles.setting}>
+      <span>
+        <span id={id}>Click during Play</span>
+        <small id={`${id}-from`}>{own === undefined ? 'Follows Settings' : 'This song only'}</small>
+      </span>
+      {own !== undefined && (
+        <button
+          type="button"
+          aria-label="Use Settings for Click during Play"
+          onClick={() => {
+            // This button goes, so the keyboard moves to the switch beside it.
+            row.current?.querySelector<HTMLElement>('[role="switch"]')?.focus();
+            onChoose();
+          }}
+        >
+          Use Settings
+        </button>
+      )}
+      <Switch
+        checked={own ?? prefs.playClick}
+        aria-labelledby={id}
+        aria-describedby={`${id}-from`}
+        onChange={onChoose}
+      />
+    </div>
+  );
+}
+
 /**
  * Shared audio preview + tap-BPM controller for PillDock's inline Audio panel
  * and the upward-morphing Preview & tempo PillSheet.
@@ -135,6 +176,7 @@ export function useSheetAudio({
   onOpenReference,
   onToggleClick,
   onStopClick,
+  onPlayClick,
 }: {
   chart: Chart;
   timing: TimingController;
@@ -157,6 +199,8 @@ export function useSheetAudio({
   onOpenReference: () => void;
   onToggleClick: () => void;
   onStopClick: () => void;
+  /** The song's own choice of Click during Play, or with none back to Settings. */
+  onPlayClick: (on?: boolean) => void;
 }) {
   const { prefs } = usePreferences();
   const { review, dismiss, checking, lookup } = timing;
@@ -478,6 +522,7 @@ export function useSheetAudio({
                 </Button>
               </div>
             )}
+          <PlayClickRow own={song.playClick} onChoose={onPlayClick} />
           <button
             type="button"
             className={timingStyles.link}

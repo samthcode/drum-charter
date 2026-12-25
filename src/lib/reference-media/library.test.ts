@@ -12,6 +12,36 @@ function libraryWith(link?: { youtubeId: string; youtubeOffset?: number }) {
 }
 const link = { youtubeId: 'aB3_dE-9xyZ', youtubeOffset: 12.4 };
 
+describe('a song’s own choices of click', () => {
+  const clicks = { playClick: false, referenceClick: true };
+
+  it('are optional, come through a backup, and are never a conflict on import', () => {
+    const local = libraryWith();
+    expect('playClick' in parseBackup(JSON.stringify(createBackup(local))).library.songs[0]).toBe(
+      false,
+    );
+    const incoming = structuredClone(local);
+    Object.assign(incoming.songs[0], clicks);
+    expect(parseBackup(JSON.stringify(createBackup(incoming))).library.songs[0]).toMatchObject(
+      clicks,
+    );
+    const merged = mergeBackup(local, createBackup(incoming));
+    expect(merged.songs).toEqual(local.songs);
+    expect(mergeBackup(emptyLibrary(), createBackup(incoming)).songs[0]).toMatchObject(clicks);
+  });
+
+  it('are not sent in a share link', async () => {
+    const { songs, charts } = libraryWith();
+    const read = await decodeShare(
+      await encodeShare(
+        { kind: 'chart', song: { ...songs[0], ...clicks }, chart: charts[0] },
+        { lyrics: true, artwork: true },
+      ),
+    );
+    expect(JSON.stringify(read)).not.toMatch(/playClick|referenceClick/);
+  });
+});
+
 describe('the video link in the library', () => {
   it('is optional in schema v1, so songs from before it stay exactly as they were', () => {
     const old = libraryWith();
