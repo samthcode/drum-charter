@@ -132,12 +132,6 @@ import { TempoLoading, TimingPrompt, type TimingController } from './timing-prom
 import { useSheetAudio } from './sheet-audio';
 import { useAudioActions } from './audio';
 import {
-  applyAudioBarFits,
-  buildSectionsFromAudio,
-  extractLyricHints,
-  planAudioBarFits,
-} from '@/lib/reference-media/reconcile';
-import {
   adjustSectionBoundary,
   applyTapSplit,
   boundaryAdjustRefusal,
@@ -592,15 +586,10 @@ function ChartReader({
   // Play is offered for any chart with sections (pointing to Tempo when there is no BPM) and
   // for lyrics-only songs whose lyrics carry timestamps.
   const playAvailable = lines.some(isFollowSection) || followTimeline !== null;
-  const lyricHints = useMemo(
-    () => (chartSource ? extractLyricHints(chartSource) : []),
-    [chartSource],
-  );
   const reference = useReferenceMedia({
     song,
     enabled: !gig?.shared && !snapshot && !quick && !cut && Boolean(chart),
     standby,
-    lyricHints,
     onStart: () => {
       playWaitingRef.current = false;
       stopClick();
@@ -2727,71 +2716,6 @@ function ChartReader({
                     reference.tell(withSilenced(`Metre set to ${meter}`), () =>
                       undoRef.current(false),
                     );
-                  }
-            }
-            onBuildSections={
-              gig
-                ? undefined
-                : () => {
-                    const analysis = reference.audio?.analysis;
-                    if (!analysis?.sections?.length || chart.content.sections.some(isFollowSection))
-                      return;
-                    const prevOffset = reference.audio?.offset ?? 0;
-                    let built = {
-                      added: 0,
-                      bpmApplied: null as number | null,
-                      meterApplied: null as string | null,
-                    };
-                    let builtBpmText = '';
-                    const captured = change((current) => {
-                      built = buildSectionsFromAudio(current, analysis);
-                      if (built.bpmApplied !== null) builtBpmText = bpmLabel(current.content, '');
-                    });
-                    if (!built.added) return;
-                    const adoptedOffset =
-                      reference.audio &&
-                      prevOffset === 0 &&
-                      analysis.tempo &&
-                      analysis.tempo.firstBeat > 0.1
-                        ? analysis.tempo.firstBeat
-                        : null;
-                    if (adoptedOffset !== null && reference.audio) {
-                      const nextOffset = tidyOffset(adoptedOffset);
-                      reference.setAudioOffset(nextOffset);
-                      if (captured)
-                        offsetHistoryRef.current.set(captured, {
-                          audioId: reference.audio.id,
-                          before: tidyOffset(prevOffset),
-                          after: nextOffset,
-                        });
-                    }
-                    const parts = [
-                      `Built ${pluralize(built.added, 'section')} from audio`,
-                      builtBpmText,
-                      built.meterApplied ?? '',
-                    ].filter(Boolean);
-                    reference.tell(parts.join(' · '), () => undoRef.current(false));
-                  }
-            }
-            onFitBarCounts={
-              gig
-                ? undefined
-                : () => {
-                    const analysis = reference.audio?.analysis;
-                    const offset = reference.audio?.offset ?? 0;
-                    if (!analysis || planAudioBarFits(chart, analysis, offset).length === 0) return;
-                    let result = { updated: 0, tempoChanged: 0 };
-                    change((current) => {
-                      result = applyAudioBarFits(current, analysis, offset);
-                    });
-                    if (!result.updated) return;
-                    const note = [
-                      `Updated ${pluralize(result.updated, 'bar count')} from audio`,
-                      result.tempoChanged ? 'Updated tempo carry-over' : '',
-                    ]
-                      .filter(Boolean)
-                      .join('. ');
-                    reference.tell(withSilenced(note), () => undoRef.current(false));
                   }
             }
           />

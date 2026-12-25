@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { ANALYSIS_VERSION, analyseSamples } from './analysis';
 import { drumTrack, levels, RATE, structuredSong, tempoShiftTrack } from './test-audio';
 
-describe('rich on-device audio analysis', () => {
-  it('streams progressive peaks and fast findings before complete structure', () => {
+describe('on-device audio analysis', () => {
+  it('streams progressive peaks and fast findings before beat tracking and drummer cues', () => {
     const stages: string[] = [];
     const samples = drumTrack({ bpm: 112, seconds: 24, lead: 1 });
     const { analysis, peaks } = analyseSamples(samples, RATE, {
@@ -69,21 +69,15 @@ describe('rich on-device audio analysis', () => {
     expect(Math.abs(shift.bpm - 132)).toBeLessThan(6);
   });
 
-  it('segments a multi-section song, clusters repeated choruses/verses, and detects fills and stops', () => {
+  it('detects drummer cues (lifts, drops and stops) on dynamic tracks', () => {
     const samples = structuredSong({
       bpm: 120,
       sections: [
-        // Intro (4 bars, sparse, quiet)
         { bars: 4, chords: [196, 220], energy: 0.25, density: 'sparse' },
-        // Verse 1 (8 bars, moderate, groove + fill into chorus)
         { bars: 8, chords: [220, 247, 196, 220], energy: 0.45, density: 'groove', fillAtEnd: true },
-        // Chorus 1 (8 bars, loud, heavy)
         { bars: 8, chords: [330, 392, 440, 392], energy: 0.95, density: 'heavy' },
-        // Verse 2 (8 bars, same chords & level as Verse 1)
         { bars: 8, chords: [220, 247, 196, 220], energy: 0.45, density: 'groove', stopAtEnd: true },
-        // Chorus 2 (8 bars, repeats Chorus 1)
         { bars: 8, chords: [330, 392, 440, 392], energy: 0.95, density: 'heavy' },
-        // Outro (4 bars, quiet sparse ending)
         { bars: 4, chords: [196, 165], energy: 0.22, density: 'sparse' },
       ],
     });
@@ -92,16 +86,6 @@ describe('rich on-device audio analysis', () => {
     expect(analysis.tempo?.bpm).toBe(120);
     expect(analysis.tempo?.meter?.meter).toBe('4/4');
 
-    const sections = analysis.sections ?? [];
-    expect(sections.length).toBeGreaterThanOrEqual(4);
-    expect(sections.length).toBeLessThanOrEqual(9);
-    // Repeated high-energy sections should be recognized as chorus.
-    expect(sections.filter((s) => s.role === 'chorus').length).toBeGreaterThanOrEqual(2);
-    // Opening quiet section recognized as intro; quiet tail as outro.
-    expect(sections[0].role).toBe('intro');
-    expect(sections.at(-1)!.role).toBe('outro');
-
-    // Cues should capture lifts/drops and the silent stop.
     const cues = analysis.cues ?? [];
     expect(cues.some((c) => c.kind === 'lift')).toBe(true);
     expect(cues.some((c) => c.kind === 'drop')).toBe(true);
@@ -124,14 +108,11 @@ describe('rich on-device audio analysis', () => {
     }
   });
 
-  it('does not fabricate sections from pure silence, steady noise, or a flat drum loop', () => {
+  it('handles pure silence and steady noise cleanly', () => {
     const silence = analyseSamples(new Float32Array(RATE * 30), RATE).analysis;
-    expect(silence.sections ?? []).toEqual([]);
+    expect(silence.cues ?? []).toEqual([]);
 
     const hiss = analyseSamples(levels([0.25, 36]), RATE).analysis;
-    expect(hiss.sections ?? []).toEqual([]);
-
-    const steady = analyseSamples(drumTrack({ bpm: 110, seconds: 32 }), RATE).analysis;
-    expect((steady.sections ?? []).length).toBeLessThanOrEqual(1);
+    expect(hiss.cues ?? []).toEqual([]);
   });
 });

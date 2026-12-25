@@ -1,4 +1,4 @@
-import { analyseSamples, type Analysis, type LyricHint } from '../lib/reference-media/analysis';
+import { analyseSamples, type Analysis } from '../lib/reference-media/analysis';
 import type { Peaks } from '../lib/reference-media/peaks';
 import { tryDecodePcmWav } from '../lib/reference-media/wav';
 
@@ -6,12 +6,10 @@ export type WorkerInput =
   | {
       samples: Float32Array;
       sampleRate: number;
-      lyricHints?: LyricHint[];
     }
   | {
       wavBytes: ArrayBuffer;
       targetRate: number;
-      lyricHints?: LyricHint[];
     };
 
 export type WorkerMessage =
@@ -39,7 +37,6 @@ self.onmessage = ({ data }: MessageEvent<WorkerInput>) => {
       sampleRate = data.sampleRate;
     }
     const { analysis } = analyseSamples(samples, sampleRate, {
-      lyricHints: data.lyricHints,
       callbacks: {
         onPeaks(peaks) {
           const msg: WorkerMessage = { stage: 'peaks', peaks };

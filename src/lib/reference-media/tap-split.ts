@@ -36,6 +36,9 @@ const MAX_NOTES = 10_000;
 const MAX_CHANGE_NOTE = 1_000;
 const MAX_CHANGES = 100;
 const METER_ADOPT_CONF = 0.45;
+/** Floating-point tolerance when snapping to the start of the current bar. */
+const BAR_EPSILON = 1e-4;
+const floorBars = (bars: number) => Math.floor(bars + BAR_EPSILON);
 
 export type TapSplitPlan =
   | {
@@ -78,10 +81,9 @@ export type TapSplitPlan =
     };
 
 /**
- * Resolves where a live tap at `mediaTime` should cut, snapping cleanly to the nearest bar
- * downbeat so tapping slightly early or late while playing still lands right on bar 1 of the new
- * section. Accepts optional precomputed `timings` and `sections` for allocation-free 60 fps canvas
- * previewing.
+ * Resolves where a live tap at `mediaTime` should cut, holding at the start of the current bar
+ * until the next bar begins. Accepts optional precomputed `timings` and `sections` for
+ * allocation-free 60 fps canvas previewing.
  */
 export function planTapSplit({
   chart,
@@ -160,12 +162,12 @@ export function planTapSplit({
   };
   const fallbackBarSec = barLength(baseTempo);
 
-  // Case 1: Empty chart — carve Section 1 up to the tap and leave Section 2 covering the rest.
+  // Case 1: Empty chart — carve Section 1 up to the start of the current bar and leave Section 2 covering the rest.
   if (structural.length === 0) {
     const effectiveOffset =
       offset !== 0 ? offset : (analysis?.tempo?.firstBeat ?? analysis?.silence.start ?? 0);
     const elapsed = mediaTime - effectiveOffset;
-    const barsFromStart = Math.round(elapsed / fallbackBarSec);
+    const barsFromStart = floorBars(elapsed / fallbackBarSec);
     if (barsFromStart < 1) {
       return {
         kind: 'too-close',
@@ -204,7 +206,7 @@ export function planTapSplit({
   const firstAssumed = timeline?.segments.find(
     (seg) =>
       seg.assumed &&
-      seg.start + offset <= mediaTime + 0.15 &&
+      seg.start + offset <= mediaTime + BAR_EPSILON &&
       !chart.content.sections.find((s) => s.id === seg.id)?.expression,
   );
   if (firstAssumed) {
@@ -212,7 +214,7 @@ export function planTapSplit({
     if (section) {
       const segmentStart = firstAssumed.start + offset;
       const runs = timings.get(section.id)?.runs ?? [{ ...baseTempo, offset: 0 }];
-      const snappedBar = Math.round(barsInSeconds(runs, Math.max(0, mediaTime - segmentStart)));
+      const snappedBar = floorBars(barsInSeconds(runs, Math.max(0, mediaTime - segmentStart)));
       if (snappedBar < 1) {
         return {
           kind: 'too-close',
@@ -231,7 +233,9 @@ export function planTapSplit({
     }
   }
 
-  const hit = sections.find((s) => mediaTime >= s.start - 0.15 && mediaTime <= s.end + 0.15);
+  const hit = sections.find(
+    (s) => mediaTime >= s.start - BAR_EPSILON && mediaTime < s.end - BAR_EPSILON,
+  );
   if (hit) {
     const section = chart.content.sections.find((s) => s.id === hit.id);
     if (section) {
@@ -242,7 +246,7 @@ export function planTapSplit({
       const segmentStart = timelineSegment ? timelineSegment.start + offset : hit.start;
       const elapsedInSection = Math.max(0, mediaTime - segmentStart);
       const rawBars = barsInSeconds(runs, elapsedInSection);
-      const snappedBar = Math.round(rawBars);
+      const snappedBar = floorBars(rawBars);
 
       if (total === null) {
         if (section.expression) {
@@ -294,13 +298,13 @@ export function planTapSplit({
     }
   }
 
-  // Case 3: Tap is past the end of the last section — append a new section up to the tap.
+  // Case 3: Tap is past the end of the last section — append a new section up to the current bar start.
   const last = sections.at(-1);
-  if (last && mediaTime > last.end) {
+  if (last && mediaTime >= last.end - BAR_EPSILON) {
     const lastSec = structural.at(-1)!;
     const following = timings.get(lastSec.id)?.following ?? baseTempo;
     const tailBarLen = barLength(following.bpm > 0 ? following : baseTempo);
-    const bars = Math.round((mediaTime - last.end) / tailBarLen);
+    const bars = floorBars((mediaTime - last.end) / tailBarLen);
     if (bars < 1) {
       return {
         kind: 'too-close',
@@ -998,7 +1002,7 @@ export function findNearestSeam(
   let bestDist = maxSeconds;
   for (const seam of seams) {
     const dist = Math.abs(seam.time - mediaTime);
-    if (dist <= bestDist) {
+    if (dist < bestDist || (best === null && dist <= bestDist)) {
       bestDist = dist;
       best = seam;
     }

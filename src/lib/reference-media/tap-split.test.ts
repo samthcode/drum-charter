@@ -5,11 +5,11 @@ import { ChartSchema, newChart, newSection, newSong } from '../model';
 import { buildSectionTimeline } from '../play-follow';
 import { sectionTimings } from '../section-tempo';
 import type { Analysis } from './analysis';
-import { applyAudioBarFits, buildSectionsFromAudio, planAudioBarFits } from './reconcile';
 import {
   adjustSectionBoundary,
   applyTapSplit,
   canAdjustSectionBoundary,
+  findNearestSeam,
   planTapSplit,
   seamDeltaForTime,
   seamPreviewTime,
@@ -19,7 +19,7 @@ import { mediaSections } from './sync';
 
 function sampleAnalysis(): Analysis {
   return {
-    version: 2,
+    version: 3,
     duration: 64,
     silence: { start: 0.4, end: 63.5, gaps: [] },
     changes: [{ time: 24.4, change: 6.2 }],
@@ -31,128 +31,79 @@ function sampleAnalysis(): Analysis {
       stability: 'steady',
       meter: { meter: '4/4', confidence: 0.8 },
     },
-    sections: [
-      {
-        id: 'audio-sec-1',
-        start: 0.4,
-        end: 8.4,
-        bars: 4,
-        role: 'intro',
-        family: 'A',
-        confidence: 'high',
-        energy: 0.3,
-        drumDensity: 'sparse',
-        reason: 'Sparse opening',
-      },
-      {
-        id: 'audio-sec-2',
-        start: 8.4,
-        end: 24.4,
-        bars: 8,
-        role: 'verse',
-        family: 'B',
-        confidence: 'high',
-        energy: 0.55,
-        drumDensity: 'steady',
-        reason: 'Repeats 2× · steady energy',
-      },
-      {
-        id: 'audio-sec-3',
-        start: 24.4,
-        end: 40.4,
-        bars: 8,
-        role: 'chorus',
-        family: 'C',
-        confidence: 'high',
-        energy: 0.92,
-        drumDensity: 'heavy',
-        reason: 'Repeats 2× · highest energy',
-      },
-    ],
     cues: [],
   };
 }
 
-describe('audio reconciliation (non-destructive)', () => {
-  it('builds valid schema-v1 sections on an empty chart and adopts unset tempo', () => {
-    const song = newSong('Test Track', 'Band');
-    const chart = newChart(song.id);
-    const result = buildSectionsFromAudio(chart, sampleAnalysis());
-
-    expect(result).toEqual({ added: 3, bpmApplied: 120, meterApplied: null });
-    expect(chart.content.bpm).toBe(120);
-    expect(chart.content.bpmAuto).toBe(true);
-    expect(chart.content.sections.map((s) => [s.role, s.bars, s.barsAuto])).toEqual([
-      ['intro', 4, true],
-      ['verse', 8, true],
-      ['chorus', 8, true],
-    ]);
-    // Every built chart remains 100% Schema v1 valid.
-    expect(() => ChartSchema.parse(chart)).not.toThrow();
-  });
-
-  it('refuses to overwrite an already-populated chart', () => {
-    const song = newSong('Test Track', 'Band');
-    const chart = newChart(song.id);
-    chart.content.sections.push({ ...newSection('Intro', 'intro'), bars: 6, barsAuto: false });
-    const result = buildSectionsFromAudio(chart, sampleAnalysis());
-    expect(result.added).toBe(0);
-    expect(chart.content.sections).toHaveLength(1);
-    expect(chart.content.sections[0].bars).toBe(6);
-  });
-
-  it('fits only auto or unset bar counts and never touches manual counts or expressions', () => {
-    const song = newSong('Test Track', 'Band');
-    const chart = newChart(song.id);
-    chart.content.sections = [
-      { ...newSection('Intro', 'intro'), bars: 6, barsAuto: false, notes: 'Hand-edited' },
-      { ...newSection('Verse', 'verse'), bars: 12, barsAuto: true },
-      { ...newSection('Chorus', 'chorus'), bars: null },
-    ];
-    const planned = planAudioBarFits(chart, sampleAnalysis());
-    expect(planned.map((f) => [f.label, f.before, f.after])).toEqual([
-      ['Verse 1', 12, 8],
-      ['Chorus 1', null, 8],
-    ]);
-    const updated = applyAudioBarFits(chart, sampleAnalysis());
-    expect(updated.updated).toBe(2);
-    expect(chart.content.sections[0].bars).toBe(6);
-    expect(chart.content.sections[0].notes).toBe('Hand-edited');
-    expect(chart.content.sections[1].bars).toBe(8);
-    expect(chart.content.sections[2].bars).toBe(8);
-  });
-
-  it('converts audio section lengths into the chart’s own tempo/metre and avoids blind index misalignment', () => {
-    const song = newSong('Half Time', 'Band');
-    const chart = newChart(song.id);
-    // Chart is explicitly half-time (60 BPM → 4s/bar), while audio analysis counted at 120 BPM (2s/bar).
-    chart.content.bpm = 60;
-    chart.content.meter = '4/4';
-    buildSectionsFromAudio(chart, sampleAnalysis());
-    // 8s, 16s, 16s at 60 BPM = 2, 4, 4 bars (NOT 4, 8, 8!).
-    expect(chart.content.sections.map(sectionBars)).toEqual([2, 4, 4]);
-
-    // Extra section in chart should NOT misalign every later auto bar count by index.
-    const extraChart = newChart(song.id);
-    extraChart.content.bpm = 120;
-    extraChart.content.meter = '4/4';
-    extraChart.content.sections = [
-      { ...newSection('Count', 'intro'), bars: 2, barsAuto: false },
-      { ...newSection('Intro', 'intro'), bars: null },
-      { ...newSection('Verse', 'verse'), bars: null },
-      { ...newSection('Chorus', 'chorus'), bars: null },
-    ];
-    expect(planAudioBarFits(extraChart, sampleAnalysis(), 0.4)).toEqual([]);
-  });
-});
-
 describe('tap-to-split and boundary refinement', () => {
+  it('holds the split pointer at the start of the current bar until the next bar begins', () => {
+    const song = newSong('Bar Start Hold', 'Drummer');
+    const chart = newChart(song.id);
+    chart.content.bpm = 120; // 2.0 s per bar in 4/4
+    chart.content.meter = '4/4';
+    chart.content.sections = [
+      { ...newSection('Intro', 'intro'), bars: 8, barsAuto: false }, // 0..16s
+      { ...newSection('Verse', 'verse'), bars: 8, barsAuto: false }, // 16..32s
+    ];
+    const timeline = buildSectionTimeline(chart.content.sections, { bpm: 120, meter: '4/4' });
+    const planAt = (mediaTime: number) =>
+      planTapSplit({
+        chart,
+        mediaTime,
+        offset: 0,
+        duration: 40,
+        timeline,
+        tempo: { bpm: 120, meter: '4/4' },
+        analysis: null,
+      });
+
+    // Anywhere inside bar 1 ([0s, 2s)) cannot split because bar 1 starts at the section edge.
+    expect(planAt(0.2).kind).toBe('too-close');
+    expect(planAt(1.9).kind).toBe('too-close');
+
+    // Anywhere inside bar 2 ([2s, 4s)) holds at 2.0s (bar 1 | bar 2) until bar 3 begins at 4.0s.
+    for (const t of [2.0, 2.5, 3.9]) {
+      const plan = planAt(t);
+      expect(plan.kind).toBe('split-section');
+      if (plan.kind === 'split-section') {
+        expect(plan.barInSection).toBe(1);
+        expect(plan.snappedTime).toBeCloseTo(2.0, 3);
+      }
+    }
+
+    // Crossing into bar 3 steps to 4.0s and waits there until 6.0s.
+    const bar3 = planAt(5.95);
+    expect(bar3.kind).toBe('split-section');
+    if (bar3.kind === 'split-section') {
+      expect(bar3.barInSection).toBe(2);
+      expect(bar3.snappedTime).toBeCloseTo(4.0, 3);
+    }
+
+    // Even at the very end of bar 8 (15.9s), it stays at bar 8 start (14.0s) rather than jumping to 16.0s.
+    const bar8 = planAt(15.9);
+    expect(bar8.kind).toBe('split-section');
+    if (bar8.kind === 'split-section') {
+      expect(bar8.barInSection).toBe(7);
+      expect(bar8.snappedTime).toBeCloseTo(14.0, 3);
+    }
+
+    // Crossing into bar 1 of Verse (16.05s) immediately enters Verse and cannot split at its edge.
+    expect(planAt(16.05).kind).toBe('too-close');
+    const verseBar2 = planAt(18.9);
+    expect(verseBar2.kind).toBe('split-section');
+    if (verseBar2.kind === 'split-section') {
+      expect(verseBar2.sectionId).toBe(chart.content.sections[1].id);
+      expect(verseBar2.barInSection).toBe(1);
+      expect(verseBar2.snappedTime).toBeCloseTo(18.0, 3);
+    }
+  });
+
   it('carves sections from scratch on an empty chart and keeps splitting cleanly', () => {
     const song = newSong('Live Take', 'Drummer');
     const chart = newChart(song.id);
     const analysis = sampleAnalysis();
 
-    // First tap at 8.5s (4 bars after bar 1 at 0.4s at 120 BPM → 2s/bar).
+    // First tap at 8.5s (4.05 bars after bar 1 at 0.4s at 120 BPM → start of bar 5 = 4 completed bars).
     const firstPlan = planTapSplit({
       chart,
       mediaTime: 8.5,
@@ -230,7 +181,7 @@ describe('tap-to-split and boundary refinement', () => {
     expect(outcome.message).toContain('score now starts past the end');
   });
 
-  it('lists adjustable waveform seams cleanly', () => {
+  it('lists adjustable waveform seams and selects the closest boundary to the playhead', () => {
     const song = newSong('Seams', 'Band');
     const chart = newChart(song.id);
     chart.content.bpm = 120;
@@ -246,6 +197,12 @@ describe('tap-to-split and boundary refinement', () => {
     expect(seams).toHaveLength(2);
     expect(seams[0].time).toBeCloseTo(9.0, 2); // 1s offset + 4 bars * 2s
     expect(seams[1].time).toBeCloseTo(25.0, 2); // 9s + 8 bars * 2s
+
+    // Midpoint between seams is 17.0s.
+    expect(findNearestSeam(seams, 10.0)?.leftId).toBe(chart.content.sections[0].id);
+    expect(findNearestSeam(seams, 17.0)?.leftId).toBe(chart.content.sections[0].id);
+    expect(findNearestSeam(seams, 17.1)?.leftId).toBe(chart.content.sections[1].id);
+    expect(findNearestSeam(seams, 35.0)?.leftId).toBe(chart.content.sections[1].id);
   });
 
   it('preserves legacy 6/8 tempoUnit (quavers) and handles mid-section tempo changes and negative offsets', () => {
@@ -439,7 +396,7 @@ describe('tap-to-split and boundary refinement', () => {
     });
     expect(exprPlan.kind).toBe('too-close');
 
-    // C33: an earlier expression-backed section ("vamp") must not block splitting later sections.
+    // An earlier expression-backed section ("vamp") must not block splitting later sections.
     const vampChart = newChart(song.id);
     vampChart.content.bpm = 120;
     vampChart.content.meter = '4/4';
@@ -465,10 +422,10 @@ describe('tap-to-split and boundary refinement', () => {
     }
   });
 
-  it('measures sequential unset sections without inserting blank rows, preserves multi-tempo fits and drag previews, and guards note length', () => {
+  it('measures sequential unset sections without inserting blank rows, preserves multi-tempo drag previews, and guards note length', () => {
     const song = newSong('Sequential', 'Drummer');
 
-    // C25: tapping through Intro(null), Verse(null), Chorus(null) fills each in place.
+    // Tapping through Intro(null), Verse(null), Chorus(null) fills each in place.
     const seq = newChart(song.id);
     seq.content.bpm = 120;
     seq.content.meter = '4/4';
@@ -498,43 +455,7 @@ describe('tap-to-split and boundary refinement', () => {
       'Chorus 1:null',
     ]);
 
-    // C14: mid-section tempo drop (4 bars @ 120 BPM = 8s + 4 bars @ 60 BPM = 16s → 24s total)
-    // already matches 8 bars, so Fit proposes no spurious 8 → 12 change.
-    const multiTempo = newChart(song.id);
-    multiTempo.content.bpm = 120;
-    multiTempo.content.meter = '4/4';
-    multiTempo.content.sections = [
-      {
-        ...newSection('Verse', 'verse'),
-        bars: 8,
-        barsAuto: true,
-        changes: [{ id: 'drop', bar: 5, bpm: 60, meter: '', note: 'Half time' }],
-      },
-    ];
-    const multiAnalysis: Analysis = {
-      version: 2,
-      duration: 24,
-      tempo: { bpm: 120, alternative: null, firstBeat: 0, confidence: 0.9 },
-      silence: { start: 0, end: 24, gaps: [] },
-      changes: [],
-      sections: [
-        {
-          id: 'a1',
-          start: 0,
-          end: 24,
-          bars: 12,
-          role: 'verse',
-          family: 'A',
-          energy: 0.6,
-          drumDensity: 'steady',
-          confidence: 'high',
-          reason: 'Steady',
-        },
-      ],
-    };
-    expect(planAudioBarFits(multiTempo, multiAnalysis, 0)).toEqual([]);
-
-    // C28: seam drag across 120 BPM → 60 BPM previews +4 bars at 32s (16s + 4 * 4s), not 24s.
+    // Seam drag across 120 BPM → 60 BPM previews +4 bars at 32s (16s + 4 * 4s), not 24s.
     const dragChart = newChart(song.id);
     dragChart.content.bpm = 120;
     dragChart.content.meter = '4/4';
@@ -551,7 +472,7 @@ describe('tap-to-split and boundary refinement', () => {
     expect(seamDeltaForTime(dragSeams[0], 32)).toBe(4);
     expect(seamPreviewTime(dragSeams[0], 4)).toBeCloseTo(32, 2);
 
-    // C32: refuse boundary move when folded notes would exceed 10,000 characters.
+    // Refuse boundary move when folded notes would exceed 10,000 characters.
     const longNotes = newChart(song.id);
     longNotes.content.bpm = 120;
     longNotes.content.meter = '4/4';

@@ -55,6 +55,8 @@ export type TapeView = {
   dragSeam?: DragSeamPreview | null;
   /** Brief cut confirmation pulse (omitted under reduced motion). */
   cutFlash?: CutFlash | null;
+  /** Horizontal CSS-pixel band covered by the inline Set-start pill (avoid drawing section labels under it). */
+  promptBand?: { left: number; right: number } | null;
   loop: Range | null;
   colours: TapeColours;
   /** Room to name the sections to come. */
@@ -68,7 +70,7 @@ const BAR = 2;
 const CLOSEST_BEATS = 7;
 
 export const PIXELS_PER_SECOND = 36;
-export const ZOOMS = [1, 2, 4] as const;
+export const ZOOMS = [0.25, 0.5, 1, 2, 4] as const;
 
 const gains = new WeakMap<Peaks, number>();
 function gainOf(peaks: Peaks) {
@@ -144,9 +146,17 @@ export function drawTape(ctx: CanvasRenderingContext2D, view: TapeView) {
     ctx.stroke();
     ctx.setLineDash([]);
     if (view.roomy && section.start > view.time) {
-      ctx.globalAlpha = 0.9;
-      ctx.fillStyle = colourOf(section.id);
-      ctx.fillText(section.label, at + 6, 24);
+      const labelLeft = at + 6;
+      const labelRight = labelLeft + ctx.measureText(section.label).width;
+      const blockedByPrompt =
+        view.promptBand != null &&
+        labelRight > view.promptBand.left &&
+        labelLeft < view.promptBand.right;
+      if (!blockedByPrompt && labelRight <= x(section.end) - 4) {
+        ctx.globalAlpha = 0.9;
+        ctx.fillStyle = colourOf(section.id);
+        ctx.fillText(section.label, labelLeft, 24);
+      }
     }
   }
 
@@ -156,7 +166,7 @@ export function drawTape(ctx: CanvasRenderingContext2D, view: TapeView) {
     for (const seam of view.seams) {
       if (seam.time < from || seam.time > to) continue;
       const dragging = view.dragSeam?.leftId === seam.leftId;
-      const active = dragging || view.activeSeamLeftId === seam.leftId;
+      const active = view.dragSeam ? dragging : view.activeSeamLeftId === seam.leftId;
       const at = x(dragging ? view.dragSeam!.previewTime : seam.time);
       if (active) {
         ctx.globalAlpha = dragging ? 0.95 : 0.72;
@@ -334,16 +344,17 @@ function drawWave(
   sections: readonly MediaSection[],
   colourOf: (id: string) => string,
 ) {
-  const step = PITCH / pixelsPerSecond;
-  const peaks = levelFor(pyramid!, step);
+  const octave = Math.log2(Math.max(1e-3, pixelsPerSecond / PIXELS_PER_SECOND));
+  const lo = Math.floor(octave);
+  const t = octave - lo;
   const gain = gainOf(pyramid![0]);
   const middle = height / 2;
   const reach = Math.max(4, middle - 8);
   let index = 0;
   let batch = { colour: '', peaks: new Path2D(), bodies: new Path2D() };
   const batches: (typeof batch)[] = [];
-  for (let bar = Math.floor(from / step); bar * step < to; bar++) {
-    const start = bar * step;
+
+  const selectBatch = (start: number) => {
     while (index < sections.length && sections[index].end <= start) index++;
     const section = sections[index];
     const colour = section && section.start <= start ? colourOf(section.id) : colours.ink;
@@ -351,13 +362,69 @@ function drawWave(
       batch = { colour, peaks: new Path2D(), bodies: new Path2D() };
       batches.push(batch);
     }
-    const level = levelBetween(peaks, start, start + step);
-    const at = x(start);
-    const peak = Math.max(0.5, level.peak * gain * reach);
-    const body = Math.min(peak, Math.max(0.5, level.rms * gain * reach * 1.25));
-    batch.peaks.rect(at, middle - peak, BAR, peak * 2);
-    batch.bodies.rect(at, middle - body, BAR, body * 2);
+  };
+
+  if (t < 0.002 || t > 0.998) {
+    // At rest (0.25×..4×): single octave-locked time grid, exact BAR=2 / PITCH=3.
+    const step = PITCH / (PIXELS_PER_SECOND * 2 ** Math.round(octave));
+    const peaks = levelFor(pyramid!, step);
+    for (let bar = Math.floor(from / step); bar * step < to; bar++) {
+      const start = bar * step;
+      selectBatch(start);
+      const level = levelBetween(peaks, start, start + step);
+      const at = x(start);
+      const peak = Math.max(0.5, level.peak * gain * reach);
+      const body = Math.min(peak, Math.max(0.5, level.rms * gain * reach * 1.25));
+      batch.peaks.rect(at, middle - peak, BAR, peak * 2);
+      batch.bodies.rect(at, middle - body, BAR, body * 2);
+    }
+  } else {
+    // Mid-zoom: keep every bar locked to the fixed dyadic `lo` / `lo + 1` time grids so bars never
+    // slide across the underlying audio peaks ("boil"). Each coarse parent bar smoothly divides
+    // into its two child bars as `t` moves 0 → 1 (and merges back as 1 → 0).
+    const stepLo = PITCH / (PIXELS_PER_SECOND * 2 ** lo);
+    const stepHi = stepLo / 2;
+    const peaksLo = levelFor(pyramid!, stepLo);
+    const peaksHi = levelFor(pyramid!, stepHi);
+    const barW = (BAR / 2) * (1 + t);
+    const twinShift = barW + t * (PITCH - BAR);
+    for (let parent = Math.floor(from / stepLo); parent * stepLo < to; parent++) {
+      const pStart = parent * stepLo;
+      const pEnd = pStart + stepLo;
+      const pMid = pStart + stepHi;
+      const pLevel = levelBetween(peaksLo, pStart, pEnd);
+      const leftLevel = levelBetween(peaksHi, pStart, pMid);
+      const rightLevel = levelBetween(peaksHi, pMid, pEnd);
+      const px = x(pStart);
+
+      selectBatch(pStart);
+      const lPeak = Math.max(
+        0.5,
+        (pLevel.peak + (leftLevel.peak - pLevel.peak) * t) * gain * reach,
+      );
+      const lBody = Math.min(
+        lPeak,
+        Math.max(0.5, (pLevel.rms + (leftLevel.rms - pLevel.rms) * t) * gain * reach * 1.25),
+      );
+      batch.peaks.rect(px, middle - lPeak, barW, lPeak * 2);
+      batch.bodies.rect(px, middle - lBody, barW, lBody * 2);
+
+      if (pMid < to) {
+        selectBatch(pMid);
+        const rPeak = Math.max(
+          0.5,
+          (pLevel.peak + (rightLevel.peak - pLevel.peak) * t) * gain * reach,
+        );
+        const rBody = Math.min(
+          rPeak,
+          Math.max(0.5, (pLevel.rms + (rightLevel.rms - pLevel.rms) * t) * gain * reach * 1.25),
+        );
+        batch.peaks.rect(px + twinShift, middle - rPeak, barW, rPeak * 2);
+        batch.bodies.rect(px + twinShift, middle - rBody, barW, rBody * 2);
+      }
+    }
   }
+
   for (const { colour, peaks, bodies } of batches) {
     ctx.fillStyle = colour;
     ctx.globalAlpha = 0.42;

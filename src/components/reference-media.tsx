@@ -30,6 +30,7 @@ import type { Chart, Role } from '@/lib/model-core';
 import { prefersReducedMotion } from '@/lib/motion';
 import { formatElapsed, type FollowTimeline, type Tempo } from '@/lib/play-follow';
 import { sectionTimings } from '@/lib/section-tempo';
+import type { Analysis } from '@/lib/reference-media/analysis';
 import { peakPyramid } from '@/lib/reference-media/peaks';
 import type { MediaSource, ReferencePlayer } from '@/lib/reference-media/player';
 import {
@@ -47,8 +48,10 @@ import {
   mediaSections,
   nextRate,
   placeText,
+  preciseTime,
   RATES,
   sectionAt,
+  tidyOffset,
   toMedia,
   type BeatGrid,
   type MediaSection,
@@ -136,19 +139,27 @@ function useScrub(
   dragged: (event: { x: number; startX: number; startTime: number; box: DOMRect }) => number,
   /** The moment under a tap. */
   tapped: (x: number, box: DOMRect) => number,
+  /** Stop playback when the user starts dragging (precision scrubbing in Split mode). */
+  stopOnDrag = false,
 ) {
   const press = useRef<{ id: number; x: number; time: number; box: DOMRect; moved: boolean }>(null);
-  const finish = (event: PointerEvent<HTMLElement>, keep: boolean) => {
+  const stopOnDragRef = useRef(stopOnDrag);
+  useLayoutEffect(() => {
+    stopOnDragRef.current = stopOnDrag;
+  });
+  const finish = (event: PointerEvent<HTMLElement>, commitTap: boolean) => {
     const held = press.current;
     if (!held || held.id !== event.pointerId) return;
     press.current = null;
-    if (held.moved) player.scrubEnd(keep);
-    else if (keep) player.seek(tapped(event.clientX - held.box.left, held.box));
+    // Once a drag has moved the tape visually, always land where it ended up — even on
+    // pointercancel — so the waveform never snaps back to the start of the drag.
+    if (held.moved) player.scrubEnd(true);
+    else if (commitTap) player.seek(tapped(event.clientX - held.box.left, held.box));
   };
-  // Put away in the middle of a drag, it lets go.
+  // Put away in the middle of a drag, keep where the tape visually got to.
   useEffect(
     () => () => {
-      if (press.current?.moved) player.scrubEnd(false);
+      if (press.current?.moved) player.scrubEnd(true);
     },
     [player],
   );
@@ -174,6 +185,7 @@ function useScrub(
         // From here on, so the tape doesn't jump by the few pixels that made it a drag.
         held.x = event.clientX;
         held.time = player.time(performance.now());
+        if (stopOnDragRef.current) player.pause();
         player.scrubStart();
       }
       player.scrubTo(
@@ -193,6 +205,7 @@ function Rail({
   timeline,
   loopId,
   tape,
+  stopOnDrag = false,
 }: {
   player: ReferencePlayer;
   frames: Frames;
@@ -202,6 +215,7 @@ function Rail({
   loopId: string | undefined;
   /** Over the tape, which can lend it some height to press. */
   tape: boolean;
+  stopOnDrag?: boolean;
 }) {
   const rail = useRef<HTMLDivElement>(null);
   const needle = useRef<HTMLSpanElement>(null);
@@ -238,6 +252,7 @@ function Rail({
     ({ x, box }) => timeAt(x - box.left, box),
     // A tap near the start edge snaps to 0:00 so a thumb doesn't have to hit a sliver.
     (x, box) => (x <= 12 ? 0 : timeAt(x, box)),
+    stopOnDrag,
   );
 
   function onKeyDown(event: KeyboardEvent) {
@@ -327,8 +342,8 @@ function Tape({
   split,
   splitActive,
   seams,
-  activeSeamLeftId,
   cutFlash,
+  startPromptLeft,
   onAdjustBoundary,
 }: {
   player: ReferencePlayer;
@@ -342,8 +357,8 @@ function Tape({
   split?: StageSplitControls;
   splitActive: boolean;
   seams: readonly WaveformSeam[];
-  activeSeamLeftId: string | null;
   cutFlash: { time: number; at: number } | null;
+  startPromptLeft?: string | null;
   onAdjustBoundary?: (leftSectionId: string, deltaBars: number) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -395,16 +410,17 @@ function Tape({
   const seamsRef = useRef(seams);
   useLayoutEffect(() => {
     seamsRef.current = seams;
-  });
-  const activeSeamRef = useRef(activeSeamLeftId);
-  useLayoutEffect(() => {
-    activeSeamRef.current = activeSeamLeftId;
     frames.schedule();
-  }, [activeSeamLeftId, frames]);
+  }, [frames, seams]);
   const cutFlashRef = useRef(cutFlash);
   useLayoutEffect(() => {
     cutFlashRef.current = cutFlash;
   });
+  const startPromptLeftRef = useRef(startPromptLeft ?? null);
+  useLayoutEffect(() => {
+    startPromptLeftRef.current = startPromptLeft ?? null;
+    frames.schedule();
+  }, [frames, startPromptLeft]);
   // Exiting Split mode (e.g. via Escape mid-drag) cancels any active seam drag immediately.
   useEffect(() => {
     if (!splitMode && dragSeam.current) {
@@ -438,11 +454,13 @@ function Tape({
       if (!width || !height) return;
       const still = prefersReducedMotion();
       const target = PIXELS_PER_SECOND * zoom;
-      const dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
+      const dt = last ? Math.max(0, Math.min(0.05, (now - last) / 1000)) : 0.016;
       last = now;
-      const gap = target - scale.current;
-      const zooming = !still && Math.abs(gap) > 0.2;
-      scale.current = zooming ? scale.current + gap * (1 - Math.exp(-dt / 0.06)) : target;
+      const logCur = Math.log2(scale.current);
+      const logTarget = Math.log2(target);
+      const logGap = logTarget - logCur;
+      const zooming = !still && Math.abs(logGap) > 0.004;
+      scale.current = zooming ? 2 ** (logCur + logGap * (1 - Math.exp(-dt / 0.06))) : target;
       middle.current = tapeMiddle(time, width, scale.current, still);
 
       const activeSplit = splitRef.current;
@@ -494,6 +512,17 @@ function Tape({
         }
       }
 
+      const activeSeamLeftId = splitMode
+        ? (findNearestSeam(seamsRef.current, time)?.leftId ?? null)
+        : null;
+      const promptLeft = startPromptLeftRef.current;
+      const promptCenter =
+        promptLeft == null ? null : promptLeft === '50%' ? width / 2 : parseFloat(promptLeft);
+      const promptBand =
+        promptCenter !== null && Number.isFinite(promptCenter)
+          ? { left: promptCenter - 68, right: promptCenter + 68 }
+          : null;
+
       drawTape(ctx, {
         width,
         height,
@@ -509,11 +538,12 @@ function Tape({
         audioGrid,
         cues,
         seams: seamsRef.current,
-        activeSeamLeftId: activeSeamRef.current,
+        activeSeamLeftId,
         splitMode,
         splitTargetTime,
         dragSeam: dragPreview,
         cutFlash: flash,
+        promptBand,
         loop: loop && toMedia(loop, offset, length),
         colours,
         roomy: height >= 80,
@@ -564,6 +594,7 @@ function Tape({
       // With reduced motion the tape holds still, so the needle is what is dragged.
       startTime + (prefersReducedMotion() ? x - startX : startX - x) / scale.current,
     (x, box) => middle.current + (x - box.width / 2) / scale.current,
+    splitMode,
   );
 
   function seamUnderPointer(event: PointerEvent<HTMLElement>): WaveformSeam | null {
@@ -711,6 +742,41 @@ function useHere(frames: Frames, sections: MediaSection[]) {
   return sections.find((section) => section.id === here) ?? null;
 }
 
+/** Closest internal section boundary to the playhead, driving −1, +1 and Merge in Split mode. */
+function useNearestSeam(frames: Frames, seams: readonly WaveformSeam[]) {
+  const [leftId, setLeftId] = useState<string | null>(null);
+  useEffect(() => {
+    let last: string | null | undefined;
+    return frames.add((time) => {
+      const id = findNearestSeam(seams, time)?.leftId ?? null;
+      if (id === last) return;
+      last = id;
+      setLeftId(id);
+    });
+  }, [frames, seams]);
+  return seams.find((seam) => seam.leftId === leftId) ?? null;
+}
+
+/** Whether the playhead is paused at/near the first boundary (bar 1) and away from the current offset. */
+function isNearFirstBoundary(
+  time: number,
+  offset: number,
+  seams: readonly WaveformSeam[],
+  duration: number,
+  analysis: Analysis | null,
+) {
+  if (Math.abs(time - offset) <= 0.05) return false;
+  if (time < offset) return true;
+  const detectedStart = analysis?.tempo?.firstBeat ?? 0;
+  if (offset === 0 && detectedStart > 0.1 && Math.abs(time - detectedStart) <= 2) return true;
+  const firstSeam = seams[0]?.time ?? null;
+  if (firstSeam === null) {
+    const cap = duration > 0 ? Math.min(30, Math.max(12, duration * 0.35)) : 30;
+    return time <= offset + cap;
+  }
+  return Math.abs(time - offset) < Math.abs(time - firstSeam);
+}
+
 /** What the stage has besides the waveform or the video: its rail, its controls and its handle. */
 const FURNITURE = { audio: 33, youtube: 69 };
 /** Chart always left in view between the stage and the dock. */
@@ -831,10 +897,14 @@ export function ReferenceStage({
   const [settling, setSettling] = useState(false);
   const [prevSplitMode, setPrevSplitMode] = useState(media.splitMode);
   const [prevMost, setPrevMost] = useState(most);
-  const [activeSeamLeftId, setActiveSeamLeftId] = useState<string | null>(null);
-  const [prevHereId, setPrevHereId] = useState<string | null>(null);
   const [cutFlash, setCutFlash] = useState<{ time: number; at: number } | null>(null);
   const [splitAnnouncement, setSplitAnnouncement] = useState('');
+  const [startPrompt, setStartPrompt] = useState<{
+    time: number;
+    label: string;
+    left: string;
+  } | null>(null);
+  const windowRef = useRef<HTMLDivElement>(null);
   const chipRowRef = useRef<HTMLDivElement>(null);
   const splitHereRef = useRef<HTMLButtonElement>(null);
   const splitToggleRef = useRef<HTMLButtonElement>(null);
@@ -861,20 +931,7 @@ export function ReferenceStage({
     () => (isTape && split ? waveformSeams(split.chart, sections, tempo) : []),
     [isTape, sections, split, tempo],
   );
-  // Moving the playhead onto an unrelated section clears the remembered seam so controls follow `here`.
-  const hereId = here?.id ?? null;
-  if (hereId !== prevHereId) {
-    setPrevHereId(hereId);
-    if (activeSeamLeftId) {
-      const remembered = seams.find((s) => s.leftId === activeSeamLeftId);
-      if (
-        !remembered ||
-        (hereId && remembered.leftId !== hereId && remembered.rightId !== hereId)
-      ) {
-        setActiveSeamLeftId(null);
-      }
-    }
-  }
+  const targetSeam = useNearestSeam(frames, seams);
   // What was chosen is kept for a screen with room for it, such as this one turned upright.
   const height = Math.min(look[source], most);
   // Suspend Split mode visuals/shortcuts when a very short viewport hides the chip bar (e.g.
@@ -894,7 +951,6 @@ export function ReferenceStage({
     const outcome = split.onTapSplit(time);
     setSplitAnnouncement(outcome.message);
     if (outcome.ok) {
-      if (outcome.leftId) setActiveSeamLeftId(outcome.leftId);
       setCutFlash({ time: outcome.snappedTime ?? time, at: performance.now() });
       frames.schedule();
     }
@@ -907,7 +963,6 @@ export function ReferenceStage({
       if (!split) return;
       const outcome = split.onAdjustBoundary(leftSectionId, deltaBars);
       if (outcome.message) setSplitAnnouncement(outcome.message);
-      if (outcome.ok) setActiveSeamLeftId(leftSectionId);
     },
     [split],
   );
@@ -1193,6 +1248,50 @@ export function ReferenceStage({
   }
 
   const running = status === 'playing' || status === 'waiting' || player.running();
+  const analysis = media.audio?.analysis ?? null;
+  const promptEligible =
+    splitActive &&
+    !running &&
+    status !== 'loading' &&
+    status !== 'error' &&
+    !failure &&
+    !blocked &&
+    !media.analysing;
+
+  // Clear immediately when leaving paused Split mode so pausing far away never flashes a stale pill.
+  if (!promptEligible && startPrompt !== null) setStartPrompt(null);
+
+  useEffect(() => {
+    if (!promptEligible) return;
+    let lastKey: string | null = null;
+    return frames.add((time) => {
+      if (player.clock.scrubbing() || !isNearFirstBoundary(time, offset, seams, length, analysis)) {
+        if (lastKey !== '') {
+          lastKey = '';
+          setStartPrompt(null);
+        }
+        return;
+      }
+      const snapped = tidyOffset(time);
+      const label = preciseTime(snapped);
+      let left = '50%';
+      if (prefersReducedMotion()) {
+        const w = windowRef.current?.clientWidth ?? 0;
+        if (w > 0) {
+          const pxPerSec = PIXELS_PER_SECOND * look.zoom;
+          const mid = tapeMiddle(time, w, pxPerSec, true);
+          const rawX = (time - mid) * pxPerSec + w / 2;
+          const clamped = w > 240 ? clamp(rawX, 118, w - 118) : w / 2;
+          left = `${Math.round(clamped)}px`;
+        }
+      }
+      const key = `${snapped.toFixed(2)}|${left}`;
+      if (key !== lastKey) {
+        lastKey = key;
+        setStartPrompt({ time: snapped, label, left });
+      }
+    });
+  }, [analysis, frames, length, look.zoom, offset, player, promptEligible, seams]);
   const looped = loop ?? here;
   // The section's name is on the stage already, and here would push the other controls about.
   const loopLabel = looped ? `Loop ${looped.label}` : 'Loop';
@@ -1235,11 +1334,6 @@ export function ReferenceStage({
       <span className={styles.here}>{here?.label}</span>
     </>
   );
-  const targetSeam =
-    (activeSeamLeftId && seams.find((s) => s.leftId === activeSeamLeftId)) ||
-    (here && seams.find((s) => s.leftId === here.id)) ||
-    (here && seams.find((s) => s.rightId === here.id)) ||
-    null;
   const activeLeftBars =
     targetSeam && split
       ? sectionBars(split.chart.content.sections.find((s) => s.id === targetSeam.leftId)!)
@@ -1309,7 +1403,6 @@ export function ReferenceStage({
         onClick={() => {
           if (!targetSeam) return;
           split.onMergeSection(targetSeam.leftId);
-          setActiveSeamLeftId(null);
         }}
       >
         Merge
@@ -1500,11 +1593,12 @@ export function ReferenceStage({
           timeline={timeline}
           loopId={loopId}
           tape={isTape}
+          stopOnDrag={splitActive}
         />
         <div ref={pane} className={styles.pane} style={paneStyle(height) as CSSProperties}>
           {isTape ? (
             <>
-              <div className={styles.window}>
+              <div ref={windowRef} className={styles.window}>
                 <Tape
                   player={player}
                   frames={frames}
@@ -1517,13 +1611,29 @@ export function ReferenceStage({
                   split={split}
                   splitActive={splitActive}
                   seams={seams}
-                  activeSeamLeftId={targetSeam?.leftId ?? null}
                   cutFlash={cutFlash}
+                  startPromptLeft={promptEligible && startPrompt ? startPrompt.left : null}
                   onAdjustBoundary={performAdjustBoundary}
                 />
                 {play}
                 {readouts}
                 {close}
+                {promptEligible && startPrompt && (
+                  <button
+                    type="button"
+                    className={styles.startPrompt}
+                    style={{ '--needle-x': startPrompt.left } as CSSProperties}
+                    aria-label={`Set song start (bar 1) to ${startPrompt.label}`}
+                    onMouseDown={(event) => event.stopPropagation()}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={() => {
+                      media.setOffset(startPrompt.time, true);
+                      setSplitAnnouncement(`Bar 1 set to ${startPrompt.label}`);
+                    }}
+                  >
+                    Set start · {startPrompt.label}
+                  </button>
+                )}
                 <span className="sr-only" role="status" aria-live="polite">
                   {splitAnnouncement}
                 </span>

@@ -1,15 +1,13 @@
-import type { Role } from '../model-core';
 import { buildPeaks, type Peaks } from './peaks';
-import { detectDrummerCues, segmentStructure } from './structure';
 
 /*
  * What a recording says about itself: where the sound starts and stops, how loud it runs, how fast
- * it goes (and whether it drifts or changes), what metre and downbeat it implies, where its
- * sections repeat, and where drum fills, lifts and stops land. Pure functions of its samples, run
- * progressively in a worker. All of it is a suggestion: nothing here writes to a chart.
+ * it goes (and whether it drifts or changes), what metre and downbeat it implies, and where drum
+ * fills, lifts and stops land. Pure functions of its samples, run progressively in a worker. All
+ * of it is a suggestion: nothing here writes to a chart.
  */
 
-export const ANALYSIS_VERSION = 2;
+export const ANALYSIS_VERSION = 3;
 
 export type SilenceResult = {
   /** Where the sound starts and stops. */
@@ -72,24 +70,6 @@ export type TempoResult = {
   beats?: number[];
 };
 
-export type DrumDensity = 'sparse' | 'steady' | 'driving' | 'heavy';
-
-export type AudioSection = {
-  id: string;
-  start: number;
-  end: number;
-  bars: number | null;
-  role: Role;
-  /** Structural repeat cluster (`A`, `B`, `C`, ...). */
-  family: string;
-  confidence: 'high' | 'medium' | 'low';
-  /** Relative energy from 0 (quietest) to 1 (loudest). */
-  energy: number;
-  drumDensity: DrumDensity;
-  /** Plain UK English cue explaining why this role was suggested. */
-  reason: string;
-};
-
 export type DrumCueKind = 'lift' | 'drop' | 'stop' | 'fill';
 
 export type DrumCue = {
@@ -101,19 +81,12 @@ export type DrumCue = {
   label: string;
 };
 
-/** Numeric-only lyric timing anchors optionally passed to refine audio section boundaries. */
-export type LyricHint = {
-  time: number;
-  stanza: number;
-};
-
 export type Analysis = {
   version?: number;
   duration: number;
   silence: SilenceResult;
   changes: EnergyChange[];
   tempo: TempoResult | null;
-  sections?: AudioSection[];
   cues?: DrumCue[];
 };
 
@@ -131,8 +104,6 @@ export type SpectralFrames = {
   coarsePerSecond: number;
   coarseFrames: number;
   chroma: Float32Array;
-  /** Coarse (~4 Hz) 24-bin log-spectral band vectors, flattened. */
-  bands: Float32Array;
 };
 
 export const decibels = (power: number) => 10 * Math.log10(power + 1e-12);
@@ -236,7 +207,7 @@ export function findEnergyChanges(samples: Float32Array, sampleRate: number): En
 
 const FFT_SIZE = 1024;
 const HOP = 256;
-/** Coarse frame stride for chroma & timbral features (~4 frames/sec at 22,050 Hz). */
+/** Coarse frame stride for chroma features (~4 frames/sec at 22,050 Hz). */
 const COARSE_STRIDE = 21;
 
 /** An in-place radix-2 transform, with its tables made once. */
@@ -291,8 +262,8 @@ function localMeanSubtract(raw: Float32Array, reach: number) {
 
 /**
  * Single-pass STFT front-end: produces the 24-band onset strength, drum sub-band onsets and
- * energies (low kick/bass, mid snare/vocals, high hats/cymbals), plus compact 4 Hz chroma and
- * timbral features for structural segmentation.
+ * energies (low kick/bass, mid snare/vocals, high hats/cymbals), plus compact 4 Hz chroma
+ * vectors for downbeat alignment.
  */
 export function extractSpectralFrames(samples: Float32Array, sampleRate: number): SpectralFrames {
   // Centre each FFT window at `frame * HOP` with virtual zero-padding at edges so a downbeat
@@ -310,7 +281,6 @@ export function extractSpectralFrames(samples: Float32Array, sampleRate: number)
   const midEnergy = new Float32Array(frames);
   const highEnergy = new Float32Array(frames);
   const chroma = new Float32Array(coarseFrames * 12);
-  const bands = new Float32Array(coarseFrames * 24);
   const coarseCounts = new Uint16Array(coarseFrames);
 
   if (frames === 0) {
@@ -327,7 +297,6 @@ export function extractSpectralFrames(samples: Float32Array, sampleRate: number)
       coarsePerSecond,
       coarseFrames,
       chroma,
-      bands,
     };
   }
 
@@ -405,11 +374,9 @@ export function extractSpectralFrames(samples: Float32Array, sampleRate: number)
     prevHigh = hLog;
 
     let rise = 0;
-    const bOff = coarse * 24;
     for (let band = 0; band < 24; band++) {
       const value = Math.log1p(100 * Math.sqrt(levels[band]));
       levels[band] = value;
-      bands[bOff + band] += value;
       rise += Math.max(0, value - before[band]);
     }
     strengthRaw[frame] = rise;
@@ -426,8 +393,6 @@ export function extractSpectralFrames(samples: Float32Array, sampleRate: number)
     }
     norm = Math.sqrt(norm) || 1;
     for (let p = 0; p < 12; p++) chroma[cOff + p] /= norm;
-    const bOff = c * 24;
-    for (let b = 0; b < 24; b++) bands[bOff + b] /= count;
   }
 
   const reach = Math.round(perSecond * 0.4);
@@ -444,7 +409,6 @@ export function extractSpectralFrames(samples: Float32Array, sampleRate: number)
     coarsePerSecond,
     coarseFrames,
     chroma,
-    bands,
   };
 }
 
@@ -1051,27 +1015,140 @@ function alignDownbeat(
   return { downbeatIndex: bestPhase, pickup: resolvedPickup };
 }
 
+/**
+ * Extracts drummer-relevant cues from the recording:
+ * - `stop`: silent gaps inside active music
+ * - `lift` / `drop`: sustained energy shifts across bands
+ * - `fill`: short high-density transient bursts
+ */
+function detectDrummerCues({
+  spectral,
+  silence,
+  changes,
+  duration,
+}: {
+  spectral: SpectralFrames;
+  silence: SilenceResult;
+  changes: readonly EnergyChange[];
+  duration: number;
+}): DrumCue[] {
+  const cues: DrumCue[] = [];
+
+  // 1. Sustained lifts & drops from multi-band energy changes.
+  for (const change of changes) {
+    cues.push({
+      time: Math.round(change.time * 10) / 10,
+      kind: change.change >= 0 ? 'lift' : 'drop',
+      strength: Math.abs(change.change),
+      label: change.change >= 0 ? 'Energy lift' : 'Energy drop',
+    });
+  }
+
+  // 2. Silent stops inside the active recording.
+  for (const gap of silence.gaps) {
+    if (gap.start > silence.start + 1 && gap.end < silence.end - 1) {
+      cues.push({
+        time: Math.round(gap.start * 10) / 10,
+        end: Math.round(gap.end * 10) / 10,
+        kind: 'stop',
+        strength: Math.min(1, (gap.end - gap.start) / 2),
+        label: 'Stop',
+      });
+    }
+  }
+
+  // 3. Drum fills: short (~1s) high+mid transient bursts spiking >= 1.9x above surrounding 6s median.
+  const { midOnset, highOnset, lowEnergy, midEnergy, highEnergy, perSecond, frames } = spectral;
+  const activeStart = Math.max(0, Math.floor((silence.start + 2) * perSecond));
+  const activeEnd = Math.min(frames, Math.ceil((silence.end - 2) * perSecond));
+  if (activeEnd - activeStart > perSecond * 8) {
+    const binSec = 0.5;
+    const binFrames = Math.max(1, Math.round(binSec * perSecond));
+    const totalBins = Math.floor(frames / binFrames);
+    const burst = new Float32Array(totalBins);
+    const energy = new Float32Array(totalBins);
+    for (let b = 0; b < totalBins; b++) {
+      let sum = 0;
+      let eSum = 0;
+      const from = b * binFrames;
+      const to = Math.min(frames, from + binFrames);
+      for (let f = from; f < to; f++) {
+        sum += midOnset[f] * 0.55 + highOnset[f] * 0.45;
+        eSum += lowEnergy[f] + midEnergy[f] + highEnergy[f];
+      }
+      burst[b] = sum / (to - from);
+      energy[b] = eSum / (to - from);
+    }
+
+    const startBin = Math.max(6, Math.floor(activeStart / binFrames));
+    const endBin = Math.min(totalBins - 4, Math.floor(activeEnd / binFrames));
+    const fillCandidates: { time: number; end: number; ratio: number }[] = [];
+
+    for (let b = startBin; b < endBin; b++) {
+      const localBurst = (burst[b] + burst[b + 1]) * 0.5;
+      const localEnergy = (energy[b] + energy[b + 1]) * 0.5;
+      if (localEnergy < 1e-6) continue;
+      const windowVals: number[] = [];
+      for (let k = Math.max(0, b - 12); k < b; k++) windowVals.push(burst[k]);
+      windowVals.sort((x, y) => x - y);
+      const baseline = windowVals[Math.floor(windowVals.length / 2)] || 1e-6;
+      const ratio = localBurst / baseline;
+      const time = b * binSec;
+      if (ratio >= 1.9 && localBurst > 0.35) {
+        fillCandidates.push({
+          time: Math.round(time * 10) / 10,
+          end: Math.round(Math.min(duration, time + 1) * 10) / 10,
+          ratio,
+        });
+      }
+    }
+
+    fillCandidates.sort((a, b) => b.ratio - a.ratio);
+    const keptFills: typeof fillCandidates = [];
+    for (const cand of fillCandidates) {
+      if (keptFills.length >= 6) break;
+      if (keptFills.every((other) => Math.abs(other.time - cand.time) >= 4)) keptFills.push(cand);
+    }
+    for (const fill of keptFills) {
+      if (cues.some((existing) => Math.abs(existing.time - fill.time) < 0.75)) continue;
+      cues.push({
+        time: fill.time,
+        end: fill.end,
+        kind: 'fill',
+        strength: Math.round(Math.min(1, (fill.ratio - 1.4) / 1.6) * 100) / 100,
+        label: 'Drum fill',
+      });
+    }
+  }
+
+  const priority = (cue: DrumCue) =>
+    (cue.kind === 'stop' ? 2 : cue.kind === 'fill' ? 1.4 : 1) + cue.strength;
+  return cues
+    .sort((a, b) => priority(b) - priority(a) || a.time - b.time)
+    .slice(0, 18)
+    .sort((a, b) => a.time - b.time);
+}
+
 export type ProgressiveCallbacks = {
   onPeaks?: (peaks: Peaks) => void;
   onFast?: (analysis: Analysis) => void;
 };
 
 export type AnalyseOptions = {
-  lyricHints?: readonly LyricHint[];
   callbacks?: ProgressiveCallbacks;
 };
 
 /**
  * Full on-device analysis of mono audio samples. When `callbacks` are provided (in the Web Worker),
- * streams waveform peaks first, then fast tempo/silence findings, and finally returns the complete
- * deep musical structure and drummer cues.
+ * streams waveform peaks first, then fast tempo/silence findings, and finally returns tracked
+ * beats, metre, downbeat and drummer cues.
  */
 export function analyseSamples(
   samples: Float32Array,
   sampleRate: number,
   options: AnalyseOptions = {},
 ): { analysis: Analysis; peaks: Peaks } {
-  const { lyricHints, callbacks } = options;
+  const { callbacks } = options;
   const duration = samples.length / sampleRate;
 
   // Stage 1a: Waveform peaks (fastest win — lets the 60fps tape paint immediately).
@@ -1095,7 +1172,7 @@ export function analyseSamples(
   };
   callbacks?.onFast?.(fastAnalysis);
 
-  // Stage 2: Beat tracking, tempo stability/shifts, metre, downbeat, structure & drummer cues.
+  // Stage 2: Beat tracking, tempo stability/shifts, metre, downbeat & drummer cues.
   let richTempo = tempo;
   if (tempo && tempo.confidence >= 0.25) {
     const beats = trackBeats(spectral, tempo.bpm, silence);
@@ -1134,20 +1211,10 @@ export function analyseSamples(
     };
   }
 
-  const sections = segmentStructure({
-    spectral,
-    silence,
-    changes,
-    tempo: richTempo,
-    duration,
-    lyricHints,
-  });
-
   const cues = detectDrummerCues({
     spectral,
     silence,
     changes,
-    sections,
     duration,
   });
 
@@ -1159,7 +1226,6 @@ export function analyseSamples(
       silence,
       changes,
       tempo: richTempo,
-      sections,
       cues,
     },
   };

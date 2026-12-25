@@ -1,13 +1,12 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ExternalLink, Pause, Play, Scissors } from 'lucide-react';
-import { durationLabel, pluralize } from '@/lib/format';
-import { roleLabel, type Chart, type Song } from '@/lib/model-core';
-import { isFollowSection, type FollowTimeline } from '@/lib/play-follow';
+import { durationLabel } from '@/lib/format';
+import type { Chart, Song } from '@/lib/model-core';
+import type { FollowTimeline } from '@/lib/play-follow';
 import type { DrumCue } from '@/lib/reference-media/analysis';
 import type { MediaSource, ReferencePlayer } from '@/lib/reference-media/player';
-import { planAudioBarFits } from '@/lib/reference-media/reconcile';
 import { mediaSections, preciseTime, sectionAt } from '@/lib/reference-media/sync';
 import { parseYouTube, youTubeSearches, youTubeWatchUrl } from '@/lib/reference-media/youtube';
 import { lookedUpBpm } from '@/lib/song-tempo';
@@ -124,8 +123,6 @@ function Findings({
   timeline,
   onUseBpm,
   onUseMeter,
-  onBuildSections,
-  onFitBarCounts,
 }: {
   media: ReferenceMedia;
   player: ReferencePlayer | null;
@@ -133,15 +130,8 @@ function Findings({
   timeline: FollowTimeline | null;
   onUseBpm?: (bpm: number) => void;
   onUseMeter?: (meter: string) => void;
-  onBuildSections?: () => void;
-  onFitBarCounts?: () => void;
 }) {
   const analysis = media.audio?.analysis;
-  const audioOffset = media.audio?.offset ?? 0;
-  const barFits = useMemo(
-    () => (analysis ? planAudioBarFits(chart, analysis, audioOffset) : []),
-    [analysis, audioOffset, chart],
-  );
   if (media.analysing && !analysis)
     return (
       <Group title="In this recording">
@@ -160,7 +150,6 @@ function Findings({
     ) : null;
 
   const { tempo, silence, changes, duration } = analysis;
-  const audioSections = analysis.sections ?? [];
   const cues: DrumCue[] =
     analysis.cues && analysis.cues.length > 0
       ? analysis.cues
@@ -226,7 +215,6 @@ function Findings({
   };
 
   const sections = mediaSections(timeline, offset, duration);
-  const hasChartSections = content.sections.some(isFollowSection);
 
   return (
     <Group title="In this recording">
@@ -323,67 +311,16 @@ function Findings({
         </div>
       )}
 
-      {audioSections.length > 0 && (
-        <div className={styles.finding} data-wide>
-          <span>
-            Sections
-            <small>Suggested from repeating structure and dynamics. Press one to hear it.</small>
-          </span>
-          <div className={styles.sectionsList}>
-            {audioSections.map((sec) => {
-              const name = sec.role === 'unknown' ? 'Section' : roleLabel(sec.role);
-              return (
-                <button
-                  key={sec.id}
-                  type="button"
-                  className={styles.sectionChip}
-                  disabled={!player}
-                  title={`${sec.reason} · ${sec.drumDensity}`}
-                  aria-label={`${name}${sec.bars ? `, ${pluralize(sec.bars, 'bar')}` : ''}, at ${durationLabel(sec.start)}, ${sec.drumDensity} drums`}
-                  onClick={() => player?.seek(sec.start)}
-                >
-                  <span className={styles.sectionDot} data-role={sec.role} aria-hidden="true" />
-                  <span>{name}</span>
-                  {sec.bars !== null && <small>{sec.bars}b</small>}
-                </button>
-              );
-            })}
-          </div>
-          <div className={styles.pair}>
-            {!hasChartSections && onBuildSections && (
-              <button
-                type="button"
-                className={`${styles.action} ${styles.actionPrimary}`}
-                onClick={onBuildSections}
-              >
-                Build sections from audio
-              </button>
-            )}
-            {hasChartSections && barFits.length > 0 && onFitBarCounts && (
-              <button type="button" className={styles.action} onClick={onFitBarCounts}>
-                Fit {pluralize(barFits.length, 'bar count')} to audio
-              </button>
-            )}
-            <button type="button" className={styles.action} onClick={media.openSplitMode}>
-              <Scissors size={13} aria-hidden="true" />
-              Tap to split
-            </button>
-          </div>
-        </div>
-      )}
-
-      {!audioSections.length && !media.analysingDeep && (
-        <div className={styles.finding}>
-          <span>
-            Split by ear
-            <small>Tap along on the waveform to mark section boundaries.</small>
-          </span>
-          <button type="button" className={styles.action} onClick={media.openSplitMode}>
-            <Scissors size={13} aria-hidden="true" />
-            Tap to split
-          </button>
-        </div>
-      )}
+      <div className={styles.finding}>
+        <span>
+          Split by ear
+          <small>Play along and press Split here at each change.</small>
+        </span>
+        <button type="button" className={styles.action} onClick={media.openSplitMode}>
+          <Scissors size={13} aria-hidden="true" />
+          Tap to split
+        </button>
+      </div>
 
       {player && cues.length > 0 && (
         <div className={styles.finding} data-wide>
@@ -416,7 +353,7 @@ function Findings({
 
       {media.analysingDeep && (
         <p className={styles.hint} role="status">
-          Mapping sections and drummer cues…
+          Finding metre, beats and drummer cues…
         </p>
       )}
     </Group>
@@ -431,8 +368,6 @@ export function ReferenceMediaSheet({
   readOnly,
   onUseBpm,
   onUseMeter,
-  onBuildSections,
-  onFitBarCounts,
 }: {
   media: ReferenceMedia;
   song: Song;
@@ -442,8 +377,6 @@ export function ReferenceMediaSheet({
   readOnly?: boolean;
   onUseBpm?: (bpm: number) => void;
   onUseMeter?: (meter: string) => void;
-  onBuildSections?: () => void;
-  onFitBarCounts?: () => void;
 }) {
   const { session, audio, youtubeId, adding } = media;
   const picker = useRef<HTMLInputElement>(null);
@@ -524,8 +457,6 @@ export function ReferenceMediaSheet({
             timeline={timeline}
             onUseBpm={onUseBpm}
             onUseMeter={onUseMeter}
-            onBuildSections={onBuildSections}
-            onFitBarCounts={onFitBarCounts}
           />
         )}
         {!readOnly && (

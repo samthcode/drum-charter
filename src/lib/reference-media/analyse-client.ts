@@ -1,4 +1,4 @@
-import type { Analysis, LyricHint } from './analysis';
+import type { Analysis } from './analysis';
 import { openSound, UNREADABLE } from './audio-engine';
 import type { Peaks } from './peaks';
 import { parsePcmWavHeader } from './wav';
@@ -14,7 +14,6 @@ const LARGEST_UNKNOWN = 20 * 1024 * 1024;
 export type Analysed = { analysis: Analysis; peaks: Peaks };
 
 export type AnalyseFileOptions = {
-  lyricHints?: readonly LyricHint[];
   onPeaks?: (peaks: Peaks) => void;
   onFast?: (analysis: Analysis) => void;
 };
@@ -197,20 +196,17 @@ function runWorker(
         if (sent) return;
         sent = true;
         armWatchdog();
-        const lyricHints = options.lyricHints?.length ? [...options.lyricHints] : undefined;
         try {
           if (source.kind === 'wav') {
             const payload: WorkerInput = {
               wavBytes: source.wavBytes,
               targetRate: SAMPLE_RATE,
-              ...(lyricHints ? { lyricHints } : {}),
             };
             worker.postMessage(payload, [source.wavBytes]);
           } else {
             const payload: WorkerInput = {
               samples: source.samples,
               sampleRate: source.sampleRate,
-              ...(lyricHints ? { lyricHints } : {}),
             };
             worker.postMessage(payload, [source.samples.buffer]);
           }
@@ -242,7 +238,7 @@ function runWorker(
 
 /**
  * The waveform and findings of a file. Work streams progressively from a Web Worker so peaks paint
- * immediately while beat tracking, structure segmentation and drummer cues finish in the background.
+ * immediately while beat tracking, metre and drummer cues finish in the background.
  */
 export async function analyseFile(
   file: Blob,

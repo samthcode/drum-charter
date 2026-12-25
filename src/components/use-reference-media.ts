@@ -10,7 +10,7 @@ import {
 } from 'react';
 import type { Song } from '@/lib/model-core';
 import { analyseFile, readDuration } from '@/lib/reference-media/analyse-client';
-import { ANALYSIS_VERSION, type LyricHint } from '@/lib/reference-media/analysis';
+import { ANALYSIS_VERSION } from '@/lib/reference-media/analysis';
 import { createAudioEngine } from '@/lib/reference-media/audio-engine';
 import {
   dropAudio,
@@ -65,7 +65,6 @@ export function useReferenceMedia({
   enabled,
   standby = false,
   onStart,
-  lyricHints,
 }: {
   song: Song | undefined;
   /** Only where there is a stage to show it on. */
@@ -74,8 +73,6 @@ export function useReferenceMedia({
   standby?: boolean;
   /** The recording has started, whoever pressed Play. Called inside the press when there is one. */
   onStart: () => void;
-  /** Optional numeric lyric timing anchors to refine structural section detection. */
-  lyricHints?: readonly LyricHint[];
 }) {
   const { mutate } = useWorkspaceActions();
   const { registerReference } = useAudioActions();
@@ -116,8 +113,10 @@ export function useReferenceMedia({
   const session = enabled ? current : null;
   // An Undo may be pressed long after the render it was made in.
   const latest = useRef(session);
+  const sheetOpenRef = useRef(sheetOpen);
   useLayoutEffect(() => {
     latest.current = session;
+    sheetOpenRef.current = sheetOpen;
   });
 
   // An outgoing gig page pauses at once while keeping its stage intact until the turn finishes.
@@ -180,20 +179,15 @@ export function useReferenceMedia({
     };
   }, [player, songId]);
 
-  const lyricHintsRef = useRef(lyricHints);
-  useLayoutEffect(() => {
-    lyricHintsRef.current = lyricHints;
-  });
-
   const needsAnalysis =
     enabled &&
     audio !== null &&
     (!audio.peaks || audio.analysis?.version !== ANALYSIS_VERSION) &&
     !analysisProblem &&
     (session?.source === 'audio' || sheetOpen);
-  /** True only while waveform peaks are still being built; deep structure runs quietly after. */
+  /** True only while waveform peaks are still being built; deep analysis runs quietly after. */
   const analysing = needsAnalysis && !audio?.peaks;
-  /** True while Stage 2 (structure, beat grid, drummer cues) is still running in the background. */
+  /** True while Stage 2 (beat grid, metre, drummer cues) is still running in the background. */
   const analysingDeep = needsAnalysis && Boolean(audio?.peaks);
   const audioLength = audio?.duration ?? 0;
   const fileId = audio?.id;
@@ -209,7 +203,6 @@ export function useReferenceMedia({
           return;
         }
         const { analysis, peaks } = await analyseFile(blob, audioLength, abort.signal, {
-          lyricHints: lyricHintsRef.current,
           onPeaks(nextPeaks) {
             if (abort.signal.aborted) return;
             setHeld((now) =>
@@ -424,11 +417,12 @@ export function useReferenceMedia({
       changeAudio((now) => (now?.id === id ? { ...now, offset } : now));
       updateAudio(songId, id, { offset }).catch(() => {});
     }
-    if (before !== undefined && before !== offset)
-      setNotice({
-        text: `Bar 1 set to ${preciseTime(offset)}`,
-        undo: () => placeBar1(source, id, before),
-      });
+    if (before !== undefined && before !== offset) {
+      const text = `Bar 1 set to ${preciseTime(offset)}`;
+      const undo = () => placeBar1(source, id, before);
+      if (sheetOpenRef.current) setNotice({ text, undo });
+      else showToast(text, { action: { label: 'Undo', onClick: undo } });
+    }
   }
   /** Say where bar 1 falls in the recording on the stage. A jump, unlike a nudge, offers Undo. */
   function setOffset(seconds: number, jump = false) {
