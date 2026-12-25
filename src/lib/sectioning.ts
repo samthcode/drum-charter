@@ -741,12 +741,23 @@ export function suggestSectionRoles(
     return prev >= 0 && chorusPositions.includes(prev);
   };
 
-  // Multi-stanza doubled chorus detection: if a chorus-sized repeated group always
-  // immediately precedes the elected chorus AND forms a back-to-back doubled chorus
-  // pair with it (C_a, C_b, C_a, C_b), both halves belong to the same chorus rather
-  // than pre-chorus + chorus. Require comparable stanza size and avoid merging shorter
-  // pre-choruses (e.g. V P C V P C P C) or post-chorus tags.
-  if (chorusPositions.length && !pinnedPrePositions.length && !pinnedPostPositions.length) {
+  // Multi-stanza doubled chorus detection: if a chorus-sized repeated group forms a
+  // back-to-back doubled chorus pair (C_a, C_b, C_a, C_b) preceded by another repeated
+  // group (e.g. Pre -> C_a -> C_b), both halves belong to the same chorus rather than
+  // pre-chorus + chorus (or chorus + post-chorus when C_a is confirmed as chorus).
+  if (chorusPositions.length) {
+    const isPrecededByRepeatedGroup = (targetGroup: readonly number[], targetRoot: number) =>
+      repeats.some(
+        ([otherRoot, otherGroup]) =>
+          otherRoot !== targetRoot &&
+          !chorusRoots.has(otherRoot) &&
+          groupPinnedRole.get(otherRoot) !== 'chorus' &&
+          countDistinctVisits(otherGroup, usable) >= 2 &&
+          otherGroup.every((oi) => {
+            const nextRaw = nextVocalOrChorusIndex(usable[oi].i);
+            return targetGroup.some((gUi) => usable[gUi].i === nextRaw);
+          }),
+      );
     let merged = true;
     while (merged) {
       merged = false;
@@ -754,45 +765,51 @@ export function suggestSectionRoles(
         chorusPositions.map((pos) => sections[pos]?.lines.length ?? 0),
       );
       for (const [root, group] of repeats) {
-        if (groupPinnedRole.has(root) || chorusRoots.has(root)) continue;
+        if (chorusRoots.has(root)) continue;
+        if (groupPinnedRole.has(root) && groupPinnedRole.get(root) !== 'chorus') continue;
         if (countDistinctVisits(group, usable) < 2) continue;
         const medGroupLines = medianNumber(group.map((i) => usable[i].s.lines.length));
         if (medGroupLines < 4 || medGroupLines < medChorusLines * 0.75) continue;
+
         const beforeAll = group.every((i) => isBeforeChorus(usable[i].i));
-        if (!beforeAll) continue;
-        // Require a true consecutive back-to-back doubling (`C_a C_b C_a C_b` with no
-        // intervening non-chorus section): some occurrence of `group` immediately follows
-        // a chorus stanza whose own predecessor is also in `group`.
-        const hasConsecutiveDoubling = group.some((i) => {
-          const prevRaw = prevVocalOrChorusIndex(usable[i].i);
-          if (prevRaw < 0 || !chorusPositions.includes(prevRaw)) return false;
-          const prevPrevRaw = prevVocalOrChorusIndex(prevRaw);
-          return prevPrevRaw >= 0 && group.some((gUi) => usable[gUi].i === prevPrevRaw);
-        });
-        // Also check whether another repeated group precedes `group` (Pre -> C_a -> C_b),
-        // or `group` is >= 85% the size of the chorus and repeats at least 4 times in lockstep.
-        const hasPrecedingRepeat = repeats.some(
-          ([otherRoot, otherGroup]) =>
-            otherRoot !== root &&
-            !chorusRoots.has(otherRoot) &&
-            countDistinctVisits(otherGroup, usable) >= 2 &&
-            otherGroup.every((oi) => {
-              const nextRaw = nextVocalOrChorusIndex(usable[oi].i);
-              return group.some((gUi) => usable[gUi].i === nextRaw);
-            }),
-        );
-        if (
-          hasConsecutiveDoubling &&
-          (hasPrecedingRepeat ||
-            (group.length >= 4 &&
-              group.length === chorusPositions.length &&
-              medGroupLines >= medChorusLines * 0.85))
-        ) {
-          chorusRoots.add(root);
-          chorusPositions = [
-            ...new Set([...chorusPositions, ...group.map((i) => usable[i].i)]),
-          ].sort((a, b) => a - b);
-          merged = true;
+        if (beforeAll) {
+          const hasConsecutiveDoubling = group.some((i) => {
+            const prevRaw = prevVocalOrChorusIndex(usable[i].i);
+            if (prevRaw < 0 || !chorusPositions.includes(prevRaw)) return false;
+            const prevPrevRaw = prevVocalOrChorusIndex(prevRaw);
+            return prevPrevRaw >= 0 && group.some((gUi) => usable[gUi].i === prevPrevRaw);
+          });
+          if (hasConsecutiveDoubling && isPrecededByRepeatedGroup(group, root)) {
+            chorusRoots.add(root);
+            chorusPositions = [
+              ...new Set([...chorusPositions, ...group.map((i) => usable[i].i)]),
+            ].sort((a, b) => a - b);
+            merged = true;
+            continue;
+          }
+        }
+
+        // Symmetric partner recovery when the first half of a doubled chorus (C_a) was
+        // elected (e.g. via a confirmed Pre-chorus anchor) or pinned as Chorus: keep the
+        // unpinned second half (C_b) as Chorus too.
+        const afterAll = group.every((i) => isAfterChorus(usable[i].i));
+        if (afterAll) {
+          const chorusUis = usable
+            .map((_, ui) => ui)
+            .filter((ui) => chorusPositions.includes(usable[ui].i));
+          const hasConsecutiveDoubling = group.some((i) => {
+            const nextRaw = nextVocalOrChorusIndex(usable[i].i);
+            if (nextRaw < 0 || !chorusPositions.includes(nextRaw)) return false;
+            const nextNextRaw = nextVocalOrChorusIndex(nextRaw);
+            return nextNextRaw >= 0 && group.some((gUi) => usable[gUi].i === nextNextRaw);
+          });
+          if (hasConsecutiveDoubling && isPrecededByRepeatedGroup(chorusUis, -1)) {
+            chorusRoots.add(root);
+            chorusPositions = [
+              ...new Set([...chorusPositions, ...group.map((i) => usable[i].i)]),
+            ].sort((a, b) => a - b);
+            merged = true;
+          }
         }
       }
     }
@@ -838,11 +855,10 @@ export function suggestSectionRoles(
 
     // Resolve chains like R1 -> Pre -> Chorus (e.g. a 2-stanza chorus preceded by a
     // pre-chorus): never produce Chorus -> Pre-chorus -> Chorus. Promote Pre into Chorus
-    // and label R1 as Pre-chorus when Pre is chorus-sized; if R1 itself is chorus-sized
-    // and Pre is a short internal bridge line, keep the whole 3-stanza block as Chorus.
-    if (!pinnedPrePositions.length && !pinnedPostPositions.length) {
+    // and label R1 as Pre-chorus when Pre is chorus-sized; respect any explicit pins.
+    if (chorusPositions.length) {
       const preRoots = [...groupAutoRole.entries()]
-        .filter(([, role]) => role === 'pre-chorus')
+        .filter(([root, role]) => role === 'pre-chorus' && !groupPinnedRole.has(root))
         .map(([root]) => root);
       const prePosSet = new Set(
         preRoots.flatMap((r) => (groups.get(r) ?? []).map((ui) => usable[ui].i)),
@@ -851,8 +867,9 @@ export function suggestSectionRoles(
         chorusPositions.map((pos) => sections[pos]?.lines.length ?? 0),
       );
       for (const [root, group] of repeats) {
-        if (groupPinnedRole.has(root) || chorusRoots.has(root)) continue;
-        if (groupAutoRole.get(root) !== 'chorus') continue;
+        if (chorusRoots.has(root)) continue;
+        if (groupPinnedRole.has(root) && groupPinnedRole.get(root) !== 'pre-chorus') continue;
+        if (!groupPinnedRole.has(root) && groupAutoRole.get(root) !== 'chorus') continue;
         const precedesPreAll = group.every((i) => {
           const next = nextVocalOrChorusIndex(usable[i].i);
           return prePosSet.has(usable[i].i + 1) || (next >= 0 && prePosSet.has(next));
@@ -877,7 +894,7 @@ export function suggestSectionRoles(
             promoted = true;
           }
         }
-        if (promoted) {
+        if (promoted && !groupPinnedRole.has(root)) {
           groupAutoRole.set(root, 'pre-chorus');
         }
       }
@@ -1449,10 +1466,21 @@ export function analyzeStructure(
           }
         }
       }
-      // Keep the total number of passages within suggestSectionRoles's 200-section cap.
-      const combined = new Set([...boundaries, ...timingCuts]);
-      if (combined.size <= 201) {
-        for (const cut of timingCuts) boundaries.add(cut);
+      // Keep timing cuts within suggestSectionRoles's 200-section cap and skip them
+      // when periodic pauses (e.g. evenly spaced couplets or triplets) would shred the
+      // song into short (< 4-line) fragments.
+      const newCuts = [...timingCuts].filter((cut) => !boundaries.has(cut));
+      const combined = new Set([...boundaries, ...newCuts]);
+      if (newCuts.length > 0 && combined.size <= 201) {
+        const sortedCombined = [...combined].sort((a, b) => a - b);
+        const segLens: number[] = [];
+        for (let k = 1; k < sortedCombined.length; k++) {
+          segLens.push(sortedCombined[k] - sortedCombined[k - 1]);
+        }
+        const overFragmented = newCuts.length >= 4 && medianNumber(segLens) < 4;
+        if (!overFragmented) {
+          for (const cut of newCuts) boundaries.add(cut);
+        }
       }
     }
   }

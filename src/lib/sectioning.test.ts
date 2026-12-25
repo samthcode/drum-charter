@@ -696,6 +696,34 @@ describe('refined role and boundary heuristics', () => {
       'chorus',
     ]);
 
+    // V P C V P C B P C P C with full 4-line P and 4-line C must keep P as pre-chorus.
+    const fullPreEnd = [
+      'Early dawn on painted stone\nWalking through the quiet road\nLong shadows stretch across the lane\nWait until the evening rain',
+      pre,
+      c1,
+      'Autumn leaves begin to fall\nLanterns hanging on the wall\nDistant music down the hall\nEchoes answering the call',
+      pre,
+      c1,
+      'Winter settles on the hill\nBranches waiting calm and still',
+      pre,
+      c1,
+      pre,
+      c1,
+    ].join('\n\n');
+    expect(lyricSections(fullPreEnd).map((s) => s.role)).toEqual([
+      'verse',
+      'pre-chorus',
+      'chorus',
+      'verse',
+      'pre-chorus',
+      'chorus',
+      'bridge',
+      'pre-chorus',
+      'chorus',
+      'pre-chorus',
+      'chorus',
+    ]);
+
     // V C Post V C Post C Post must keep Post as post-chorus, not merge into chorus.
     const post = 'Oh the lantern glows tonight\nOh the harbour shines so bright';
     const vcPost = [
@@ -820,9 +848,22 @@ describe('refined role and boundary heuristics', () => {
     const denseSections = lyricSections(denseLines.join('\n'));
     expect(denseSections).toHaveLength(1);
     expect(denseSections[0].lines).toHaveLength(220);
+
+    // Evenly spaced couplets (alternating 3s / 9s gaps) must not shred into 2-line sections.
+    const coupletLines: string[] = [];
+    let ct = 0;
+    for (let i = 0; i < 32; i++) {
+      const fmt = (sec: number) =>
+        `[${String(Math.floor(sec / 60)).padStart(2, '0')}:${(sec % 60).toFixed(2).padStart(5, '0')}]`;
+      coupletLines.push(`${fmt(ct)}Unique couplet lyric line number ${i} here`);
+      ct += i % 2 === 0 ? 3 : 9;
+    }
+    const coupletSections = lyricSections(coupletLines.join('\n'));
+    expect(coupletSections).toHaveLength(1);
+    expect(coupletSections[0].lines).toHaveLength(32);
   });
 
-  it('preserves tease intro, structural bridge, and doubled chorus when confirming an already-correct label', () => {
+  it('preserves tease intro, structural bridge, and doubled chorus when confirming any existing label', () => {
     const pre = 'Every street is waking up now\nEvery heart is beating faster';
     const chorus =
       'Carry all the light with me\nLet the river take us free\nSing it back across the bay\nNever let it slip away';
@@ -838,7 +879,7 @@ describe('refined role and boundary heuristics', () => {
       chorus,
     ].join('\n\n');
     const sections = lyricSections(raw);
-    expect(sections.map((s) => s.role)).toEqual([
+    const expectedTease = [
       'intro',
       'verse',
       'pre-chorus',
@@ -848,21 +889,61 @@ describe('refined role and boundary heuristics', () => {
       'chorus',
       'bridge',
       'chorus',
-    ]);
-    // Confirming Verse 1 as 'verse' must be a no-op and must not revert intro or bridge.
-    setSectionRole(sections[1], 'verse');
-    const result = recalculateSectionRoles(sections, sections[1].id);
-    expect(result.updatedIds).toEqual([]);
-    expect(sections.map((s) => s.role)).toEqual([
-      'intro',
+    ];
+    expect(sections.map((s) => s.role)).toEqual(expectedTease);
+    for (let i = 0; i < sections.length; i++) {
+      const copy = structuredClone(sections);
+      setSectionRole(copy[i], copy[i].role);
+      const res = recalculateSectionRoles(copy, copy[i].id);
+      expect(res.updatedIds).toEqual([]);
+      expect(copy.map((s) => s.role)).toEqual(expectedTease);
+    }
+
+    // Confirming any section in a doubled-chorus song (V P A C V P A C B P A C A C) must be a no-op.
+    const pre4 =
+      'Every street is waking up now\nEvery heart is beating faster\nHold the line before the break\nLet the morning light awake';
+    const c2 =
+      'Hold the harbour till the dawn\nKeep the steady rhythm on\nEvery drumbeat rings aloud\nRising high above the crowd';
+    const doubledRaw = [
+      'Early dawn on painted stone\nWalking through the quiet road\nLong shadows stretch across the lane\nWait until the evening rain',
+      pre4,
+      chorus,
+      c2,
+      'Autumn leaves begin to fall\nLanterns hanging on the wall\nDistant music down the hall\nEchoes answering the call',
+      pre4,
+      chorus,
+      c2,
+      'Winter settles on the hill\nBranches waiting calm and still',
+      pre4,
+      chorus,
+      c2,
+      chorus,
+      c2,
+    ].join('\n\n');
+    const doubled = lyricSections(doubledRaw);
+    const expectedDoubled = [
       'verse',
       'pre-chorus',
       'chorus',
+      'chorus',
       'verse',
       'pre-chorus',
+      'chorus',
       'chorus',
       'bridge',
+      'pre-chorus',
       'chorus',
-    ]);
+      'chorus',
+      'chorus',
+      'chorus',
+    ];
+    expect(doubled.map((s) => s.role)).toEqual(expectedDoubled);
+    for (let i = 0; i < doubled.length; i++) {
+      const copy = structuredClone(doubled);
+      setSectionRole(copy[i], copy[i].role);
+      const res = recalculateSectionRoles(copy, copy[i].id);
+      expect(res.updatedIds).toEqual([]);
+      expect(copy.map((s) => s.role)).toEqual(expectedDoubled);
+    }
   });
 });

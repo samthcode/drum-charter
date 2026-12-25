@@ -1057,7 +1057,7 @@ function alignBoundariesToBarGrid(
               for (const t of rawOpts) {
                 const shiftBars = (t - T[i]) / barSec;
                 if (shiftBars < minShift || shiftBars > 0.85) continue;
-                if (lastLines[i - 1] !== null && t < lastLines[i - 1]! - 0.15 * barSec) continue;
+                if (lastLines[i - 1] !== null && t < lastLines[i - 1]!) continue;
                 if (t <= T[i - 1] + 0.8 * barSec || t >= T[i + 1] - 0.8 * barSec) continue;
                 if (!opts.some((o) => Math.abs(o - t) < 0.05 * barSec)) opts.push(t);
               }
