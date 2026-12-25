@@ -945,26 +945,52 @@ test('moving a boundary on the waveform leaves a recording lined up by a later b
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await moreAction(page, /^Reference audio/);
   await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('−0:08.70');
+});
 
-  // Lined up anew after an edit there, it stays through that edit's Undo, and an older one's.
+test('a recording lined up between edits stays put as they are undone', async ({ page }) => {
+  test.slow();
+  await page.setViewportSize(DESKTOP);
+  await openWithAudio(page);
+  const sheet = sheetOf(page);
   await closeSheet(page);
-  await stageOf(page).getByRole('button', { name: 'Split sections' }).click();
-  await stageOf(page)
-    .getByRole('button', { name: 'Move boundary between Verse 1 and Bridge 1 bar earlier' })
-    .click();
+  await page.getByRole('button', { name: 'Edit Outro type' }).click();
+  await page.getByRole('button', { name: /^Arrange/ }).click();
+  await page.getByRole('button', { name: /^Delete section/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const rail = railOf(page);
+  await rail.focus();
+  await rail.press('Home');
+  for (let step = 0; step < 4; step++) await rail.press('ArrowRight');
+  const earlier = 'Move boundary between Verse 1 and Chorus 1 1 bar earlier';
   await moreAction(page, /^Reference audio/);
-  await sheet.getByRole('combobox', { name: 'Section' }).selectOption('Bridge');
-  await sheet.getByRole('button', { name: 'Set here: Bridge bar 1' }).click();
-  const settled = await sheet.getByText(/^so bar 1 is at/).innerText();
-  await closeSheet(page);
-  for (let undone = 0; undone < 2; undone++) {
-    await stageOf(page).getByRole('button', { name: 'Undo', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Tap to split' }).click();
+  await stageOf(page).getByRole('button', { name: earlier }).click();
+  await moreAction(page, /^Reference audio/);
+  await sheet.getByRole('combobox', { name: 'Section' }).selectOption('Chorus 1');
+  await sheet.getByRole('button', { name: 'Set here: Chorus 1 bar 1' }).click();
+  // Both edits are older than the beat. Neither had anything to do with where it is heard.
+  const expectHeld = async () => {
     await moreAction(page, /^Reference audio/);
-    await expect(sheet.getByRole('status', { name: 'Verse 1 bar 8 is at' })).toBeVisible();
-    await expect(sheet.getByText(settled, { exact: true })).toBeVisible();
+    await expect(sheet.getByRole('status', { name: 'Verse 1 bar 8 is at' })).toHaveText('0:20.00');
+    await expect(sheet.getByText('so bar 1 is at −0:02.00')).toBeVisible();
     await closeSheet(page);
-  }
-  await expect(page.getByRole('button', { name: 'Edit Chorus 1 type' })).toBeVisible();
+  };
+  await closeSheet(page);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expectHeld();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.getByRole('button', { name: 'Edit Outro type' })).toBeVisible();
+  await expectHeld();
+
+  // Undo outlives the page, and so does what it knows.
+  await stageOf(page).getByRole('button', { name: earlier }).click();
+  await page.getByRole('link', { name: 'Northern Lines', exact: true }).click();
+  await expect(stageOf(page)).toHaveCount(0);
+  await page.goBack();
+  await page.getByRole('button', { name: 'Show reference audio' }).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expectHeld();
 });
 
 test('the file stays with its song on this device, outside the library', async ({ page }) => {

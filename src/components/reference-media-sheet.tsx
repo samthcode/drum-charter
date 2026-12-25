@@ -69,15 +69,21 @@ function Sync({
   }, [player, readOnly]);
   const nudges = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<Beat | null>(anchor);
-  /** Have all that comes next in view before it is wanted, so "Set here" moves nothing. */
-  const reveal = () =>
-    nudges.current?.scrollIntoView({
+  const choices = useRef<HTMLDivElement>(null);
+  /**
+   * Choosing a beat brings what comes next into view, so nothing has to move under Play or "Set
+   * here". Where that would hide the choices still to make, it waits for the last of them.
+   */
+  function pick(next: Beat, last = false) {
+    setPicked(next);
+    const [from, to] = [choices.current, nudges.current];
+    const room = to?.closest('.pill-sheet-body')?.clientHeight ?? 0;
+    if (!from || !to) return;
+    const needed = to.getBoundingClientRect().bottom - from.getBoundingClientRect().top + 72;
+    (last || needed <= room ? to : from).scrollIntoView({
       block: 'nearest',
       behavior: prefersReducedMotion() ? 'instant' : 'smooth',
     });
-  function pick(next: Beat) {
-    setPicked(next);
-    reveal();
   }
   const segments = countedSegments(timeline);
   // The chart can change under the open sheet, which offers another tempo and metre itself.
@@ -98,7 +104,7 @@ function Sync({
           <p className={styles.hint}>
             Stop the recording on a beat you know, then set it. The rest is counted from there.
           </p>
-          <div className={styles.beatRoom}>
+          <div ref={choices} className={styles.beatRoom}>
             <div className={styles.beat} role="group" aria-label="Beat to line up">
               <select
                 aria-label="Section"
@@ -125,7 +131,7 @@ function Sync({
               <select
                 aria-label="Beat"
                 value={beat.beat}
-                onChange={(event) => pick({ ...beat, beat: +event.target.value })}
+                onChange={(event) => pick({ ...beat, beat: +event.target.value }, true)}
               >
                 {Array.from({ length: bars[bar - 1] }, (_, i) => (
                   <option key={i} value={i + 1}>
@@ -143,10 +149,7 @@ function Sync({
           className={styles.round}
           aria-label={running ? 'Pause the recording' : 'Play the recording'}
           disabled={status === 'error'}
-          onClick={() => {
-            if (!running) reveal();
-            player.toggle();
-          }}
+          onClick={player.toggle}
         >
           {running ? (
             <Pause size={16} aria-hidden="true" />

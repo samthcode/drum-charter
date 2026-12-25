@@ -271,6 +271,9 @@ export function EditorView(props: EditorProps) {
   );
 }
 
+/** Undo's snapshots of edits that moved nothing under a recording. They outlive the page, as Undo does. */
+const tapeHistory = new WeakMap<Chart, Partial<MovedStart>>();
+
 function ChartReader({
   id,
   gig,
@@ -636,7 +639,6 @@ function ChartReader({
     () => new Map(lines.map((section) => [section.id, section.role])),
     [lines],
   );
-  const tapeHistoryRef = useRef(new WeakMap<Chart, Partial<MovedStart>>());
   /**
    * Make an edit that moves nothing under the recording, such as any on its own waveform. It stays
    * where it is through the edit's Undo as well. An edit may put bar 1 in it itself.
@@ -647,7 +649,7 @@ function ChartReader({
     const start = edit() ?? null;
     tapeRef.current = null;
     if (tape.snapshot)
-      tapeHistoryRef.current.set(tape.snapshot, start === null ? {} : reference.putStart(start));
+      tapeHistory.set(tape.snapshot, start === null ? {} : reference.putStart(start));
   }
   /** Merging or splitting only gives the same bars other names, wherever it is done from. */
   const arrangeSection: Arrange = (sectionId, action) => {
@@ -1142,10 +1144,11 @@ function ChartReader({
     clearRecalcToast();
     let captured: Chart | null = null;
     editChart(id, (current) => {
+      const played = reference.linedUp.length ? asPlayed(current) : null;
+      if (played) keepBeats(current, reference.linedUp, played, played.timeline, false);
       const previous = remember ? structuredClone(current) : null;
       const before = contentHash(current.content.sections);
       const places = scorePlaces(current.content.sections);
-      const played = reference.linedUp.length ? asPlayed(current) : null;
       fn(current);
       if (played)
         keepBeats(current, reference.linedUp, played, playsAs(current), Boolean(tapeRef.current));
@@ -1348,10 +1351,12 @@ function ChartReader({
     if (!previous) return;
     clearRecalcToast();
     const pushed = structuredClone(chart!);
-    const onTape = tapeHistoryRef.current.get(previous);
+    const played = asPlayed(pushed);
+    keepBeats(pushed, reference.linedUp, played, played.timeline, false);
+    const onTape = tapeHistory.get(previous);
     if (onTape) {
       const { from, to } = onTape;
-      tapeHistoryRef.current.set(pushed, onTape);
+      tapeHistory.set(pushed, onTape);
       if (from && to) reference.moveStart(redo ? { from, to } : { from: to, to: from });
     }
     if (redo) {
@@ -1364,12 +1369,11 @@ function ChartReader({
     mutate((lib) => {
       restoreChartSnapshot(lib, previous);
       const restored = lib.charts.find((item) => item.id === id);
-      // Undoing an edit made on the recording moves nothing under it either.
-      if (restored && onTape && !onTape.to)
-        keepBeats(restored, reference.linedUp, asPlayed(pushed), playsAs(restored), true);
-      // The snapshot can be older than a beat set since, but this chart's name for it still holds.
-      else if (restored && pushed.heardBeats)
-        restored.heardBeats = { ...pushed.heardBeats, ...restored.heardBeats };
+      if (!restored || !reference.linedUp.length) return;
+      // A snapshot names every beat known when it was taken. One set since has its name from here.
+      restored.heardBeats = { ...pushed.heardBeats, ...restored.heardBeats };
+      const moved = !onTape || Boolean(onTape.to);
+      keepBeats(restored, reference.linedUp, played, playsAs(restored), !moved);
     });
   }
   undoRef.current = undo;

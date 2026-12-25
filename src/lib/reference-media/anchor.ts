@@ -97,10 +97,10 @@ export const nudged = ({ offset, anchor }: Sync, seconds: number): Sync => ({
 });
 
 /**
- * After an edit has left `chart` playing as `after`, keep what it needs to find its recordings'
- * known beats again. `before` is how it played. An ordinary edit moves the beat along with its
- * section. One made against the recording itself, such as moving a boundary to where it is heard,
- * moves nothing else, so the beat takes its new name.
+ * After an edit has left `chart` playing as `after`, note what it calls its recordings' known
+ * beats and where they fall. `before` is how it played. An ordinary edit moves the beat along with
+ * its section. One made against the recording itself, such as moving a boundary to where it is
+ * heard, moves nothing else, so the beat takes its new name.
  */
 export function keepBeats(
   chart: Pick<Chart, 'heardBeats'>,
@@ -119,14 +119,10 @@ export function keepBeats(
     const next = onRecording
       ? { into: was, beat: beatAt(after, was) ?? (stayed ? name : undefined) }
       : { into: at ?? was, beat: name };
-    const into = chart.heardBeats?.[anchor.id]?.into ?? anchor.time - sync.offset;
-    if (sameBeat(next.beat, name) && Math.abs(next.into - into) <= SAME) continue;
     const others = Object.entries(chart.heardBeats ?? {}).filter(([id]) => id !== anchor.id);
     chart.heardBeats = Object.fromEntries([...others.slice(1 - MOST_BEATS), [anchor.id, next]]);
   }
 }
-const sameBeat = (a?: Beat, b?: Beat) =>
-  a?.section === b?.section && a?.bar === b?.bar && a?.beat === b?.beat;
 
 /** The beat as it is counted now: beat 4 of a bar cut to 3/4 is the next bar's first. */
 export function countedBeat(timeline: FollowTimeline | null, beat: Beat): Beat {
