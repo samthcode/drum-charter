@@ -10,22 +10,27 @@
   background: var(--canvas);
   color: var(--text);
 }
-/* Opening or closing: keep the full inner content bottom-anchored so it glides out of the top
-   edge like a drawer without reflowing the video iframe or clipping away the bottom controls. */
+/* Opening or closing: the stage and the content below it move together on the compositor via
+   `translate`, so the document and YouTube iframe never reflow mid-slide. On notched phones a
+   safe-area cap keeps the sliding controls cleanly behind the status bar. */
 .inner {
   width: 100%;
 }
-.stage[data-sliding] {
-  overflow: clip;
-}
 .stage[data-sliding]:not([data-source='youtube'][data-gliding]) {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  will-change: height;
+  will-change: translate;
 }
-.stage[data-sliding]:not([data-source='youtube'][data-gliding]) > .inner {
-  flex: none;
+:global(.sheet-page):has(
+    > .stage[data-sliding]:not([data-source='youtube'][data-gliding])
+  )::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 26;
+  height: env(safe-area-inset-top, 0px);
+  background: var(--canvas);
+  pointer-events: none;
 }
 /* The chart moves down as the stage opens or grows above it, on a scrolled page too. Browsers that
    would hold it where it was each do so in their own way, and some leap to the top. */
@@ -38,17 +43,14 @@ html:has(.stage:not([data-leaving])) {
 /* The song's header sticks under the stage, which has already made room for the notch. */
 :global(.sheet-page):has(> .stage) > :global(.sheet-head) {
   top: var(--reference-stage, 0px);
-}
-:global(.sheet-page):has(> .stage[data-sliding]:not([data-source='youtube'][data-gliding]))
-  > :global(.sheet-head) {
-  transition-duration: 340ms;
-  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
-}
-:global(.sheet-page):has(> .stage:not([data-leaving])) > :global(.sheet-head) {
   min-height: 60px;
   height: 60px;
   max-height: 60px;
   padding-block: 8px;
+}
+:global(.sheet-page):has(> .stage[data-sliding]:not([data-source='youtube'][data-gliding]))
+  > :global(.sheet-head) {
+  transition-property: opacity;
 }
 :global(.sheet-page[data-focused='true']):has(> .stage) > :global(.sheet-head) {
   min-height: 0;

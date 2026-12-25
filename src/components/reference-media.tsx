@@ -578,7 +578,7 @@ export function ReferenceStage({
   // It opens and closes in step with the chart below it. Beside the chart it slides in and out,
   // and the page, its header and the dock make way on the same clock.
   const { from, leaving } = session;
-  const cut = useRef<{ stage: Keyframe; inset: string; head: string }>(null);
+  const cut = useRef<{ stage: Keyframe; inset: string; head: string; body: string }>(null);
   const slide = useEffectEvent((closing: boolean) => {
     const element = stage.current!;
     // How the header sits is only known once the stage is above it, which is after `most` was.
@@ -590,18 +590,27 @@ export function ReferenceStage({
     const glides = hasSide && (beside || (!closing && from === 'youtube'));
     // Taking another recording's place, it only has something to move there.
     if (!closing && !cut.current && from && (from === source || !glides)) return;
-    // Beside the chart it is the inset that slides it, with everything else.
-    const notch = getComputedStyle(element).paddingTop;
-    const away = beside
-      ? { opacity: 0 }
-      : { height: '0px', paddingTop: '0px', borderBottomWidth: '0px' };
-    const here = beside
-      ? { opacity: 1 }
-      : { height: `${element.offsetHeight}px`, paddingTop: notch, borderBottomWidth: '1px' };
+    // Vertical open/close animates GPU-composited `translate` on the stage, header and chart below
+    // so the browser never reflows the document or YouTube iframe mid-slide.
+    const notch = parseFloat(getComputedStyle(element).paddingTop) || 0;
+    const travel = Math.max(0, element.offsetHeight - notch);
+    const awayY = `0px ${-travel}px`;
+    const away = beside ? { opacity: 0 } : { translate: awayY };
+    const here = beside ? { opacity: 1 } : { translate: '0px 0px' };
     const inset = 'var(--video-inset)';
     // A header that scrolls away under a recording, and has, leaves or returns with it.
     const page = element.parentElement!;
     const head = page.querySelector<HTMLElement>('.sheet-head')!;
+    const followers = beside
+      ? []
+      : ([...page.children].filter(
+          (child) =>
+            child instanceof HTMLElement &&
+            child !== element &&
+            child !== head &&
+            child.tagName !== 'DIALOG' &&
+            getComputedStyle(child).position !== 'fixed',
+        ) as HTMLElement[]);
     const passed = Math.max(0, -page.getBoundingClientRect().top);
     const carries =
       passed > 0 &&
@@ -614,20 +623,20 @@ export function ReferenceStage({
       const { dataset, style } = document.documentElement;
       if (carries && dataset.scrollLocked) style.setProperty('--sheet-head-lock-y', `${by}px`);
     };
+    const headOpen = carries ? gone : '0px 0px';
+    const headClosed = beside ? '0px 0px' : awayY;
     // Turned back part-way, it carries on from where it had got to.
     const start = cut.current ?? {
       stage: closing ? here : away,
       inset: closing === beside ? inset : '0px',
-      head: closing ? gone : '0px 0px',
+      head: closing ? headOpen : headClosed,
+      body: closing ? '0px 0px' : awayY,
     };
     cut.current = null;
     const timing = { duration: 340, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' };
+    const fill: FillMode = closing ? 'forwards' : 'none';
     element.dataset.sliding = '';
-    const motion = element.animate([start.stage, closing ? away : here], {
-      ...timing,
-      // Closed, it stays so until it is taken off the page.
-      fill: closing ? 'forwards' : 'none',
-    });
+    const motion = element.animate([start.stage, closing ? away : here], { ...timing, fill });
     if (glides) element.dataset.gliding = '';
     const glide = glides
       ? shell.animate(
@@ -637,9 +646,20 @@ export function ReferenceStage({
       : null;
     if (carries) element.dataset.carrying = 'true';
     hold(passed);
-    const carry = carries
-      ? head.animate({ translate: [start.head, closing ? '0px 0px' : gone] }, timing)
-      : null;
+    const headMotion =
+      carries || !beside
+        ? head.animate(
+            { translate: [start.head, closing ? headClosed : headOpen] },
+            { ...timing, fill },
+          )
+        : null;
+    const bodyMotions = followers.map((child) =>
+      child.animate({ translate: [start.body, closing ? awayY : '0px 0px'] }, { ...timing, fill }),
+    );
+    const readTranslate = (el: Element) => {
+      const value = getComputedStyle(el).translate;
+      return !value || value === 'none' ? '0px 0px' : value;
+    };
     const rest = () => {
       delete element.dataset.sliding;
       delete element.dataset.gliding;
@@ -653,6 +673,14 @@ export function ReferenceStage({
         void shell.getBoundingClientRect();
       }
       if (closing) {
+        // On a notched phone the header regains its top safe-area padding in the exact frame the
+        // stage unmounts and transforms clear; skip its CSS height transition for that frame.
+        if (!beside && notch > 0) {
+          head.style.transition = 'none';
+          requestAnimationFrame(() => {
+            head.style.transition = '';
+          });
+        }
         media.hidden();
         return;
       }
@@ -661,16 +689,19 @@ export function ReferenceStage({
     };
     return () => {
       if (motion.playState === 'running') {
-        const { opacity, height, paddingTop, borderBottomWidth } = getComputedStyle(element);
         cut.current = {
-          stage: beside ? { opacity } : { height, paddingTop, borderBottomWidth },
+          stage: beside
+            ? { opacity: getComputedStyle(element).opacity }
+            : { translate: readTranslate(element) },
           inset: getComputedStyle(shell).getPropertyValue('--beside-video'),
-          head: carry ? getComputedStyle(head).translate : start.head,
+          head: headMotion ? readTranslate(head) : start.head,
+          body: followers[0] ? readTranslate(followers[0]) : start.body,
         };
       }
       motion.cancel();
       glide?.cancel();
-      carry?.cancel();
+      headMotion?.cancel();
+      for (const anim of bodyMotions) anim.cancel();
       rest();
     };
   });

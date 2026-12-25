@@ -460,14 +460,13 @@ test('a tall waveform opens to the height it keeps, and a jump while paused show
     await stageOf(page).getByRole('button', { name: 'Hide reference audio' }).click();
     await expect(stageOf(page)).toHaveCount(0);
     await page.evaluate(() => window.scrollTo(0, 0));
-    /** The height it is on its way to as it opens. */
+    /** The height it takes on the very first frame as it opens. */
     const aim = page.evaluate(
       () =>
         new Promise<number>((done) => {
           const look = () => {
             const stage = document.querySelector('[data-reference-stage]');
-            const slide = stage?.getAnimations()[0]?.effect as KeyframeEffect | undefined;
-            if (slide) done(parseFloat(String(slide.getKeyframes().at(-1)!.height)));
+            if (stage?.getAnimations().length) done(stage.getBoundingClientRect().height);
             else requestAnimationFrame(look);
           };
           look();
@@ -516,40 +515,46 @@ test('the stage closes and opens again under the keyboard', async ({ page }) => 
   const hide = stageOf(page).getByRole('button', { name: 'Hide reference audio' });
   const show = page.getByRole('button', { name: 'Show reference audio' });
   const play = stageOf(page).getByRole('button', { name: 'Play the recording' });
-  /** The heights the stage passes through until it stops. */
-  const heights = () =>
+  /** The visible bottom edge (and layout height) the stage passes through until it stops. */
+  const edges = () =>
     page.evaluate(
       () =>
-        new Promise<number[]>((done) => {
-          const seen: number[] = [];
+        new Promise<{ bottoms: number[]; heights: number[] }>((done) => {
+          const bottoms: number[] = [];
+          const heights: number[] = [];
           let still = 0;
           const look = () => {
-            const stage = document.querySelector('[data-reference-stage]');
-            const height = stage?.getBoundingClientRect().height ?? 0;
-            still = height === seen.at(-1) ? still + 1 : 0;
-            seen.push(height);
-            if (still > 30) done(seen);
+            const rect = document.querySelector('[data-reference-stage]')?.getBoundingClientRect();
+            const bottom = rect ? Math.max(0, Math.round(rect.bottom)) : 0;
+            still = bottom === bottoms.at(-1) ? still + 1 : 0;
+            bottoms.push(bottom);
+            if (rect) heights.push(Math.round(rect.height));
+            if (still > 30) done({ bottoms, heights });
             else requestAnimationFrame(look);
           };
           look();
         }),
     );
-  const between = (seen: number[]) => seen.filter((height) => height > 3 && height < 78).length;
+  const between = (seen: number[]) => seen.filter((bottom) => bottom > 3 && bottom < 78).length;
   await hide.focus();
-  const closing = heights();
+  const closing = edges();
   await hide.press('Enter');
-  expect(between(await closing)).toBeGreaterThan(0);
+  const closed = await closing;
+  expect(between(closed.bottoms)).toBeGreaterThan(0);
+  expect(new Set(closed.heights).size).toBe(1);
   await expect(show).toBeFocused();
-  const opening = heights();
+  const opening = edges();
   await show.press('Enter');
-  expect(between(await opening)).toBeGreaterThan(0);
+  const opened = await opening;
+  expect(between(opened.bottoms)).toBeGreaterThan(0);
+  expect(new Set(opened.heights).size).toBe(1);
   await expect(play).toBeFocused();
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await hide.focus();
-  const atOnce = heights();
+  const atOnce = edges();
   await hide.press('Enter');
-  expect(between(await atOnce)).toBe(0);
+  expect(between((await atOnce).bottoms)).toBe(0);
   await expect(show).toBeFocused();
 });
 
@@ -1211,10 +1216,13 @@ test('the scrolling header glides with the chart and stays pinned behind an open
   await moreAction(page, /^Reference audio/);
   await sheetOf(page).getByRole('button', { name: 'YouTube', exact: true }).click();
   await expect(stageOf(page)).toBeVisible();
-  const pinnedTop = await page.evaluate(
-    () => document.querySelector('[data-reference-stage]')!.getBoundingClientRect().top,
-  );
-  expect(Math.abs(pinnedTop)).toBeLessThan(2);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Math.abs(document.querySelector('[data-reference-stage]')!.getBoundingClientRect().top),
+      ),
+    )
+    .toBeLessThan(2);
   await closeSheet(page);
   await pillAtRest(page);
 
