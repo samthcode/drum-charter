@@ -521,12 +521,18 @@ export function spotTimingGapsInSections(
     (existingIntro.role === 'intro' || existingIntro.spotKey === 'intro') &&
     existingIntro.lines.length === 0;
 
+  const hasAuthoritativeIntro =
+    existingIntro?.role === 'intro' &&
+    (existingIntro.lines.length === 0 ||
+      existingIntro.provenance === 'source-heading' ||
+      existingIntro.locked);
+
   if (startsWithIntro) {
     ctx.spottedSpans.set(existingIntro.id, { start: 0, end: firstTime });
   } else if (
     introRaw >= MIN_INTRO_RAW_BARS &&
     !dismissed.has('intro') &&
-    existingIntro?.role !== 'intro' &&
+    !hasAuthoritativeIntro &&
     sections.length < 300
   ) {
     const snap = snapBarCount(introRaw);
@@ -629,21 +635,16 @@ export function spotTimingGapsInSections(
       const baseSnap = snapBarCount(instRaw);
       if (!baseSnap) continue;
       const ownerStart = vocalStart(ownerRange.start);
-      const refined = alreadyOccupied
-        ? {
-            start: Math.max(lines[i].time!, instEnd - secondsInBars(runs, baseSnap.bars)),
-            snap: baseSnap,
-          }
-        : refineGapBoundary(
-            ownerStart,
-            lines[i].time!,
-            estimatedInstStart,
-            instEnd,
-            timing.runs,
-            runs,
-            baseSnap,
-            4,
-          );
+      const refined = refineGapBoundary(
+        ownerStart,
+        lines[i].time!,
+        estimatedInstStart,
+        instEnd,
+        timing.runs,
+        runs,
+        baseSnap,
+        4,
+      );
       const instStart = refined.start;
       const snap = refined.snap;
 
@@ -759,26 +760,23 @@ export function spotTimingGapsInSections(
       const baseOutroSnap =
         outroRaw >= MIN_OUTRO_RAW_BARS && outroSeconds >= MIN_OUTRO_SECONDS
           ? snapBarCount(outroRaw)
-          : null;
-      const refinedOutro =
-        baseOutroSnap && !endsWithEmptyOutro
-          ? refineGapBoundary(
-              vocalStart(lastVocalRange.start),
-              lastLineTime,
-              estimatedOutroStart,
-              duration,
-              timing.runs,
-              runs,
-              baseOutroSnap,
-              3,
-            )
-          : null;
+          : endsWithEmptyOutro && outroSeconds > 0
+            ? snapBarCount(outroRaw)
+            : null;
+      const refinedOutro = baseOutroSnap
+        ? refineGapBoundary(
+            vocalStart(lastVocalRange.start),
+            lastLineTime,
+            estimatedOutroStart,
+            duration,
+            timing.runs,
+            runs,
+            baseOutroSnap,
+            3,
+          )
+        : null;
       const outroSnap = refinedOutro?.snap ?? baseOutroSnap;
-      const outroStart = refinedOutro
-        ? refinedOutro.start
-        : outroSnap
-          ? Math.max(lastLineTime, duration - secondsInBars(runs, outroSnap.bars))
-          : estimatedOutroStart;
+      const outroStart = refinedOutro ? refinedOutro.start : estimatedOutroStart;
       if (endsWithEmptyOutro && outroSeconds > 0) {
         ctx.trimmedEndTimes.set(lastVocal.id, outroStart);
         ctx.spottedSpans.set(lastSection.id, { start: outroStart, end: duration });
@@ -859,8 +857,9 @@ export function computeSectionSpans(
           : null;
     if (end === null) continue;
     const runs = timings.get(section.id)!.runs;
+    const prevTiming = timings.get(prev.id)!;
     const lastTime = source.lines[range.end - 1].time!;
-    const prevTempo = timings.get(prev.id)!.runs.at(-1)!;
+    const prevTempo = prevTiming.runs.at(-1)!;
     const estimate =
       lastTime +
       typicalLineLength(
@@ -871,7 +870,18 @@ export function computeSectionSpans(
         prevTempo.bpm ? barLength(prevTempo) : songMedian || 2,
       );
     const snap = runs[0].bpm ? snapBarCount(barsInSeconds(runs, end - estimate)) : null;
-    const start = snap ? Math.max(lastTime, end - secondsInBars(runs, snap.bars)) : estimate;
+    const start = snap
+      ? refineGapBoundary(
+          vocalStart(range.start),
+          lastTime,
+          estimate,
+          end,
+          prevTiming.runs,
+          runs,
+          snap,
+          section.spotKey === 'outro' ? 3 : 4,
+        ).start
+      : estimate;
     if (end > start) {
       trimmedEndTimes.set(prev.id, start);
       spottedSpans.set(section.id, { start, end });
@@ -1003,14 +1013,14 @@ function alignBoundariesToBarGrid(
           const prev = runSecs[i - 1];
           const curr = runSecs[i];
           const opts = [T[i]];
-          const prevManual = Boolean(sectionBars(prev) && !prev.barsAuto);
-          const currManual = Boolean(sectionBars(curr) && !curr.barsAuto);
+          // Keep manual bar counts participating in the same grid alignment so confirming
+          // an already-displayed count never shifts neighbouring sections; followCountedBars
+          // applies any explicit drummer count change right after. Only explicit vocal
+          // entries or lyric-free boundaries lock their position here.
           const lockedBoundary =
             !curr.lines.length ||
             curr.pickupBeats !== undefined ||
-            curr.vocalDelayBeats !== undefined ||
-            prevManual ||
-            currManual;
+            curr.vocalDelayBeats !== undefined;
 
           if (!lockedBoundary) {
             const leftSnap = snapBarCount(rawBars[i - 1]);
@@ -1043,9 +1053,10 @@ function alignBoundariesToBarGrid(
               if (ceil4 > 0) rawOpts.push(T[i - 1] + ceil4 * barSec);
               if (floor4 >= 4) rawOpts.push(T[i - 1] + floor4 * barSec);
 
+              const minShift = prev.lines.length ? -1.85 : -0.85;
               for (const t of rawOpts) {
                 const shiftBars = (t - T[i]) / barSec;
-                if (shiftBars < -1.85 || shiftBars > 0.85) continue;
+                if (shiftBars < minShift || shiftBars > 0.85) continue;
                 if (lastLines[i - 1] !== null && t < lastLines[i - 1]! - 0.15 * barSec) continue;
                 if (t <= T[i - 1] + 0.8 * barSec || t >= T[i + 1] - 0.8 * barSec) continue;
                 if (!opts.some((o) => Math.abs(o - t) < 0.05 * barSec)) opts.push(t);
@@ -1383,6 +1394,12 @@ export function applyAutoTimingToChart(
   });
 
   const byId = new Map(barSuggestions.map((item) => [item.sectionId, item]));
+  const finalTimings = sectionTimings(
+    chart.content.sections,
+    effectiveBpm,
+    chart.content.meter,
+    chart.content.tempoUnit,
+  );
   let applied = spotting.spotsAdded.length > 0 || effectiveBpm !== baseBpm;
 
   for (const section of chart.content.sections) {
@@ -1400,6 +1417,24 @@ export function applyAutoTimingToChart(
       section.barsConfident = suggestion.snap.confident;
       followCount(section, was);
       applied = true;
+    }
+    if (section.provenance === 'lyric-timing' && section.spotKey) {
+      const tempo = finalTimings.get(section.id)?.runs[0];
+      const tempoDesc = tempo?.bpm ? tempoWords(tempo) : '';
+      const spanDesc = `${suggestion.startSeconds.toFixed(1)}–${suggestion.endSeconds.toFixed(1)}s`;
+      if (section.spotKey === 'intro') {
+        section.evidence = `${spanDesc} before the first vocal line (~${suggestion.snap.bars} bars${tempoDesc ? ` at ${tempoDesc}` : ''}).`;
+      } else if (section.spotKey === 'outro') {
+        section.evidence = `${spanDesc} after the final vocal line (~${suggestion.snap.bars} bars${tempoDesc ? ` at ${tempoDesc}` : ''}).`;
+      } else if (section.spotKey.startsWith('instrumental:')) {
+        section.evidence = `${spanDesc} instrumental gap (~${suggestion.snap.bars} bars${tempoDesc ? ` at ${tempoDesc}` : ''}).`;
+      }
+      const spot = spotting.spotsAdded.find((s) => s.spotKey === section.spotKey);
+      if (spot) {
+        spot.startSeconds = suggestion.startSeconds;
+        spot.endSeconds = suggestion.endSeconds;
+        spot.snap = suggestion.snap;
+      }
     }
   }
 

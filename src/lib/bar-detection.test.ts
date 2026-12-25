@@ -963,6 +963,71 @@ describe('bar-grid alignment and calibrated gap spotting', () => {
     const { chart } = buildTimedChart(plain, lrc, 64, 120);
     applyAutoTimingToChart(chart, { duration: 64, spotGaps: false });
     expect(chart.content.sections.map((s) => s.bars)).toEqual([8, 8, 8, 8]);
+
+    // Confirming an already-displayed bar count must not shift neighbouring sections.
+    const [verse1, chorus1] = chart.content.sections;
+    expect(
+      estimateChanges(
+        chart.content.sections,
+        chart.source,
+        { bpm: 120, duration: 64 },
+        chorus1.id,
+        (draft) => applyBarText(draft, '8'),
+      ),
+    ).toEqual([]);
+    expect(
+      estimateChanges(
+        chart.content.sections,
+        chart.source,
+        { bpm: 120, duration: 64 },
+        verse1.id,
+        (draft) => applyBarText(draft, '8'),
+      ),
+    ).toEqual([]);
+    applyBarText(chorus1, '8');
+    applyAutoTimingToChart(chart, { duration: 64, spotGaps: false });
+    expect(chart.content.sections.map((s) => s.bars)).toEqual([8, 8, 8, 8]);
+  });
+
+  it('still spots an instrumental intro lead-in before an auto-detected chorus-tease intro', () => {
+    // 120 BPM => 1 bar = 2s. 16s instrumental lead-in (8 bars) before a 2-line chorus tease (4 bars).
+    const plain = [
+      'Carry all the light with me\nLet the river take us free',
+      'Early dawn on painted stone\nWalking through the quiet road\nLong shadows stretch across the lane\nWait until the evening rain',
+      'Carry all the light with me\nLet the river take us free\nSing it back across the bay\nNever let it slip away',
+      'Autumn leaves begin to fall\nLanterns hanging on the wall\nDistant music down the hall\nEchoes answering the call',
+      'Carry all the light with me\nLet the river take us free\nSing it back across the bay\nNever let it slip away',
+    ].join('\n\n');
+    const lrc = [
+      '[00:16.00]Carry all the light with me',
+      '[00:20.00]Let the river take us free',
+      '[00:24.00]Early dawn on painted stone',
+      '[00:28.00]Walking through the quiet road',
+      '[00:32.00]Long shadows stretch across the lane',
+      '[00:36.00]Wait until the evening rain',
+      '[00:40.00]Carry all the light with me',
+      '[00:44.00]Let the river take us free',
+      '[00:48.00]Sing it back across the bay',
+      '[00:52.00]Never let it slip away',
+      '[00:56.00]Autumn leaves begin to fall',
+      '[01:00.00]Lanterns hanging on the wall',
+      '[01:04.00]Distant music down the hall',
+      '[01:08.00]Echoes answering the call',
+      '[01:12.00]Carry all the light with me',
+      '[01:16.00]Let the river take us free',
+      '[01:20.00]Sing it back across the bay',
+      '[01:24.00]Never let it slip away',
+    ].join('\n');
+    const { chart } = buildTimedChart(plain, lrc, 88, 120);
+    applyAutoTimingToChart(chart, { duration: 88 });
+    expect(chart.content.sections.map((s) => [s.role, s.bars, s.lines.length])).toEqual([
+      ['intro', 8, 0],
+      ['intro', 4, 2],
+      ['verse', 8, 4],
+      ['chorus', 8, 4],
+      ['verse', 8, 4],
+      ['chorus', 8, 4],
+    ]);
   });
 
   it('avoids spurious 1-2 bar outros and fast-tempo sub-7.5s false instrumentals', () => {
@@ -1028,5 +1093,19 @@ describe('bar-grid alignment and calibrated gap spotting', () => {
       ['instrumental', 8],
       ['chorus', 8],
     ]);
+
+    // A second recalculation and standalone span reconstruction must stay identical.
+    applyAutoTimingToChart(chart, { duration: 48 });
+    expect(chart.content.sections.map((s) => [s.role, s.bars])).toEqual([
+      ['verse', 8],
+      ['instrumental', 8],
+      ['chorus', 8],
+    ]);
+    const spans = computeSectionSpans(chart.content.sections, chart.source, {
+      bpm: 120,
+      duration: 48,
+    });
+    expect(spans.get(chart.content.sections[0].id)).toEqual({ start: 0, end: 16 });
+    expect(spans.get(chart.content.sections[1].id)).toEqual({ start: 16, end: 32 });
   });
 });

@@ -633,7 +633,7 @@ describe('refined role and boundary heuristics', () => {
     ]);
   });
 
-  it('keeps doubled two-stanza choruses together and labels the stanza before them pre-chorus', () => {
+  it('keeps doubled two-stanza choruses together without absorbing shorter pre- or post-choruses', () => {
     const pre =
       'Every street is waking up now\nEvery heart is beating faster\nHold the line before the break\nLet the morning light awake';
     const c1 =
@@ -671,6 +671,52 @@ describe('refined role and boundary heuristics', () => {
       'chorus',
       'chorus',
       'chorus',
+    ]);
+
+    // V P C V P C P C with a 2-line pre-chorus must keep P as pre-chorus, not merge into chorus.
+    const shortPre = 'Every street is waking up now\nEvery heart is beating faster';
+    const vpcEnd = [
+      'Early dawn on painted stone\nWalking through the quiet road\nLong shadows stretch across the lane\nWait until the evening rain',
+      shortPre,
+      c1,
+      'Autumn leaves begin to fall\nLanterns hanging on the wall\nDistant music down the hall\nEchoes answering the call',
+      shortPre,
+      c1,
+      shortPre,
+      c1,
+    ].join('\n\n');
+    expect(lyricSections(vpcEnd).map((s) => s.role)).toEqual([
+      'verse',
+      'pre-chorus',
+      'chorus',
+      'verse',
+      'pre-chorus',
+      'chorus',
+      'pre-chorus',
+      'chorus',
+    ]);
+
+    // V C Post V C Post C Post must keep Post as post-chorus, not merge into chorus.
+    const post = 'Oh the lantern glows tonight\nOh the harbour shines so bright';
+    const vcPost = [
+      'Early dawn on painted stone\nWalking through the quiet road\nLong shadows stretch across the lane\nWait until the evening rain',
+      c1,
+      post,
+      'Autumn leaves begin to fall\nLanterns hanging on the wall\nDistant music down the hall\nEchoes answering the call',
+      c1,
+      post,
+      c1,
+      post,
+    ].join('\n\n');
+    expect(lyricSections(vcPost).map((s) => s.role)).toEqual([
+      'verse',
+      'chorus',
+      'post-chorus',
+      'verse',
+      'chorus',
+      'post-chorus',
+      'chorus',
+      'post-chorus',
     ]);
   });
 
@@ -734,22 +780,22 @@ describe('refined role and boundary heuristics', () => {
     ]);
   });
 
-  it('uses empty LRC timing cues in unformatted lyrics without splitting repeated choruses', () => {
+  it('uses empty LRC timing cues in unformatted lyrics without splitting repeated choruses or dense karaoke cues', () => {
     const lrc = [
       '[00:04.00]Early dawn on painted stone',
-      '[00:08.00]Walking through the quiet road',
-      '[00:12.00]',
+      '[00:07.00]Walking through the quiet road',
+      '[00:10.00]',
       '[00:16.00]Carry all the light with me',
-      '[00:20.00]Let the river take us free',
-      '[00:24.00]',
+      '[00:19.00]Let the river take us free',
+      '[00:22.00]',
       '[00:28.00]Autumn leaves begin to fall',
-      '[00:32.00]Lanterns hanging on the wall',
-      '[00:36.00]',
+      '[00:31.00]Lanterns hanging on the wall',
+      '[00:34.00]',
       '[00:40.00]Winter settles on the hill',
-      '[00:44.00]Branches waiting calm and still',
-      '[00:48.00]',
+      '[00:43.00]Branches waiting calm and still',
+      '[00:46.00]',
       '[00:52.00]Carry all the light with me',
-      '[00:56.00]Let the river take us free',
+      '[00:55.00]Let the river take us free',
     ].join('\n');
     const sections = lyricSections(lrc);
     expect(sections.map((s) => [s.role, s.lines.length])).toEqual([
@@ -758,6 +804,65 @@ describe('refined role and boundary heuristics', () => {
       ['verse', 2],
       ['verse', 2],
       ['chorus', 2],
+    ]);
+
+    // Dense per-line karaoke clearing cues (e.g. 0.4s before every next line) must not
+    // fragment a song into one section per line or throw on > 200 lines.
+    const denseLines: string[] = [];
+    for (let i = 0; i < 220; i++) {
+      const t = i * 2;
+      const clear = t + 1.6;
+      const fmt = (sec: number) =>
+        `[${String(Math.floor(sec / 60)).padStart(2, '0')}:${(sec % 60).toFixed(2).padStart(5, '0')}]`;
+      denseLines.push(`${fmt(t)}Unique original lyric line number ${i} here`);
+      denseLines.push(`${fmt(clear)}`);
+    }
+    const denseSections = lyricSections(denseLines.join('\n'));
+    expect(denseSections).toHaveLength(1);
+    expect(denseSections[0].lines).toHaveLength(220);
+  });
+
+  it('preserves tease intro, structural bridge, and doubled chorus when confirming an already-correct label', () => {
+    const pre = 'Every street is waking up now\nEvery heart is beating faster';
+    const chorus =
+      'Carry all the light with me\nLet the river take us free\nSing it back across the bay\nNever let it slip away';
+    const raw = [
+      'Carry all the light with me\nLet the river take us free',
+      'Early dawn on painted stone\nWalking through the quiet road\nLong shadows stretch across the lane\nWait until the evening rain',
+      pre,
+      chorus,
+      'Autumn leaves begin to fall\nLanterns hanging on the wall\nDistant music down the hall\nEchoes answering the call',
+      pre,
+      chorus,
+      'Silver bridges cross the bay\nMidnight carries us away\nBroken strings begin to mend\nWaiting for the song to end',
+      chorus,
+    ].join('\n\n');
+    const sections = lyricSections(raw);
+    expect(sections.map((s) => s.role)).toEqual([
+      'intro',
+      'verse',
+      'pre-chorus',
+      'chorus',
+      'verse',
+      'pre-chorus',
+      'chorus',
+      'bridge',
+      'chorus',
+    ]);
+    // Confirming Verse 1 as 'verse' must be a no-op and must not revert intro or bridge.
+    setSectionRole(sections[1], 'verse');
+    const result = recalculateSectionRoles(sections, sections[1].id);
+    expect(result.updatedIds).toEqual([]);
+    expect(sections.map((s) => s.role)).toEqual([
+      'intro',
+      'verse',
+      'pre-chorus',
+      'chorus',
+      'verse',
+      'pre-chorus',
+      'chorus',
+      'bridge',
+      'chorus',
     ]);
   });
 });
