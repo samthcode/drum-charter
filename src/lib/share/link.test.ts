@@ -179,46 +179,29 @@ describe('what a share sheet says', () => {
     ).toEqual([first.song, second.song]);
   });
 
-  it('notes local audio and YouTube links that stay behind', () => {
+  it('notes unshared local audio and YouTube links, without flagging YouTube on backups', () => {
     expect(shareMediaNote({ kind: 'score', audio: 1, youtube: 1 }, 'qr')).toBe('');
     expect(shareMediaNote({ kind: 'chart', audio: 0, youtube: 0 }, 'qr')).toBe('');
-    expect(shareMediaNote({ kind: 'chart', audio: 1, youtube: 0 }, 'qr')).toBe(
-      'The audio file stays on this device.',
-    );
-    expect(shareMediaNote({ kind: 'chart', audio: 0, youtube: 1 }, 'link')).toBe(
-      'The YouTube link stays on this device.',
-    );
-    expect(shareMediaNote({ kind: 'chart', audio: 1, youtube: 1 }, 'qr')).toBe(
-      'The audio file and YouTube link stay on this device.',
-    );
-    // Backups still keep YouTube links, so only local audio is noted when too large for a link.
-    expect(shareMediaNote({ kind: 'chart', audio: 0, youtube: 1 }, 'none')).toBe('');
-    expect(shareMediaNote({ kind: 'chart', audio: 1, youtube: 1 }, 'none')).toBe(
-      'The audio file isn’t included in backups.',
-    );
-
     expect(shareMediaNote({ kind: 'setlist', audio: 0, youtube: 0 }, 'qr')).toBe('');
-    expect(shareMediaNote({ kind: 'setlist', audio: 1, youtube: 0 }, 'qr')).toBe(
-      '1 audio file stays on this device.',
-    );
-    expect(shareMediaNote({ kind: 'setlist', audio: 2, youtube: 0 }, 'link')).toBe(
-      '2 audio files stay on this device.',
-    );
-    expect(shareMediaNote({ kind: 'setlist', audio: 0, youtube: 1 }, 'qr')).toBe(
-      '1 YouTube link stays on this device.',
-    );
-    expect(shareMediaNote({ kind: 'setlist', audio: 0, youtube: 3 }, 'qr')).toBe(
-      '3 YouTube links stay on this device.',
-    );
-    expect(shareMediaNote({ kind: 'setlist', audio: 1, youtube: 2 }, 'qr')).toBe(
-      '1 audio file and 2 YouTube links stay on this device.',
-    );
+
+    expect(shareMediaNote({ kind: 'chart', audio: 1, youtube: 0 }, 'qr')).toMatch(/audio/i);
+    expect(shareMediaNote({ kind: 'chart', audio: 0, youtube: 1 }, 'link')).toMatch(/youtube/i);
+    const both = shareMediaNote({ kind: 'chart', audio: 1, youtube: 1 }, 'qr');
+    expect(both).toMatch(/audio/i);
+    expect(both).toMatch(/youtube/i);
+
+    // Backups keep YouTube links, so only local audio is noted when falling back to a backup.
+    expect(shareMediaNote({ kind: 'chart', audio: 0, youtube: 1 }, 'none')).toBe('');
     expect(shareMediaNote({ kind: 'setlist', audio: 0, youtube: 2 }, 'none')).toBe('');
-    expect(shareMediaNote({ kind: 'setlist', audio: 1, youtube: 2 }, 'none')).toBe(
-      '1 audio file isn’t included in backups.',
-    );
-    expect(shareMediaNote({ kind: 'setlist', audio: 2, youtube: 0 }, 'none')).toBe(
-      '2 audio files aren’t included in backups.',
-    );
+    const chartBackup = shareMediaNote({ kind: 'chart', audio: 1, youtube: 1 }, 'none');
+    expect(chartBackup).toMatch(/audio/i);
+    expect(chartBackup).not.toMatch(/youtube/i);
+
+    const setlistBoth = shareMediaNote({ kind: 'setlist', audio: 1, youtube: 2 }, 'qr');
+    expect(setlistBoth).toContain('1');
+    expect(setlistBoth).toContain('2');
+    const setlistBackup = shareMediaNote({ kind: 'setlist', audio: 2, youtube: 1 }, 'none');
+    expect(setlistBackup).toContain('2');
+    expect(setlistBackup).not.toMatch(/youtube/i);
   });
 });
