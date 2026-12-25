@@ -963,9 +963,142 @@ describe('bar-grid alignment and calibrated gap spotting', () => {
     const { chart } = buildTimedChart(plain, lrc, 64, 120);
     applyAutoTimingToChart(chart, { duration: 64, spotGaps: false });
     expect(chart.content.sections.map((s) => s.bars)).toEqual([8, 8, 8, 8]);
+    // Boundaries shifted by > 0.25 bars from raw vocal timestamps stay marked uncertain.
+    expect(chart.content.sections.map((s) => s.barsConfident)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+
+    // Adding an explicit 1-bar vocal delay on Verse 2 (moving its downbeat from 32s to 30s)
+    // lengthens Verse 2 (8 -> 9) and shortens Chorus 1 (8 -> 7) without shifting Chorus 2.
+    const [verse1, chorus1, verse2] = chart.content.sections;
+    const delayed = structuredClone(chart.content.sections);
+    delayed[2].vocalDelayBeats = 4;
+    expect(
+      computeSectionBarSuggestions(delayed, chart.source, { bpm: 120, duration: 64 }).find(
+        (s) => s.sectionId === verse2.id,
+      )?.snap.bars,
+    ).toBe(9);
+    expect(
+      estimateChanges(
+        chart.content.sections,
+        chart.source,
+        { bpm: 120, duration: 64 },
+        verse2.id,
+        (draft) => {
+          draft.vocalDelayBeats = 4;
+        },
+      ).map((c) => [c.id, c.from, c.to]),
+    ).toEqual([[chorus1.id, 8, 7]]);
+
+    // Setting "Vocal on the 1" (pickupBeats = 0) on a section whose following boundary is
+    // DP-aligned (late vocal entry) must not drop the next boundary's alignment.
+    const lateNext = buildTimedChart(
+      plain,
+      [
+        '[00:00.00]Line one of the opening verse',
+        '[00:08.00]Line two of the opening verse',
+        '[00:16.00]Line one of the first chorus',
+        '[00:24.00]Line two of the first chorus',
+        '[00:34.60]Line one of the second verse',
+        '[00:40.00]Line two of the second verse',
+        '[00:48.00]Line one of the second chorus',
+        '[00:56.00]Line two of the second chorus',
+      ].join('\n'),
+      64,
+      120,
+    ).chart;
+    applyAutoTimingToChart(lateNext, { duration: 64, spotGaps: false });
+    expect(lateNext.content.sections.map((s) => s.bars)).toEqual([8, 8, 8, 8]);
+    expect(
+      estimateChanges(
+        lateNext.content.sections,
+        lateNext.source,
+        { bpm: 120, duration: 64 },
+        lateNext.content.sections[1].id,
+        (draft) => {
+          draft.pickupBeats = 0;
+        },
+      ),
+    ).toEqual([]);
+
+    // Setting a vocal pickup immediately after a spotted instrumental must not shift later
+    // section boundaries or offer spurious changes to downstream sections.
+    const soloLines: string[] = [];
+    const soloPlain: string[] = [];
+    const nominalStarts = [16, 32, 64, 80, 96];
+    const firstTimes = [16, 32, 64, 81.6, 97.6];
+    const fmt = (sec: number) =>
+      `[${String(Math.floor(sec / 60)).padStart(2, '0')}:${(sec % 60).toFixed(2).padStart(5, '0')}]`;
+    for (let s = 0; s < nominalStarts.length; s++) {
+      soloPlain.push(`[Verse ${s + 1}]`);
+      for (let l = 0; l < 4; l++) {
+        const text = `Original lyric section ${s + 1} line ${l + 1}`;
+        const t = l === 0 ? firstTimes[s] : nominalStarts[s] + l * 4;
+        soloPlain.push(text);
+        soloLines.push(`${fmt(t)}${text}`);
+      }
+    }
+    const soloChart = buildTimedChart(soloPlain.join('\n'), soloLines.join('\n'), 112, 120).chart;
+    applyAutoTimingToChart(soloChart, { duration: 112 });
+    expect(soloChart.content.sections.map((s) => [s.role, s.bars])).toEqual([
+      ['intro', 8],
+      ['verse', 8],
+      ['verse', 8],
+      ['instrumental', 8],
+      ['verse', 8],
+      ['verse', 8],
+      ['verse', 8],
+    ]);
+    const afterSolo = soloChart.content.sections[4];
+    expect(
+      estimateChanges(
+        soloChart.content.sections,
+        soloChart.source,
+        { bpm: 120, duration: 112 },
+        afterSolo.id,
+        (draft) => {
+          draft.pickupBeats = 2;
+        },
+      ),
+    ).toEqual([]);
+
+    // Same invariant when the gap is an explicit lyric-free [Instrumental] heading:
+    // initial spotting, spotGaps: false recalculation, and vocal pickups after the heading
+    // all stay consistent without leaking into downstream sections.
+    const headingStarts = [0, 16, 48, 64, 80];
+    const makeHeadingChart = (firstOffsets: number[]) => {
+      const hPlain: string[] = [];
+      const hLrc: string[] = [];
+      for (let s = 0; s < headingStarts.length; s++) {
+        if (s === 2) hPlain.push('[Instrumental]');
+        hPlain.push(`[Verse ${s + 1}]`);
+        for (let l = 0; l < 4; l++) {
+          const text = `Heading lyric section ${s + 1} line ${l + 1}`;
+          const t = headingStarts[s] + (l === 0 ? firstOffsets[s] : l * 4);
+          hPlain.push(text);
+          hLrc.push(`${fmt(t)}${text}`);
+        }
+      }
+      return buildTimedChart(hPlain.join('\n'), hLrc.join('\n'), 96, 120).chart;
+    };
+
+    const headingPickup = makeHeadingChart([0, 0, 0, 1.6, 0]);
+    applyAutoTimingToChart(headingPickup, { duration: 96 });
+    expect(headingPickup.content.sections.map((s) => s.bars)).toEqual([8, 8, 8, 8, 8, 8]);
+    headingPickup.content.sections[3].pickupBeats = 4;
+    applyAutoTimingToChart(headingPickup, { duration: 96 });
+    expect(headingPickup.content.sections.map((s) => s.bars)).toEqual([8, 8, 9, 7, 8, 8]);
+
+    const headingStable = makeHeadingChart([0, 1.6, 0, 2.6, 0]);
+    applyAutoTimingToChart(headingStable, { duration: 96 });
+    const initialHeadingBars = headingStable.content.sections.map((s) => s.bars);
+    applyAutoTimingToChart(headingStable, { duration: 96, spotGaps: false });
+    expect(headingStable.content.sections.map((s) => s.bars)).toEqual(initialHeadingBars);
 
     // Confirming an already-displayed bar count must not shift neighbouring sections.
-    const [verse1, chorus1] = chart.content.sections;
     expect(
       estimateChanges(
         chart.content.sections,
