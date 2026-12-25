@@ -157,8 +157,18 @@ export type PreviewMatch = {
   link: string;
 };
 
-/** A beat of a chart, and when it is heard in a recording, in the recording's own seconds. */
-export type SyncAnchor = { section: string; bar: number; beat: number; time: number };
+/**
+ * A beat of a chart, and when it is heard in a recording, in the recording's own seconds.
+ * Copies of an arrangement share its section IDs, so one named after an edit to a single chart
+ * says which with `chart`.
+ */
+export type SyncAnchor = {
+  section: string;
+  bar: number;
+  beat: number;
+  time: number;
+  chart?: string;
+};
 
 export type Song = {
   id: string;

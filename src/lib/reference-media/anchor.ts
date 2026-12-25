@@ -9,7 +9,7 @@ import { tidyOffset } from './sync';
  */
 
 export type { SyncAnchor };
-export type Beat = Pick<SyncAnchor, 'section' | 'bar' | 'beat'>;
+export type Beat = Omit<SyncAnchor, 'time'>;
 export type Sync = { offset: number; anchor?: SyncAnchor };
 
 /** How far apart, in seconds, two places can be and still be the same beat. */
@@ -55,10 +55,16 @@ export function beatAt(timeline: FollowTimeline | null, time: number): Beat | nu
   return null;
 }
 
+/** The beat a recording is lined up by in this chart, or null where only its offset counts. */
+export function anchorIn({ anchor }: Sync, timeline: FollowTimeline | null, chartId: string) {
+  if (!anchor || (anchor.chart && anchor.chart !== chartId)) return null;
+  return beatTime(timeline, anchor) === null ? null : anchor;
+}
+
 /** Where bar 1 falls in the recording, which may be before it starts. */
-export function offsetOf({ offset, anchor }: Sync, timeline: FollowTimeline | null) {
-  const time = anchor && beatTime(timeline, anchor);
-  return anchor && typeof time === 'number' ? anchor.time - time : offset;
+export function offsetOf(sync: Sync, timeline: FollowTimeline | null, chartId: string) {
+  const anchor = anchorIn(sync, timeline, chartId);
+  return anchor ? anchor.time - beatTime(timeline, anchor)! : sync.offset;
 }
 
 /** A recording lined up by a beat. The song's first beat is bar 1, which needs no anchor. */
@@ -71,22 +77,34 @@ export function syncAt(timeline: FollowTimeline | null, beat: Beat | null, secon
 
 /**
  * The same alignment after an edit made against the recording itself, such as moving a boundary to
- * where it is heard: nothing else may move, so the known beat takes its new name in the chart.
+ * where it is heard: nothing else may move, so the known beat takes its new name in this chart.
  */
 export function heldSync(
   sync: Sync,
   before: FollowTimeline | null,
   after: FollowTimeline | null,
+  chartId: string,
 ): Sync {
-  if (!sync.anchor || beatTime(before, sync.anchor) === null) return sync;
-  const offset = offsetOf(sync, before);
-  const { time } = sync.anchor;
-  const beat = beatAt(after, time - offset);
-  return { offset: tidyOffset(offset), ...(beat && { anchor: { ...beat, time } }) };
+  const anchor = anchorIn(sync, before, chartId);
+  if (!anchor) return sync;
+  const exact = offsetOf(sync, before, chartId);
+  const offset = tidyOffset(exact);
+  const beat = beatAt(after, anchor.time - exact);
+  if (!beat) return { offset };
+  const same = beat.section === anchor.section && beat.bar === anchor.bar;
+  if (same && beat.beat === anchor.beat) return { offset, anchor };
+  return { offset, anchor: { ...beat, time: anchor.time, chart: chartId } };
+}
+
+/** The beat as it is counted now: beat 4 of a bar cut to 3/4 is the next bar's first. */
+export function countedBeat(timeline: FollowTimeline | null, beat: Beat): Beat {
+  const time = beatTime(timeline, beat);
+  return (time !== null && beatAt(timeline, time)) || beat;
 }
 
 /** A beat in words, as short as it can be: "Chorus bar 1", "Verse 2 bar 3 beat 2", "bar 1". */
-export function beatName(timeline: FollowTimeline | null, beat: Beat | null) {
+export function beatName(timeline: FollowTimeline | null, named: Beat | null) {
+  const beat = named && countedBeat(timeline, named);
   const label = beat && countedSegments(timeline).find(({ id }) => id === beat.section)?.label;
   if (!label || beatTime(timeline, beat) === 0) return 'bar 1';
   return `${label} bar ${beat.bar}${beat.beat > 1 ? ` beat ${beat.beat}` : ''}`;

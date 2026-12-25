@@ -14,8 +14,9 @@ import type { FollowTimeline } from '@/lib/play-follow';
 import { analyseFile, readDuration } from '@/lib/reference-media/analyse-client';
 import { ANALYSIS_VERSION } from '@/lib/reference-media/analysis';
 import {
+  anchorIn,
   beatName,
-  beatTime,
+  countedBeat,
   heldSync,
   offsetOf,
   syncAt,
@@ -39,7 +40,7 @@ import {
   type MediaSource,
   type ReferencePlayer,
 } from '@/lib/reference-media/player';
-import { preciseTime, RATES, tidyOffset } from '@/lib/reference-media/sync';
+import { RATES, tidyOffset } from '@/lib/reference-media/sync';
 import type { YouTubeReference } from '@/lib/reference-media/youtube';
 import { uid } from '@/lib/uid';
 import { useAudioActions } from './audio';
@@ -81,12 +82,14 @@ const message = (reason: unknown, fallback: string) =>
  */
 export function useReferenceMedia({
   song,
+  chartId,
   enabled,
   timeline,
   standby = false,
   onStart,
 }: {
   song: Song | undefined;
+  chartId: string;
   /** Only where there is a stage to show it on. */
   enabled: boolean;
   /** The chart as it plays, which a recording lined up by a later beat is counted back through. */
@@ -146,8 +149,8 @@ export function useReferenceMedia({
         }
       : null,
   };
-  const audioOffset = syncs.audio ? offsetOf(syncs.audio.sync, timeline) : 0;
-  const youtubeOffset = syncs.youtube ? offsetOf(syncs.youtube.sync, timeline) : 0;
+  const audioOffset = syncs.audio ? offsetOf(syncs.audio.sync, timeline, chartId) : 0;
+  const youtubeOffset = syncs.youtube ? offsetOf(syncs.youtube.sync, timeline, chartId) : 0;
   const audio = useMemo(
     () => (stored ? { ...stored, offset: audioOffset } : null),
     [stored, audioOffset],
@@ -358,7 +361,7 @@ export function useReferenceMedia({
     if (replaced && latest.current?.songId === songId && latest.current.id === replaced)
       put('audio', {
         ...before.details,
-        offset: offsetOf(before.details, latestTimeline.current),
+        offset: offsetOf(before.details, latestTimeline.current, chartId),
       });
   }
 
@@ -463,6 +466,7 @@ export function useReferenceMedia({
               offset: offsetOf(
                 { offset: before.youtubeOffset ?? 0, anchor: before.youtubeAnchor },
                 latestTimeline.current,
+                chartId,
               ),
               id: youtubeId,
             });
@@ -498,8 +502,9 @@ export function useReferenceMedia({
       updateAudio(songId, id, { offset, anchor }).catch(() => {});
     }
     if (before && JSON.stringify(before) !== JSON.stringify(sync)) {
+      // No time: a nudge may move it while this is still shown.
       const name = beatName(timeline, anchor ?? null);
-      const text = `${name[0].toUpperCase()}${name.slice(1)} set to ${preciseTime(anchor?.time ?? offset, 2)}`;
+      const text = `${name[0].toUpperCase()}${name.slice(1)} set`;
       const undo = () => place(source, id, before);
       if (sheetOpenRef.current) setNotice({ text, undo });
       else showToast(text, { action: { label: 'Undo', onClick: undo } });
@@ -507,7 +512,7 @@ export function useReferenceMedia({
   }
   const sync = (session && syncs[session.source]?.sync) ?? null;
   /** The beat the recording on the stage is lined up by, if this chart has it. */
-  const anchor = sync?.anchor && beatTime(timeline, sync.anchor) !== null ? sync.anchor : null;
+  const anchor = sync && anchorIn(sync, timeline, chartId);
   /** Say where a beat, or without one bar 1, is heard in the recording on the stage. */
   function setBeat(beat: Beat | null, seconds: number) {
     if (session && sync) place(session.source, session.id, syncAt(timeline, beat, seconds), sync);
@@ -518,6 +523,21 @@ export function useReferenceMedia({
     const at = anchor?.time ?? session.player.get().offset;
     place(session.source, session.id, syncAt(timeline, anchor, at + seconds));
   }
+
+  // What `offset` stands in for is where bar 1 is now, not where it was when the beat was set: the
+  // next edit may delete the section it is in. Only an edit counts, not opening another chart.
+  const edited = useRef({ chartId, timeline });
+  useEffect(() => {
+    const last = edited.current;
+    edited.current = { chartId, timeline };
+    if (last.chartId !== chartId || last.timeline === timeline) return;
+    for (const source of SOURCES) {
+      const now = syncs[source];
+      if (!now || !anchorIn(now.sync, timeline, chartId)) continue;
+      const offset = tidyOffset(offsetOf(now.sync, timeline, chartId));
+      if (offset !== now.sync.offset) place(source, now.id, { ...now.sync, offset });
+    }
+  });
 
   function putSyncs(now: Syncs, next: Syncs) {
     for (const source of SOURCES) {
@@ -534,7 +554,7 @@ export function useReferenceMedia({
     const next = { ...syncs };
     for (const source of SOURCES) {
       const now = syncs[source];
-      if (now) next[source] = { ...now, sync: heldSync(now.sync, timeline, after) };
+      if (now) next[source] = { ...now, sync: heldSync(now.sync, timeline, after, chartId) };
     }
     if (bar1 !== null && syncs.audio)
       next.audio = { ...syncs.audio, sync: { offset: tidyOffset(bar1) } };
@@ -542,11 +562,17 @@ export function useReferenceMedia({
     putSyncs(syncs, next);
     return { before: syncs, after: next };
   }
-  /** Go along with that edit's Undo or Redo, except for a recording lined up again since. */
-  function moveSyncs(from: Syncs, to: Syncs) {
+  /**
+   * Go along with that edit's Undo or Redo, which leaves the chart playing as `after`. A recording
+   * lined up again since stays where it was put.
+   */
+  function moveSyncs(from: Syncs, to: Syncs, after: FollowTimeline | null) {
     const next = { ...to };
-    for (const source of SOURCES)
-      if (!sameSync(syncs[source], from[source])) next[source] = syncs[source];
+    for (const source of SOURCES) {
+      const now = syncs[source];
+      if (!sameSync(now, from[source]))
+        next[source] = now && { ...now, sync: heldSync(now.sync, timeline, after, chartId) };
+    }
     putSyncs(syncs, next);
   }
 
@@ -624,7 +650,7 @@ export function useReferenceMedia({
     removeFile,
     addYouTube,
     unlinkYouTube,
-    anchor,
+    anchor: anchor && { ...countedBeat(timeline, anchor), time: anchor.time },
     setBeat,
     nudge,
     holdSyncs,

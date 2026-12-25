@@ -47,15 +47,17 @@ describe('a beat of the chart', () => {
     expect(beatName(timeline, { ...drop, bar: 3, beat: 2 })).toBe('Chorus bar 3 beat 2');
     expect(beatName(timeline, { section: intro.id, bar: 1, beat: 1 })).toBe('bar 1');
     expect(beatName(timeline, null)).toBe('bar 1');
+    const waltz = build(undefined, 120, '3/4');
+    expect(beatName(waltz, { ...drop, beat: 4 })).toBe('Chorus bar 2');
   });
 });
 
 describe('lining a recording up by a beat', () => {
   it('counts back to a bar 1 that is before the recording starts', () => {
     const sync = syncAt(timeline, drop, 20.5);
-    expect(offsetOf(sync, timeline)).toBeCloseTo(-3.5);
+    expect(offsetOf(sync, timeline, 'a')).toBeCloseTo(-3.5);
     // Where the chart hasn't the section, it is as it was when set.
-    expect(offsetOf(sync, build([intro, verse]))).toBeCloseTo(-3.5);
+    expect(offsetOf(sync, build([intro, verse]), 'a')).toBeCloseTo(-3.5);
   });
 
   it('keeps no beat for bar 1 itself', () => {
@@ -70,14 +72,14 @@ describe('lining a recording up by a beat', () => {
       build(undefined, 97),
       build(undefined, 120, '3/4'),
     ])
-      expect(offsetOf(sync, changed) + beatTime(changed, drop)!).toBeCloseTo(30);
+      expect(offsetOf(sync, changed, 'a') + beatTime(changed, drop)!).toBeCloseTo(30);
   });
 
   it('counts on past the end of a section that has been cut', () => {
     const late = { ...drop, bar: 7 };
     const sync = syncAt(timeline, late, 40);
     const cut = build([intro, verse, { ...chorus, bars: 4 }]);
-    expect(offsetOf(sync, cut)).toBeCloseTo(offsetOf(sync, timeline));
+    expect(offsetOf(sync, cut, 'a')).toBeCloseTo(offsetOf(sync, timeline, 'a'));
   });
 });
 
@@ -86,20 +88,25 @@ describe('an edit made on the recording', () => {
 
   it('moves a boundary without moving the recording, and still holds a beat', () => {
     const moved = build([intro, { ...verse, bars: 9 }, { ...chorus, bars: 7 }]);
-    const held = heldSync(sync, timeline, moved);
-    expect(held.anchor).toEqual({ section: verse.id, bar: 9, beat: 1, time: 30 });
-    expect(offsetOf(held, moved)).toBeCloseTo(offsetOf(sync, timeline));
+    const held = heldSync(sync, timeline, moved, 'a');
+    expect(held.anchor).toEqual({ section: verse.id, bar: 9, beat: 1, time: 30, chart: 'a' });
+    expect(offsetOf(held, moved, 'a')).toBeCloseTo(offsetOf(sync, timeline, 'a'));
+    // A copy of the arrangement has the same sections, and its boundary has not moved.
+    expect(offsetOf(held, timeline, 'copy')).toBeCloseTo(offsetOf(sync, timeline, 'copy'));
   });
 
   it('finds the beat again in the section another was merged into', () => {
     const merged = build([intro, { ...verse, bars: 16 }]);
-    expect(heldSync(sync, timeline, merged).anchor).toMatchObject({ section: verse.id, bar: 9 });
+    expect(heldSync(sync, timeline, merged, 'a').anchor).toMatchObject({
+      section: verse.id,
+      bar: 9,
+    });
   });
 
   it('leaves a recording lined up by bar 1, or by another arrangement, alone', () => {
     const plain: Sync = { offset: 3 };
-    expect(heldSync(plain, timeline, timeline)).toBe(plain);
+    expect(heldSync(plain, timeline, timeline, 'a')).toBe(plain);
     const other = { ...sync, anchor: { ...sync.anchor!, section: 'gone' } };
-    expect(heldSync(other, timeline, timeline)).toBe(other);
+    expect(heldSync(other, timeline, timeline, 'a')).toBe(other);
   });
 });

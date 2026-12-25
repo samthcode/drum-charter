@@ -200,6 +200,7 @@ export const SongSchema = z.object({
       bar: z.number().int().min(1).max(9999),
       beat: z.number().int().min(1).max(99),
       time: z.number().min(-3600).max(3600),
+      chart: id.optional(),
     })
     .optional(),
   // Optional v1 song-wide reading and playing preferences. A backup merge keeps the local choice.

@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ExternalLink, Pause, Play, Scissors } from 'lucide-react';
 import { durationLabel } from '@/lib/format';
 import type { Chart, Song } from '@/lib/model-core';
+import { prefersReducedMotion } from '@/lib/motion';
 import type { FollowTimeline } from '@/lib/play-follow';
 import { barBeats, beatName, countedSegments, type Beat } from '@/lib/reference-media/anchor';
 import type { DrumCue } from '@/lib/reference-media/analysis';
@@ -59,12 +60,24 @@ function Sync({
   useEffect(() => {
     let frame = 0;
     const loop = () => {
-      if (time.current) time.current.textContent = preciseTime(player.time(performance.now()));
+      if (time.current)
+        time.current.textContent = preciseTime(player.time(performance.now()), readOnly ? 1 : 2);
       frame = requestAnimationFrame(loop);
     };
     loop();
     return () => cancelAnimationFrame(frame);
-  }, [player]);
+  }, [player, readOnly]);
+  const nudges = useRef<HTMLDivElement>(null);
+  /** What comes next is the nudges, which a short screen may have to scroll to. */
+  function setHere(seconds: number) {
+    media.setBeat(beat, seconds);
+    requestAnimationFrame(() =>
+      nudges.current?.scrollIntoView({
+        block: 'nearest',
+        behavior: prefersReducedMotion() ? 'instant' : 'smooth',
+      }),
+    );
+  }
   const [picked, setPicked] = useState<Beat | null>(anchor);
   const segments = countedSegments(timeline);
   // The chart can change under the open sheet, which offers another tempo and metre itself.
@@ -82,43 +95,44 @@ function Sync({
       {!readOnly && beat && (
         <>
           <p className={styles.hint}>
-            Choose a beat you can pick out, stop the recording on it and set it. The rest of the
-            chart is counted from there.
+            Stop the recording on a beat you know, then set it. The rest is counted from there.
           </p>
-          <div className={styles.beat} role="group" aria-label="Beat to line up">
-            <select
-              aria-label="Section"
-              value={beat.section}
-              onChange={(event) => setPicked({ section: event.target.value, bar: 1, beat: 1 })}
-            >
-              {segments.map(({ id, label }) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Bar"
-              value={beat.bar}
-              onChange={(event) => setPicked({ ...beat, bar: +event.target.value, beat: 1 })}
-            >
-              {bars.map((_, i) => (
-                <option key={i} value={i + 1}>
-                  Bar {i + 1}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Beat"
-              value={beat.beat}
-              onChange={(event) => setPicked({ ...beat, beat: +event.target.value })}
-            >
-              {Array.from({ length: bars[bar - 1] }, (_, i) => (
-                <option key={i} value={i + 1}>
-                  Beat {i + 1}
-                </option>
-              ))}
-            </select>
+          <div className={styles.beatRoom}>
+            <div className={styles.beat} role="group" aria-label="Beat to line up">
+              <select
+                aria-label="Section"
+                value={beat.section}
+                onChange={(event) => setPicked({ section: event.target.value, bar: 1, beat: 1 })}
+              >
+                {segments.map(({ id, label }) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Bar"
+                value={beat.bar}
+                onChange={(event) => setPicked({ ...beat, bar: +event.target.value, beat: 1 })}
+              >
+                {bars.map((_, i) => (
+                  <option key={i} value={i + 1}>
+                    Bar {i + 1}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Beat"
+                value={beat.beat}
+                onChange={(event) => setPicked({ ...beat, beat: +event.target.value })}
+              >
+                {Array.from({ length: bars[bar - 1] }, (_, i) => (
+                  <option key={i} value={i + 1}>
+                    Beat {i + 1}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </>
       )}
@@ -141,11 +155,11 @@ function Sync({
           <button
             type="button"
             className={styles.action}
-            aria-label={`Set here: ${beatName(timeline, beat)}`}
+            aria-label={beat ? `Set here: ${beatName(timeline, beat)}` : undefined}
             disabled={status === 'error'}
-            onClick={() => media.setBeat(beat, player.time(performance.now()))}
+            onClick={() => setHere(player.time(performance.now()))}
           >
-            Set here
+            {beat ? 'Set here' : 'Set bar 1 here'}
           </button>
         )}
       </div>
@@ -158,9 +172,11 @@ function Sync({
                 {preciseTime(anchor?.time ?? offset, 2)}
               </output>
             </span>
-            {anchor && <small>so bar 1 is at {preciseTime(offset, 2)}</small>}
+            <small>
+              {anchor ? `so bar 1 is at ${preciseTime(offset, 2)}` : 'where the chart starts'}
+            </small>
           </p>
-          <div className={styles.nudges} role="group" aria-label={`Move ${known}`}>
+          <div ref={nudges} className={styles.nudges} role="group" aria-label={`Move ${known}`}>
             {NUDGES.map(({ by, label, words }) => (
               <button
                 key={by}

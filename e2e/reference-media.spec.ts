@@ -917,7 +917,6 @@ test('a recording is lined up by a beat further in, which holds as the chart cha
   await setHere.click();
   await expect(chorus).toHaveText('0:20.00');
   await expect(sheet.getByText('so bar 1 is at −0:04.00')).toBeVisible();
-  await expect(sheet.getByText('Chorus 1 bar 1 set to 0:20.00')).toBeVisible();
   await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('0:00.00');
   await setHere.click();
@@ -970,6 +969,30 @@ test('moving a boundary on the waveform leaves a recording lined up by a later b
   await moreAction(page, /^Reference audio/);
   await expect(sheet.getByRole('status', { name: 'Chorus 1 bar 1 is at' })).toHaveText('0:20.00');
   await expect(start).toBeVisible();
+
+  // Lined up a little better since, it stays there through the edit's Undo.
+  await closeSheet(page);
+  await stageOf(page).getByRole('button', { name: earlier }).click();
+  await moreAction(page, /^Reference audio/);
+  await sheet.getByRole('button', { name: 'Chorus 1 bar 2 a tenth of a second later' }).click();
+  await closeSheet(page);
+  await stageOf(page).getByRole('button', { name: 'Undo', exact: true }).click();
+  await moreAction(page, /^Reference audio/);
+  await expect(sheet.getByRole('status', { name: 'Chorus 1 bar 1 is at' })).toHaveText('0:20.10');
+  await expect(sheet.getByText('so bar 1 is at −0:03.90')).toBeVisible();
+
+  // Without its section, the rest of the chart is where it was last heard, at the tempo it has now.
+  await sheet.getByRole('button', { name: 'Use 100 BPM' }).click();
+  await expect(sheet.getByText('so bar 1 is at −0:08.70')).toBeVisible();
+  await closeSheet(page);
+  await page.getByRole('button', { name: 'Edit Chorus 1 type' }).click();
+  await page.getByRole('button', { name: /^Arrange/ }).click();
+  await page.getByRole('button', { name: /^Delete section/ }).click();
+  await expect(page.getByRole('button', { name: 'Edit Chorus 1 type' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await moreAction(page, /^Reference audio/);
+  await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('−0:08.70');
 });
 
 test('the file stays with its song on this device, outside the library', async ({ page }) => {

@@ -589,6 +589,12 @@ function ChartReader({
         : buildLyricTimeline(source, songDuration),
     [prefs.sectionNumbering, songDuration],
   );
+  const playsAs = ({ source, content }: Chart) =>
+    timelineOf(source, resolvedSheetLines(content.sections), {
+      bpm: content.bpm ?? undefined,
+      meter: content.meter,
+      unit: content.tempoUnit,
+    });
   const followTimeline = useMemo(
     () =>
       chartSource
@@ -605,6 +611,7 @@ function ChartReader({
   const playAvailable = lines.some(isFollowSection) || followTimeline !== null;
   const reference = useReferenceMedia({
     song,
+    chartId: id,
     timeline: followTimeline,
     enabled: !gig?.shared && !snapshot && !quick && !cut && Boolean(chart),
     standby,
@@ -641,15 +648,7 @@ function ChartReader({
     const captured = capturedRef.current;
     const edited = getLibrary().charts.find((item) => item.id === id);
     if (!captured || !edited) return;
-    const { bpm, meter, tempoUnit: unit, sections } = edited.content;
-    const held = reference.holdSyncs(
-      timelineOf(edited.source, resolvedSheetLines(sections), {
-        bpm: bpm ?? undefined,
-        meter,
-        unit,
-      }),
-      bar1,
-    );
+    const held = reference.holdSyncs(playsAs(edited), bar1);
     if (held) syncHistoryRef.current.set(captured, held);
   }
   const stageSplit: StageSplitControls | undefined =
@@ -1343,8 +1342,9 @@ function ChartReader({
     const held = syncHistoryRef.current.get(previous);
     if (held) {
       syncHistoryRef.current.set(pushed, held);
-      if (redo) reference.moveSyncs(held.before, held.after);
-      else reference.moveSyncs(held.after, held.before);
+      const after = playsAs(previous);
+      if (redo) reference.moveSyncs(held.before, held.after, after);
+      else reference.moveSyncs(held.after, held.before, after);
     }
     if (redo) {
       setFuture((history) => history.slice(0, -1));
@@ -1617,7 +1617,8 @@ function ChartReader({
   /** This song's own choice of click. Without a value it goes back to what it follows. */
   function chooseClick(key: 'playClick' | 'referenceClick', on?: boolean) {
     // Turned on mid-song it is heard from the next beat, so it is woken inside the tap.
-    if (on && chartBpm && follow.status !== 'idle') wakeClickAudio();
+    const heard = on ?? (key === 'playClick' && prefs.playClick);
+    if (heard && chartBpm && follow.status !== 'idle') wakeClickAudio();
     mutate((lib) => {
       const stored = lib.songs.find((item) => item.id === song!.id);
       if (!stored) return;
