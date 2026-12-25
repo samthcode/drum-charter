@@ -899,12 +899,13 @@ describe('refined role and boundary heuristics', () => {
       expect(copy.map((s) => s.role)).toEqual(expectedTease);
     }
 
-    // Confirming any section in a doubled-chorus song (V P A C V P A C B P A C A C) must be a no-op.
+    // Confirming any section in a doubled-chorus song (both with and without a
+    // consecutive C_a C_b C_a C_b ending) must be a no-op.
     const pre4 =
       'Every street is waking up now\nEvery heart is beating faster\nHold the line before the break\nLet the morning light awake';
     const c2 =
       'Hold the harbour till the dawn\nKeep the steady rhythm on\nEvery drumbeat rings aloud\nRising high above the crowd';
-    const doubledRaw = [
+    const doubledBase = [
       'Early dawn on painted stone\nWalking through the quiet road\nLong shadows stretch across the lane\nWait until the evening rain',
       pre4,
       chorus,
@@ -917,33 +918,54 @@ describe('refined role and boundary heuristics', () => {
       pre4,
       chorus,
       c2,
-      chorus,
-      c2,
-    ].join('\n\n');
-    const doubled = lyricSections(doubledRaw);
-    const expectedDoubled = [
-      'verse',
-      'pre-chorus',
-      'chorus',
-      'chorus',
-      'verse',
-      'pre-chorus',
-      'chorus',
-      'chorus',
-      'bridge',
-      'pre-chorus',
-      'chorus',
-      'chorus',
-      'chorus',
-      'chorus',
     ];
-    expect(doubled.map((s) => s.role)).toEqual(expectedDoubled);
-    for (let i = 0; i < doubled.length; i++) {
-      const copy = structuredClone(doubled);
-      setSectionRole(copy[i], copy[i].role);
-      const res = recalculateSectionRoles(copy, copy[i].id);
-      expect(res.updatedIds).toEqual([]);
-      expect(copy.map((s) => s.role)).toEqual(expectedDoubled);
+    for (const [stanzas, expectedRoles] of [
+      [
+        doubledBase,
+        [
+          'verse',
+          'pre-chorus',
+          'chorus',
+          'chorus',
+          'verse',
+          'pre-chorus',
+          'chorus',
+          'chorus',
+          'bridge',
+          'pre-chorus',
+          'chorus',
+          'chorus',
+        ],
+      ],
+      [
+        [...doubledBase, chorus, c2],
+        [
+          'verse',
+          'pre-chorus',
+          'chorus',
+          'chorus',
+          'verse',
+          'pre-chorus',
+          'chorus',
+          'chorus',
+          'bridge',
+          'pre-chorus',
+          'chorus',
+          'chorus',
+          'chorus',
+          'chorus',
+        ],
+      ],
+    ] as const) {
+      const doubled = lyricSections(stanzas.join('\n\n'));
+      expect(doubled.map((s) => s.role)).toEqual(expectedRoles);
+      for (let i = 0; i < doubled.length; i++) {
+        const copy = structuredClone(doubled);
+        setSectionRole(copy[i], copy[i].role);
+        const res = recalculateSectionRoles(copy, copy[i].id);
+        expect(res.updatedIds).toEqual([]);
+        expect(copy.map((s) => s.role)).toEqual(expectedRoles);
+      }
     }
   });
 });

@@ -742,9 +742,9 @@ export function suggestSectionRoles(
   };
 
   // Multi-stanza doubled chorus detection: if a chorus-sized repeated group forms a
-  // back-to-back doubled chorus pair (C_a, C_b, C_a, C_b) preceded by another repeated
-  // group (e.g. Pre -> C_a -> C_b), both halves belong to the same chorus rather than
-  // pre-chorus + chorus (or chorus + post-chorus when C_a is confirmed as chorus).
+  // two-stanza chorus pair (C_a, C_b) preceded by another repeated group (e.g.
+  // Pre -> C_a -> C_b), both halves belong to the same chorus rather than pre-chorus +
+  // chorus (or chorus + post-chorus when C_a is confirmed or elected as chorus).
   if (chorusPositions.length) {
     const isPrecededByRepeatedGroup = (targetGroup: readonly number[], targetRoot: number) =>
       repeats.some(
@@ -772,21 +772,13 @@ export function suggestSectionRoles(
         if (medGroupLines < 4 || medGroupLines < medChorusLines * 0.75) continue;
 
         const beforeAll = group.every((i) => isBeforeChorus(usable[i].i));
-        if (beforeAll) {
-          const hasConsecutiveDoubling = group.some((i) => {
-            const prevRaw = prevVocalOrChorusIndex(usable[i].i);
-            if (prevRaw < 0 || !chorusPositions.includes(prevRaw)) return false;
-            const prevPrevRaw = prevVocalOrChorusIndex(prevRaw);
-            return prevPrevRaw >= 0 && group.some((gUi) => usable[gUi].i === prevPrevRaw);
-          });
-          if (hasConsecutiveDoubling && isPrecededByRepeatedGroup(group, root)) {
-            chorusRoots.add(root);
-            chorusPositions = [
-              ...new Set([...chorusPositions, ...group.map((i) => usable[i].i)]),
-            ].sort((a, b) => a - b);
-            merged = true;
-            continue;
-          }
+        if (beforeAll && isPrecededByRepeatedGroup(group, root)) {
+          chorusRoots.add(root);
+          chorusPositions = [
+            ...new Set([...chorusPositions, ...group.map((i) => usable[i].i)]),
+          ].sort((a, b) => a - b);
+          merged = true;
+          continue;
         }
 
         // Symmetric partner recovery when the first half of a doubled chorus (C_a) was
@@ -797,13 +789,7 @@ export function suggestSectionRoles(
           const chorusUis = usable
             .map((_, ui) => ui)
             .filter((ui) => chorusPositions.includes(usable[ui].i));
-          const hasConsecutiveDoubling = group.some((i) => {
-            const nextRaw = nextVocalOrChorusIndex(usable[i].i);
-            if (nextRaw < 0 || !chorusPositions.includes(nextRaw)) return false;
-            const nextNextRaw = nextVocalOrChorusIndex(nextRaw);
-            return nextNextRaw >= 0 && group.some((gUi) => usable[gUi].i === nextNextRaw);
-          });
-          if (hasConsecutiveDoubling && isPrecededByRepeatedGroup(chorusUis, -1)) {
+          if (isPrecededByRepeatedGroup(chorusUis, -1)) {
             chorusRoots.add(root);
             chorusPositions = [
               ...new Set([...chorusPositions, ...group.map((i) => usable[i].i)]),
@@ -1477,7 +1463,7 @@ export function analyzeStructure(
         for (let k = 1; k < sortedCombined.length; k++) {
           segLens.push(sortedCombined[k] - sortedCombined[k - 1]);
         }
-        const overFragmented = newCuts.length >= 4 && medianNumber(segLens) < 4;
+        const overFragmented = newCuts.length >= 3 && medianNumber(segLens) < 4;
         if (!overFragmented) {
           for (const cut of newCuts) boundaries.add(cut);
         }
