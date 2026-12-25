@@ -87,7 +87,7 @@ import { DrumKey, DrumScore } from './drum-stave';
 import { AlsoUseIn, WhereUsed } from './score-uses';
 import { PillHeroButton, PillIconCell } from './pill-dock';
 import { PlaysWith, PlayScoresSwitch, ScoreRow, useListOrder } from './score-places';
-import { pickBars, ScorePlayerBar, usePlayerPanel } from './score-player';
+import { pickBars, ScoreMixer, ScorePlayerBar, usePlayerPanel } from './score-player';
 import { ScoreStage } from './score-stage';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
@@ -373,7 +373,7 @@ function ScorePreview({
     modal.current?.close({ swap: true });
   }
   const modal = useRef<PillSheetHandle>(null);
-  const player = useScorePlayer({ owner: `preview:${sheet.id}`, sheet, tempo });
+  const player = useScorePlayer({ owner: `preview:${sheet.id}`, sheet, chartId, tempo });
   const { panel, setPanel } = usePlayerPanel();
   // With the loop panel open the music chooses bars. While it plays, a bar is somewhere to go.
   const picking = panel === 'loop' && !!player.range;
@@ -397,135 +397,140 @@ function ScorePreview({
       />
     );
   return (
-    <PillSheet
-      className={libraryActions ? `${styles.preview} ${styles.libraryPreview}` : styles.preview}
-      sheetRef={modal}
-      title={scoreName(sheet)}
-      subtitle={scoreMeta(sheet)}
-      headAction={
-        <PlayFullScreen
-          sheet={sheet}
-          tempo={tempo}
-          chartId={chartId}
-          player={player}
-          className={styles.fullScreen}
-        />
-      }
-      initialFocus="[data-play]"
-      footer={<ScorePlayerBar player={player} sheet={sheet} panel={panel} onPanel={setPanel} />}
-      morphKey={`${panel}${picking}`}
-      pageKey="score"
-      onClose={() => {
-        if (transitioning.current) flushSync(() => setEditing(firstBar.current));
-        else onClose();
-      }}
-      actions={
-        onEdit ? (
-          <>
-            {libraryActions && (
-              <>
-                <AppLink
-                  href={`/sheet-music/${sheet.id}/export`}
-                  className={styles.action}
-                  aria-label="Print / Export"
-                  title="Print / Export"
-                >
-                  <Printer size={17} aria-hidden="true" />
-                  <span>Print / Export</span>
-                </AppLink>
-                {libraryActions.map(({ label, icon, onClick, destructive, opensSheet }) => (
-                  <button
-                    key={label}
-                    type="button"
-                    className={styles.action}
-                    aria-label={label}
-                    title={label}
-                    data-destructive={destructive || undefined}
-                    onClick={() =>
-                      modal.current?.close({ swap: opensSheet, onAfterClose: onClick })
-                    }
-                  >
-                    {icon}
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </>
-            )}
-            {onScale && !sheet.hidden && (
-              <button
-                type="button"
-                className={styles.action}
-                aria-label={
-                  sheet.scale !== undefined
-                    ? `Size ${sheet.scale}% — scale inline sheet`
-                    : 'Size — scale inline sheet'
-                }
-                onClick={() => modal.current?.close({ bump: false, onAfterClose: onScale })}
-              >
-                <SlidersHorizontal size={15} aria-hidden="true" />
-                <span>Size</span>
-                {sheet.scale !== undefined && (
-                  <span className={styles.actionMeta}>{sheet.scale}%</span>
-                )}
-              </button>
-            )}
-            {onVisibility && (
-              <button
-                type="button"
-                className={styles.action}
-                onClick={() => modal.current?.close({ onAfterClose: onVisibility })}
-              >
-                {sheet.hidden ? <Eye size={16} /> : <EyeOff size={16} />}
-                {sheet.hidden ? 'Show inline' : 'Hide this sheet'}
-              </button>
-            )}
-            <PillHeroButton onClick={() => editBar(0)}>
-              <Pencil size={15} />
-              Edit
-            </PillHeroButton>
-          </>
-        ) : (
-          <span className={styles.readOnly}>
-            {barsAct ? 'Tap a bar to play from it' : 'Tap the music to close'}
-          </span>
-        )
-      }
-    >
-      {onUnlink && (
-        <LinkedNote
-          sheet={sheet}
-          onUnlink={() => modal.current?.close({ onAfterClose: onUnlink })}
-        />
-      )}
-      <ScoreStage
-        sheet={sheet}
-        moving={player.running}
-        shown={player.active}
-        position={player.position}
-      >
-        {barsAct ? (
-          <DrumScore
+    <>
+      <PillSheet
+        className={libraryActions ? `${styles.preview} ${styles.libraryPreview}` : styles.preview}
+        sheetRef={modal}
+        title={scoreName(sheet)}
+        subtitle={scoreMeta(sheet)}
+        headAction={
+          <PlayFullScreen
             sheet={sheet}
-            large
-            onBar={onBar}
-            barAction={picking ? 'Loop' : player.active ? 'Play from' : undefined}
-            selection={player.range ? [...player.range] : undefined}
+            tempo={tempo}
+            chartId={chartId}
+            player={player}
+            className={styles.fullScreen}
           />
-        ) : (
-          <button
-            type="button"
-            aria-label="Close preview"
-            aria-describedby={description}
-            className={styles.full}
-            onClick={() => modal.current?.close()}
-          >
-            <DrumScore sheet={sheet} large id={description} />
-          </button>
+        }
+        initialFocus="[data-play]"
+        footer={<ScorePlayerBar player={player} sheet={sheet} panel={panel} onPanel={setPanel} />}
+        morphKey={panel === 'mix' ? 'null' : `${panel}${picking}`}
+        pageKey="score"
+        onClose={() => {
+          if (transitioning.current) flushSync(() => setEditing(firstBar.current));
+          else onClose();
+        }}
+        actions={
+          onEdit ? (
+            <>
+              {libraryActions && (
+                <>
+                  <AppLink
+                    href={`/sheet-music/${sheet.id}/export`}
+                    className={styles.action}
+                    aria-label="Print / Export"
+                    title="Print / Export"
+                  >
+                    <Printer size={17} aria-hidden="true" />
+                    <span>Print / Export</span>
+                  </AppLink>
+                  {libraryActions.map(({ label, icon, onClick, destructive, opensSheet }) => (
+                    <button
+                      key={label}
+                      type="button"
+                      className={styles.action}
+                      aria-label={label}
+                      title={label}
+                      data-destructive={destructive || undefined}
+                      onClick={() =>
+                        modal.current?.close({ swap: opensSheet, onAfterClose: onClick })
+                      }
+                    >
+                      {icon}
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </>
+              )}
+              {onScale && !sheet.hidden && (
+                <button
+                  type="button"
+                  className={styles.action}
+                  aria-label={
+                    sheet.scale !== undefined
+                      ? `Size ${sheet.scale}% — scale inline sheet`
+                      : 'Size — scale inline sheet'
+                  }
+                  onClick={() => modal.current?.close({ bump: false, onAfterClose: onScale })}
+                >
+                  <SlidersHorizontal size={15} aria-hidden="true" />
+                  <span>Size</span>
+                  {sheet.scale !== undefined && (
+                    <span className={styles.actionMeta}>{sheet.scale}%</span>
+                  )}
+                </button>
+              )}
+              {onVisibility && (
+                <button
+                  type="button"
+                  className={styles.action}
+                  onClick={() => modal.current?.close({ onAfterClose: onVisibility })}
+                >
+                  {sheet.hidden ? <Eye size={16} /> : <EyeOff size={16} />}
+                  {sheet.hidden ? 'Show inline' : 'Hide this sheet'}
+                </button>
+              )}
+              <PillHeroButton onClick={() => editBar(0)}>
+                <Pencil size={15} />
+                Edit
+              </PillHeroButton>
+            </>
+          ) : (
+            <span className={styles.readOnly}>
+              {barsAct ? 'Tap a bar to play from it' : 'Tap the music to close'}
+            </span>
+          )
+        }
+      >
+        {onUnlink && (
+          <LinkedNote
+            sheet={sheet}
+            onUnlink={() => modal.current?.close({ onAfterClose: onUnlink })}
+          />
         )}
-      </ScoreStage>
-      <WhereUsed places={usedIn} title={libraryActions ? 'Used in' : 'Also used in'} />
-      <DrumKey />
-    </PillSheet>
+        <ScoreStage
+          sheet={sheet}
+          moving={player.running}
+          shown={player.active}
+          position={player.position}
+        >
+          {barsAct ? (
+            <DrumScore
+              sheet={sheet}
+              large
+              onBar={onBar}
+              barAction={picking ? 'Loop' : player.active ? 'Play from' : undefined}
+              selection={player.range ? [...player.range] : undefined}
+            />
+          ) : (
+            <button
+              type="button"
+              aria-label="Close preview"
+              aria-describedby={description}
+              className={styles.full}
+              onClick={() => modal.current?.close()}
+            >
+              <DrumScore sheet={sheet} large id={description} />
+            </button>
+          )}
+        </ScoreStage>
+        <WhereUsed places={usedIn} title={libraryActions ? 'Used in' : 'Also used in'} />
+        <DrumKey />
+      </PillSheet>
+      {panel === 'mix' && (
+        <ScoreMixer player={player} sheet={sheet} onClose={() => setPanel(null)} />
+      )}
+    </>
   );
 }
 

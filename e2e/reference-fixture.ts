@@ -77,6 +77,9 @@ export async function mockYouTube(page: Page, { error }: { error?: number } = {}
             if (this.since !== null) this.since = performance.now();
             setTimeout(() => this.on.onPlaybackRateChange({ data: rate, target: this }), 10);
           }
+          setVolume(volume) { this.volume = volume; }
+          mute() { this.muted = true; }
+          unMute() { this.muted = false; }
           destroy() { calls.push('destroy'); this.since = null; }
         }
         window.YT = { Player };

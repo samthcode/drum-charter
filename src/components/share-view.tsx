@@ -43,7 +43,7 @@ import { GigView, StandaloneGigView } from './gig';
 import { NotFoundPage } from './not-found';
 import { PillAnchorLink, PillDock, PillHeroButton, PillHeroLink } from './pill-dock';
 import { PlayFullScreen } from './play-full-screen';
-import { pickBars, ScorePlayerBar, usePlayerPanel } from './score-player';
+import { pickBars, ScoreMixer, ScorePlayerBar, usePlayerPanel } from './score-player';
 import { ScoreStage } from './score-stage';
 import { CoverStack, SongArt } from './song-art';
 import { useToast } from './toast';
@@ -574,6 +574,9 @@ function SharedScore({ item }: { item: Extract<SharedItem, { kind: 'score' }> })
       >
         <PlayFullScreen sheet={sheet} player={player} className="pill-icon-cell" />
       </SharedDock>
+      {panel === 'mix' && (
+        <ScoreMixer player={player} sheet={sheet} onClose={() => setPanel(null)} />
+      )}
     </div>
   );
 }

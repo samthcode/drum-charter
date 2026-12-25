@@ -16,12 +16,15 @@ import {
   RotateCcw,
   Rows3,
   Search,
+  SlidersVertical,
   Volume2,
   X,
 } from 'lucide-react';
 import { pushUrl, replaceUrl } from '@/lib/navigation';
 import { FIND_SONG } from '@/lib/new-chart-events';
 import { prefersReducedMotion } from '@/lib/motion';
+import { levelLabel, levelWords } from '@/lib/playback/mix';
+import { OFF, topOf } from '@/lib/playback/settings';
 import { undoReset, type Preferences, type SettingsPreset } from '@/lib/preferences-core';
 import {
   SETTINGS_PAGES,
@@ -30,6 +33,7 @@ import {
   chartScalePercent,
   groupSummary,
   listeningSummary,
+  mixerSummary,
   SETTINGS_INDEX,
   resizeTogether,
   searchSettings,
@@ -60,6 +64,7 @@ import {
 import { BackupPage, backupDateLabel } from './settings-backup';
 import { SoundsPage } from './settings-sounds';
 import { ListeningPage } from './settings-listen';
+import { MixerPage } from './settings-mixer';
 import { focusInPlace } from './use-visual-viewport';
 
 const PAGE_ICONS: Record<SettingsPageId, ReactNode> = {
@@ -67,6 +72,7 @@ const PAGE_ICONS: Record<SettingsPageId, ReactNode> = {
   colours: <Palette size={18} aria-hidden="true" />,
   click: <Drum size={18} aria-hidden="true" />,
   sounds: <Volume2 size={18} aria-hidden="true" />,
+  mixer: <SlidersVertical size={18} aria-hidden="true" />,
   listening: <Headphones size={18} aria-hidden="true" />,
   gig: <Footprints size={18} aria-hidden="true" />,
   'new-songs': <FilePlus2 size={18} aria-hidden="true" />,
@@ -79,6 +85,7 @@ const PAGE_BODIES: Record<SettingsPageId, () => ReactNode> = {
   colours: ColoursPage,
   click: ClickPage,
   sounds: SoundsPage,
+  mixer: MixerPage,
   listening: ListeningPage,
   gig: GigPage,
   'new-songs': NewSongsPage,
@@ -163,6 +170,7 @@ function SettingsHome({ onReset }: { onReset: () => void }) {
     colours: groupSummary('colours', prefs),
     click: groupSummary('click', prefs),
     sounds: groupSummary('sounds', prefs),
+    mixer: mixerSummary(prefs),
     listening: listeningSummary(prefs),
     gig: groupSummary('gig', prefs),
     'new-songs': groupSummary('new-songs', prefs),
@@ -204,18 +212,17 @@ function SettingsHome({ onReset }: { onReset: () => void }) {
           <ScrubTile
             label="Volume"
             name="Click volume"
-            value={prefs.clickVolume}
-            min={10}
-            max={100}
-            step={5}
+            value={prefs.clickLevel}
+            min={OFF}
+            max={topOf('click')}
             pxPerStep={6}
-            display={prefs.clickSound === 'silent' ? 'Silent' : `${prefs.clickVolume}%`}
+            display={prefs.clickSound === 'silent' ? 'Silent' : levelLabel(prefs.clickLevel)}
             valueText={
               prefs.clickSound === 'silent'
-                ? `Silent, volume ${prefs.clickVolume}%`
-                : `${prefs.clickVolume}%`
+                ? `Silent, volume ${levelWords(prefs.clickLevel)}`
+                : levelWords(prefs.clickLevel)
             }
-            onChange={(value) => setPref('clickVolume', value)}
+            onChange={(value) => setPref('clickLevel', value)}
           />
           <SwitchTile
             label="True black"

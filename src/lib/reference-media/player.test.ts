@@ -18,7 +18,7 @@ function setUp({
   let stale: { time: number; until: number } | null = null;
   const calls: string[] = [];
   const heard: PlayerEvent[] = [];
-  const media = { time: 0, playing: false, rate: 1 };
+  const media = { time: 0, playing: false, rate: 1, level: 0 };
   const player = createReferencePlayer({ source, offset, now: () => now });
   const events: EngineEvents = player.events();
   player.attach({
@@ -38,6 +38,7 @@ function setUp({
       media.time = time;
     },
     setRate: (rate) => (media.rate = rate),
+    setLevel: (level) => (media.level = level),
     time: () => (stale && now < stale.until ? stale.time : media.time),
     destroy: () => calls.push('destroy'),
   });
@@ -168,6 +169,24 @@ describe('a recording beside a chart', () => {
     expect(heard).not.toContain('start');
   });
 
+  it('hands its level to whatever makes the sound', () => {
+    const { player, media } = setUp();
+    expect(media.level).toBe(1);
+    player.setLevel(0.5);
+    expect(media.level).toBe(0.5);
+    const next = { level: 0 };
+    player.attach({
+      play() {},
+      pause() {},
+      seek() {},
+      setRate() {},
+      setLevel: (level) => (next.level = level),
+      time: () => 0,
+      destroy() {},
+    });
+    expect(next.level).toBe(0.5);
+  });
+
   it('holds the beat after a drag until the sound is really back', () => {
     const { player, ready, media, events } = setUp();
     ready();
@@ -178,6 +197,7 @@ describe('a recording beside a chart', () => {
       pause() {},
       seek: (time) => (quiet.time = time),
       setRate() {},
+      setLevel() {},
       time: () => quiet.time,
       destroy() {},
     });

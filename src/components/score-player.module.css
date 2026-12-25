@@ -294,64 +294,24 @@
   padding: 0 8px 10px;
 }
 
-.kits {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-}
-:is(.player, .options) .kits button {
-  flex: none;
-  min-height: 40px;
-  padding: 0 12px;
-  border-radius: var(--selection-radius);
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 560;
-}
-:is(.player, .options) .kits button[aria-pressed='true'] {
-  background: var(--selection-fill);
-  color: var(--selection-ink);
-}
-.parts {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 0 24px;
-}
-.parts > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+.mixer {
+  position: absolute;
+  top: -10px;
+  right: -4px;
+  display: inline-flex;
   align-items: center;
-  gap: 2px;
-  font-size: 14px;
-}
-.parts > div[data-silent] > span {
-  color: var(--muted);
-  text-decoration: line-through;
-  text-decoration-thickness: 1px;
-}
-:is(.player, .options) .parts button {
-  min-width: 54px;
-  height: 38px;
-  padding: 0 8px;
-  border-radius: var(--selection-radius);
-  font-size: 13px;
-  font-weight: 560;
-  color: var(--muted);
-}
-:is(.player, .options) .parts button[aria-pressed='true'] {
-  background: var(--selection-fill);
-  color: var(--accent);
-}
-.more {
-  justify-self: start;
-  padding: 8px 0;
-  font-size: 13px;
-  color: var(--muted);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.more:hover {
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
   color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.mixer[data-on] svg {
+  color: var(--accent);
 }
 
 /* The editor's player: a few of its tools make way for these while it sounds. */

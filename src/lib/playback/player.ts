@@ -2,25 +2,20 @@ import { scheduleClick, type ClickSound, type CountInLength } from '../count-in'
 import { newDrumSheet, type DrumHit, type DrumSheet, type Feel } from '../drums';
 import { createBank, type Bank } from './bank';
 import { BUILT_IN, soundsFor, sourcesOf, type KitChoice } from './kits';
-import { createMixer, type Mixer } from './mixer';
+import { openMeters, type Meters } from './meters';
+import { clickGain, levelIn } from './mix';
+import { createMixer, type Balance, type Mixer } from './mixer';
 import { perform, type Performance, type PlayedBar, type Stroke } from './performance';
 import { randomFrom, realise, type Hit } from './realise';
 import { saveKit } from './offline';
-import type { KitId, Part } from './settings';
+import type { KitId, Part, Strip } from './settings';
 
 /** How the player sounds, from Settings and the player itself. */
-export type SoundSettings = {
+export type SoundSettings = Balance & {
   kit: KitId;
   kitParts?: Partial<Record<Part, KitId>>;
-  volume: number;
-  room: number;
-  levels?: Partial<Record<Part, number>>;
-  muted?: readonly Part[];
-  solo?: readonly Part[];
   humanise: number;
   clickSound: ClickSound;
-  /** From 10 to 100, as the other clicks are. */
-  clickVolume: number;
   /** Sound even when an iPhone's silent switch is on. */
   throughSilent: boolean;
 };
@@ -238,6 +233,7 @@ export function createPlayer() {
   let swaps = 0;
   /** The kit auditioning has got ready. */
   let prepared = '';
+  let meters: Meters | null = null;
 
   function open(): AudioContext | null {
     if (!context) {
@@ -297,9 +293,8 @@ export function createPlayer() {
     bank.keep(sourcesOf(kit));
   }
   function applySound(next: SoundSettings, glide = 0) {
-    const { volume, room, levels, muted, solo } = next;
-    mixer.setMix({ volume, room, levels, muted, solo }, glide);
-    clicks.gain.value = next.clickVolume / 100;
+    mixer.setMix(next, glide);
+    clicks.gain.value = clickGain(levelIn(next.levels, 'click'));
   }
 
   const make = (to: DrumSheet, { tempo, range, swing, feel }: PlaySettings) => {
@@ -390,7 +385,7 @@ export function createPlayer() {
     const cancel = scheduleClick(context!, time, {
       sound: sound!.clickSound,
       accent: weight === 0,
-      volume: weight === 3 ? 38 : weight === 2 ? 78 : 100,
+      strength: weight === 3 ? 0.38 : weight === 2 ? 0.78 : 1,
       output: clicks,
     });
     cancelClicks.push({ time, counted, cancel });
@@ -703,6 +698,15 @@ export function createPlayer() {
     },
     /** The bars being played, in the order they sound. */
     music: () => runs.at(-1)?.music ?? held?.music ?? null,
+    /** How loud a strip is just now, from 0 to 1. Call `unmeter` once nothing shows it. */
+    meter(strip: Strip) {
+      if (context) meters ??= openMeters(context, { ...mixer.taps, click: clicks });
+      return meters?.read(strip) ?? 0;
+    },
+    unmeter() {
+      meters?.close();
+      meters = null;
+    },
     /** Play single hits at once, to hear a drum as it is written. */
     async audition(hits: readonly DrumHit[], settings: SoundSettings) {
       if (!wake() || pending || state.status === 'playing' || state.status === 'counting') return;

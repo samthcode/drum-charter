@@ -1,0 +1,395 @@
+'use client';
+
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { ChevronDown } from 'lucide-react';
+import { prefersReducedMotion } from '@/lib/motion';
+import {
+  faderPlace,
+  isPart,
+  isSilent,
+  levelAt,
+  levelIn,
+  levelText,
+  levelWords,
+  withLevel,
+  type Mix,
+} from '@/lib/playback/mix';
+import {
+  KIT_IDS,
+  KIT_NAMES,
+  OFF,
+  STRIP_NAMES,
+  topOf,
+  type KitId,
+  type Strip,
+} from '@/lib/playback/settings';
+import { ChoiceDrawer } from './choice-drawer';
+import styles from './mixer.module.css';
+import { PillHeroButton } from './pill-dock';
+import { PillSheet } from './ui';
+import { useClaimTouch } from './use-claim-touch';
+import type { MixControl } from './use-mix';
+import { useSpaceToPlay } from './use-score-player';
+
+/** What sounds just now, for the meters. Only the open mixer asks. */
+export type MeterSource = { read: (strip: Strip) => number; close: () => void };
+
+export type ConsoleProps = {
+  control: MixControl;
+  strips: readonly Strip[];
+  /** What is out, which for the click and the drums can depend on what is playing. */
+  muted: readonly Strip[];
+  solo: readonly Strip[];
+  /** Without one a strip has no M, and without `onSolo` no S. */
+  canMute?: (strip: Strip) => boolean;
+  onMute: (strip: Strip, on: boolean) => void;
+  onSolo: (strip: Strip) => void;
+  /** Strips whose level the phone will not let anyone change. */
+  fixed?: readonly Strip[];
+  playing: boolean;
+  meters?: MeterSource;
+  /** Something of its own under a strip's name. */
+  under?: (strip: Strip) => ReactNode;
+};
+
+/** A strip for each sound: how loud it is let through, how loud it is, and whether it is in. */
+export function MixerConsole(props: ConsoleProps) {
+  const { strips, playing, meters, muted, solo } = props;
+  const root = useRef<HTMLDivElement>(null);
+  useMeters(root, playing, meters, muted, solo);
+  const pieces = strips.filter(isPart);
+  return (
+    <div ref={root} className={styles.console}>
+      <div className={`${styles.group} ${styles.main}`}>
+        {strips
+          .filter((strip) => !isPart(strip))
+          .map((strip) => (
+            <StripControls key={strip} strip={strip} {...props} />
+          ))}
+      </div>
+      {pieces.length > 0 && (
+        <div className={styles.group} role="group" aria-label="Each drum">
+          {pieces.map((strip) => (
+            <StripControls key={strip} strip={strip} {...props} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StripControls({
+  strip,
+  control,
+  muted,
+  solo,
+  canMute = () => true,
+  onMute,
+  onSolo,
+  fixed = [],
+  under,
+}: ConsoleProps & { strip: Strip }) {
+  const name = STRIP_NAMES[strip];
+  const buttons = canMute(strip);
+  return (
+    <div
+      className={styles.strip}
+      role="group"
+      aria-label={name}
+      data-strip={strip}
+      data-silent={isSilent(strip, muted, solo) || undefined}
+    >
+      <Fader strip={strip} control={control} fixed={fixed.includes(strip)} />
+      <div className={styles.buttons}>
+        {buttons && (
+          <>
+            <button
+              type="button"
+              aria-label={`Mute ${name}`}
+              title={`Mute ${name}`}
+              aria-pressed={muted.includes(strip)}
+              onClick={() => onMute(strip, !muted.includes(strip))}
+            >
+              M
+            </button>
+            <button
+              type="button"
+              aria-label={`Solo ${name}`}
+              title={`Solo ${name}`}
+              aria-pressed={solo.includes(strip)}
+              onClick={() => onSolo(strip)}
+            >
+              S
+            </button>
+          </>
+        )}
+      </div>
+      <span className={styles.name}>{name}</span>
+      {under?.(strip)}
+    </div>
+  );
+}
+
+/** The levels marked beside a fader, and the lines between them. */
+const MARKS = [6, 0, -6, -12, -20, -30];
+const LINES = [3, -3, -9, -16, -25];
+
+function Scale({ top }: { top: number }) {
+  const at = (level: number) => ({ '--at': faderPlace(level) }) as CSSProperties;
+  return (
+    <span className={styles.scale}>
+      {LINES.filter((level) => level <= top).map((level) => (
+        <span key={level} style={at(level)} />
+      ))}
+      {MARKS.filter((level) => level <= top).map((level) => (
+        <span key={level} data-mark={level} style={at(level)}>
+          {levelText(level)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function Fader({ strip, control, fixed }: { strip: Strip; control: MixControl; fixed: boolean }) {
+  const level = fixed ? 0 : levelIn(control.mix.levels, strip);
+  const top = topOf(strip);
+  const element = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; y: number; place: number; moved: boolean } | null>(null);
+  // The cap follows the finger exactly, between whole decibels.
+  const [held, setHeld] = useState<number | null>(null);
+  useClaimTouch(element, () => !!drag.current?.moved);
+
+  const set = (next: number, moving: boolean) =>
+    control.change(withLevel(control.now(), strip, next), moving);
+
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (fixed || !event.isPrimary || event.button) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { x: event.clientX, y: event.clientY, place: faderPlace(level), moved: false };
+  }
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    const from = drag.current;
+    if (!from) return;
+    const [x, y] = [event.clientX - from.x, event.clientY - from.y];
+    if (!from.moved) {
+      // A swipe along the strips scrolls them.
+      if (Math.abs(y) < 3 || Math.abs(x) > Math.abs(y)) return;
+      from.moved = true;
+      from.y = event.clientY;
+      return;
+    }
+    const travel = event.currentTarget.querySelector('[data-travel]')!.clientHeight;
+    const place = Math.max(0, Math.min(faderPlace(top), from.place - y / travel));
+    setHeld(place);
+    set(levelAt(place), true);
+  }
+  function onPointerEnd() {
+    if (drag.current?.moved) control.settle();
+    drag.current = null;
+    setHeld(null);
+  }
+  function onKeyDown(event: KeyboardEvent) {
+    const now = levelIn(control.now().levels, strip);
+    const next = {
+      ArrowUp: now + 1,
+      ArrowRight: now + 1,
+      ArrowDown: now - 1,
+      ArrowLeft: now - 1,
+      PageUp: now + 6,
+      PageDown: now - 6,
+      Home: OFF,
+      End: top,
+    }[event.key];
+    if (next === undefined || fixed) return;
+    event.preventDefault();
+    set(next, true);
+  }
+  return (
+    <div
+      ref={element}
+      className={styles.fader}
+      role="slider"
+      tabIndex={0}
+      aria-label={`${STRIP_NAMES[strip]} level`}
+      aria-orientation="vertical"
+      aria-valuemin={OFF}
+      aria-valuemax={top}
+      aria-valuenow={level}
+      aria-valuetext={levelWords(level)}
+      aria-disabled={fixed || undefined}
+      data-held={held !== null || undefined}
+      style={{ '--at': held ?? faderPlace(level) } as CSSProperties}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerEnd}
+      onPointerCancel={onPointerEnd}
+      onDoubleClick={() => level && !fixed && set(0, false)}
+      onKeyDown={onKeyDown}
+      onKeyUp={control.settle}
+      onBlur={control.settle}
+    >
+      <output className={styles.level} aria-hidden="true">
+        {levelText(level)}
+      </output>
+      <span className={styles.travel} data-travel="" data-top={top || undefined} aria-hidden="true">
+        <Scale top={top} />
+        <span className={styles.track} />
+        <span className={styles.meter} data-meter={strip}>
+          <span />
+        </span>
+        <span className={styles.cap} />
+      </span>
+    </div>
+  );
+}
+
+/** How far down the meters show, in decibels. */
+const FLOOR = -48;
+/** How much of a meter empties in a second once the sound has gone. */
+const FALL = 1.6;
+
+/** Draws every meter in one go each frame, without going through React. */
+function useMeters(
+  root: RefObject<HTMLDivElement | null>,
+  playing: boolean,
+  source: MeterSource | undefined,
+  muted: readonly Strip[],
+  solo: readonly Strip[],
+) {
+  const latest = useRef({ source, muted, solo });
+  useEffect(() => {
+    latest.current = { source, muted, solo };
+  });
+  useEffect(() => () => latest.current.source?.close(), []);
+  useEffect(() => {
+    if (!playing || prefersReducedMotion()) return;
+    const shown = new Map<Element, number>();
+    let frame = 0;
+    let last = performance.now();
+    const draw = (now: number) => {
+      const fall = ((now - last) / 1000) * FALL;
+      last = now;
+      const { source, muted, solo } = latest.current;
+      for (const meter of root.current?.querySelectorAll('[data-meter]') ?? []) {
+        const strip = meter.getAttribute('data-meter') as Strip;
+        const peak = isSilent(strip, muted, solo) ? 0 : (source?.read(strip) ?? 0);
+        const size = peak ? Math.max(0, Math.min(1, 1 - (20 * Math.log10(peak)) / FLOOR)) : 0;
+        const before = shown.get(meter) ?? 0;
+        const next = Math.max(size, before - fall, 0);
+        if (next === before) continue;
+        shown.set(meter, next);
+        (meter.firstElementChild as HTMLElement).style.transform = `scaleY(${1 - next})`;
+      }
+      frame = requestAnimationFrame(draw);
+    };
+    frame = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(frame);
+      for (const meter of shown.keys())
+        (meter.firstElementChild as HTMLElement).style.transform = '';
+    };
+  }, [root, playing]);
+}
+
+/** The mixer over whatever is playing, with a way back to the defaults. */
+export function MixerSheet({
+  about,
+  note,
+  onPlay,
+  onClose,
+  ...console
+}: ConsoleProps & {
+  /** What the mix belongs to. */
+  about: string;
+  note?: ReactNode;
+  /** Nothing where there is nothing to play. */
+  onPlay?: () => void;
+  onClose: () => void;
+}) {
+  const { control, strips, playing } = console;
+  const { mix, own, change } = control;
+  const root = useRef<HTMLDivElement>(null);
+  const [choosing, setChoosing] = useState(false);
+  /** The mix that the defaults have just replaced. */
+  const [before, setBefore] = useState<Mix | null>(null);
+  if (own && before) setBefore(null);
+  useSpaceToPlay(() => onPlay?.(), root);
+  return (
+    <>
+      <PillSheet
+        className={`${styles.sheet} ${strips.length > 7 ? styles.wide : ''}`}
+        title="Mixer"
+        subtitle={about}
+        closeLabel="Close mixer"
+        initialFocus="[data-play]"
+        onClose={onClose}
+        headAction={
+          strips.includes('drums') && (
+            <button
+              type="button"
+              className={styles.kit}
+              aria-haspopup="dialog"
+              aria-label={`Kit, ${KIT_NAMES[mix.kit]}`}
+              onClick={() => setChoosing(true)}
+            >
+              {KIT_NAMES[mix.kit]}
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+          )
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              className={styles.defaults}
+              disabled={!own && !before}
+              onClick={() => {
+                if (before) return change(before);
+                setBefore(mix);
+                change(null);
+              }}
+            >
+              {before ? 'Undo' : own ? 'Use my defaults' : 'Using your defaults'}
+            </button>
+            {onPlay && (
+              <PillHeroButton data-play="" onClick={onPlay}>
+                {playing ? 'Pause' : 'Play'}
+              </PillHeroButton>
+            )}
+          </>
+        }
+      >
+        <div ref={root}>
+          <MixerConsole {...console} />
+          {note && <p className={styles.note}>{note}</p>}
+        </div>
+      </PillSheet>
+      {choosing && (
+        <ChoiceDrawer<KitId>
+          title="Kit"
+          groupLabel="Kit"
+          value={mix.kit}
+          options={KIT_IDS.map((kit) => ({ value: kit, label: KIT_NAMES[kit] }))}
+          onSelect={(kit) => {
+            const next = { ...control.now(), kit };
+            change(next);
+            // Kept on the device at once, so it is there with no signal.
+            void import('@/lib/playback/offline')
+              .then((m) => m.saveKit(next))
+              .catch(() => undefined);
+          }}
+          onClose={() => setChoosing(false)}
+        />
+      )}
+    </>
+  );
+}

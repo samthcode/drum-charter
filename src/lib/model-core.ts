@@ -2,6 +2,7 @@ import { uid } from './uid';
 import type { ChartAppearance } from './appearance-core';
 import { preserveRemovedMusic, restoreLinkedMusic, type DrumSheet } from './drums';
 import { keptPastLines, pastLrclibLines, type PastLine } from './lrclib-source';
+import type { Mix } from './playback/mix';
 import type { Preferences } from './preferences-core';
 import type { TempoUnit } from './tempo-unit';
 import type { ChartEdits, ChartLook, ScoreEdits, ScoreLook, SectionException } from './print/look';
@@ -178,6 +179,8 @@ export type Song = {
   // Optional v1 video to play beside the chart, and where bar 1 falls in it, in seconds.
   youtubeId?: string;
   youtubeOffset?: number;
+  // Optional v1 mix, once this song has been given one. Until then it follows Settings.
+  mix?: Mix;
 };
 
 export type WorkspaceState = {
@@ -301,6 +304,8 @@ export type Library = {
   deleted?: DeletedItem[];
   sheetMusic?: DrumSheet[];
   scoreFolders?: string[];
+  // Optional v1 mixes of saved scores, by score ID. A score in a chart uses its song's.
+  scoreMixes?: Partial<Record<string, Mix>>;
   schemaVersion: 1;
   revision: number;
   songs: Song[];

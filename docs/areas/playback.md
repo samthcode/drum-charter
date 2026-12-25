@@ -1,6 +1,6 @@
 # Score playback
 
-Plays drum scores with recorded kits and a drum machine: the player in the score preview and the editor, single hits as they are written, scores under Play & follow, and Settings → Drum sounds.
+Plays drum scores with recorded kits and a drum machine: the player in the score preview and the editor, single hits as they are written, scores under Play & follow, the mixer, and Settings → Drum sounds.
 
 ## How a score becomes sound
 
@@ -16,6 +16,8 @@ Plays drum scores with recorded kits and a drum machine: the player in the score
 - `src/lib/playback/machine.ts`, `synth.ts`, `machine.worker.ts` — the drum machine, drawn on the device off the main thread.
 - `src/lib/playback/grooves.ts`, `chart-sound.ts`, `src/components/use-play-grooves.ts` — scores under Play & follow.
 - `src/lib/playback/settings.ts` — stored settings and names. It is in the first page load, so it must never import the kits.
+- `src/lib/playback/mix.ts`, `meters.ts` — the mix of a song or a score, the arithmetic of its faders, and its meters.
+- `src/components/use-mix.ts`, `mixer.tsx` — reading and changing a mix, and the console that every mixer shows. `use-chart-mixer.ts` and `chart-mixer-sheet.tsx` put it on a chart, `settings-mixer.tsx` in Settings.
 - `src/components/use-score-player.ts` — the React side: settings, tempo, loop, Space and auditioning.
 - `src/components/score-player.tsx`, `score-stage.tsx`, `score-progress.tsx` — the preview's player, playhead and readout.
 - `src/components/score-editor-player.tsx` — the editor's player.
@@ -33,9 +35,12 @@ Plays drum scores with recorded kits and a drum machine: the player in the score
 - **Full screen never changes the engraving:** lines come from `scoreLines`, cut where the music jumps. A sliding line is one long `computeSystem`, drawn a bar at a time through `systemPieces`. The one thing written differently is a repeat sign that would now follow another bar: its music is written out.
 - **The page beneath stays as it was:** an open draft guards Back and hears every key, so anything that listens on `window` must ignore keys while `playingPath()` is set.
 - **Nothing sounds without a tap:** the context opens inside a tap, as phones require. Load the player ahead of time so the first tap can start it. Auditioning never claims the speaker from other apps.
-- **Mute and solo belong to one open score:** they live in `useScorePlayer`, end when the score closes, and are ignored for a part the score does not use. Anything muted or soloed shows on the button that opens the mix. Single hits and Settings never use them.
+- **A mix is the defaults until it is changed, then all its own:** the first change stores a whole mix on `Song.mix` or, for a score in Sheet Music, `Library.scoreMixes`. After that, new defaults no longer reach it. **Use my defaults** deletes it. A score in a chart uses its song's mix.
+- **Faders are stored on release:** storing copies the whole library, so `useMix` holds a mix that is being dragged and stores it on `settle`. Everything that sounds reads the held one.
+- **Solo is never stored:** it ends when the score or chart closes, wins over mute, and is ignored for a drum that is no longer there. What is muted or soloed shows on the button that opens the mixer. The count-in sounds through both.
+- **With a recording, the click and drums start muted:** those mutes are kept apart (`withRecording`), so letting the click join a recording does not turn it on elsewhere.
 - **Leaving stops it:** each view plays under its own `owner`, and stops it when it unmounts. Starting one score, a song preview or Play stops the last.
-- **Grooves follow, never lead:** **Hear scores when playing charts** is off by default, reads the song clock through `songOffset` as the click does, and fits each bar between the click's own barlines. It must never change when Play starts, scrolls or ends. Compare metres and never the number of clicks, because the unit the tempo counts may differ. In a gig, the song in standby is silent.
+- **Grooves follow, never lead:** **Hear scores when playing charts** is off by default, reads the song clock through `songOffset` as the click does, and fits each bar between the click's own barlines. A song's mixer can say otherwise with the mute on **Drums**. Grooves must never change when Play starts, scrolls or ends. Compare metres and never the number of clicks, because the unit the tempo counts may differ. In a gig, the song in standby is silent.
 - **Sounds stay out of the app install:** the service worker does not list `public/sounds`, and installing must not wait for them. `readSound` keeps each file it fetches in the `drumcharter-sounds` cache under its version, and `saveKit` fetches the rest of a kit after it starts. The service worker's clean-up only touches `drumcharter-shell-*`.
 - **A kit that cannot be fetched is replaced, not silent:** the player falls back to the drum machine and says so.
 - **Licences:** use only recordings whose licence allows them in the app (CC0, public domain or CC BY). Check it at the source, add it to `public/sounds/CREDITS.md`, `public/sounds/licences/` and `credits.ts`.

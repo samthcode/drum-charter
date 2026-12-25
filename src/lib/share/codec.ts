@@ -236,6 +236,7 @@ const songFields = (at: Context): Fields<Song> => ({
   hideSheetMusic: unsent(() => undefined),
   youtubeId: unsent(() => undefined),
   youtubeOffset: unsent(() => undefined),
+  mix: unsent(() => undefined),
 });
 const ARTWORK = 'https://is1-ssl.mzstatic.com/image/thumb/';
 

@@ -12,11 +12,11 @@ import {
 } from './settings-catalogue';
 
 describe('settings catalogue', () => {
-  it('has one page per preset group, plus the personal ones presets leave alone', () => {
-    const personal = ['listening', 'backup'];
+  it('has one page per preset group, plus the mixer and the personal ones presets leave alone', () => {
+    const others = ['mixer', 'listening', 'backup'];
     const ids = SETTINGS_PAGES.map((page) => page.id);
-    expect(ids.filter((id) => !personal.includes(id))).toEqual([...SETTINGS_GROUPS]);
-    expect(ids).toEqual(expect.arrayContaining(personal));
+    expect(ids.filter((id) => !others.includes(id))).toEqual([...SETTINGS_GROUPS]);
+    expect(ids).toEqual(expect.arrayContaining(others));
     expect(isSettingsPageId('click')).toBe(true);
     expect(isSettingsPageId('look')).toBe(false);
     expect(settingsHref('sheet')).toBe('/settings/sheet');
@@ -30,6 +30,7 @@ describe('settings catalogue', () => {
 
   it('sends a link to a row that has moved to the page it is on now', () => {
     expect(settingsRowPage('sheet', 'listen')).toBe('listening');
+    expect(settingsRowPage('sounds', 'room')).toBe('mixer');
     expect(settingsRowPage('sheet', 'lyric-size')).toBe('sheet');
     expect(settingsRowPage('sheet', 'no-such-row')).toBe('sheet');
     for (const entry of SETTINGS_INDEX) {

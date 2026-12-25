@@ -1,23 +1,19 @@
 'use client';
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Check, ChevronDown, Play, RotateCcw, Square } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, Play, Square } from 'lucide-react';
 import { SOUND_CREDITS } from '@/lib/playback/credits';
 import { DEMOS } from '@/lib/playback/demos';
-import { filesOf, KITS, megabytes, partOf, sourceOf, type KitChoice } from '@/lib/playback/kits';
+import { filesOf, KITS, megabytes, partOf, type KitChoice } from '@/lib/playback/kits';
 import { isSaved, savedSounds, saveKit } from '@/lib/playback/offline';
-import type { Voice } from '@/lib/playback/performance';
 import {
   KIT_IDS,
   KIT_NAMES,
-  LEVEL_RANGE,
   PART_NAMES,
   PARTS,
   type KitId,
-  type Part,
   type PlaybackSettings,
 } from '@/lib/playback/settings';
-import { ChoiceDrawer } from './choice-drawer';
 import { usePreferences } from './preferences';
 import { swingLabel } from './score-player';
 import {
@@ -28,28 +24,8 @@ import {
   SwitchSetting,
 } from './settings-controls';
 import styles from './settings-sounds.module.css';
+import { DEFAULTS } from './use-mix';
 import { useScorePlayer, type ScorePlayer } from './use-score-player';
-
-/** The drum that shows whether two kits really differ in a part. */
-const LEAD: Record<Part, Voice> = {
-  kick: 'kick',
-  snare: 'snare',
-  hat: 'hat',
-  toms: 'high',
-  ride: 'ride',
-  cymbals: 'crash',
-  cowbell: 'cowbell',
-};
-/** The kits with their own sound for a part, so no choice does nothing. */
-function kitsFor(part: Part): KitId[] {
-  const seen = new Set<string>();
-  return KIT_IDS.filter((kit) => {
-    const id = sourceOf(kit, LEAD[part], 'hit')?.id;
-    if (!id || seen.has(id)) return false;
-    seen.add(id);
-    return true;
-  });
-}
 
 /** Names each part as it sounds, to tell which one to change. */
 function PartLights({ player }: { player: ScorePlayer }) {
@@ -106,6 +82,7 @@ export function SoundsPage() {
     owner: 'settings',
     sheet: demo.sheet,
     tempo: demo.tempo,
+    mixOwner: DEFAULTS,
     trying: { kit: trying ?? undefined },
   });
   const on = player.active;
@@ -113,7 +90,6 @@ export function SoundsPage() {
 
   const [saved, setSaved] = useState<ReadonlySet<string>>(new Set());
   const [download, setDownload] = useState<Download>(null);
-  const [mixing, setMixing] = useState<Part | null>(null);
   const { status } = player;
   useEffect(() => {
     let gone = false;
@@ -145,16 +121,6 @@ export function SoundsPage() {
     setTrying(kit === playback.kit ? null : kit);
     if (!on) player.start();
   }
-  function mixKit(part: Part, kit: KitId | 'same') {
-    const parts = { ...playback.parts };
-    if (kit === 'same' || kit === playback.kit) delete parts[part];
-    else {
-      parts[part] = kit;
-      keep({ kit: playback.kit, parts }, kit);
-    }
-    set({ parts });
-  }
-
   function about(kit: KitId) {
     const { about: text, recorded } = KITS[kit];
     if (!recorded) return text;
@@ -167,8 +133,6 @@ export function SoundsPage() {
       ? `${text} On this device.`
       : `${text} ${megabytes(files).toFixed(1)} MB.`;
   }
-  const mixed = Object.keys(playback.parts).length + Object.keys(playback.levels).length > 0;
-
   return (
     <PageLayout
       picture={
@@ -260,93 +224,7 @@ export function SoundsPage() {
         })}
       </SettingsGroup>
 
-      <SettingsGroup title="Mix kits and levels" id="kit-parts">
-        {PARTS.map((part) => {
-          const kit = playback.parts[part];
-          const level = playback.levels[part] ?? 0;
-          const [min, max] = LEVEL_RANGE;
-          const display = level > 0 ? `+${level}` : String(level).replace('-', '−');
-          return (
-            <div
-              key={part}
-              className={`${styles.part} settings-range`}
-              role="group"
-              aria-label={PART_NAMES[part]}
-            >
-              <span>{PART_NAMES[part]}</span>
-              <input
-                type="range"
-                aria-label={`${PART_NAMES[part]} level`}
-                aria-valuetext={`${display} decibels`}
-                min={min}
-                max={max}
-                value={level}
-                style={
-                  { '--range-fill': `${((level - min) / (max - min)) * 100}%` } as CSSProperties
-                }
-                onChange={(event) => {
-                  const next = Number(event.target.value);
-                  const levels = { ...playback.levels, [part]: next };
-                  if (!next) delete levels[part];
-                  set({ levels });
-                }}
-              />
-              <output>{display} dB</output>
-              <button
-                type="button"
-                data-own={kit ? true : undefined}
-                aria-label={`${PART_NAMES[part]} from ${KIT_NAMES[kit ?? playback.kit]}. Change`}
-                onClick={() => setMixing(part)}
-              >
-                {KIT_NAMES[kit ?? playback.kit]}
-                <ChevronDown size={14} aria-hidden="true" />
-              </button>
-            </div>
-          );
-        })}
-        {mixed && (
-          <button
-            type="button"
-            className={styles.reset}
-            onClick={() => set({ parts: {}, levels: {} })}
-          >
-            <RotateCcw size={14} aria-hidden="true" />
-            Reset the mix
-          </button>
-        )}
-      </SettingsGroup>
-
       <SettingsGroup title="Sound">
-        <RangeSetting
-          id="score-volume"
-          label="Playback volume"
-          min={0}
-          max={100}
-          step={5}
-          value={playback.volume}
-          display={`${playback.volume}%`}
-          onChange={(volume) => set({ volume })}
-        />
-        <RangeSetting
-          id="room"
-          label="Room"
-          min={0}
-          max={100}
-          step={5}
-          value={playback.room}
-          display={playback.room ? `${playback.room}%` : 'Dry'}
-          onChange={(room) => set({ room })}
-        />
-        <RangeSetting
-          id="humanise"
-          label="Human feel"
-          min={0}
-          max={100}
-          step={5}
-          value={playback.humanise}
-          display={playback.humanise ? `${playback.humanise}%` : 'Exact'}
-          onChange={(humanise) => set({ humanise })}
-        />
         <RangeSetting
           id="swing"
           label="Swing amount"
@@ -355,16 +233,6 @@ export function SoundsPage() {
           value={playback.swing}
           display={swingLabel(playback.swing)}
           onChange={(swing) => set({ swing })}
-        />
-        <RangeSetting
-          id="score-click-volume"
-          label="Click volume with scores"
-          min={10}
-          max={100}
-          step={5}
-          value={playback.clickVolume}
-          display={`${playback.clickVolume}%`}
-          onChange={(clickVolume) => set({ clickVolume })}
         />
       </SettingsGroup>
 
@@ -412,22 +280,6 @@ export function SoundsPage() {
           were made from the same drums. The drum machine is the app’s own.
         </p>
       </details>
-
-      {mixing && (
-        <ChoiceDrawer<KitId | 'same'>
-          title={PART_NAMES[mixing]}
-          groupLabel={`Kit for ${PART_NAMES[mixing]}`}
-          value={playback.parts[mixing] ?? 'same'}
-          options={[
-            { value: 'same', label: `Same as the kit (${KIT_NAMES[playback.kit]})` },
-            ...kitsFor(mixing)
-              .filter((kit) => kit !== playback.kit)
-              .map((kit) => ({ value: kit, label: KIT_NAMES[kit] })),
-          ]}
-          onSelect={(kit) => mixKit(mixing, kit)}
-          onClose={() => setMixing(null)}
-        />
-      )}
     </PageLayout>
   );
 }

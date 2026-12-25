@@ -1,22 +1,28 @@
+import { levelLabel } from './playback/mix';
 import { KIT_NAMES } from './playback/settings';
 import { LISTEN_PROVIDER_NAMES, listenOrder } from './listen';
 import type { Preferences, SettingsGroup } from './preferences-core';
 
 /**
- * Settings pages in the order the root lists them. Each preset group is one page; Listening
- * and Backup hold personal choices and records, which presets never touch.
+ * Settings pages in the order the root lists them. Each preset group is one page. The mixer sets
+ * what Click and Drum sounds hold, so it is in their presets. Listening and Backup hold personal
+ * choices and records, which presets never touch.
  */
 export const SETTINGS_PAGES = [
   { id: 'sheet', title: 'Sheet' },
   { id: 'colours', title: 'Colours & motion' },
   { id: 'click', title: 'Click' },
   { id: 'sounds', title: 'Drum sounds' },
+  { id: 'mixer', title: 'Mixer' },
   { id: 'listening', title: 'Listening' },
   { id: 'gig', title: 'Gig' },
   { id: 'new-songs', title: 'New songs' },
   { id: 'home', title: 'Home' },
   { id: 'backup', title: 'Backup & storage' },
-] as const satisfies readonly { id: SettingsGroup | 'listening' | 'backup'; title: string }[];
+] as const satisfies readonly {
+  id: SettingsGroup | 'mixer' | 'listening' | 'backup';
+  title: string;
+}[];
 
 export type SettingsPageId = (typeof SETTINGS_PAGES)[number]['id'];
 
@@ -192,21 +198,15 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   },
   {
     id: 'kit-parts',
-    page: 'sounds',
-    label: 'Mix kits and levels',
+    page: 'mixer',
+    label: 'Mix levels and kits',
     keywords:
-      'instrument swap snare kick cymbals hi-hat toms ride cowbell mixer balance quieter louder',
+      'instrument swap snare kick cymbals hi-hat toms ride cowbell mixer balance quieter louder volume playback drums click recording fader mute',
   },
-  {
-    id: 'score-volume',
-    page: 'sounds',
-    label: 'Playback volume',
-    keywords: 'loud quiet level drums score',
-  },
-  { id: 'room', page: 'sounds', label: 'Room', keywords: 'reverb ambience echo space dry wet' },
+  { id: 'room', page: 'mixer', label: 'Room', keywords: 'reverb ambience echo space dry wet' },
   {
     id: 'humanise',
-    page: 'sounds',
+    page: 'mixer',
     label: 'Human feel',
     keywords: 'humanise humanize timing loose robotic machine tight groove',
   },
@@ -215,12 +215,6 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     page: 'sounds',
     label: 'Swing amount',
     keywords: 'shuffle triplet feel jazz straight',
-  },
-  {
-    id: 'score-click-volume',
-    page: 'sounds',
-    label: 'Click volume with scores',
-    keywords: 'metronome level loud quiet count-in',
   },
   {
     id: 'audition',
@@ -489,6 +483,11 @@ export function resizeTogether(chart: number, lyric: number, next: number, gap: 
   return { chart: next, lyric: clampTextSize(next + kept), gap: kept };
 }
 
+/** The mixer's line in the root list. */
+export function mixerSummary({ playback, clickLevel }: Preferences): string {
+  return `Drums ${levelLabel(playback.levels.drums ?? 0)} · Click ${levelLabel(clickLevel)}`;
+}
+
 /** Listening's line in the root list. It has no preset, so it is not a group. */
 export function listeningSummary(prefs: Preferences): string {
   const services = listenOrder(prefs).length;
@@ -514,12 +513,12 @@ export function groupSummary(group: SettingsGroup, prefs: Preferences): string {
     case 'click':
       return prefs.clickSound === 'silent'
         ? 'Silent'
-        : `${SOUND_LABELS[prefs.clickSound]} · ${prefs.clickVolume}%`;
+        : `${SOUND_LABELS[prefs.clickSound]} · ${levelLabel(prefs.clickLevel)}`;
     case 'sounds':
       return [
         KIT_NAMES[prefs.playback.kit],
         Object.keys(prefs.playback.parts).length ? 'Mixed' : '',
-        `${prefs.playback.volume}%`,
+        prefs.playback.grooves ? 'With charts' : '',
       ]
         .filter(Boolean)
         .join(' · ');

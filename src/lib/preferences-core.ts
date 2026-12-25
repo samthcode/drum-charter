@@ -6,10 +6,13 @@ import {
 } from './collection-sort';
 import { CROSS_STICKS, type CrossStick } from './drum-style';
 import {
+  clickLevelFrom,
   DEFAULT_PLAYBACK,
   DEFAULT_PLAYER,
+  OFF,
   parsePlayback,
   parsePlayer,
+  topOf,
   type PlaybackSettings,
   type PlayerMemory,
 } from './playback/settings';
@@ -30,6 +33,12 @@ export type RecentRows = (typeof RECENT_ROWS)[number];
  */
 export function legacyRecentRows(limit: unknown): RecentRows {
   return limit === 12 ? 4 : limit === 8 ? 3 : 2;
+}
+
+/** The click's level where its volume was saved instead, if it was one from 10 to 100. */
+export function legacyClickLevel(volume: unknown): number | undefined {
+  const percent = intInRange(volume, 10, 100, 0);
+  return percent ? clickLevelFrom(percent) : undefined;
 }
 
 export type Preferences = {
@@ -78,7 +87,8 @@ export type Preferences = {
   countInLength: 'none' | 'call' | '1bar' | '2bars';
   /** Keep clicking under the song while Play runs, after any count-in. */
   playClick: boolean;
-  clickVolume: number;
+  /** Decibels up or down, for every click. */
+  clickLevel: number;
   tapCount: 3 | 4 | 8;
   stopAudioOnCollapse: boolean;
   /** The service the song's cover art opens; the Listen on sheet offers the rest. */
@@ -170,7 +180,7 @@ export const SETTINGS_GROUP_KEYS: Record<SettingsGroup, readonly PresetKey[]> = 
   colours: ['highlightPalette', 'defaultHighlights', 'oledBlack', 'reduceMotion'],
   click: [
     'clickSound',
-    'clickVolume',
+    'clickLevel',
     'countInLength',
     'playClick',
     'accentBeatOne',
@@ -247,7 +257,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   accentBeatOne: true,
   countInLength: 'call',
   playClick: false,
-  clickVolume: 75,
+  clickLevel: 0,
   tapCount: 4,
   stopAudioOnCollapse: true,
   listenProvider: DEFAULT_LISTEN_PROVIDER,
@@ -375,7 +385,12 @@ export function parsePreferences(input: unknown): Preferences {
     accentBeatOne: boolVal(raw.accentBeatOne, true),
     countInLength: oneOf(raw.countInLength, ['none', 'call', '1bar', '2bars'] as const, 'call'),
     playClick: boolVal(raw.playClick, raw.countInLength === 'continuous'),
-    clickVolume: intInRange(raw.clickVolume, 10, 100, 75),
+    clickLevel: intInRange(
+      raw.clickLevel,
+      OFF,
+      topOf('click'),
+      legacyClickLevel(raw.clickVolume) ?? 0,
+    ),
     tapCount: oneOf(raw.tapCount, [3, 4, 8] as const, 4),
     stopAudioOnCollapse: boolVal(raw.stopAudioOnCollapse, true),
     listenProvider: oneOf(raw.listenProvider, LISTEN_PROVIDERS, DEFAULT_LISTEN_PROVIDER),
@@ -454,6 +469,9 @@ export function parsePresets(input: unknown): SettingsPreset[] {
       // A legacy Continuous count-in was the click that keeps going: Call-in plus Play's click.
       if (group === 'click' && stored.countInLength === 'continuous' && !('playClick' in stored))
         values.playClick = true;
+      const level = legacyClickLevel(stored.clickVolume);
+      if (group === 'click' && level !== undefined && !('clickLevel' in stored))
+        values.clickLevel = level;
     }
     if (!groups.length || !Object.keys(values).length) continue;
     ids.add(id);

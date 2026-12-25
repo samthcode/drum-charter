@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AppearanceSchema } from './appearance';
 import { DrumSheetSchema, ScoreFolderSchema } from './drum-schema';
+import { parseMix } from './playback/mix';
 import { PreferencesSchema } from './preferences';
 import { MAX_LRCLIB_ID, MAX_PAST_LYRICS } from './lrclib-source';
 import { ROLES, adoptPickupText } from './model-core';
@@ -33,6 +34,8 @@ const optionalNumber = z.number().positive().max(999).nullable();
 // Optional v1 drum notation on a section or written cue. Not capped per owner: merging two
 // owners must never truncate music. Each sheet bounds itself, and backups stay under 20 MB.
 const sheets = z.array(DrumSheetSchema).optional();
+// Tidied as it parses, so an odd mix falls back to the defaults rather than refusing a backup.
+const MixSchema = z.unknown().transform(parseMix);
 export const LrclibIdSchema = z.number().int().positive().max(MAX_LRCLIB_ID);
 export const LineSchema = z.object({
   id,
@@ -196,6 +199,7 @@ export const SongSchema = z.object({
   youtubeOffset: z.number().min(-3600).max(3600).optional(),
   // Optional v1 song-wide reading preference. A backup merge keeps the local choice.
   hideSheetMusic: z.boolean().optional(),
+  mix: MixSchema.optional(),
 });
 export const WorkspaceSchema = z.object({
   mode: z.enum(['auto', 'manual']),
@@ -342,6 +346,7 @@ export const LibrarySchema = z.object({
   deleted: z.array(deletedItem).optional(),
   sheetMusic: sheets,
   scoreFolders: z.array(ScoreFolderSchema).optional(),
+  scoreMixes: z.record(id, MixSchema).optional(),
   schemaVersion: z.literal(1),
   revision: z.number().int().min(0),
   songs: z.array(SongSchema).max(3000),
