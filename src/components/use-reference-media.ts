@@ -87,9 +87,19 @@ export function useReferenceMedia({
   const [analysisProblem, setAnalysisProblem] = useState('');
   /** Where the keyboard goes once the stage, or the button that brings it back, is there. */
   const focusNext = useRef<'stage' | 'restore' | null>(null);
+  /** Whether the sheet was opened from the header attach button (which may unmount on attach). */
+  const sheetFromHeader = useRef(false);
   // Leaving the chart, or its song, puts the recording away.
   if (current && (!enabled || current.songId !== songId)) setCurrent(null);
   if (standby && sheetOpen) setSheetOpen(false);
+
+  useEffect(() => {
+    if (!sheetOpen) sheetFromHeader.current = false;
+  }, [sheetOpen]);
+  useEffect(() => {
+    sheetFromHeader.current = false;
+    focusNext.current = null;
+  }, [enabled, songId]);
 
   const audio = held?.songId === songId ? held.audio : null;
   const youtubeId = song?.youtubeId ?? null;
@@ -383,9 +393,10 @@ export function useReferenceMedia({
           ? 'youtube'
           : null;
 
-  const ready = !enabled || !songId || held?.songId === songId || Boolean(youtubeId);
+  const ready = enabled && Boolean(songId) && held?.songId === songId;
 
   return {
+    enabled,
     session,
     /** What the chart follows while the recording is out. */
     clock: player && !failed && !session?.leaving && !standby ? player.clock : null,
@@ -393,7 +404,7 @@ export function useReferenceMedia({
     youtubeId,
     /** The one to bring out first. */
     saved,
-    /** True once local audio lookup has settled (or YouTube is already known). */
+    /** True once local audio lookup has settled for the current song. */
     ready,
     temporary: audio !== null && isTemporary(songId),
     adding,
@@ -413,8 +424,20 @@ export function useReferenceMedia({
       return true;
     }, []),
     sheetOpen,
-    openSheet: useCallback(() => setSheetOpen(true), []),
+    openSheet: useCallback(() => {
+      sheetFromHeader.current = false;
+      setSheetOpen(true);
+    }, []),
+    openSheetFromHeader: useCallback(() => {
+      sheetFromHeader.current = true;
+      setSheetOpen(true);
+    }, []),
     closeSheet: () => {
+      if (sheetFromHeader.current) {
+        const live = latest.current;
+        focusNext.current = live && !live.leaving ? 'stage' : 'restore';
+        sheetFromHeader.current = false;
+      }
       setSheetOpen(false);
       setNotice(null);
       // The way back from the last thing done comes out of the sheet with whoever did it.

@@ -2020,7 +2020,7 @@ function ChartReader({
           )
         )}
         {(!referenceSession || referenceSession.leaving) &&
-          (reference.saved || (!gig && !snapshot && !quick && !cut && reference.ready)) && (
+          (reference.saved || (!gig && reference.enabled)) && (
             <ReferenceRestore media={reference} />
           )}
         <span className="sr-only" role="status">

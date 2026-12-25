@@ -766,7 +766,16 @@ html:has(.stage:not([data-leaving])) {
   font-weight: 650;
 }
 
-/* The way into Reference audio & video, or back to a recording that has been hidden. */
+/* The way into Reference audio & video, or back to a recording that has been hidden.
+   Pending, empty and linked states share one 36px slot so the header never jumps on load or swap. */
+.restoreSlot {
+  display: inline-flex;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  visibility: hidden;
+  pointer-events: none;
+}
 .restore {
   appearance: none;
   position: relative;
@@ -774,10 +783,9 @@ html:has(.stage:not([data-leaving])) {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
-  /* Its icon, not the room around it, ends in line with everything below. */
-  margin-right: -11px;
+  width: 36px;
+  height: 36px;
+  margin-right: 0;
   padding: 0;
   border: 0;
   border-radius: 999px;
@@ -792,7 +800,7 @@ html:has(.stage:not([data-leaving])) {
 .restore::after {
   content: '';
   position: absolute;
-  inset: -2px;
+  inset: -4px;
   border-radius: 999px;
 }
 .restore:hover {
@@ -800,14 +808,12 @@ html:has(.stage:not([data-leaving])) {
   color: var(--text);
 }
 .restore[data-empty] {
-  width: 36px;
-  height: 36px;
-  margin-right: 0;
   border: 1px solid var(--border-control);
   color: var(--text);
 }
+/* Bordered box has a 34px padding box, so -5px reaches the full 44px touch target. */
 .restore[data-empty]::after {
-  inset: -4px;
+  inset: -5px;
 }
 .restore[data-empty]:hover {
   border-color: var(--text);
@@ -818,13 +824,13 @@ html:has(.stage:not([data-leaving])) {
 }
 .badge {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: 5px;
+  right: 5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 11px;
-  height: 11px;
+  width: 12px;
+  height: 12px;
   border-radius: 999px;
   background: var(--role-chorus);
   box-shadow: 0 0 0 1.5px var(--sheet-chrome, var(--canvas));

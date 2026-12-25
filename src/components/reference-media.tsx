@@ -710,11 +710,12 @@ export function ReferenceStage({
     if (!prefersReducedMotion()) return slide(leaving);
     if (leaving) closed();
   }, [from, leaving]);
-  // Brought back from the keyboard, it takes the keyboard on.
-  const { takeFocus } = media;
+  // Brought back from the keyboard (or attached from the header), it takes focus once unblocked.
+  const { sheetOpen, takeFocus } = media;
   useLayoutEffect(() => {
-    if (!leaving && takeFocus('stage')) playButton.current?.focus({ preventScroll: true });
-  }, [leaving, takeFocus]);
+    if (!leaving && !sheetOpen && takeFocus('stage'))
+      playButton.current?.focus({ preventScroll: true });
+  }, [leaving, sheetOpen, takeFocus]);
 
   // The song's header sticks under the stage, whatever height that is just now.
   useLayoutEffect(() => {

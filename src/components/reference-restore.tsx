@@ -8,11 +8,14 @@ import styles from './reference-media.module.css';
 /** The header's way into Reference audio & video, or back to a recording that isn't on stage. */
 export function ReferenceRestore({ media }: { media: ReferenceMedia }) {
   const button = useRef<HTMLButtonElement>(null);
-  const { saved, takeFocus } = media;
-  // The stage was hidden from the keyboard, which carries on from here.
+  const { saved, ready, sheetOpen, takeFocus } = media;
+  const pending = saved === null && !ready;
+  // Returned from the stage or header-opened sheet by keyboard: carry focus on here.
   useLayoutEffect(() => {
-    if (takeFocus('restore')) button.current?.focus({ preventScroll: true });
-  }, [takeFocus]);
+    if (!pending && !sheetOpen && takeFocus('restore'))
+      button.current?.focus({ preventScroll: true });
+  }, [pending, sheetOpen, takeFocus]);
+  if (pending) return <span className={styles.restoreSlot} aria-hidden="true" />;
   const empty = saved === null;
   const isAudio = saved === 'audio';
   const label = empty
@@ -28,10 +31,11 @@ export function ReferenceRestore({ media }: { media: ReferenceMedia }) {
       className={styles.restore}
       data-empty={empty || undefined}
       aria-label={label}
+      aria-haspopup={empty ? 'dialog' : undefined}
       title={label}
       onClick={(event) => {
         if (empty) {
-          media.openSheet();
+          media.openSheetFromHeader();
           return;
         }
         if (document.activeElement === event.currentTarget) media.sendFocus('stage');

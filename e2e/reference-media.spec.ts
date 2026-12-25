@@ -1527,20 +1527,78 @@ test('without a recording the chart has no stage, and Play is the silent timer',
   await page.setViewportSize(PHONE);
   const { library, chart } = chartLibrary();
   await importLibrary(page, library);
+  // Watch the header BPM pill from first paint to confirm reserving the slot prevents any jump.
+  await page.addInitScript(() => {
+    const xs: number[] = [];
+    (window as unknown as { __metaXs?: number[] }).__metaXs = xs;
+    const record = () => {
+      const el = document.querySelector('.sheet-status-meta');
+      if (el) xs.push(Math.round(el.getBoundingClientRect().left));
+      if (xs.length < 40) requestAnimationFrame(record);
+    };
+    requestAnimationFrame(record);
+  });
   await page.goto(`/charts/${chart.id}/edit`);
   await expect(page.locator('.sheet-title')).toBeVisible();
   await expect(stageOf(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Show reference/ })).toHaveCount(0);
   const add = page.getByRole('button', { name: 'Add reference audio or video' });
   await expect(add).toBeVisible();
-  await add.click();
+  const metaXs = await page.evaluate(
+    () => (window as unknown as { __metaXs?: number[] }).__metaXs ?? [],
+  );
+  expect(metaXs.length).toBeGreaterThan(0);
+  expect(new Set(metaXs).size).toBe(1);
+
+  // Attach then remove inside a header-opened sheet returns focus to the header button on close.
+  await add.focus();
+  await add.press('Enter');
   await expect(sheetOf(page)).toBeVisible();
+  await sheetOf(page)
+    .locator('input[type="file"]')
+    .setInputFiles(drumWav({ bpm: 120, seconds: 6 }));
+  await expect(stageOf(page)).toBeVisible();
+  await sheetOf(page).getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(stageOf(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await pillAtRest(page);
+  await expect(add).toBeFocused();
+
+  // Keyboard attach from the header hands focus to the stage once the sheet closes.
+  await add.press('Enter');
+  await expect(sheetOf(page)).toBeVisible();
+  await sheetOf(page)
+    .locator('input[type="file"]')
+    .setInputFiles(drumWav({ bpm: 120, seconds: 6 }));
+  await expect(stageOf(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await pillAtRest(page);
+  await expect(stageOf(page).getByRole('button', { name: 'Play the recording' })).toBeFocused();
+
+  // Remove again so Play runs as the silent timer and gig mode stays quiet.
+  await moreAction(page, /^Reference audio/);
+  await sheetOf(page).getByRole('button', { name: 'Remove', exact: true }).click();
   await closeSheet(page);
   await pillAtRest(page);
+  await expect(add).toBeVisible();
+
   await transportOf(page).getByRole('button', { name: 'Play', exact: true }).click();
   await expect(transportOf(page)).toContainText(/Count-in|Intro/);
   // Read-only gig mode keeps the header quiet when no recording is attached.
   await page.goto(`/charts/${chart.id}/play`);
-  await expect(page.locator('.sheet-title')).toBeVisible();
+  await expect(page.locator('.gig-crumb')).toBeVisible();
+  await expect(page.locator('.gig-pill-dock')).toBeVisible();
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const req = indexedDB.open('drumcharter-reference-media');
+        const finish = () => requestAnimationFrame(() => requestAnimationFrame(() => done()));
+        req.onsuccess = () => {
+          req.result.close();
+          finish();
+        };
+        req.onerror = finish;
+      }),
+  );
   await expect(add).toHaveCount(0);
 });
