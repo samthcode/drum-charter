@@ -433,8 +433,8 @@ html:has(.stage:not([data-leaving])) {
   min-width: 36px;
 }
 .stage[data-source='youtube'] .place {
-  flex: 0 1 78px;
-  width: 78px;
+  flex: 0 1 82px;
+  width: 82px;
   min-width: 44px;
 }
 .blocked {
@@ -471,12 +471,12 @@ html:has(.stage:not([data-leaving])) {
 /* Beside the video controls on the same row: saves the extra line while giving a thumb a tall,
    clear bay to grab. */
 .stage[data-source='youtube'] .handle {
-  flex: 1 1 52px;
+  flex: 1 1 50px;
   min-width: 32px;
   align-self: stretch;
   height: auto;
   min-height: 40px;
-  margin-inline: 2px;
+  margin-inline: 0;
 }
 .stage[data-source='youtube'] .handle::before {
   top: 50%;
@@ -625,6 +625,13 @@ html:has(.stage:not([data-leaving])) {
     border-right: 1px solid var(--border-subtle);
     border-bottom: 0;
     overflow: hidden auto;
+  }
+  /* While a setlist page is translated sideways, it becomes the fixed stage's containing block;
+     anchor the stage to the scroll offset so it stays pinned to the top of the screen. */
+  :global(.gig-page[data-turning]) .stage[data-source='youtube'] {
+    top: var(--gig-scroll-y, 0px);
+    bottom: auto;
+    height: 100dvh;
   }
   /* It moves as far as the page does, so it is never over the chart. */
   :global(html[data-scroll-locked='true']) .stage[data-source='youtube']:not([data-gliding]) {

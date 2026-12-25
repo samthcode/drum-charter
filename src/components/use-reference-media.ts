@@ -62,11 +62,14 @@ const message = (reason: unknown, fallback: string) =>
 export function useReferenceMedia({
   song,
   enabled,
+  standby = false,
   onStart,
 }: {
   song: Song | undefined;
   /** Only where there is a stage to show it on. */
   enabled: boolean;
+  /** An outgoing or peeking setlist page: silence it without unmounting an open stage mid-turn. */
+  standby?: boolean;
   /** The recording has started, whoever pressed Play. Called inside the press when there is one. */
   onStart: () => void;
 }) {
@@ -86,6 +89,7 @@ export function useReferenceMedia({
   const focusNext = useRef<'stage' | 'restore' | null>(null);
   // Leaving the chart, or its song, puts the recording away.
   if (current && (!enabled || current.songId !== songId)) setCurrent(null);
+  if (standby && sheetOpen) setSheetOpen(false);
 
   const audio = held?.songId === songId ? held.audio : null;
   const youtubeId = song?.youtubeId ?? null;
@@ -96,6 +100,11 @@ export function useReferenceMedia({
   useLayoutEffect(() => {
     latest.current = session;
   });
+
+  // An outgoing gig page pauses at once while keeping its stage intact until the turn finishes.
+  useLayoutEffect(() => {
+    if (standby && session) session.player.pause();
+  }, [standby, session]);
 
   useEffect(() => {
     if (!enabled || !songId) return;
@@ -365,18 +374,19 @@ export function useReferenceMedia({
   }
 
   const last = lastOut.get(songId);
-  const saved: MediaSource | null = !enabled
-    ? null
-    : audio && !(last === 'youtube' && youtubeId)
-      ? 'audio'
-      : youtubeId
-        ? 'youtube'
-        : null;
+  const saved: MediaSource | null =
+    !enabled || standby
+      ? null
+      : audio && !(last === 'youtube' && youtubeId)
+        ? 'audio'
+        : youtubeId
+          ? 'youtube'
+          : null;
 
   return {
     session,
     /** What the chart follows while the recording is out. */
-    clock: player && !failed && !session?.leaving ? player.clock : null,
+    clock: player && !failed && !session?.leaving && !standby ? player.clock : null,
     audio,
     youtubeId,
     /** The one to bring out first. */

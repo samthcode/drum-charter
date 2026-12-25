@@ -1104,15 +1104,57 @@ test('leaving the chart stops the recording, and gig mode can open it cleanly on
   await stageOf(page).getByRole('button', { name: 'Hide reference audio' }).click();
   await expect(stageOf(page)).toHaveCount(0);
 
-  // In a setlist gig, dragging horizontally on the waveform scrubs instead of turning the page.
-  await page.goto(`/setlists/${setlist.id}/play/${setlist.entries[0].id}`);
-  await expect(page.locator('.gig-crumb')).toContainText('1 / 2');
-  await page.getByRole('button', { name: 'Show reference audio' }).click();
-  await expect(page.locator('[data-reference-tape]')).toBeVisible();
-  await pillAtRest(page);
-  await drag(page, page.locator('[data-reference-tape]'), { x: -160 });
-  await expect(page.locator('.gig-crumb')).toContainText('1 / 2');
-  await expect.poll(() => placeOf(page)).toBeGreaterThan(0);
+  // In a setlist gig, touch-dragging horizontally on the waveform scrubs without turning the page,
+  // while swiping the chart below turns to song 2 (and pauses playback without jumping the page).
+  const touchContext = await page
+    .context()
+    .browser()!
+    .newContext({
+      viewport: PHONE,
+      hasTouch: true,
+      baseURL: new URL(page.url()).origin,
+    });
+  try {
+    const touchPage = await touchContext.newPage();
+    await mockYouTube(touchPage);
+    await openWithAudio(touchPage, { made });
+    await touchPage.goto(`/setlists/${setlist.id}/play/${setlist.entries[0].id}`);
+    await expect(touchPage.locator('.gig-crumb')).toContainText('1 / 2');
+    await touchPage.getByRole('button', { name: 'Show reference audio' }).click();
+    await expect(touchPage.locator('[data-reference-tape]')).toBeVisible();
+    await pillAtRest(touchPage);
+    const cdp = await touchContext.newCDPSession(touchPage);
+    const touchSwipe = async (x1: number, x2: number, y: number) => {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: x1, y }],
+      });
+      for (let step = 1; step <= 6; step++)
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: x1 + ((x2 - x1) * step) / 6, y }],
+        });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    const tapeBox = (await touchPage.locator('[data-reference-tape]').boundingBox())!;
+    await touchSwipe(
+      tapeBox.x + tapeBox.width * 0.8,
+      tapeBox.x + tapeBox.width * 0.2,
+      tapeBox.y + tapeBox.height / 2,
+    );
+    await expect(touchPage.locator('.gig-crumb')).toContainText('1 / 2');
+    await expect.poll(() => placeOf(touchPage)).toBeGreaterThan(0);
+
+    // Swiping the chart itself still turns to song 2 cleanly.
+    const rowBox = (await touchPage.locator('[data-section-id]').first().boundingBox())!;
+    await touchSwipe(300, 40, rowBox.y + rowBox.height / 2);
+    await expect(touchPage.locator('.gig-page:not([data-standby]) .gig-crumb')).toContainText(
+      '2 / 2',
+    );
+    await expect(touchPage.locator('.gig-page[data-standby]')).toHaveCount(0);
+  } finally {
+    await touchContext.close();
+  }
 });
 
 test('the scrolling header glides with the chart and stays pinned behind an open sheet @safari', async ({
@@ -1205,29 +1247,45 @@ test('a YouTube video is only fetched when shown, stays at least 200 pixels tall
   await expect(video).toBeVisible();
   expect(await heightOf(video)).toBeGreaterThanOrEqual(200);
   expect((await video.boundingBox())!.width).toBeGreaterThanOrEqual(200);
-  // The resize handle shares the single bottom controls row with a generous thumb target,
-  // section names fit without truncation at 360px, and 320px does not overflow sideways.
-  const bar = await page.evaluate(() => {
-    const controls = document.querySelector('[data-reference-stage] [class*="controls"]')!;
-    const handle = document.querySelector('[data-reference-stage] [role="separator"]')!;
-    const here = document.querySelector('[data-reference-stage] [class*="here"]')!;
-    const c = controls.getBoundingClientRect();
-    const h = handle.getBoundingClientRect();
-    return {
-      controlsHeight: c.height,
-      handleWidth: h.width,
-      handleHeight: h.height,
-      inside: h.top >= c.top - 1 && h.bottom <= c.bottom + 1,
-      hereOverflow: here.scrollWidth - here.clientWidth,
-      pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
-    };
-  });
-  expect(bar.inside).toBe(true);
-  expect(bar.controlsHeight).toBeLessThanOrEqual(48);
-  expect(bar.handleWidth).toBeGreaterThanOrEqual(48);
-  expect(bar.handleHeight).toBeGreaterThanOrEqual(40);
-  expect(bar.hereOverflow).toBeLessThanOrEqual(1);
-  expect(bar.pageOverflow).toBeLessThanOrEqual(0);
+  // Seek into a named section (bar 1 is at 5s) so the live section label is actually measured.
+  await railOf(page).press('PageUp');
+  await railOf(page).press('PageUp');
+  await railOf(page).press('PageUp');
+  await expect(stageOf(page)).toContainText('Chorus');
+  const measureControls = () =>
+    page.evaluate(() => {
+      const controls = document.querySelector('[data-reference-stage] [class*="controls"]')!;
+      const handle = document.querySelector('[data-reference-stage] [role="separator"]')!;
+      const here = document.querySelector('[data-reference-stage] [class*="here"]')!;
+      const c = controls.getBoundingClientRect();
+      const h = handle.getBoundingClientRect();
+      return {
+        controlsHeight: c.height,
+        handleWidth: h.width,
+        handleHeight: h.height,
+        inside: h.top >= c.top - 1 && h.bottom <= c.bottom + 1,
+        hereText: here.textContent?.trim() ?? '',
+        hereOverflow: here.scrollWidth - here.clientWidth,
+        pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+  // At 360px the inline handle has a generous thumb target and section names do not truncate.
+  const bar360 = await measureControls();
+  expect(bar360.inside).toBe(true);
+  expect(bar360.controlsHeight).toBeLessThanOrEqual(48);
+  expect(bar360.handleWidth).toBeGreaterThanOrEqual(48);
+  expect(bar360.handleHeight).toBeGreaterThanOrEqual(40);
+  expect(bar360.hereText).toBeTruthy();
+  expect(bar360.hereOverflow).toBeLessThanOrEqual(1);
+  expect(bar360.pageOverflow).toBeLessThanOrEqual(0);
+  // At 320px the controls stay on one row with zero sideways overflow.
+  await page.setViewportSize({ width: 320, height: 780 });
+  const bar320 = await measureControls();
+  expect(bar320.inside).toBe(true);
+  expect(bar320.controlsHeight).toBeLessThanOrEqual(48);
+  expect(bar320.pageOverflow).toBeLessThanOrEqual(0);
+  await page.setViewportSize(PHONE);
+  await railOf(page).press('Home');
   await drag(page, handleOf(page), { y: -500 });
   expect(await heightOf(video)).toBeGreaterThanOrEqual(200);
   await handleOf(page).press('Home');

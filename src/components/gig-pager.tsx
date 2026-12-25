@@ -132,6 +132,17 @@ export function GigPager({
     running.current = [];
   }
 
+  const pinTurning = (page: HTMLElement | undefined, y: number) => {
+    if (!page) return;
+    page.dataset.turning = '';
+    page.style.setProperty('--gig-scroll-y', `${y}px`);
+  };
+  const unpinTurning = (page: HTMLElement | undefined) => {
+    if (!page) return;
+    delete page.dataset.turning;
+    page.style.removeProperty('--gig-scroll-y');
+  };
+
   /** Play both pages to rest, then let go of the one that is no longer needed. */
   function settle(moves: [HTMLElement | undefined, Keyframe[], number][]) {
     stopAnimations();
@@ -144,6 +155,7 @@ export function GigPager({
       running.current = [];
       // The song on stage is at rest. The other keeps its last frame until it is unmounted.
       animations[0]?.cancel();
+      unpinTurning(moves[0]?.[0]);
       setStandby(null);
     });
   }
@@ -164,12 +176,14 @@ export function GigPager({
     drag.current = null;
     const direction = ids.indexOf(current) > ids.indexOf(from) ? 1 : -1;
     if (incoming) {
+      unpinTurning(incoming);
       incoming.style.top = '';
       incoming.style.transform = '';
       incoming.style.visibility = '';
     }
     if (leaving) {
       // It leaves from where it was being read, while the new song starts at its top.
+      pinTurning(leaving, top);
       leaving.style.top = `${-top}px`;
       leaving.style.transform = '';
       leaving.style.visibility = 'visible';
@@ -229,7 +243,10 @@ export function GigPager({
   /** Put both pages where the finger has them. */
   function place(at: Drag) {
     const page = pages.current.get(current);
-    if (page) page.style.transform = `translate3d(${at.offset}px, 0, 0)`;
+    if (page) {
+      pinTurning(page, scrolled.current);
+      page.style.transform = `translate3d(${at.offset}px, 0, 0)`;
+    }
     const peek = standby && pages.current.get(standby);
     if (!peek) return;
     const side = ids.indexOf(standby) > index ? 1 : -1;
@@ -248,6 +265,7 @@ export function GigPager({
     const peek = standby ? pages.current.get(standby) : undefined;
     const side = standby && ids.indexOf(standby) > index ? 1 : -1;
     const x = (value: number) => ({ transform: `translateX(${value}px)` });
+    pinTurning(page, scrolled.current);
     for (const node of [page, peek]) if (node) node.style.transform = '';
     settle([
       [page, [x(at.offset), x(0)], DUR_MED],

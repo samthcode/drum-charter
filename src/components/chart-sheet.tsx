@@ -579,7 +579,8 @@ function ChartReader({
   const playAvailable = lines.some(isFollowSection) || followTimeline !== null;
   const reference = useReferenceMedia({
     song,
-    enabled: !gig?.standby && !gig?.shared && !snapshot && !quick && !cut && Boolean(chart),
+    enabled: !gig?.shared && !snapshot && !quick && !cut && Boolean(chart),
+    standby,
     onStart: () => {
       playWaitingRef.current = false;
       stopClick();

@@ -302,7 +302,7 @@ export function ReferenceMediaSheet({
       title="Reference audio & video"
       subtitle="Play a recording with the chart, and follow along"
       ariaLabel="Reference audio & video"
-      size="tall"
+      size={readOnly ? 'compact' : 'tall'}
       className={beside ? styles.placedBeside : styles.placed}
       onClose={media.closeSheet}
       footer={
