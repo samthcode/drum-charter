@@ -83,6 +83,8 @@ it('says where it is', () => {
   expect(preciseTime(2.4)).toBe('0:02.4');
   expect(preciseTime(59.97)).toBe('1:00.0');
   expect(preciseTime(-1.25)).toBe('−0:01.3');
+  expect(preciseTime(59.996, 2)).toBe('1:00.00');
+  expect(preciseTime(-1.05, 2)).toBe('−0:01.05');
   expect(placeText('0:10', timeline, 10)).toBe(`0:10, ${timeline.segments[1].label}`);
   expect(placeText('0:01', timeline, -1)).toBe('0:01');
 });

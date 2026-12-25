@@ -238,6 +238,7 @@ const songFields = (at: Context): Fields<Song> => ({
   referenceClick: unsent(() => undefined),
   youtubeId: unsent(() => undefined),
   youtubeOffset: unsent(() => undefined),
+  youtubeAnchor: unsent(() => undefined),
 });
 const ARTWORK = 'https://is1-ssl.mzstatic.com/image/thumb/';
 

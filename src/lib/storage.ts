@@ -147,6 +147,7 @@ export function mergeBackupWithIds(
     delete record.referenceClick;
     delete record.youtubeId;
     delete record.youtubeOffset;
+    delete record.youtubeAnchor;
     return JSON.stringify(record);
   };
   for (const song of incoming.songs) {
@@ -184,6 +185,7 @@ export function mergeBackupWithIds(
     if (!stored.youtubeId && song.youtubeId) {
       stored.youtubeId = song.youtubeId;
       stored.youtubeOffset = song.youtubeOffset;
+      if (song.youtubeAnchor) stored.youtubeAnchor = song.youtubeAnchor;
     }
   }
   // A deleted song may be absent from the live part of a full backup.

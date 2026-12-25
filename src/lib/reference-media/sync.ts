@@ -82,12 +82,14 @@ export function firstFrom(times: Float64Array, time: number) {
   return low;
 }
 
-/** `m:ss.t`, for a place set to a tenth of a second. */
-export function preciseTime(seconds: number) {
-  const tenths = Math.round(Math.abs(seconds) * 10);
-  const sign = seconds < 0 && tenths ? '−' : '';
-  const whole = Math.floor(tenths / 10);
-  return `${sign}${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}.${tenths % 10}`;
+/** `m:ss.t`, or with two digits `m:ss.th` for a place set to a hundredth of a second. */
+export function preciseTime(seconds: number, digits: 1 | 2 = 1) {
+  const scale = 10 ** digits;
+  const parts = Math.round(Math.abs(seconds) * scale);
+  const sign = seconds < 0 && parts ? '−' : '';
+  const whole = Math.floor(parts / scale);
+  const rest = String(parts % scale).padStart(digits, '0');
+  return `${sign}${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}.${rest}`;
 }
 
 /** Where the song is, in words, for the rail's value. */

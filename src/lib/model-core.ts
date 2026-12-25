@@ -157,6 +157,9 @@ export type PreviewMatch = {
   link: string;
 };
 
+/** A beat of a chart, and when it is heard in a recording, in the recording's own seconds. */
+export type SyncAnchor = { section: string; bar: number; beat: number; time: number };
+
 export type Song = {
   id: string;
   mainChartId?: string;
@@ -182,6 +185,9 @@ export type Song = {
   // Optional v1 video to play beside the chart, and where bar 1 falls in it, in seconds.
   youtubeId?: string;
   youtubeOffset?: number;
+  // Optional v1 beat whose place in the video is known. It decides over `youtubeOffset`, which
+  // stands in where a chart hasn't its section.
+  youtubeAnchor?: SyncAnchor;
 };
 
 export type WorkspaceState = {

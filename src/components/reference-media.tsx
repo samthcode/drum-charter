@@ -1627,7 +1627,7 @@ export function ReferenceStage({
                     onMouseDown={(event) => event.stopPropagation()}
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={() => {
-                      media.setOffset(startPrompt.time, true);
+                      media.setBeat(null, startPrompt.time);
                       setSplitAnnouncement(`Bar 1 set to ${startPrompt.label}`);
                     }}
                   >

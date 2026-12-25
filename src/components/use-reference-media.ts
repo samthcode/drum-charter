@@ -4,13 +4,24 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
 import type { Song } from '@/lib/model-core';
+import type { FollowTimeline } from '@/lib/play-follow';
 import { analyseFile, readDuration } from '@/lib/reference-media/analyse-client';
 import { ANALYSIS_VERSION } from '@/lib/reference-media/analysis';
+import {
+  beatName,
+  beatTime,
+  heldSync,
+  offsetOf,
+  syncAt,
+  type Beat,
+  type Sync,
+} from '@/lib/reference-media/anchor';
 import { createAudioEngine } from '@/lib/reference-media/audio-engine';
 import {
   dropAudio,
@@ -47,7 +58,15 @@ export type ReferenceSession = {
   /** On its way off the stage, already stopped. */
   leaving: boolean;
 };
-type YouTubeLink = Pick<Song, 'youtubeId' | 'youtubeOffset'>;
+type YouTubeLink = Pick<Song, 'youtubeId' | 'youtubeOffset' | 'youtubeAnchor'>;
+/** How each of a song's recordings is lined up, by the file or video it was set for. */
+type Syncs = Record<MediaSource, { id: string; sync: Sync } | null>;
+/** An edit's effect on them, to go back and forth with it. */
+export type HeldSyncs = { before: Syncs; after: Syncs };
+
+const SOURCES = ['audio', 'youtube'] as const;
+const sameSync = (a: Syncs[MediaSource], b: Syncs[MediaSource]) =>
+  a?.id === b?.id && JSON.stringify(a?.sync) === JSON.stringify(b?.sync);
 
 /** Which of a song's recordings was out last, until the page goes. */
 const lastOut = new Map<string, MediaSource>();
@@ -63,12 +82,15 @@ const message = (reason: unknown, fallback: string) =>
 export function useReferenceMedia({
   song,
   enabled,
+  timeline,
   standby = false,
   onStart,
 }: {
   song: Song | undefined;
   /** Only where there is a stage to show it on. */
   enabled: boolean;
+  /** The chart as it plays, which a recording lined up by a later beat is counted back through. */
+  timeline: FollowTimeline | null;
   /** An outgoing or peeking setlist page: silence it without unmounting an open stage mid-turn. */
   standby?: boolean;
   /** The recording has started, whoever pressed Play. Called inside the press when there is one. */
@@ -107,16 +129,38 @@ export function useReferenceMedia({
     focusNext.current = null;
   }, [enabled, songId]);
 
-  const audio = held?.songId === songId ? held.audio : null;
+  const stored = held?.songId === songId ? held.audio : null;
   const youtubeId = song?.youtubeId ?? null;
-  const youtubeOffset = song?.youtubeOffset ?? 0;
+  const syncs: Syncs = {
+    audio: stored && {
+      id: stored.id,
+      sync: { offset: stored.offset, ...(stored.anchor && { anchor: stored.anchor }) },
+    },
+    youtube: youtubeId
+      ? {
+          id: youtubeId,
+          sync: {
+            offset: song?.youtubeOffset ?? 0,
+            ...(song?.youtubeAnchor && { anchor: song.youtubeAnchor }),
+          },
+        }
+      : null,
+  };
+  const audioOffset = syncs.audio ? offsetOf(syncs.audio.sync, timeline) : 0;
+  const youtubeOffset = syncs.youtube ? offsetOf(syncs.youtube.sync, timeline) : 0;
+  const audio = useMemo(
+    () => (stored ? { ...stored, offset: audioOffset } : null),
+    [stored, audioOffset],
+  );
   const session = enabled ? current : null;
   // An Undo may be pressed long after the render it was made in.
   const latest = useRef(session);
   const sheetOpenRef = useRef(sheetOpen);
+  const latestTimeline = useRef(timeline);
   useLayoutEffect(() => {
     latest.current = session;
     sheetOpenRef.current = sheetOpen;
+    latestTimeline.current = timeline;
   });
 
   // An outgoing gig page pauses at once while keeping its stage intact until the turn finishes.
@@ -154,6 +198,18 @@ export function useReferenceMedia({
       player.destroy();
     };
   }, [player, registerReference]);
+
+  // The one place the player hears where bar 1 is. Lined up by a beat further in, that depends on
+  // the chart as well, and an edit can change both at once.
+  const offsetNow =
+    session && syncs[session.source]?.id === session.id
+      ? session.source === 'audio'
+        ? audioOffset
+        : youtubeOffset
+      : null;
+  useLayoutEffect(() => {
+    if (offsetNow !== null) player?.setOffset(offsetNow);
+  }, [player, offsetNow]);
 
   // One that can't be played leaves the chart its own timer.
   const failed = useSyncExternalStore(
@@ -300,7 +356,10 @@ export function useReferenceMedia({
     setAnalysisProblem('');
     changeAudio(() => before.details);
     if (replaced && latest.current?.songId === songId && latest.current.id === replaced)
-      put('audio', before.details);
+      put('audio', {
+        ...before.details,
+        offset: offsetOf(before.details, latestTimeline.current),
+      });
   }
 
   /** Keep a chosen file with the song and bring it out. Resolves with what went wrong, or ''. */
@@ -339,7 +398,7 @@ export function useReferenceMedia({
   }
 
   async function removeFile() {
-    if (!audio) return;
+    if (!stored) return;
     const file = await readAudioFile(songId).catch(() => null);
     if (session?.source === 'audio') {
       setCurrent(null);
@@ -350,24 +409,29 @@ export function useReferenceMedia({
     try {
       await dropAudio(songId);
     } catch {
-      changeAudio(() => audio);
+      changeAudio(() => stored);
       setNotice({ text: 'Couldn’t remove the file' });
       return;
     }
     setNotice({
       text: 'Audio file removed',
-      undo: file ? () => void putBack({ details: audio, file }, null) : undefined,
+      undo: file ? () => void putBack({ details: stored, file }, null) : undefined,
     });
   }
 
   /** Link a video, or with no `youtubeId` none, if `replaced` is still the one linked. */
-  function link({ youtubeId: id, youtubeOffset: offset }: YouTubeLink, replaced?: string) {
+  function link(
+    { youtubeId: id, youtubeOffset: offset, youtubeAnchor: anchor }: YouTubeLink,
+    replaced?: string,
+  ) {
     changeSong((stored) => {
       if (stored.youtubeId !== replaced) return;
       delete stored.youtubeId;
       delete stored.youtubeOffset;
+      delete stored.youtubeAnchor;
       if (id) stored.youtubeId = id;
       if (id && offset) stored.youtubeOffset = offset;
+      if (id && anchor) stored.youtubeAnchor = anchor;
     });
   }
 
@@ -378,10 +442,14 @@ export function useReferenceMedia({
       const offset = start === undefined ? youtubeOffset : tidyOffset(start);
       if (session?.source === 'youtube') show('youtube');
       else put('youtube', { offset, id });
-      if (offset !== youtubeOffset) placeBar1('youtube', id, offset, youtubeOffset);
+      if (offset !== youtubeOffset) place('youtube', id, { offset }, syncs.youtube!.sync);
       return;
     }
-    const before = { youtubeId: youtubeId ?? undefined, youtubeOffset: song?.youtubeOffset };
+    const before = {
+      youtubeId: youtubeId ?? undefined,
+      youtubeOffset: song?.youtubeOffset,
+      youtubeAnchor: song?.youtubeAnchor,
+    };
     const offset = tidyOffset(start ?? 0);
     link({ youtubeId: id, youtubeOffset: offset }, before.youtubeId);
     put('youtube', { offset, id });
@@ -391,49 +459,95 @@ export function useReferenceMedia({
         undo: () => {
           link(before, id);
           if (latest.current?.songId === songId && latest.current.id === id)
-            put('youtube', { offset: before.youtubeOffset ?? 0, id: youtubeId });
+            put('youtube', {
+              offset: offsetOf(
+                { offset: before.youtubeOffset ?? 0, anchor: before.youtubeAnchor },
+                latestTimeline.current,
+              ),
+              id: youtubeId,
+            });
         },
       });
   }
 
   function unlinkYouTube() {
     if (!youtubeId) return;
-    const before = { youtubeId, youtubeOffset: song?.youtubeOffset };
+    const before = {
+      youtubeId,
+      youtubeOffset: song?.youtubeOffset,
+      youtubeAnchor: song?.youtubeAnchor,
+    };
     if (session?.source === 'youtube') setCurrent(null);
     link({}, youtubeId);
     // Another linked since stays.
     setNotice({ text: 'YouTube video unlinked', undo: () => link(before) });
   }
 
-  /** Say where bar 1 falls in one file or video, if the song still has it. */
-  function placeBar1(source: MediaSource, id: string, offset: number, before?: number) {
-    if (latest.current?.songId === songId && latest.current.id === id)
-      latest.current.player.setOffset(offset);
+  /** Line one file or video up with the chart, if the song still has it. */
+  function place(source: MediaSource, id: string, sync: Sync, before?: Sync) {
+    const { offset, anchor } = sync;
     if (source === 'youtube')
       changeSong((stored) => {
-        if (stored.youtubeId === id) stored.youtubeOffset = offset;
+        if (stored.youtubeId !== id) return;
+        stored.youtubeOffset = offset;
+        if (anchor) stored.youtubeAnchor = anchor;
+        else delete stored.youtubeAnchor;
       });
     else {
-      changeAudio((now) => (now?.id === id ? { ...now, offset } : now));
-      updateAudio(songId, id, { offset }).catch(() => {});
+      changeAudio((now) => (now?.id === id ? { ...now, offset, anchor } : now));
+      updateAudio(songId, id, { offset, anchor }).catch(() => {});
     }
-    if (before !== undefined && before !== offset) {
-      const text = `Bar 1 set to ${preciseTime(offset)}`;
-      const undo = () => placeBar1(source, id, before);
+    if (before && JSON.stringify(before) !== JSON.stringify(sync)) {
+      const name = beatName(timeline, anchor ?? null);
+      const text = `${name[0].toUpperCase()}${name.slice(1)} set to ${preciseTime(anchor?.time ?? offset, 2)}`;
+      const undo = () => place(source, id, before);
       if (sheetOpenRef.current) setNotice({ text, undo });
       else showToast(text, { action: { label: 'Undo', onClick: undo } });
     }
   }
-  /** Say where bar 1 falls in the recording on the stage. A jump, unlike a nudge, offers Undo. */
-  function setOffset(seconds: number, jump = false) {
-    if (!session) return;
-    const { source, id, player } = session;
-    placeBar1(source, id, tidyOffset(seconds), jump ? player.get().offset : undefined);
+  const sync = (session && syncs[session.source]?.sync) ?? null;
+  /** The beat the recording on the stage is lined up by, if this chart has it. */
+  const anchor = sync?.anchor && beatTime(timeline, sync.anchor) !== null ? sync.anchor : null;
+  /** Say where a beat, or without one bar 1, is heard in the recording on the stage. */
+  function setBeat(beat: Beat | null, seconds: number) {
+    if (session && sync) place(session.source, session.id, syncAt(timeline, beat, seconds), sync);
   }
-  /** Set bar 1 on the stored local audio file directly, even while the stage is hidden. */
-  function setAudioOffset(seconds: number) {
-    if (!audio) return;
-    placeBar1('audio', audio.id, tidyOffset(seconds));
+  /** Move the known beat, and the whole chart with it, a little along the recording. */
+  function nudge(seconds: number) {
+    if (!session || !sync) return;
+    const at = anchor?.time ?? session.player.get().offset;
+    place(session.source, session.id, syncAt(timeline, anchor, at + seconds));
+  }
+
+  function putSyncs(now: Syncs, next: Syncs) {
+    for (const source of SOURCES) {
+      const to = next[source];
+      if (to && !sameSync(now[source], to)) place(source, to.id, to.sync);
+    }
+  }
+  /**
+   * Keep every recording where it is through an edit made against one, which has left the chart
+   * playing as `after`. `bar1` is where the edit itself put bar 1 in the file, if it did.
+   * Returns what changed, for Undo.
+   */
+  function holdSyncs(after: FollowTimeline | null, bar1: number | null): HeldSyncs | null {
+    const next = { ...syncs };
+    for (const source of SOURCES) {
+      const now = syncs[source];
+      if (now) next[source] = { ...now, sync: heldSync(now.sync, timeline, after) };
+    }
+    if (bar1 !== null && syncs.audio)
+      next.audio = { ...syncs.audio, sync: { offset: tidyOffset(bar1) } };
+    if (SOURCES.every((source) => sameSync(syncs[source], next[source]))) return null;
+    putSyncs(syncs, next);
+    return { before: syncs, after: next };
+  }
+  /** Go along with that edit's Undo or Redo, except for a recording lined up again since. */
+  function moveSyncs(from: Syncs, to: Syncs) {
+    const next = { ...to };
+    for (const source of SOURCES)
+      if (!sameSync(syncs[source], from[source])) next[source] = syncs[source];
+    putSyncs(syncs, next);
   }
 
   const last = lastOut.get(songId);
@@ -510,8 +624,11 @@ export function useReferenceMedia({
     removeFile,
     addYouTube,
     unlinkYouTube,
-    setOffset,
-    setAudioOffset,
+    anchor,
+    setBeat,
+    nudge,
+    holdSyncs,
+    moveSyncs,
   };
 }
 export type ReferenceMedia = ReturnType<typeof useReferenceMedia>;

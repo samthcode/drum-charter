@@ -5,6 +5,7 @@ import { ExternalLink, Pause, Play, Scissors } from 'lucide-react';
 import { durationLabel } from '@/lib/format';
 import type { Chart, Song } from '@/lib/model-core';
 import type { FollowTimeline } from '@/lib/play-follow';
+import { barBeats, beatName, countedSegments, type Beat } from '@/lib/reference-media/anchor';
 import type { DrumCue } from '@/lib/reference-media/analysis';
 import type { MediaSource, ReferencePlayer } from '@/lib/reference-media/player';
 import { mediaSections, preciseTime, sectionAt } from '@/lib/reference-media/sync';
@@ -20,6 +21,12 @@ const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 /** Less sure than this, a tempo is offered with a word of warning. */
 const SURE = 0.35;
 const METER_SURE = 0.45;
+const NUDGES = [
+  { by: -0.1, label: '−0.1s', words: 'a tenth of a second earlier' },
+  { by: -0.01, label: '−0.01s', words: 'a hundredth of a second earlier' },
+  { by: 0.01, label: '+0.01s', words: 'a hundredth of a second later' },
+  { by: 0.1, label: '+0.1s', words: 'a tenth of a second later' },
+];
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
@@ -31,17 +38,23 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** Where bar 1 is in the recording, with Play beside it so it can be set by ear. */
+/**
+ * Where the chart is in the recording, told by one beat of it: bar 1, or any beat easier to hear.
+ * Play is beside it, so it can be set by ear.
+ */
 function Sync({
   player,
   media,
+  timeline,
   readOnly,
 }: {
   player: ReferencePlayer;
   media: ReferenceMedia;
+  timeline: FollowTimeline | null;
   readOnly?: boolean;
 }) {
   const { offset, status } = usePlayerState(player);
+  const { anchor } = media;
   const time = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     let frame = 0;
@@ -52,9 +65,63 @@ function Sync({
     loop();
     return () => cancelAnimationFrame(frame);
   }, [player]);
+  const [picked, setPicked] = useState<Beat | null>(anchor);
+  const segments = countedSegments(timeline);
+  // The chart can change under the open sheet, which offers another tempo and metre itself.
+  const segment = segments.find(({ id }) => id === picked?.section) ?? segments[0];
+  const bars = segment ? barBeats(segment) : [];
+  const bar = Math.min(picked?.bar ?? 1, bars.length);
+  const beat: Beat | null = segment
+    ? { section: segment.id, bar, beat: Math.min(picked?.beat ?? 1, bars[bar - 1]) }
+    : null;
+  const known = beatName(timeline, anchor);
+  const Known = known[0].toUpperCase() + known.slice(1);
   const running = status === 'playing' || status === 'waiting';
   return (
     <Group title={readOnly ? 'Playback' : 'Sync'}>
+      {!readOnly && beat && (
+        <>
+          <p className={styles.hint}>
+            Choose a beat you can pick out, stop the recording on it and set it. The rest of the
+            chart is counted from there.
+          </p>
+          <div className={styles.beat} role="group" aria-label="Beat to line up">
+            <select
+              aria-label="Section"
+              value={beat.section}
+              onChange={(event) => setPicked({ section: event.target.value, bar: 1, beat: 1 })}
+            >
+              {segments.map(({ id, label }) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Bar"
+              value={beat.bar}
+              onChange={(event) => setPicked({ ...beat, bar: +event.target.value, beat: 1 })}
+            >
+              {bars.map((_, i) => (
+                <option key={i} value={i + 1}>
+                  Bar {i + 1}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Beat"
+              value={beat.beat}
+              onChange={(event) => setPicked({ ...beat, beat: +event.target.value })}
+            >
+              {Array.from({ length: bars[bar - 1] }, (_, i) => (
+                <option key={i} value={i + 1}>
+                  Beat {i + 1}
+                </option>
+              ))}
+            </select>
+          </div>
+        </>
+      )}
       <div className={styles.row}>
         <button
           type="button"
@@ -74,35 +141,39 @@ function Sync({
           <button
             type="button"
             className={styles.action}
+            aria-label={`Set here: ${beatName(timeline, beat)}`}
             disabled={status === 'error'}
-            onClick={() => media.setOffset(player.time(performance.now()), true)}
+            onClick={() => media.setBeat(beat, player.time(performance.now()))}
           >
-            Set bar 1 here
+            Set here
           </button>
         )}
       </div>
       {!readOnly && (
-        <div className={styles.row}>
-          <span className={styles.label}>
-            Bar 1 at <output aria-label="Bar 1 is at">{preciseTime(offset)}</output>
-          </span>
-          <button
-            type="button"
-            className={styles.action}
-            aria-label="Bar 1 a tenth of a second earlier"
-            onClick={() => media.setOffset(offset - 0.1)}
-          >
-            −0.1s
-          </button>
-          <button
-            type="button"
-            className={styles.action}
-            aria-label="Bar 1 a tenth of a second later"
-            onClick={() => media.setOffset(offset + 0.1)}
-          >
-            +0.1s
-          </button>
-        </div>
+        <>
+          <p className={styles.known}>
+            <span>
+              {Known} is at{' '}
+              <output aria-label={`${Known} is at`}>
+                {preciseTime(anchor?.time ?? offset, 2)}
+              </output>
+            </span>
+            {anchor && <small>so bar 1 is at {preciseTime(offset, 2)}</small>}
+          </p>
+          <div className={styles.nudges} role="group" aria-label={`Move ${known}`}>
+            {NUDGES.map(({ by, label, words }) => (
+              <button
+                key={by}
+                type="button"
+                className={styles.action}
+                aria-label={`${Known} ${words}`}
+                onClick={() => media.nudge(by)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </>
       )}
     </Group>
   );
@@ -302,7 +373,7 @@ function Findings({
                 type="button"
                 className={styles.action}
                 title={`The ${item.label}`}
-                onClick={() => media.setOffset(item.time, true)}
+                onClick={() => media.setBeat(null, item.time)}
               >
                 {startButtonLabel(item)}
               </button>
@@ -469,7 +540,13 @@ export function ReferenceMediaSheet({
           </Group>
         )}
         {session && (
-          <Sync key={session.source} player={session.player} media={media} readOnly={readOnly} />
+          <Sync
+            key={session.source}
+            player={session.player}
+            media={media}
+            timeline={timeline}
+            readOnly={readOnly}
+          />
         )}
         {!readOnly && audio && (session?.source === 'audio' || !session) && (
           <Findings

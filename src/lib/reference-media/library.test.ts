@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { createBackup, mergeBackup, parseBackup } from '../storage';
-import { emptyLibrary, newChart, newSong, SongSchema } from '../model';
+import { emptyLibrary, newChart, newSong, SongSchema, type Song } from '../model';
 import { decodeShare, encodeShare } from '../share/codec';
 
-function libraryWith(link?: { youtubeId: string; youtubeOffset?: number }) {
+function libraryWith(link?: Pick<Song, 'youtubeId' | 'youtubeOffset' | 'youtubeAnchor'>) {
   const library = emptyLibrary();
   const song = { ...newSong('Lanterns', 'The Fixtures'), ...link };
   library.songs.push(song);
   library.charts.push(newChart(song.id));
   return library;
 }
-const link = { youtubeId: 'aB3_dE-9xyZ', youtubeOffset: 12.4 };
+const link = {
+  youtubeId: 'aB3_dE-9xyZ',
+  youtubeOffset: 12.4,
+  youtubeAnchor: { section: 'chorus', bar: 1, beat: 1, time: 36.4 },
+};
 
 describe('a song’s own choices of click', () => {
   const clicks = { playClick: false, referenceClick: true };
@@ -75,6 +79,7 @@ describe('the video link in the library', () => {
     const bare = structuredClone(local);
     delete bare.songs[0].youtubeId;
     delete bare.songs[0].youtubeOffset;
+    delete bare.songs[0].youtubeAnchor;
     const filled = mergeBackup(bare, createBackup(local));
     expect(filled.songs).toHaveLength(1);
     expect(filled.songs[0]).toMatchObject(link);

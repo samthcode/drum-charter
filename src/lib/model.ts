@@ -194,6 +194,14 @@ export const SongSchema = z.object({
     .regex(/^[\w-]{11}$/)
     .optional(),
   youtubeOffset: z.number().min(-3600).max(3600).optional(),
+  youtubeAnchor: z
+    .object({
+      section: id,
+      bar: z.number().int().min(1).max(9999),
+      beat: z.number().int().min(1).max(99),
+      time: z.number().min(-3600).max(3600),
+    })
+    .optional(),
   // Optional v1 song-wide reading and playing preferences. A backup merge keeps the local choice.
   hideSheetMusic: z.boolean().optional(),
   playClick: z.boolean().optional(),
