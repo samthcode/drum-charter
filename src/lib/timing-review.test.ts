@@ -103,4 +103,23 @@ describe('automatic timing for a chart with none', () => {
     expect(isUntimed(counted)).toBe(false);
     expect(isUntimed(fixture())).toBe(false);
   });
+
+  it('keeps DP-shifted bar counts marked uncertain after steady recording beats arrive', () => {
+    // 120 BPM => 2s/bar. Raw spans are 8.0, 9.3, 6.7, 8.0 bars (section 2 enters 1.3 bars late).
+    const source = parseLyrics(
+      '[00:00.00]First\n[00:16.00]Second\n[00:34.60]Third\n[00:48.00]Fourth',
+    );
+    const chart = newChart('song', source);
+    chart.content.bpm = null;
+    delete chart.content.bpmAuto;
+    chart.content.sections = source.lines.map((line, i) =>
+      newSection('Part ' + i, 'verse', [line]),
+    );
+    const steady = Array.from({ length: 129 }, (_, i) => i * 0.5);
+    const steadyRecording = { mbid: 'steady', sequences: [steady, steady.map((t) => t + 0.02)] };
+    const review = proposeTiming(chart, 64, steadyRecording)!;
+    expect(applyTimingReview(chart, review, 64, true)).toBe(true);
+    expect(chart.content.sections.map((s) => s.bars)).toEqual([8, 8, 8, 8]);
+    expect(chart.content.sections.map((s) => s.barsConfident)).toEqual([true, false, false, true]);
+  });
 });

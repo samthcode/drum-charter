@@ -240,7 +240,7 @@ export function applyTimingReview(
       (section.bpm && !selected.has(section.id))
     )
       continue;
-    const { startSeconds: start, endSeconds: end } = suggestion;
+    const { startSeconds: start, endSeconds: end, rawStartSeconds, rawEndSeconds } = suggestion;
     const run = timings.get(section.id)!.runs[0];
     const tracked = agree(
       intervals(review.recording.sequences, start, end),
@@ -251,13 +251,24 @@ export function applyTimingReview(
       section.barsConfident = false;
       continue;
     }
-    const snap = snapBarCount(beats / tempoBeats(run.meter, run.unit));
+    const bpb = tempoBeats(run.meter, run.unit);
+    const snap = snapBarCount(beats / bpb);
     if (!snap) continue;
+    let rawConsistent = true;
+    if (rawStartSeconds !== start || rawEndSeconds !== end) {
+      const rawTracked = agree(
+        intervals(review.recording.sequences, rawStartSeconds, rawEndSeconds),
+        review.recording.sequences.length,
+      );
+      const rawBeats = rawTracked && rawTracked * (review.pulse ?? 1);
+      rawConsistent = rawBeats ? Math.abs(snap.bars - rawBeats / bpb) <= 0.25 : false;
+    }
     const was = sectionBars(section);
     section.bars = snap.bars;
     followCount(section, was);
     section.barsConfident =
       snap.confident &&
+      rawConsistent &&
       !selected.get(section.id)?.uncertain &&
       review.recording.sequences.length >= 2;
   }
