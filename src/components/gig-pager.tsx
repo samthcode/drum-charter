@@ -155,7 +155,7 @@ export function GigPager({
       running.current = [];
       // The song on stage is at rest. The other keeps its last frame until it is unmounted.
       animations[0]?.cancel();
-      unpinTurning(moves[0]?.[0]);
+      for (const [page] of moves) unpinTurning(page);
       setStandby(null);
     });
   }
@@ -250,6 +250,7 @@ export function GigPager({
     const peek = standby && pages.current.get(standby);
     if (!peek) return;
     const side = ids.indexOf(standby) > index ? 1 : -1;
+    pinTurning(peek, 0);
     peek.style.top = `${scrolled.current}px`;
     peek.style.visibility = 'visible';
     peek.style.transform = `translate3d(${at.offset + side * width()}px, 0, 0)`;
@@ -266,6 +267,7 @@ export function GigPager({
     const side = standby && ids.indexOf(standby) > index ? 1 : -1;
     const x = (value: number) => ({ transform: `translateX(${value}px)` });
     pinTurning(page, scrolled.current);
+    pinTurning(peek, 0);
     for (const node of [page, peek]) if (node) node.style.transform = '';
     settle([
       [page, [x(at.offset), x(0)], DUR_MED],

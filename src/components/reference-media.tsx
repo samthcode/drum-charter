@@ -505,6 +505,7 @@ export function ReferenceStage({
   timeline,
   roles,
   tempo,
+  standby = false,
 }: {
   session: ReferenceSession;
   media: ReferenceMedia;
@@ -514,6 +515,8 @@ export function ReferenceStage({
   timeline: FollowTimeline | null;
   roles: ReadonlyMap<string, Role>;
   tempo: Tempo;
+  /** An outgoing setlist page sliding off screen. */
+  standby?: boolean;
 }) {
   const { source, player } = session;
   const isTape = source === 'audio';
@@ -916,6 +919,7 @@ export function ReferenceStage({
       data-reference-stage
       data-sticky-lock
       data-source={source}
+      data-standby={standby || undefined}
       data-leaving={leaving || undefined}
       data-settling={settling || undefined}
       onTransitionEnd={() => setSettling(false)}

@@ -1152,6 +1152,40 @@ test('leaving the chart stops the recording, and gig mode can open it cleanly on
       '2 / 2',
     );
     await expect(touchPage.locator('.gig-page[data-standby]')).toHaveCount(0);
+
+    // In landscape, turning away from an open YouTube video lands song 2 directly at the normal
+    // left inset without waiting for the outgoing page to unmount and snapping sideways.
+    await touchPage.setViewportSize(LANDSCAPE);
+    await touchPage.goto(`/setlists/${setlist.id}/play/${setlist.entries[0].id}`);
+    await expect(touchPage.locator('.gig-crumb')).toContainText('1 / 2');
+    await touchPage.getByRole('button', { name: 'Show reference audio' }).click();
+    await handleOf(touchPage).click();
+    await touchPage.getByRole('button', { name: 'Reference settings' }).click();
+    await sheetOf(touchPage).getByRole('button', { name: 'YouTube', exact: true }).click();
+    await closeSheet(touchPage);
+    await pillAtRest(touchPage);
+    await touchPage.getByRole('button', { name: /^Next/ }).click();
+    const incomingXs = await touchPage.evaluate(
+      () =>
+        new Promise<number[]>((resolve) => {
+          const xs: number[] = [];
+          const until = performance.now() + 650;
+          const look = () => {
+            const row = document.querySelector('.gig-page:not([data-standby]) [data-section-id]');
+            if (row) xs.push(Math.round(row.getBoundingClientRect().x));
+            if (performance.now() < until) requestAnimationFrame(look);
+            else resolve(xs);
+          };
+          requestAnimationFrame(look);
+        }),
+    );
+    await expect(touchPage.locator('.gig-page[data-standby]')).toHaveCount(0);
+    const settledX = Math.round(
+      (await touchPage.locator('[data-section-id]').first().boundingBox())!.x,
+    );
+    // Never sits at the outgoing page's ~291px video inset while turning.
+    expect(Math.max(...incomingXs)).toBeLessThan(settledX + 60);
+    expect(Math.abs(incomingXs.at(-1)! - settledX)).toBeLessThanOrEqual(2);
   } finally {
     await touchContext.close();
   }

@@ -556,21 +556,36 @@ html:has(.stage:not([data-leaving])) {
     --video-inset: calc(var(--video-column) + 14px - var(--page-start));
     --page-inset-left: calc(var(--page-start) + var(--beside-video));
   }
-  :global(.app-shell):has(.stage[data-source='youtube']:not([data-leaving])) {
+  :global(.app-shell):has(.stage[data-source='youtube']:not([data-leaving], [data-standby])) {
     --beside-video: var(--video-inset);
   }
-  :global(.app-shell):has(.stage:is([data-source='youtube'], [data-gliding]))
+  /* An outgoing setlist page keeps its own video inset while it slides off screen so neither
+     the outgoing chart nor the incoming song snaps sideways. */
+  :global(.gig-page[data-standby]):has(.stage[data-source='youtube']:not([data-leaving])) {
+    --beside-video: var(--video-inset);
+    --page-inset-left: calc(var(--page-start) + var(--beside-video));
+  }
+  :global(.app-shell):has(.stage:is([data-source='youtube'], [data-gliding]):not([data-standby]))
     :global(.pill-dock-stage) {
     left: calc(50% + (var(--page-inset-left) - var(--page-inset-right)) / 2);
   }
   /* The dock's own shade, as wide as the page unless told otherwise, must not reach the video. */
-  :global(.app-shell):has(.stage:is([data-source='youtube'], [data-gliding]))
+  :global(.app-shell):has(.stage:is([data-source='youtube'], [data-gliding]):not([data-standby]))
     :global(.pill-backdrop) {
     width: calc(100vw - var(--page-inset-left) - var(--page-inset-right) + 28px);
   }
-  :global(.app-shell):has(.stage[data-source='youtube']) :global(.modal.pill-sheet) {
+  :global(.app-shell):has(.stage[data-source='youtube']:not([data-standby]))
+    :global(.modal.pill-sheet) {
     left: var(--page-inset-left);
     right: var(--page-inset-right);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.app-shell):has(.gig-page[data-turning]) :global(.pill-dock-stage) {
+      transition:
+        width 340ms var(--pill-ease),
+        bottom 340ms var(--pill-ease),
+        left 340ms var(--pill-ease);
+    }
   }
   /* What would ease after the inset by itself goes with it instead. */
   :global(.app-shell):has(.stage[data-gliding]) :global(.pill-dock-stage) {

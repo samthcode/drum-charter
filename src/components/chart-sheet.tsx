@@ -1952,6 +1952,7 @@ function ChartReader({
             timeline={followTimeline}
             roles={sectionRoles}
             tempo={referenceTempo}
+            standby={standby}
           />
         </Suspense>
       )}
