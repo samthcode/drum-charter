@@ -383,6 +383,8 @@ export function useReferenceMedia({
           ? 'youtube'
           : null;
 
+  const ready = !enabled || !songId || held?.songId === songId || Boolean(youtubeId);
+
   return {
     session,
     /** What the chart follows while the recording is out. */
@@ -391,6 +393,8 @@ export function useReferenceMedia({
     youtubeId,
     /** The one to bring out first. */
     saved,
+    /** True once local audio lookup has settled (or YouTube is already known). */
+    ready,
     temporary: audio !== null && isTemporary(songId),
     adding,
     analysing,

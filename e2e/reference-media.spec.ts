@@ -1531,6 +1531,16 @@ test('without a recording the chart has no stage, and Play is the silent timer',
   await expect(page.locator('.sheet-title')).toBeVisible();
   await expect(stageOf(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Show reference/ })).toHaveCount(0);
+  const add = page.getByRole('button', { name: 'Add reference audio or video' });
+  await expect(add).toBeVisible();
+  await add.click();
+  await expect(sheetOf(page)).toBeVisible();
+  await closeSheet(page);
+  await pillAtRest(page);
   await transportOf(page).getByRole('button', { name: 'Play', exact: true }).click();
   await expect(transportOf(page)).toContainText(/Count-in|Intro/);
+  // Read-only gig mode keeps the header quiet when no recording is attached.
+  await page.goto(`/charts/${chart.id}/play`);
+  await expect(page.locator('.sheet-title')).toBeVisible();
+  await expect(add).toHaveCount(0);
 });

@@ -2019,9 +2019,10 @@ function ChartReader({
             </span>
           )
         )}
-        {reference.saved && (!referenceSession || referenceSession.leaving) && (
-          <ReferenceRestore media={reference} />
-        )}
+        {(!referenceSession || referenceSession.leaving) &&
+          (reference.saved || (!gig && !snapshot && !quick && !cut && reference.ready)) && (
+            <ReferenceRestore media={reference} />
+          )}
         <span className="sr-only" role="status">
           {timing.loadingTempo ? 'Estimating tempo' : ''}
         </span>
