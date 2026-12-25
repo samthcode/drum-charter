@@ -46,13 +46,18 @@ describe('the video link in the library', () => {
     expect(kept.songs).toHaveLength(1);
     expect(kept.songs[0]).toMatchObject(link);
 
+    local.charts[0].heardBeats = { known: { into: 24, beat: { section: 'b', bar: 2, beat: 1 } } };
     const bare = structuredClone(local);
+    delete bare.charts[0].heardBeats;
     delete bare.songs[0].youtubeId;
     delete bare.songs[0].youtubeOffset;
     delete bare.songs[0].youtubeAnchor;
     const filled = mergeBackup(bare, createBackup(local));
     expect(filled.songs).toHaveLength(1);
     expect(filled.songs[0]).toMatchObject(link);
+    // With what the chart calls its known beat.
+    expect(filled.charts).toHaveLength(1);
+    expect(filled.charts[0].heardBeats).toEqual(local.charts[0].heardBeats);
   });
 
   it('is not sent in a share link', async () => {

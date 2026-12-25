@@ -118,7 +118,7 @@ import { usePlayFollow } from './use-play-follow';
 import { usePlayClick, type PlayCount } from './use-play-click';
 import { usePlayGrooves } from './use-play-grooves';
 import { PlayTransport } from './play-transport';
-import { useArrange } from './use-arrange';
+import { useArrange, type Arrange } from './use-arrange';
 import { ChartNotes, ChartNotesSheet } from './chart-notes';
 import { useWakeLock } from '@/lib/wake-lock';
 import { useChartHistory, useWorkspace } from './workspace';
@@ -638,8 +638,8 @@ function ChartReader({
   );
   const tapeHistoryRef = useRef(new WeakMap<Chart, Partial<MovedStart>>());
   /**
-   * Make an edit on the recording's own waveform. The recording stays where it is under the rest
-   * of the chart, and goes back with the edit's Undo. An edit may put bar 1 in it itself.
+   * Make an edit that moves nothing under the recording, such as any on its own waveform. It stays
+   * where it is through the edit's Undo as well. An edit may put bar 1 in it itself.
    */
   function editOnTape(edit: () => number | null | void) {
     const tape: { snapshot?: Chart } = {};
@@ -649,6 +649,16 @@ function ChartReader({
     if (tape.snapshot)
       tapeHistoryRef.current.set(tape.snapshot, start === null ? {} : reference.putStart(start));
   }
+  /** Merging or splitting only gives the same bars other names, wherever it is done from. */
+  const arrangeSection: Arrange = (sectionId, action) => {
+    let done: ReturnType<Arrange> = { next: null, note: '' };
+    const run = () => {
+      done = arrange(sectionId, action);
+    };
+    if (action.type === 'merge' || action.type === 'split') editOnTape(run);
+    else run();
+    return done;
+  };
   const stageSplit: StageSplitControls | undefined =
     chart && !gig && !snapshot && !quick && !cut
       ? {
@@ -737,9 +747,7 @@ function ChartReader({
             return { ok: outcome.ok, message: outcome.message };
           },
           onMergeSection(leftSectionId) {
-            editOnTape(() => {
-              arrange(leftSectionId, { type: 'merge' });
-            });
+            arrangeSection(leftSectionId, { type: 'merge' });
           },
         }
       : undefined;
@@ -1359,6 +1367,9 @@ function ChartReader({
       // Undoing an edit made on the recording moves nothing under it either.
       if (restored && onTape && !onTape.to)
         keepBeats(restored, reference.linedUp, asPlayed(pushed), playsAs(restored), true);
+      // The snapshot can be older than a beat set since, but this chart's name for it still holds.
+      else if (restored && pushed.heardBeats)
+        restored.heardBeats = { ...pushed.heardBeats, ...restored.heardBeats };
     });
   }
   undoRef.current = undo;
@@ -2446,7 +2457,7 @@ function ChartReader({
                 chartSize={chartSize}
                 onChange={change}
                 onSaveSection={saveSectionEdit}
-                arrange={arrange}
+                arrange={arrangeSection}
                 checking={checking}
                 onCheckEnd={endCheck}
                 paired={paired}

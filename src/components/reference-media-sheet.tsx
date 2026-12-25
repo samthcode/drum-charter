@@ -68,17 +68,17 @@ function Sync({
     return () => cancelAnimationFrame(frame);
   }, [player, readOnly]);
   const nudges = useRef<HTMLDivElement>(null);
-  /** What comes next is the nudges, which a short screen may have to scroll to. */
-  function setHere(seconds: number) {
-    media.setBeat(beat, seconds);
-    requestAnimationFrame(() =>
-      nudges.current?.scrollIntoView({
-        block: 'nearest',
-        behavior: prefersReducedMotion() ? 'instant' : 'smooth',
-      }),
-    );
-  }
   const [picked, setPicked] = useState<Beat | null>(anchor);
+  /** Have all that comes next in view before it is wanted, so "Set here" moves nothing. */
+  const reveal = () =>
+    nudges.current?.scrollIntoView({
+      block: 'nearest',
+      behavior: prefersReducedMotion() ? 'instant' : 'smooth',
+    });
+  function pick(next: Beat) {
+    setPicked(next);
+    reveal();
+  }
   const segments = countedSegments(timeline);
   // The chart can change under the open sheet, which offers another tempo and metre itself.
   const segment = segments.find(({ id }) => id === picked?.section) ?? segments[0];
@@ -103,7 +103,7 @@ function Sync({
               <select
                 aria-label="Section"
                 value={beat.section}
-                onChange={(event) => setPicked({ section: event.target.value, bar: 1, beat: 1 })}
+                onChange={(event) => pick({ section: event.target.value, bar: 1, beat: 1 })}
               >
                 {segments.map(({ id, label }) => (
                   <option key={id} value={id}>
@@ -114,7 +114,7 @@ function Sync({
               <select
                 aria-label="Bar"
                 value={beat.bar}
-                onChange={(event) => setPicked({ ...beat, bar: +event.target.value, beat: 1 })}
+                onChange={(event) => pick({ ...beat, bar: +event.target.value, beat: 1 })}
               >
                 {bars.map((_, i) => (
                   <option key={i} value={i + 1}>
@@ -125,7 +125,7 @@ function Sync({
               <select
                 aria-label="Beat"
                 value={beat.beat}
-                onChange={(event) => setPicked({ ...beat, beat: +event.target.value })}
+                onChange={(event) => pick({ ...beat, beat: +event.target.value })}
               >
                 {Array.from({ length: bars[bar - 1] }, (_, i) => (
                   <option key={i} value={i + 1}>
@@ -143,7 +143,10 @@ function Sync({
           className={styles.round}
           aria-label={running ? 'Pause the recording' : 'Play the recording'}
           disabled={status === 'error'}
-          onClick={player.toggle}
+          onClick={() => {
+            if (!running) reveal();
+            player.toggle();
+          }}
         >
           {running ? (
             <Pause size={16} aria-hidden="true" />
@@ -158,7 +161,7 @@ function Sync({
             className={styles.action}
             aria-label={beat ? `Set here: ${beatName(timeline, beat)}` : undefined}
             disabled={status === 'error'}
-            onClick={() => setHere(player.time(performance.now()))}
+            onClick={() => media.setBeat(beat, player.time(performance.now()))}
           >
             {beat ? 'Set here' : 'Set bar 1 here'}
           </button>
@@ -300,10 +303,10 @@ function Findings({
         : `${tempo.pickup.beats}\u2011beat pick-up before bar 1`
     : 'Where bar 1 may be';
   const startButtonLabel = (item: (typeof starts)[number]) => {
-    if (starts.length === 1 && !bar1AlreadySet) return `Set start to ${preciseTime(item.time)}`;
+    if (starts.length === 1 && !bar1AlreadySet) return `Set start to ${preciseTime(item.time, 2)}`;
     return item.kind === 'bar1'
-      ? `Bar 1 · ${preciseTime(item.time)}`
-      : `First sound · ${preciseTime(item.time)}`;
+      ? `Bar 1 · ${preciseTime(item.time, 2)}`
+      : `First sound · ${preciseTime(item.time, 2)}`;
   };
 
   const sections = mediaSections(timeline, offset, duration);

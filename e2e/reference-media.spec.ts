@@ -831,7 +831,7 @@ test('what the analysis finds is only offered, and can be undone', async ({ page
   await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(tempo).toHaveText('120 BPM · 4/4');
 
-  await sheet.getByRole('button', { name: 'Set start to 0:02.4' }).click();
+  await sheet.getByRole('button', { name: 'Set start to 0:02.39' }).click();
   const start = sheet.getByRole('status', { name: 'Bar 1 is at' });
   await expect(start).toHaveText('0:02.39');
   await sheet.getByRole('button', { name: 'Bar 1 a tenth of a second later' }).click();
@@ -945,12 +945,32 @@ test('moving a boundary on the waveform leaves a recording lined up by a later b
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await moreAction(page, /^Reference audio/);
   await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('−0:08.70');
+
+  // Lined up anew after an edit there, it stays through that edit's Undo, and an older one's.
+  await closeSheet(page);
+  await stageOf(page).getByRole('button', { name: 'Split sections' }).click();
+  await stageOf(page)
+    .getByRole('button', { name: 'Move boundary between Verse 1 and Bridge 1 bar earlier' })
+    .click();
+  await moreAction(page, /^Reference audio/);
+  await sheet.getByRole('combobox', { name: 'Section' }).selectOption('Bridge');
+  await sheet.getByRole('button', { name: 'Set here: Bridge bar 1' }).click();
+  const settled = await sheet.getByText(/^so bar 1 is at/).innerText();
+  await closeSheet(page);
+  for (let undone = 0; undone < 2; undone++) {
+    await stageOf(page).getByRole('button', { name: 'Undo', exact: true }).click();
+    await moreAction(page, /^Reference audio/);
+    await expect(sheet.getByRole('status', { name: 'Verse 1 bar 8 is at' })).toBeVisible();
+    await expect(sheet.getByText(settled, { exact: true })).toBeVisible();
+    await closeSheet(page);
+  }
+  await expect(page.getByRole('button', { name: 'Edit Chorus 1 type' })).toBeVisible();
 });
 
 test('the file stays with its song on this device, outside the library', async ({ page }) => {
   await page.setViewportSize(PHONE);
   await openWithAudio(page);
-  await sheetOf(page).getByRole('button', { name: 'Set start to 0:02.4' }).click();
+  await sheetOf(page).getByRole('button', { name: 'Set start to 0:02.39' }).click();
   await closeSheet(page);
   await page.reload();
   // It is folded away on a new visit, one press from being back.
@@ -1096,7 +1116,7 @@ test('replacing or removing a recording can be undone, but never over a newer on
   const sheet = sheetOf(page);
   const start = sheet.getByRole('status', { name: 'Bar 1 is at' });
   const undo = sheet.getByRole('button', { name: 'Undo', exact: true });
-  await sheet.getByRole('button', { name: 'Set start to 0:02.4' }).click();
+  await sheet.getByRole('button', { name: 'Set start to 0:02.39' }).click();
   await expect(start).toHaveText('0:02.39');
   const second = drumWav({ bpm: 100, seconds: 20 }, 'second take.wav');
   await sheet.getByLabel('Audio file').setInputFiles(second);
