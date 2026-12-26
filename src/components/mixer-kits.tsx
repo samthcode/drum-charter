@@ -87,9 +87,13 @@ export function useMixerKits({
     onOne?.();
     const { kit, parts } = now();
     const from = choice === 'same' ? main : choice;
-    const next = { ...parts, [part]: from };
-    if (from === kit) delete next[part];
-    choose({ kit, parts: next });
+    // The kit they share becomes the kit, and any drum that is not shown keeps its own.
+    const next: Mix['parts'] = {};
+    for (const other of PARTS) {
+      const own = other === part ? from : (parts[other] ?? kit);
+      if (own !== main) next[other] = own;
+    }
+    choose({ kit: main, parts: next });
   }
   const name = throughout ? KIT_NAMES[throughout] : 'Mixed kits';
   return {

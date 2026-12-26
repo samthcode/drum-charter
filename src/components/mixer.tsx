@@ -309,6 +309,16 @@ function useMeters(
   }, [root, playing]);
 }
 
+/** Bring a strip into view along the row, without moving the sheet up or down. */
+function reveal(strip?: Element | null) {
+  const row = strip?.closest(`.${styles.console}`);
+  if (!strip || !row) return;
+  const [at, view] = [strip.getBoundingClientRect(), row.getBoundingClientRect()];
+  const room = 24;
+  const left = Math.min(0, at.left - view.left - room) || Math.max(0, at.right - view.right + room);
+  if (left) row.scrollBy({ left, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+}
+
 const sameStrip = (strip: Strip, a: Mix, b: Mix) =>
   levelIn(a.levels, strip) === levelIn(b.levels, strip) &&
   (['muted', 'withRecording'] as const).every(
@@ -363,8 +373,8 @@ export function MixerSheet({
   const stepped = useRef<Mix | null>(null);
   function step(redo: boolean) {
     onWake?.();
-    stepped.current = control.now();
-    control.step(redo);
+    const before = control.now();
+    if (control.step(redo)) stepped.current = before;
   }
   function clear() {
     onWake?.();
@@ -377,12 +387,7 @@ export function MixerSheet({
     if (!before) return;
     // The one strip that changed may be out of sight.
     const [changed, ...others] = strips.filter((strip) => !sameStrip(strip, before, mix));
-    if (changed && !others.length)
-      root.current?.querySelector(`[data-strip="${changed}"]`)?.scrollIntoView({
-        inline: 'nearest',
-        block: 'nearest',
-        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-      });
+    if (changed && !others.length) reveal(root.current?.querySelector(`[data-strip="${changed}"]`));
     // The button that was pressed may have nothing left to do, and would drop the focus.
     const { activeElement } = document;
     if (activeElement === document.body || activeElement?.matches(':disabled'))

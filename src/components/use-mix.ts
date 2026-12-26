@@ -130,13 +130,15 @@ export function useMix(owner: MixOwner) {
     (redo: boolean) => {
       const old = steps.get(key);
       const to = redo ? old?.future[0] : old?.past.at(-1);
-      if (!old || to === undefined || start.current || !same(old.left, latestOwn.current)) return;
+      if (!old || to === undefined || start.current || !same(old.left, latestOwn.current))
+        return false;
       steps.set(key, {
         past: redo ? [...old.past, old.left] : old.past.slice(0, -1),
         future: redo ? old.future.slice(1) : [old.left, ...old.future],
         left: to,
       });
       put(to);
+      return true;
     },
     [key, put],
   );
@@ -162,7 +164,7 @@ export function useMix(owner: MixOwner) {
     settle,
     canUndo: !!done?.past.length,
     canRedo: !!done?.future.length,
-    /** Take back the last change, or make it again. */
+    /** Take back the last change, or make it again. Says whether there was one. */
     step,
     /** The mix as it is now, for something that changes it faster than it is drawn. */
     now: () => latest.current,
