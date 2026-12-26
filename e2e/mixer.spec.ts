@@ -216,6 +216,58 @@ test('a recording starts alone, and the click and drums can join it', async ({ p
   expect(await drums(page)).toBe(stopped);
 });
 
+test('on a phone with a fixed volume, a recording’s first fader move is heard as it is made', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  // An iPhone, where only Web Audio can turn a file down.
+  await page.addInitScript(() => {
+    const matches = Element.prototype.matches;
+    Element.prototype.matches = function (selector) {
+      return selector === ':volume-locked' || matches.call(this, selector);
+    };
+    const routed = { state: '', gain: null as GainNode | null };
+    Object.assign(window, { routed });
+    const route = AudioContext.prototype.createMediaElementSource;
+    AudioContext.prototype.createMediaElementSource = function (element) {
+      routed.state = this.state;
+      const source = route.call(this, element);
+      const connect = source.connect.bind(source) as (to: AudioNode) => AudioNode;
+      source.connect = ((to: GainNode) => connect((routed.gain = to))) as typeof source.connect;
+      return source;
+    };
+  });
+  await open(page);
+  await moreAction(page, /^Reference audio/);
+  const reference = page.getByRole('dialog', { name: 'Reference audio & video' });
+  await reference
+    .getByLabel('Audio file')
+    .setInputFiles(drumWav({ bpm: 150, seconds: 30, lead: 0 }));
+  await expect(reference.getByText('rehearsal take.wav')).toBeVisible();
+  await reference.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await button(page, 'Mixer').click();
+  await button(mixerOf(page), 'Play').click();
+  await expect(button(mixerOf(page), 'Pause')).toBeVisible();
+
+  const routed = () =>
+    page.evaluate(() => {
+      const { state, gain } = (window as unknown as { routed: { state: string; gain?: GainNode } })
+        .routed;
+      return { state, gain: gain?.gain.value ?? 1 };
+    });
+  // At full volume it plays as any other file does.
+  expect(await routed()).toEqual({ state: '', gain: 1 });
+  const box = (await fader(page, 'Recording').boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 60, { steps: 8 });
+  await expect.poll(async () => (await routed()).gain).toBeLessThan(0.6);
+  // Sent through Web Audio before that is running, it would fall silent.
+  expect((await routed()).state).toBe('running');
+  await page.mouse.up();
+});
+
 test('a new score keeps the mix it was written with', async ({ page }) => {
   await page.goto('/sheet-music');
   await button(page, 'New score').first().click();

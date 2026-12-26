@@ -44,24 +44,33 @@ export function volumeIsFixed(): boolean {
 }
 
 /** Turns a sound down through Web Audio, where its own volume cannot be set. The sound goes nowhere
- * else from then on, so this waits for a tap, as phones only let audio start from one. */
+ * else from then on, so it is left alone until it has to be turned down. Phones only let audio start
+ * from a tap, and the end of a drag comes too late or may not count as one: `wake` gets it started
+ * ahead of time. */
 function createFader(audio: HTMLAudioElement, signal: AbortSignal) {
   let context: AudioContext | null = null;
   let gain: GainNode | null = null;
   let level = 1;
-  const wake = () => void context?.resume().catch(() => undefined);
-  const connect = () => {
-    if (gain) return wake();
-    if (signal.aborted || !level || level === 1) return;
-    context = new AudioContext();
+  const route = () => {
+    if (gain || !context || signal.aborted || !level || level === 1) return;
+    // Until it is running it would silence what is playing.
+    if (!audio.paused && context.state !== 'running') return;
     gain = context.createGain();
     gain.gain.value = level;
     context.createMediaElementSource(audio).connect(gain).connect(context.destination);
-    wake();
+  };
+  const wake = () => {
+    if (signal.aborted) return;
+    if (!context) {
+      context = new AudioContext();
+      context.addEventListener('statechange', route, { signal });
+    }
+    if (context.state !== 'running') void context.resume().catch(() => undefined);
+    route();
   };
   const listen = () => {
     for (const type of ['pointerup', 'keydown'])
-      window.addEventListener(type, connect, { signal, capture: true });
+      window.addEventListener(type, wake, { signal, capture: true });
   };
   signal.addEventListener('abort', () => void context?.close().catch(() => undefined));
   return {
@@ -69,8 +78,11 @@ function createFader(audio: HTMLAudioElement, signal: AbortSignal) {
       if (next && next !== 1 && !gain) listen();
       level = next;
       if (gain && context) gain.gain.setTargetAtTime(next, context.currentTime, 0.015);
+      else route();
     },
     wake,
+    /** Playing at full volume needs none of this. */
+    play: () => context && wake(),
   };
 }
 
@@ -183,7 +195,7 @@ export function createAudioEngine(blob: Blob, events: EngineEvents): MediaEngine
     play() {
       const seq = ++playSeq;
       audio.preload = 'auto';
-      fader?.wake();
+      fader?.play();
       playAnchor = audio.currentTime;
       audio.play().catch((error: unknown) => {
         if (seq !== playSeq || gone.signal.aborted) return;
@@ -219,6 +231,7 @@ export function createAudioEngine(blob: Blob, events: EngineEvents): MediaEngine
       if (fader) fader.set(level);
       else audio.volume = level;
     },
+    readyLevel: fader?.wake,
     time: () => audio.currentTime,
     destroy() {
       playSeq++;

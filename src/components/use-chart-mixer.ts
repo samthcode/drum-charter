@@ -90,6 +90,8 @@ export function useChartMixer({
       ),
       solo,
     ),
+    /** Get ready for the faders. Called inside the tap that opens them. */
+    ready: () => session?.player.readyLevel(),
     mute: (strip: Strip, on: boolean) => change(withMuted(now(), strip, on, recording)),
     toggleSolo: (strip: Strip) =>
       setChosen({

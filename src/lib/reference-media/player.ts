@@ -14,6 +14,8 @@ export type MediaEngine = {
   setRate: (rate: number) => void;
   /** How much of its own loudness it plays at, from 0 to 1. */
   setLevel: (level: number) => void;
+  /** Get ready to change the level as it plays. Called inside a tap. */
+  readyLevel?: () => void;
   time: () => number;
   destroy: () => void;
 };
@@ -312,6 +314,7 @@ export function createReferencePlayer({
       level = next;
       engine?.setLevel(next);
     },
+    readyLevel: () => engine?.readyLevel?.(),
     setLoop: (loop: LoopRange | null) => set({ loop }),
     setOffset(next: number) {
       if (next === state.offset) return;

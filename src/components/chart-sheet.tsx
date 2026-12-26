@@ -1735,7 +1735,10 @@ function ChartReader({
       aria-haspopup="dialog"
       aria-label={mixer.label ? `Mixer, ${mixer.label.long}` : 'Mixer'}
       title="Mixer"
-      onClick={() => setMixing(true)}
+      onClick={() => {
+        mixer.ready();
+        setMixing(true);
+      }}
     >
       <SlidersVertical size={14} aria-hidden="true" />
     </button>
