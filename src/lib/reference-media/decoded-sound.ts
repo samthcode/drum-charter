@@ -5,6 +5,8 @@ const FADE = 0.005;
 /** How much slowed-down sound is made at once, in hundredths of a second, and how far ahead. */
 const PIECES = 20;
 const AHEAD = 0.6;
+/** A hidden page's timers may only run once a second. */
+const AHEAD_HIDDEN = 1.6;
 const PUMP_MS = 100;
 
 export type DecodedSound = ReturnType<typeof createDecodedSound>;
@@ -41,6 +43,14 @@ export function createDecodedSound(
     gate.gain.linearRampToValueAtTime(1, at + FADE);
     const nodes = new Set<AudioBufferSourceNode>();
     let timer = 0;
+    const finish = () => {
+      if (playing !== mine) return;
+      window.clearInterval(timer);
+      playing = null;
+      place = buffer.duration;
+      gate.disconnect();
+      onEnded();
+    };
     const sound = (piece: AudioBuffer, when: number, offset: number, last: boolean) => {
       const node = context.createBufferSource();
       node.buffer = piece;
@@ -48,12 +58,7 @@ export function createDecodedSound(
       nodes.add(node);
       node.onended = () => {
         nodes.delete(node);
-        if (!last || playing !== mine) return;
-        window.clearInterval(timer);
-        playing = null;
-        place = buffer.duration;
-        gate.disconnect();
-        onEnded();
+        if (last) finish();
       };
       node.start(when, offset);
     };
@@ -73,20 +78,30 @@ export function createDecodedSound(
       },
     };
     playing = mine;
-    if (rate === 1) return sound(buffer, at, Math.min(from, buffer.duration), true);
     const { sampleRate } = buffer;
+    // Nothing is left to play, and Safari never says that nothing has ended.
+    if (from >= buffer.duration - 1 / sampleRate) return void window.setTimeout(finish);
+    if (rate === 1) return sound(buffer, at, from, true);
     const channels = Array.from({ length: buffer.numberOfChannels }, (_, channel) =>
       buffer.getChannelData(channel),
     );
     const stretch = createStretch(channels, sampleRate, rate, from);
     let laid = 0;
     const pump = () => {
-      while (!stretch.over() && at + laid / sampleRate < context.currentTime + AHEAD) {
+      const ahead = document.hidden ? AHEAD_HIDDEN : AHEAD;
+      while (!stretch.over() && at + laid / sampleRate < context.currentTime + ahead) {
         const made = stretch.read(PIECES);
+        const when = at + laid / sampleRate;
+        laid += made[0].length;
+        const late = Math.max(0, context.currentTime - when);
+        // After a long hold-up, what should have been heard by now is left out.
+        if (late >= made[0].length / sampleRate) {
+          if (stretch.over()) window.setTimeout(finish);
+          continue;
+        }
         const piece = context.createBuffer(made.length, made[0].length, sampleRate);
         made.forEach((samples, channel) => piece.copyToChannel(samples, channel));
-        sound(piece, at + laid / sampleRate, 0, stretch.over());
-        laid += piece.length;
+        sound(piece, when + late, late, stretch.over());
       }
     };
     pump();

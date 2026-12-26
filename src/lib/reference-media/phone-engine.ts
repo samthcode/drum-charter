@@ -6,7 +6,11 @@ import type { EngineEvents, MediaEngine } from './player';
 const LONGEST = 10 * 60;
 /** How long a phone may take to start Web Audio before it is taken as a no. */
 const WAKE_LIMIT = 2000;
+/** How long decoding may take before it is given up. */
+const DECODE_LIMIT = 30_000;
 const BEAT = 250;
+/** How often to look for the sound having started. */
+const LOOK = 10;
 
 /**
  * A file on an iPhone, where only Web Audio can turn a sound down. Sending the audio element
@@ -37,6 +41,7 @@ export function createPhoneEngine(
   let release: (() => void) | null = null;
   let beat = 0;
   let limit = 0;
+  let look = 0;
 
   /** The element's own news, until the decoded file takes over from it. */
   const heard = <A extends unknown[]>(tell: (...args: A) => void) => {
@@ -94,6 +99,7 @@ export function createPhoneEngine(
     if (!context) return;
     decoding = true;
     const decoder = context;
+    const giveUp = window.setTimeout(fix, DECODE_LIMIT);
     blob
       .arrayBuffer()
       .then((bytes) => decoder.decodeAudioData(bytes))
@@ -104,13 +110,15 @@ export function createPhoneEngine(
           takeOver();
         },
         () => !signal.aborted && fix(),
-      );
+      )
+      .finally(() => window.clearTimeout(giveUp));
   }
   /** It stays with the element, at the phone's own volume. */
   function fix() {
-    if (fixed) return;
+    if (fixed || sound || signal.aborted) return;
     fixed = true;
     events.levelFixed();
+    element.setLevel(level && 1);
     if (wanted && !elementPlaying) playElement();
   }
   function playElement() {
@@ -156,14 +164,23 @@ export function createPhoneEngine(
       return;
     }
     release ??= playThroughSilent();
+    const from = sound.time();
     sound.play();
     window.clearInterval(beat);
     beat = window.setInterval(events.beat, BEAT);
-    events.playing();
+    // The speaker can take a moment to wake after it says it is running, and the click must not
+    // set off before it.
+    window.clearInterval(look);
+    look = window.setInterval(() => {
+      if (!sound || sound.time() === from) return;
+      window.clearInterval(look);
+      events.playing();
+    }, LOOK);
   }
   function rest() {
     window.clearTimeout(limit);
     window.clearInterval(beat);
+    window.clearInterval(look);
     release?.();
     release = null;
   }
@@ -182,8 +199,10 @@ export function createPhoneEngine(
       if (sound || turnedDown()) wake();
       if (sound) start();
       // Turned down and not decoded yet, it waits rather than start at full volume.
-      else if (turnedDown()) prepare();
-      else playElement();
+      else if (turnedDown()) {
+        prepare();
+        takeOver();
+      } else playElement();
     },
     pause() {
       if (!sound) {
@@ -206,7 +225,9 @@ export function createPhoneEngine(
     setLevel(next) {
       level = next;
       if (sound) return sound.setLevel(next);
-      element.setLevel(next && 1);
+      // On its way to a level the element can't play at, it stays as it is: a mute that is taken
+      // off must not let it out at full volume.
+      if (!turnedDown()) element.setLevel(next && 1);
       prepare();
       takeOver();
       // It was waiting to be decoded, and no longer needs to be.

@@ -4,8 +4,6 @@ const SEARCH = 0.015;
 /** Every so many samples are compared first, then each one near the best of those. */
 const COARSE = 6;
 
-export type Stretch = ReturnType<typeof createStretch>;
-
 /**
  * Play samples slower at their own pitch. Short overlapping pieces are laid out at full speed, each
  * taken from close to where the music has got to, wherever it best carries on the piece before
@@ -23,7 +21,6 @@ export function createStretch(
     { length: hop },
     (_, i) => 0.5 - 0.5 * Math.cos((Math.PI * i) / hop),
   );
-  const guide = channels[0];
   const start = Math.round(from * sampleRate);
   let made = 0;
   /** Where the piece before would carry on. */
@@ -32,11 +29,13 @@ export function createStretch(
   const likeness = (a: number, b: number, step: number) => {
     let product = 0;
     let energy = 1e-9;
-    for (let i = 0; i < hop; i += step) {
-      const value = guide[b + i] ?? 0;
-      product += (guide[a + i] ?? 0) * value;
-      energy += value * value;
-    }
+    // Every channel counts: a backing track may have only its click on one side.
+    for (const samples of channels)
+      for (let i = 0; i < hop; i += step) {
+        const value = samples[b + i] ?? 0;
+        product += (samples[a + i] ?? 0) * value;
+        energy += value * value;
+      }
     return product / Math.sqrt(energy);
   };
   function closest(ideal: number) {
@@ -72,6 +71,6 @@ export function createStretch(
       return out;
     },
     /** Whether the music has run out. */
-    over: () => start + made * hop * rate >= guide.length,
+    over: () => start + made * hop * rate >= channels[0].length,
   };
 }

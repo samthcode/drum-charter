@@ -342,6 +342,13 @@ test('on a phone with a fixed volume, a recording turned down is heard from wher
   await stage.getByRole('button', { name: '0.5×' }).click();
   await page.waitForTimeout(150);
   expectInStep(await listen(1500));
+  // Dragged to its very end, it is over.
+  const track = (await rail.boundingBox())!;
+  await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(track.x + track.width, track.y + track.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(stage.getByRole('button', { name: /^Play/ })).toBeVisible();
 });
 
 test('a new score keeps the mix it was written with', async ({ page }) => {

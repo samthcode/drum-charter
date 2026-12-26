@@ -260,8 +260,10 @@ export function createPlayer() {
     return context;
   }
   function claimSpeaker(on: boolean) {
-    release?.();
+    // The new hold first, so that the speaker is never let go of in between.
+    const before = release;
     release = on && sound?.throughSilent ? playThroughSilent() : null;
+    before?.();
     if (!on) rest();
   }
   /** Let the audio hardware sleep once the last cymbal has died away, then give back the memory
