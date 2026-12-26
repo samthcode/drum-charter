@@ -201,3 +201,26 @@ test('a new score keeps the mix it was written with', async ({ page }) => {
     .click();
   await expect(button(page, 'Mixer, Snare muted')).toBeVisible();
 });
+
+test('every drum changes kit at once, and can change back', async ({ page }) => {
+  await page.goto('/settings/mixer');
+  const kits = page.getByRole('button', { name: /^Kit for every drum/ });
+  const from = (part: string) => page.getByRole('button', { name: new RegExp(`^${part} from`) });
+  const choose = (name: string) =>
+    page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+  await from('Snare').click();
+  await choose('Jazz');
+  await expect(kits).toHaveAccessibleName('Kit for every drum, Mixed kits. Change');
+
+  await kits.click();
+  await choose('Vintage');
+  await expect(kits).toHaveAccessibleName('Kit for every drum, Vintage. Change');
+  await expect(from('Snare')).toHaveAccessibleName('Snare from Vintage. Change');
+
+  // The levels are not part of what goes back.
+  await fader(page, 'Snare').press('ArrowUp');
+  await button(page, 'Undo').click();
+  await expect(from('Snare')).toHaveAccessibleName('Snare from Jazz. Change');
+  await expect(from('Kick')).toHaveAccessibleName('Kick from Studio. Change');
+  await expect(fader(page, 'Snare')).toHaveAttribute('aria-valuenow', '1');
+});

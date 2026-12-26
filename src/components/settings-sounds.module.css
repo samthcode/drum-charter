@@ -82,6 +82,34 @@
   color: var(--canvas);
 }
 
+/* The kit that all of the drums come from. */
+.all {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 5px;
+  margin-left: -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+/* As tall as a finger, without moving the line under it. */
+.all::after {
+  position: absolute;
+  inset: -12px -6px;
+  content: '';
+}
+.all:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 0;
+}
 /* The kit a drum comes from, under its strip. */
 .from {
   appearance: none;

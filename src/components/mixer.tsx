@@ -129,6 +129,7 @@ function StripControls({
           <>
             <button
               type="button"
+              data-kind="mute"
               aria-label={`Mute ${name}`}
               title={`Mute ${name}`}
               aria-pressed={muted.includes(strip)}
@@ -138,6 +139,7 @@ function StripControls({
             </button>
             <button
               type="button"
+              data-kind="solo"
               aria-label={`Solo ${name}`}
               title={`Solo ${name}`}
               aria-pressed={solo.includes(strip)}

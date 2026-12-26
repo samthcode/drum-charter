@@ -195,12 +195,16 @@
   outline: 2px solid var(--text);
   outline-offset: -2px;
 }
-.buttons button[aria-pressed='true'] {
-  background: var(--selection-fill);
-  color: var(--selection-ink);
+/* Red and yellow, as on any desk. */
+.buttons [data-kind='mute'] {
+  --lit: #ff6b61;
 }
-.main .buttons button[aria-pressed='true'] {
-  background: var(--border);
+.buttons [data-kind='solo'] {
+  --lit: #ffd84a;
+}
+.buttons button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--lit) 22%, transparent);
+  color: var(--lit);
 }
 .name {
   margin-top: 4px;
