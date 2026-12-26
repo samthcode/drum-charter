@@ -5,6 +5,8 @@ import type { EngineEvents, MediaEngine } from './player';
 export const UNREADABLE = 'This browser can’t play that file. MP3, M4A and WAV work everywhere.';
 
 const TRIES = 4;
+// WebKit can replay a pending start or seek after a quick Pause.
+const RESTART_WINDOW_MS = 250;
 
 /**
  * Open a sound, and say when it can't be. WebKit now and then refuses a good file that it opens
@@ -48,6 +50,7 @@ export function createAudioEngine(
   let rate = 1;
   let held = 0;
   let running = false;
+  let elementStarted = -Infinity;
   let armFrame = 0;
   let armAnchor: number | null = null;
   let armDeadline = 0;
@@ -127,10 +130,12 @@ export function createAudioEngine(
   });
   on('durationchange', reportDuration);
   on('playing', () => {
-    // WebKit may restart the old element after switching to the buffer. When
-    // the element owns playback, allow media keys to resume it after any pause.
-    if (active || (!running && buffer && rate === 1)) return audio.pause();
+    // Ignore a stale element restart. In-app Play sets running before getting here.
+    if (active || (!running && performance.now() - elementStarted < RESTART_WINDOW_MS))
+      return audio.pause();
     if (audio.paused) return;
+    // An external Play can resume a take that finished decoding after it began.
+    if (!running && buffer && rate === 1 && getContext()) return playAt(held);
     running = true;
     waitForAudioStart();
   });
@@ -147,6 +152,7 @@ export function createAudioEngine(
     armed = false;
     if (!audio.ended) {
       running = false;
+      elementStarted = -Infinity;
       held = audio.currentTime;
       events.paused();
     }
@@ -187,6 +193,7 @@ export function createAudioEngine(
   function seekElement(time: number) {
     if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) audio.preload = 'auto';
     if (playAnchor !== null) playAnchor = time;
+    if (running) elementStarted = performance.now();
     audio.currentTime = time;
     if (armAnchor !== null) {
       armAnchor = time;
@@ -247,6 +254,7 @@ export function createAudioEngine(
     if (Math.abs(audio.currentTime - time) > 0.001) seekElement(time);
     audio.preload = 'auto';
     playAnchor = time;
+    elementStarted = performance.now();
     audio.play().catch((error: unknown) => {
       if (seq !== playSeq || gone.signal.aborted) return;
       playAnchor = null;
