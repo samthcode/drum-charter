@@ -1,5 +1,5 @@
 import { createSmoothClock } from './clock';
-import { clamp, loopIsOver, startPoint, toMedia, type Range } from './sync';
+import { clamp, loopIsOver, RATES, startPoint, toMedia, type Range } from './sync';
 
 export type MediaSource = 'audio' | 'youtube';
 
@@ -11,6 +11,7 @@ export type MediaEngine = {
   play: () => void;
   pause: () => void;
   seek: (time: number) => void;
+  rates?: () => number[];
   setRate: (rate: number) => void;
   time: () => number;
   destroy: () => void;
@@ -296,9 +297,14 @@ export function createReferencePlayer({
     pause,
     toggle: () => (wanted ? pause() : play()),
     seek,
+    step(milliseconds: number) {
+      pause();
+      seek((Math.round(time(now()) * 1000) + milliseconds) / 1000);
+    },
     setDuration(duration: number) {
       if (!state.duration && duration > 0) set({ duration });
     },
+    rates: () => engine?.rates?.() ?? RATES,
     setRate(rate: number) {
       engine?.setRate(rate);
       changeRate(rate);

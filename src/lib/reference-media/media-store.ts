@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { Library } from '../model-core';
+import type { Library, SyncAnchor } from '../model-core';
 import type { Analysis } from './analysis';
 import type { Peaks } from './peaks';
 
@@ -15,6 +15,8 @@ export type LocalAudio = {
   size: number;
   /** Where bar 1 falls in this file, in seconds. */
   offset: number;
+  /** A beat whose place in this file is known, which decides over `offset`. */
+  anchor?: SyncAnchor;
   duration?: number;
   /** Worked out once from the file. */
   analysis?: Analysis;

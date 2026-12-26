@@ -145,6 +145,7 @@ export function mergeBackupWithIds(
     delete record.hideSheetMusic;
     delete record.youtubeId;
     delete record.youtubeOffset;
+    delete record.youtubeAnchor;
     return JSON.stringify(record);
   };
   for (const song of incoming.songs) {
@@ -182,6 +183,13 @@ export function mergeBackupWithIds(
     if (!stored.youtubeId && song.youtubeId) {
       stored.youtubeId = song.youtubeId;
       stored.youtubeOffset = song.youtubeOffset;
+      if (song.youtubeAnchor) stored.youtubeAnchor = song.youtubeAnchor;
+      // A chart that was here already takes its names for the video's known beat too.
+      for (const { id, songId, heardBeats } of incoming.charts) {
+        const chart = merged.charts.find((item) => item.id === chartMap.get(id));
+        if (chart && songId === song.id && heardBeats)
+          chart.heardBeats = { ...heardBeats, ...chart.heardBeats };
+      }
     }
   }
   // A deleted song may be absent from the live part of a full backup.

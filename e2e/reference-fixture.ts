@@ -57,6 +57,7 @@ export async function mockYouTube(page: Page, { error }: { error?: number } = {}
               : this.at + ((performance.now() - this.since) / 1000) * this.rate;
             return Math.floor(at * 4) / 4;
           }
+          getAvailablePlaybackRates() { return [0.25, 0.5, 0.75, 1, 1.5]; }
           getDuration() { return this.cued ? 0 : 150; }
           playVideo() {
             calls.push('play'); this.cued = false;

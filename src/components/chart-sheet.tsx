@@ -118,7 +118,7 @@ import { usePlayFollow } from './use-play-follow';
 import { usePlayClick, type PlayCount } from './use-play-click';
 import { usePlayGrooves } from './use-play-grooves';
 import { PlayTransport } from './play-transport';
-import { useArrange } from './use-arrange';
+import { useArrange, type Arrange } from './use-arrange';
 import { ChartNotes, ChartNotesSheet } from './chart-notes';
 import { useWakeLock } from '@/lib/wake-lock';
 import { useChartHistory, useWorkspace } from './workspace';
@@ -138,8 +138,8 @@ import {
   canApplyTapSplit,
   planTapSplit,
 } from '@/lib/reference-media/tap-split';
-import { tidyOffset } from '@/lib/reference-media/sync';
-import { useReferenceMedia } from './use-reference-media';
+import { keepBeats } from '@/lib/reference-media/anchor';
+import { useReferenceMedia, type MovedStart } from './use-reference-media';
 import type { StageSplitControls } from './reference-media';
 import { ReferenceRestore } from './reference-restore';
 import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
@@ -271,6 +271,9 @@ export function EditorView(props: EditorProps) {
   );
 }
 
+/** Undo's snapshots of edits that moved nothing under a recording. They outlive the page, as Undo does. */
+const tapeHistory = new WeakMap<Chart, Partial<MovedStart>>();
+
 function ChartReader({
   id,
   gig,
@@ -285,6 +288,8 @@ function ChartReader({
   const { showToast, dismissToast } = useToast();
   const { reportBackup } = useBackupCheck();
   const recalcToastIdRef = useRef<number | null>(null);
+  /** The edit being made on a recording's waveform, and the snapshot that undoes it. */
+  const tapeRef = useRef<{ snapshot?: Chart } | null>(null);
   /** Where scores played before the open tempo sheet's first edit, which it says as it closes. */
   const placesRef = useRef<ReturnType<typeof scorePlaces> | null>(null);
   /** What the last change kept from playing, for the one toast that follows it. */
@@ -570,24 +575,46 @@ function ChartReader({
   const chartUnit = chart?.content.tempoUnit;
   const chartSource = chart?.source;
   const songDuration = song?.duration ?? null;
-  const followTimeline = useMemo(() => {
-    if (!chartSource) return null;
-    if (lines.length)
-      return buildSectionTimeline(lines, {
-        bpm: chartBpm,
-        meter: chartMeter,
-        unit: chartUnit,
-        source: chartSource,
-        duration: songDuration,
-        labelOf: (section) => sheetLabel(section, lines, prefs.sectionNumbering) ?? section.name,
-      });
-    return buildLyricTimeline(chartSource, songDuration);
-  }, [chartBpm, chartMeter, chartUnit, chartSource, lines, prefs.sectionNumbering, songDuration]);
+  /** A chart as it plays: this one, or what an edit has just made of it. */
+  const timelineOf = useCallback(
+    (source: Chart['source'], rows: readonly Section[], tempo: Partial<Tempo>) =>
+      rows.length
+        ? buildSectionTimeline(rows, {
+            bpm: tempo.bpm ?? null,
+            meter: tempo.meter,
+            unit: tempo.unit,
+            source,
+            duration: songDuration,
+            labelOf: (section) => sheetLabel(section, rows, prefs.sectionNumbering) ?? section.name,
+          })
+        : buildLyricTimeline(source, songDuration),
+    [prefs.sectionNumbering, songDuration],
+  );
+  const playsAs = ({ source, content }: Chart) =>
+    timelineOf(source, resolvedSheetLines(content.sections), {
+      bpm: content.bpm ?? undefined,
+      meter: content.meter,
+      unit: content.tempoUnit,
+    });
+  const asPlayed = (from: Chart) => ({ timeline: playsAs(from), beats: from.heardBeats });
+  const followTimeline = useMemo(
+    () =>
+      chartSource
+        ? timelineOf(chartSource, lines, {
+            bpm: chartBpm ?? undefined,
+            meter: chartMeter,
+            unit: chartUnit,
+          })
+        : null,
+    [chartBpm, chartMeter, chartUnit, chartSource, lines, timelineOf],
+  );
   // Play is offered for any chart with sections (pointing to Tempo when there is no BPM) and
   // for lyrics-only songs whose lyrics carry timestamps.
   const playAvailable = lines.some(isFollowSection) || followTimeline !== null;
   const reference = useReferenceMedia({
     song,
+    timeline: followTimeline,
+    heardBeats: chart?.heardBeats,
     enabled: !gig?.shared && !snapshot && !quick && !cut && Boolean(chart),
     standby,
     onStart: () => {
@@ -612,9 +639,28 @@ function ChartReader({
     () => new Map(lines.map((section) => [section.id, section.role])),
     [lines],
   );
-  const offsetHistoryRef = useRef(
-    new WeakMap<Chart, { audioId: string; before: number; after: number }>(),
-  );
+  /**
+   * Make an edit that moves nothing under the recording, such as any on its own waveform. It stays
+   * where it is through the edit's Undo as well. An edit may put bar 1 in it itself.
+   */
+  function editOnTape(edit: () => number | null | void) {
+    const tape: { snapshot?: Chart } = {};
+    tapeRef.current = tape;
+    const start = edit() ?? null;
+    tapeRef.current = null;
+    if (tape.snapshot)
+      tapeHistory.set(tape.snapshot, start === null ? {} : reference.putStart(start));
+  }
+  /** Merging or splitting only gives the same bars other names, wherever it is done from. */
+  const arrangeSection: Arrange = (sectionId, action) => {
+    let done: ReturnType<Arrange> = { next: null, note: '' };
+    const run = () => {
+      done = arrange(sectionId, action);
+    };
+    if (action.type === 'merge' || action.type === 'split') editOnTape(run);
+    else run();
+    return done;
+  };
   const stageSplit: StageSplitControls | undefined =
     chart && !gig && !snapshot && !quick && !cut
       ? {
@@ -649,7 +695,6 @@ function ChartReader({
               showToast(reason, { tone: 'notice' });
               return { ok: false, leftId: null, message: reason };
             }
-            const prevOffset = reference.audio?.offset ?? 0;
             let outcome: ReturnType<typeof applyTapSplit> = {
               ok: false,
               leftId: null,
@@ -657,21 +702,13 @@ function ChartReader({
               message: '',
               adoptedOffset: null,
             };
-            const captured = change((current) => {
-              outcome = applyTapSplit(current, plan, songDuration);
+            editOnTape(() => {
+              change((current) => {
+                outcome = applyTapSplit(current, plan, songDuration);
+              });
+              return outcome.ok ? outcome.adoptedOffset : null;
             });
             if (outcome.ok) {
-              const adopted = outcome.adoptedOffset;
-              if (adopted !== null && reference.audio) {
-                const nextOffset = tidyOffset(adopted);
-                reference.setAudioOffset(nextOffset);
-                if (captured)
-                  offsetHistoryRef.current.set(captured, {
-                    audioId: reference.audio.id,
-                    before: tidyOffset(prevOffset),
-                    after: nextOffset,
-                  });
-              }
               recalcToastIdRef.current = showToast(outcome.message, {
                 action: { label: 'Undo', onClick: () => undoRef.current(false) },
               });
@@ -697,8 +734,10 @@ function ChartReader({
               rightBars: null as number | null,
               message: '',
             };
-            change((current) => {
-              outcome = adjustSectionBoundary(current, leftSectionId, deltaBars);
+            editOnTape(() => {
+              change((current) => {
+                outcome = adjustSectionBoundary(current, leftSectionId, deltaBars);
+              });
             });
             if (outcome.ok && outcome.message) {
               recalcToastIdRef.current = showToast(outcome.message, {
@@ -710,7 +749,7 @@ function ChartReader({
             return { ok: outcome.ok, message: outcome.message };
           },
           onMergeSection(leftSectionId) {
-            arrange(leftSectionId, { type: 'merge' });
+            arrangeSection(leftSectionId, { type: 'merge' });
           },
         }
       : undefined;
@@ -1105,15 +1144,20 @@ function ChartReader({
     clearRecalcToast();
     let captured: Chart | null = null;
     editChart(id, (current) => {
+      const played = reference.linedUp.length ? asPlayed(current) : null;
+      if (played) keepBeats(current, reference.linedUp, played, played.timeline, false);
       const previous = remember ? structuredClone(current) : null;
       const before = contentHash(current.content.sections);
       const places = scorePlaces(current.content.sections);
       fn(current);
+      if (played)
+        keepBeats(current, reference.linedUp, played, playsAs(current), Boolean(tapeRef.current));
       silencedRef.current = silencedNote(places, current.content.sections);
       if (before !== contentHash(current.content.sections)) current.reviewed = true;
       else if (options?.onlySectionChanges) return;
       if (previous) {
         captured = previous;
+        if (tapeRef.current) tapeRef.current.snapshot = previous;
         setPast((history) => [...history.slice(-29), previous]);
       }
       setFuture([]);
@@ -1307,14 +1351,13 @@ function ChartReader({
     if (!previous) return;
     clearRecalcToast();
     const pushed = structuredClone(chart!);
-    const pairedOffset = offsetHistoryRef.current.get(previous);
-    if (pairedOffset && reference.audio?.id === pairedOffset.audioId) {
-      const expected = redo ? pairedOffset.before : pairedOffset.after;
-      // Only move Bar 1 if the drummer hasn't manually nudged it away since this step.
-      if (Math.abs((reference.audio.offset ?? 0) - expected) < 0.005) {
-        offsetHistoryRef.current.set(pushed, pairedOffset);
-        reference.setAudioOffset(redo ? pairedOffset.after : pairedOffset.before);
-      }
+    const played = asPlayed(pushed);
+    keepBeats(pushed, reference.linedUp, played, played.timeline, false);
+    const onTape = tapeHistory.get(previous);
+    if (onTape) {
+      const { from, to } = onTape;
+      tapeHistory.set(pushed, onTape);
+      if (from && to) reference.moveStart(redo ? { from, to } : { from: to, to: from });
     }
     if (redo) {
       setFuture((history) => history.slice(0, -1));
@@ -1323,7 +1366,15 @@ function ChartReader({
       setPast((history) => history.slice(0, -1));
       setFuture((history) => [...history, pushed]);
     }
-    mutate((lib) => restoreChartSnapshot(lib, previous));
+    mutate((lib) => {
+      restoreChartSnapshot(lib, previous);
+      const restored = lib.charts.find((item) => item.id === id);
+      if (!restored || !reference.linedUp.length) return;
+      // A snapshot names every beat known when it was taken. One set since has its name from here.
+      restored.heardBeats = { ...pushed.heardBeats, ...restored.heardBeats };
+      const moved = !onTape || Boolean(onTape.to);
+      keepBeats(restored, reference.linedUp, played, playsAs(restored), !moved);
+    });
   }
   undoRef.current = undo;
 
@@ -2410,7 +2461,7 @@ function ChartReader({
                 chartSize={chartSize}
                 onChange={change}
                 onSaveSection={saveSectionEdit}
-                arrange={arrange}
+                arrange={arrangeSection}
                 checking={checking}
                 onCheckEnd={endCheck}
                 paired={paired}

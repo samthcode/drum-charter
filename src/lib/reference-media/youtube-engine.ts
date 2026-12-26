@@ -8,6 +8,7 @@ type YTPlayer = {
   seekTo: (seconds: number, allowSeekAhead: boolean) => void;
   cueVideoById: (video: { videoId: string; startSeconds?: number }) => void;
   setPlaybackRate: (rate: number) => void;
+  getAvailablePlaybackRates: () => number[];
   getCurrentTime: () => number;
   getDuration: () => number;
   destroy: () => void;
@@ -183,6 +184,7 @@ export function createYouTubeEngine(
         player?.cueVideoById({ videoId, startSeconds: time });
       }
     },
+    rates: () => player?.getAvailablePlaybackRates?.() ?? [1],
     setRate(next) {
       rate = next;
       player?.setPlaybackRate(next);

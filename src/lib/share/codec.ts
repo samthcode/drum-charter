@@ -236,6 +236,7 @@ const songFields = (at: Context): Fields<Song> => ({
   hideSheetMusic: unsent(() => undefined),
   youtubeId: unsent(() => undefined),
   youtubeOffset: unsent(() => undefined),
+  youtubeAnchor: unsent(() => undefined),
 });
 const ARTWORK = 'https://is1-ssl.mzstatic.com/image/thumb/';
 
@@ -373,6 +374,7 @@ const chartFields = (at: Context, songId: () => string): Fields<Omit<Chart, 'con
   view: unsent(() => undefined),
   gigPinnedView: unsent(() => undefined),
   exportLook: unsent(() => undefined),
+  heardBeats: unsent(() => undefined),
 });
 
 /* Lyrics somebody typed or pasted in themselves, sent only when they choose to. */
