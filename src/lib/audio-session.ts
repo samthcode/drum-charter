@@ -34,7 +34,7 @@ export function volumeIsFixed(): boolean {
 }
 
 /** How long a context may take to get going before it is doubted. */
-const START_LIMIT = 1500;
+const START_LIMIT = 900;
 const contexts = new Set<AudioContext>();
 /** Contexts that may never sound again, and what their clocks said when that was noticed. */
 const doubted = new WeakMap<AudioContext, number>();
@@ -79,14 +79,13 @@ export function wakeContext(
       contexts.add(context);
     }
   }
-  if (context.state !== 'running') {
-    void context.resume().catch(() => undefined);
+  if (context.state !== 'running') void context.resume().catch(() => undefined);
+  if (phone) {
     const woken = context;
     const from = woken.currentTime;
-    if (phone)
-      window.setTimeout(() => {
-        if (woken.currentTime === from) doubt(woken);
-      }, START_LIMIT);
+    window.setTimeout(() => {
+      if (woken.currentTime === from) doubt(woken);
+    }, START_LIMIT);
   }
   return context;
 }

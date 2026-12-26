@@ -11,6 +11,7 @@ import { openMeters, type Meters } from '@/lib/playback/meters';
 import { isHeard, type Mix } from '@/lib/playback/mix';
 import type { Strip } from '@/lib/playback/settings';
 import type { MediaClock } from '@/lib/reference-media/player';
+import { laps } from '@/lib/reference-media/sync';
 import { songOffset } from '@/lib/song-clock';
 import type { PlayStatus } from './use-play-follow';
 import { usePreferences } from './preferences';
@@ -103,25 +104,49 @@ export function usePlayGrooves({
       playing = player;
       let clock: object | null = null;
       let scheduledTo = 0;
+      /** When what was last handed over sounds. */
+      let handed: number[] = [];
+      let struckTo = -Infinity;
       const pump = (ahead: number) => {
-        const t = elapsed(performance.now());
+        const progress = media?.progress();
+        const t = progress?.time ?? elapsed(performance.now());
+        handed = handed.filter((at) => {
+          if (at > context.currentTime) return true;
+          struckTo = Math.max(struckTo, at);
+          return false;
+        });
         if (run() !== clock) {
           // A recording can be sent anywhere, so what was on its way may no longer be due.
           if (media && clock) player.cancel();
+          handed = [];
           clock = run();
-          // The first beat may already be due when Play has no count-in.
-          scheduledTo = t < 0.15 ? 0 : t;
+          // The first beat may already be due when Play has no count-in, or by the time a
+          // recording says that it has started.
+          const from = media ? (clock as { base: number }).base : 0;
+          scheduledTo = t - from < 0.15 ? Math.min(t, from) : t;
         }
         const speed = media?.rate() ?? 1;
         // Still loading, or held: a stroke now would come before its beat.
         if (!speed) return;
         const to = t + ahead * speed;
         if (context.state !== 'running' || to <= scheduledTo) return;
-        const offset = media ? 0 : songOffset(clock!, context, t);
-        const due = strokesBetween(strokes, Math.max(0, scheduledTo), to);
+        // From memory, a recording shares this clock, so each stroke has its exact moment.
+        const offset = progress?.origin ?? (media ? null : songOffset(clock!, context, t));
+        const due = laps(Math.max(0, scheduledTo), to, progress?.loop).flatMap((piece) =>
+          strokesBetween(strokes, piece.from, piece.to).map((stroke) => ({
+            ...stroke,
+            time: stroke.time + piece.shift,
+          })),
+        );
         scheduledTo = to;
         for (const stroke of due) {
-          const at = media ? context.currentTime + (stroke.time - t) / speed : stroke.time + offset;
+          const at =
+            offset === null
+              ? context.currentTime + (stroke.time - t) / speed
+              : stroke.time + offset;
+          // One that has already sounded is not struck again when the recording is moved.
+          if (media && at <= struckTo + 0.001) continue;
+          handed.push(at);
           player.strike({ ...stroke, rate: stroke.rate * speed }, at, latest.current.humanise);
         }
       };

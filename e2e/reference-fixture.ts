@@ -92,3 +92,59 @@ export async function mockYouTube(page: Page, { error }: { error?: number } = {}
 }
 export const youTubeCalls = (page: Page) =>
   page.evaluate(() => (window as unknown as { youTube: { calls: string[] } }).youTube.calls);
+
+type RecordingProbe = {
+  madeAudio: HTMLAudioElement[];
+  sources: Map<AudioBufferSourceNode, number>;
+  starts: number;
+  from: number;
+};
+
+/** Observe both ways a recording can sound, without replacing the browser's audio graph. */
+export async function watchAudio(page: Page) {
+  await page.addInitScript(() => {
+    const made: HTMLAudioElement[] = [];
+    const sources = new Map<AudioBufferSourceNode, number>();
+    const probe = Object.assign(window, { madeAudio: made, sources, starts: 0, from: -1 });
+    const prototype = AudioBufferSourceNode.prototype;
+    const start = prototype.start;
+    const stop = prototype.stop;
+    prototype.start = function (...args) {
+      // Ignore drum samples and other short sounds.
+      if (this.buffer && this.buffer.duration > 30) {
+        probe.starts++;
+        probe.from = args[1] ?? 0;
+        sources.set(this, this.context.currentTime - (args[1] ?? 0));
+        this.addEventListener('ended', () => sources.delete(this));
+      }
+      start.apply(this, args);
+    };
+    prototype.stop = function (...args) {
+      sources.delete(this);
+      stop.apply(this, args);
+    };
+    window.Audio = class extends Audio {
+      constructor(src?: string) {
+        super(src);
+        made.push(this);
+      }
+    };
+  });
+}
+/** Whether any audio the page made is sounding, where it is, and how fast it goes. */
+export const audioState = (page: Page) =>
+  page.evaluate(() => {
+    const { madeAudio: made, sources, starts, from } = window as unknown as RecordingProbe;
+    const [source, origin] = [...sources].at(-1) ?? [];
+    const last = made.at(-1);
+    return {
+      starts,
+      /** Where it last set off from. */
+      from,
+      loop: source?.loop ? [source.loopStart, source.loopEnd] : null,
+      playing: sources.size + made.filter((audio) => !audio.paused).length,
+      time: source ? source.context.currentTime - origin! : (last?.currentTime ?? 0),
+      rate: last?.playbackRate ?? 1,
+      keepsPitch: last?.preservesPitch ?? true,
+    };
+  });

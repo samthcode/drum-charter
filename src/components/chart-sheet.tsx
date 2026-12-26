@@ -623,17 +623,18 @@ function ChartReader({
   // for lyrics-only songs whose lyrics carry timestamps.
   const playAvailable = lines.some(isFollowSection) || followTimeline !== null;
   const reference = useReferenceMedia({
+    audioRef,
     song,
     timeline: followTimeline,
     heardBeats: chart?.heardBeats,
     enabled: !gig?.shared && !snapshot && !quick && !cut && Boolean(chart),
     standby,
-    onStart: () => {
+    onStart: (source) => {
       playWaitingRef.current = false;
       stopClick();
       audioActions.stop(song?.id);
-      if (chartBpm && mixer.clicks) wakeClickAudio();
-      if (grooves.wanted) wakeClickAudio(true);
+      if (source === 'audio' || grooves.wanted) wakeClickAudio(true);
+      else if (chartBpm && mixer.clicks) wakeClickAudio();
     },
   });
   const { session: referenceSession, clock: referenceClock } = reference;
@@ -1784,10 +1785,7 @@ function ChartReader({
       aria-haspopup="dialog"
       aria-label={mixer.label ? `Mixer, ${mixer.label.long}` : 'Mixer'}
       title="Mixer"
-      onClick={() => {
-        setMixing(true);
-        mixer.ready();
-      }}
+      onClick={() => setMixing(true)}
     >
       <SlidersVertical size={14} aria-hidden="true" />
     </button>

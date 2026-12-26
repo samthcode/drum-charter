@@ -17,18 +17,22 @@ const drums = (page: Page) => page.evaluate(() => (window as unknown as { drums:
 /** A song whose verse plays a groove, in a library of its own. */
 async function open(page: Page, prefs: Record<string, unknown> = {}) {
   await page.addInitScript(() => {
-    const heard = window as unknown as { drums: number; audio: HTMLAudioElement[] };
-    Object.assign(heard, { drums: 0, audio: [] });
-    const start = AudioBufferSourceNode.prototype.start;
-    AudioBufferSourceNode.prototype.start = function (...args) {
-      heard.drums++;
+    const heard = window as unknown as { drums: number; recording: GainNode | null };
+    Object.assign(heard, { drums: 0, recording: null });
+    const sources = AudioBufferSourceNode.prototype;
+    const start = sources.start;
+    const through = new WeakMap<AudioNode, AudioNode>();
+    sources.start = function (...args) {
+      // A recording is far longer than any drum.
+      if (this.buffer!.duration > 20) heard.recording = through.get(this) as GainNode;
+      else heard.drums++;
       return start.apply(this, args);
     };
-    const play = HTMLMediaElement.prototype.play;
-    HTMLMediaElement.prototype.play = function () {
-      if (this instanceof HTMLAudioElement) heard.audio.push(this);
-      return play.call(this);
-    };
+    const connect = sources.connect as (to: AudioNode) => AudioNode;
+    sources.connect = function (this: AudioNode, to: AudioNode) {
+      through.set(this, to);
+      return connect.call(this, to);
+    } as typeof sources.connect;
   });
   const library = emptyLibrary();
   const song = newSong('Northern Lines', 'The Tempos');
@@ -199,16 +203,13 @@ test('a recording starts alone, and the click and drums can join it', async ({ p
   await expect.poll(() => drums(page), { timeout: 20_000 }).toBeGreaterThan(2);
 
   const recording = () =>
-    page.evaluate(() => {
-      const { muted, volume } = (window as unknown as { audio: HTMLAudioElement[] }).audio.at(-1)!;
-      return { muted, volume };
-    });
+    page.evaluate(() => (window as unknown as { recording: GainNode }).recording.gain.value);
   await fader(page, 'Recording').press('PageDown');
-  await expect.poll(async () => (await recording()).volume).toBeCloseTo(0.5, 1);
+  await expect.poll(recording).toBeCloseTo(0.5, 1);
   await button(mixer, 'Solo Snare').click();
-  await expect.poll(async () => (await recording()).muted).toBe(true);
+  await expect.poll(recording).toBeCloseTo(0, 2);
   await button(mixer, 'Solo Snare').click();
-  await expect.poll(async () => (await recording()).muted).toBe(false);
+  await expect.poll(recording).toBeCloseTo(0.5, 1);
 
   await button(mixer, 'Pause').click();
   await page.waitForTimeout(500);
@@ -334,9 +335,6 @@ test('on a phone with a fixed volume, a recording turned down is heard from wher
   await button(page, 'Mixer').click();
   await button(mixerOf(page), 'Play').click();
   await expect(button(mixerOf(page), 'Pause')).toBeVisible();
-  // At full volume it plays as any other file does.
-  expect((await hear()).peak).toBe(0);
-
   // The fader is heard before it is let go.
   const box = (await fader(page, 'Recording').boundingBox())!;
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
@@ -348,11 +346,6 @@ test('on a phone with a fixed volume, a recording turned down is heard from wher
   await page.mouse.move(x, y + 80, { steps: 8 });
   await expect.poll(async () => (await hear()).peak).toBeLessThan(before * 0.8);
   await page.mouse.up();
-  const { audio } = await page.evaluate(() => ({
-    audio: (window as unknown as { audio: HTMLAudioElement[] }).audio.filter((a) => !a.paused)
-      .length,
-  }));
-  expect(audio).toBe(0);
   await button(mixerOf(page), 'Close mixer').click();
   expectInStep(await listen(600));
 
