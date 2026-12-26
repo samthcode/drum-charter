@@ -155,6 +155,19 @@ describe('a recording beside a chart', () => {
     },
   );
 
+  it('plays on when a cut puts the end of the loop behind the playhead', () => {
+    const { player, ready, run, at } = setUp({ offset: 2 });
+    ready();
+    const verse = { id: 'a', label: 'Verse', start: 8, end: 16 };
+    player.setLoop(verse);
+    player.seek(15);
+    player.play();
+    player.setLoop({ ...verse, end: 12 });
+    expect(player.get().loop).toBeNull();
+    run(1);
+    expect(at()).toBeCloseTo(16);
+  });
+
   it('leaves the loop when sent outside it', () => {
     const { player, ready } = setUp();
     ready();

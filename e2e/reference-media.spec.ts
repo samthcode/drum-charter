@@ -774,6 +774,40 @@ test('a section loops, slowed down at its own pitch', async ({ page }) => {
   );
 });
 
+test('changing speed keeps one voice and an interruption waits for Play @safari', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  await closeSheet(page);
+  await handleOf(page).click();
+  const stage = stageOf(page);
+  const play = stage.getByRole('button', { name: 'Play the recording' });
+  await play.click();
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(0.3);
+  await stage.getByRole('button', { name: '0.5×' }).click();
+  const slow = await audioState(page);
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(slow.time + 0.3);
+  await stage.getByRole('button', { name: '1×', exact: true }).first().click();
+  // WebKit can restart the element asynchronously after a rate change and pause.
+  const normal = await audioState(page);
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(normal.time + 0.5);
+  expect((await audioState(page)).playing).toBe(1);
+
+  const held = await page.evaluate(async () => {
+    const { sources } = window as unknown as { sources: Map<AudioBufferSourceNode, number> };
+    const [source, origin] = [...sources][0];
+    const context = source.context as AudioContext;
+    await context.suspend();
+    return context.currentTime - origin;
+  });
+  await expect(play).toBeVisible();
+  expect((await audioState(page)).playing).toBe(0);
+  await play.click();
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(held + 0.25);
+  expect((await audioState(page)).playing).toBe(1);
+});
+
 test('halving a section, repeating it and playing on keeps one continuous source @safari', async ({
   page,
 }) => {

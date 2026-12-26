@@ -93,15 +93,22 @@ export function usePlayClick({
     };
 
     const timers = new Set<number>();
-    const pending = new Set<() => void>();
+    const pending = new Map<() => void, number>();
+    let soundedThrough = -Infinity;
     let current: object | null = null;
     let scheduledTo = 0;
-    /** Drop everything queued just ahead. */
-    const hush = () => {
+    // The visual flash can arrive before the audio. Retire beats on the audio
+    // clock, so a Loop press exactly on a beat neither cuts it off nor repeats it.
+    const retire = (cancelFuture: boolean) => {
+      for (const [cancel, starts] of pending) {
+        if (audio && starts <= audio.currentTime) soundedThrough = Math.max(soundedThrough, starts);
+        else if (cancelFuture) cancel();
+        else continue;
+        pending.delete(cancel);
+      }
+      if (!cancelFuture) return;
       for (const id of timers) window.clearTimeout(id);
       timers.clear();
-      for (const cancel of pending) cancel();
-      pending.clear();
     };
 
     const pump = () => {
@@ -109,11 +116,11 @@ export function usePlayClick({
       const progress = media?.progress();
       const t = progress?.time ?? elapsed(now);
       const clock = run();
+      retire(!!media && clock !== current);
       if (clock !== current) {
         // A run that has just begun (Play, Resume, From here) clicks from its first beat (the
         // count-in's first, or where its clock starts), so that beat is heard even a moment
         // late. Picked up part-way (the chart changed while playing), it carries on from now.
-        if (media && current) hush();
         current = clock;
         const { base } = clock as { base: number };
         const first = t < 0 ? -leadBeats * beatSeconds : base;
@@ -143,7 +150,6 @@ export function usePlayClick({
       scheduledTo = to;
       for (const click of clicks) {
         const accent = click.accent && accentBeatOne;
-        let cancel: (() => void) | null = null;
         const at =
           offset !== null
             ? click.time + offset
@@ -153,18 +159,24 @@ export function usePlayClick({
         // A click due now or just past starts a moment from now: scheduled in the past, its
         // short envelope would already have ended and it would make no sound. One long past
         // (the page was throttled) stays silent rather than join a burst.
-        if (audio && at !== null && at > audio.currentTime - LATE_START) {
-          cancel = scheduleClick(audio, Math.max(at, audio.currentTime + MIN_AHEAD), {
+        if (
+          audio &&
+          at !== null &&
+          at > audio.currentTime - LATE_START &&
+          (!progress || at > soundedThrough + 1 / audio.sampleRate)
+        ) {
+          const starts =
+            progress && at > audio.currentTime ? at : Math.max(at, audio.currentTime + MIN_AHEAD);
+          const cancel = scheduleClick(audio, starts, {
             sound,
             accent,
             volume,
           });
-          pending.add(cancel);
+          pending.set(cancel, starts);
         }
         const id = window.setTimeout(
           () => {
             timers.delete(id);
-            if (cancel) pending.delete(cancel);
             onBeatRef.current(accent);
           },
           Math.max(0, ((click.time - t) / speed) * 1000),
@@ -188,16 +200,16 @@ export function usePlayClick({
       );
     } else begin();
 
-    // Cancel stale beats inside a seek or pause, even just before the next pump.
+    // Replace queued beats immediately. Waiting for the next pump can miss the turn.
     const unsubscribe = media?.subscribe(() => {
-      if (run() !== current) hush();
+      if (current && run() !== current) pump();
     });
     return () => {
       unsubscribe?.();
       cancelled = true;
       window.clearInterval(interval);
       // A click queued just ahead of a pause or Stop stays silent.
-      hush();
+      retire(true);
     };
   }, [
     accentBeatOne,

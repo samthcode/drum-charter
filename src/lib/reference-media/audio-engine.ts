@@ -127,7 +127,9 @@ export function createAudioEngine(
   });
   on('durationchange', reportDuration);
   on('playing', () => {
-    if (!active && running) waitForAudioStart();
+    // WebKit can restart the element after a rate change, even after pause() returned.
+    if (active || !running) audio.pause();
+    else waitForAudioStart();
   });
   on('waiting', () => {
     cancelArm();
@@ -168,7 +170,13 @@ export function createAudioEngine(
       if (!buffer || rate !== 1) events.failed({ message: UNREADABLE, retry: false });
     },
   });
+  let listening: AudioContext | null = null;
+  function interrupted() {
+    if (listening && listening.state !== 'running') events.interrupted();
+  }
   function stopBuffer() {
+    listening?.removeEventListener('statechange', interrupted);
+    listening = null;
     clearTimeout(wakeTimer);
     active?.stop();
     active = null;
@@ -193,8 +201,7 @@ export function createAudioEngine(
       try {
         const source = startBuffer(context, buffer, time, loop, () => {
           if (active !== source) return;
-          clearTimeout(wakeTimer);
-          active = null;
+          stopBuffer();
           running = false;
           events.ended();
         });
@@ -203,7 +210,16 @@ export function createAudioEngine(
         armed = false;
         playAnchor = null;
         audio.pause();
-        if (context.state === 'running') events.playing();
+        const started = () => {
+          if (active !== source) return;
+          clearTimeout(wakeTimer);
+          // Listen only after the initial wake. A phone interruption then acts like Pause.
+          listening = context;
+          context.addEventListener('statechange', interrupted);
+          if (context.state === 'running') events.playing();
+          else interrupted();
+        };
+        if (context.state === 'running') started();
         else {
           events.waiting();
           // A browser can leave resume() pending indefinitely. Only the still-current
@@ -214,11 +230,7 @@ export function createAudioEngine(
             playAt(time);
           };
           wakeTimer = setTimeout(fallback, 1000);
-          void context.resume().then(() => {
-            if (active !== source) return;
-            clearTimeout(wakeTimer);
-            events.playing();
-          }, fallback);
+          void context.resume().then(started, fallback);
         }
         return;
       } catch {
@@ -259,11 +271,13 @@ export function createAudioEngine(
     setRate(next) {
       if (next === rate) return;
       const at = time();
-      const switchEngine = active || (next === 1 && getContext());
+      const toBuffer = running && buffer && next === 1 && getContext();
+      // Pause before changing speed so WebKit cannot schedule an automatic restart.
+      if (toBuffer) audio.pause();
       rate = next;
       audio.playbackRate = rate;
       audio.preservesPitch = true;
-      if (running && buffer && switchEngine) {
+      if (active || toBuffer) {
         if (active) events.waiting();
         playAt(at);
       }

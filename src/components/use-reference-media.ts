@@ -75,7 +75,7 @@ export function useReferenceMedia({
   /** An outgoing or peeking setlist page: silence it without unmounting an open stage mid-turn. */
   standby?: boolean;
   /** The recording has started, whoever pressed Play. Called inside the press when there is one. */
-  onStart: (source: MediaSource) => void;
+  onStart: (source: MediaSource) => void | (() => void);
 }) {
   const { mutate } = useWorkspaceActions();
   const { registerReference } = useAudioActions();
@@ -149,8 +149,10 @@ export function useReferenceMedia({
     if (!player) return;
     // Anything else that plays stops it, as it stops them.
     const unregister = registerReference(player.pause);
+    let release: void | (() => void);
     player.subscribe((event) => {
-      if (event === 'start') onStartRef.current(player.source);
+      if (event === 'start') release = onStartRef.current(player.source);
+      if (event === 'stop') release?.();
     });
     return () => {
       unregister();

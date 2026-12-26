@@ -32,22 +32,29 @@ export function startBuffer(
   source.buffer = buffer;
   source.connect(context.destination);
   let loop: Range | null = null;
-  let origin = context.currentTime - from;
+  const started = context.currentTime;
+  let origin = started - from;
   const elapsed = () => context.currentTime - origin;
-  const fold = (t: number) =>
-    loop && t >= loop.end ? loop.start + ((t - loop.end) % (loop.end - loop.start)) : t;
+  const fold = (t: number, range = loop) =>
+    range && t >= range.end ? range.start + ((t - range.end) % (range.end - range.start)) : t;
   const time = () => fold(elapsed());
 
   // currentTime advances in render blocks. Interpolate between them for drawing only. Bound
   // the estimate to the audio clock, even after a stall, and never run past an unheard turn.
-  let drawn = from;
+  // Render time leads the speakers, especially on Bluetooth. A turn already in the
+  // output queue must still be drawn even if Loop is released before we hear it.
+  const queued: { until: number; origin: number; loop: Range }[] = [];
+  let drawn = started;
   let last = performance.now();
   function read(now: number) {
-    const audio = elapsed();
+    const latency = Math.min(0.35, context.outputLatency || context.baseLatency || 0);
+    const audio = context.currentTime - latency;
     const next = drawn + Math.max(0, now - last) / 1000;
     last = Math.max(last, now);
     drawn = Math.max(drawn, clamp(next, audio - 0.02, audio));
-    return fold(drawn);
+    while (queued.length && drawn >= queued[0].until) queued.shift();
+    const pending = queued[0];
+    return pending ? fold(drawn - pending.origin, pending.loop) : fold(drawn - origin);
   }
 
   function setLoop(next: Range | null) {
@@ -57,9 +64,8 @@ export function startBuffer(
     const valid = next && here < end && next.start < end ? { start: next.start, end } : null;
     if (valid?.start === loop?.start && valid?.end === loop?.end) return;
     // Rebase after any number of laps without stopping or replacing the source.
+    if (loop && at - origin >= loop.end && drawn < at) queued.push({ until: at, origin, loop });
     origin = at - here;
-    drawn = here;
-    last = performance.now();
     loop = valid;
     if (loop) {
       source.loopStart = loop.start;

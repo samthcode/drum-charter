@@ -595,8 +595,15 @@ function ChartReader({
       playWaitingRef.current = false;
       stopClick();
       audioActions.stop(song?.id);
-      if (source === 'audio') wakeClickAudio(true);
-      else if (prefs.playClick && chartBpm) wakeClickAudio();
+      if (source === 'audio') {
+        const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+        if (session && prefs.playback.throughSilent) session.type = 'playback';
+        wakeClickAudio(true);
+        return () => {
+          if (session && prefs.playback.throughSilent) session.type = 'auto';
+        };
+      }
+      if (prefs.playClick && chartBpm) wakeClickAudio();
     },
   });
   const { session: referenceSession, clock: referenceClock } = reference;

@@ -25,6 +25,7 @@ export type EngineEvents = {
   /** Meant to be playing, and held up by loading. */
   waiting: () => void;
   paused: () => void;
+  interrupted: () => void;
   ended: () => void;
   /** The browser would not start it without a press on the video itself. */
   blocked: () => void;
@@ -192,6 +193,7 @@ export function createReferencePlayer({
       newRun();
       set({ status: 'waiting' });
     },
+    interrupted: pause,
     paused() {
       // A drag holds it quiet for a moment. That is not a pause.
       if (scrub || state.status === 'ended' || state.status === 'error') return;
@@ -326,6 +328,15 @@ export function createReferencePlayer({
       changeRate(rate);
     },
     setLoop(loop: LoopRange | null) {
+      // Shortened behind the playhead, the section has already finished. Carry on
+      // without a surprise rewind at the end of the recording.
+      if (
+        loop &&
+        state.loop?.id === loop.id &&
+        loop.end < state.loop.end &&
+        (buffered()?.time() ?? time(now())) >= loop.end + state.offset
+      )
+        loop = null;
       state = { ...state, loop };
       engine?.setLoop?.(mediaLoop());
       newRun();
