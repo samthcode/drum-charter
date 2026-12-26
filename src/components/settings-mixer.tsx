@@ -22,7 +22,7 @@ import { usePreferences } from './preferences';
 import { PageLayout, RangeSetting, Segmented, SettingsGroup } from './settings-controls';
 import styles from './settings-sounds.module.css';
 import { DEFAULTS } from './use-mix';
-import { meterPlayer, unmeterPlayer, useScorePlayer } from './use-score-player';
+import { meterPlayer, partsIn, unmeterPlayer, useScorePlayer } from './use-score-player';
 
 const METERS = { read: meterPlayer, close: unmeterPlayer };
 
@@ -126,6 +126,9 @@ export function MixerPage() {
           canMute={(strip) => strip !== 'drums'}
           onMute={(strip, on) => change(withMuted(now(), strip, on, false))}
           onSolo={(strip) => setSolo(flip(STRIPS, solo, strip))}
+          canSolo={(strip) =>
+            strip === 'click' || (isPart(strip) && partsIn(demo.sheet).includes(strip))
+          }
           playing={player.running}
           meters={METERS}
           under={(strip) =>

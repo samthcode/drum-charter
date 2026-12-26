@@ -186,6 +186,9 @@ type LinkedSave = {
   copyLabel: string;
   updateLabel: string;
   sourceMeter?: string;
+  /** The chart it is in, if it is in one. */
+  chartId?: string;
+  tempo?: number;
   onCopy: (next: DrumSheet) => void;
   onUpdate: (next: DrumSheet) => void;
 };
@@ -225,6 +228,8 @@ function LinkedSavePrompt({
         draftOf={save.original}
         draftId={keepId}
         sourceMeter={save.sourceMeter}
+        chartId={save.chartId}
+        tempo={save.tempo}
         onSave={(edited) => {
           // The editor has just closed, ending this prompt, so ask again with the new edit.
           if (sameScore(edited, save.original)) return;
@@ -620,6 +625,8 @@ export function MusicReader({
       next,
       message: linkedSaveMessage(targets, 'chart'),
       sourceMeter: meterForSheet(original.id),
+      chartId: chartMusic.chartId,
+      tempo: tempoForSheet?.(original.id),
       onCopy: saveCopy,
       onUpdate: updateLinked,
     });
@@ -1406,6 +1413,8 @@ export function SheetAttachments({
       next,
       message: linkedSaveMessage(targets, 'chart'),
       sourceMeter: meter,
+      chartId,
+      tempo,
       onCopy: saveCopy,
       onUpdate: updateAll,
     });

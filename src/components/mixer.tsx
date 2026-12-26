@@ -53,6 +53,8 @@ export type ConsoleProps = {
   canMute?: (strip: Strip) => boolean;
   onMute: (strip: Strip, on: boolean) => void;
   onSolo: (strip: Strip) => void;
+  /** Whether soloing it would leave anything to hear. */
+  canSolo?: (strip: Strip) => boolean;
   /** Strips whose level the phone will not let anyone change. */
   fixed?: readonly Strip[];
   playing: boolean;
@@ -101,6 +103,7 @@ function StripControls({
   canMute = () => true,
   onMute,
   onSolo,
+  canSolo = () => true,
   fixed = [],
   under,
   silent,
@@ -138,6 +141,7 @@ function StripControls({
               aria-label={`Solo ${name}`}
               title={`Solo ${name}`}
               aria-pressed={solo.includes(strip)}
+              disabled={!canSolo(strip)}
               onClick={() => onSolo(strip)}
             >
               S
