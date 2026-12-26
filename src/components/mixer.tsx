@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type CSSProperties,
@@ -10,7 +11,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Redo2, Undo2 } from 'lucide-react';
 import { prefersReducedMotion } from '@/lib/motion';
 import {
   faderPlace,
@@ -21,20 +22,11 @@ import {
   levelText,
   levelWords,
   withLevel,
-  type Mix,
 } from '@/lib/playback/mix';
-import {
-  KIT_IDS,
-  KIT_NAMES,
-  OFF,
-  STRIP_NAMES,
-  topOf,
-  type KitId,
-  type Strip,
-} from '@/lib/playback/settings';
-import { ChoiceDrawer } from './choice-drawer';
+import { OFF, STRIP_NAMES, topOf, type Strip } from '@/lib/playback/settings';
+import { useMixerKits } from './mixer-kits';
 import styles from './mixer.module.css';
-import { PillHeroButton } from './pill-dock';
+import { PillHeroButton, PillIconCell } from './pill-dock';
 import { PillSheet } from './ui';
 import { useClaimTouch } from './use-claim-touch';
 import type { MixControl } from './use-mix';
@@ -316,6 +308,24 @@ function useMeters(
   }, [root, playing]);
 }
 
+/** Ctrl or Cmd and Z, for the mixer and not for the page under it. */
+function useUndoKeys(step: (redo: boolean) => void, within: RefObject<HTMLElement | null>) {
+  const onKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    const key = event.key.toLowerCase();
+    if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+    if (key !== 'z' && !(key === 'y' && event.ctrlKey)) return;
+    if (![...document.querySelectorAll('dialog[open]')].at(-1)?.contains(within.current)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    step(key === 'y' || event.shiftKey);
+  });
+  useEffect(() => {
+    const listen = (event: globalThis.KeyboardEvent) => onKey(event);
+    window.addEventListener('keydown', listen, true);
+    return () => window.removeEventListener('keydown', listen, true);
+  }, []);
+}
+
 /** The mixer over whatever is playing, with a way back to the defaults. */
 export function MixerSheet({
   about,
@@ -335,13 +345,15 @@ export function MixerSheet({
   onClose: () => void;
 }) {
   const { control, strips, playing } = console;
-  const { mix, own, change } = control;
+  const { own, change, canUndo, canRedo } = control;
   const root = useRef<HTMLDivElement>(null);
-  const [choosing, setChoosing] = useState(false);
-  /** The mix that the defaults have just replaced. */
-  const [before, setBefore] = useState<Mix | null>(null);
-  if (own && before) setBefore(null);
+  const kits = useMixerKits({ control, parts: strips.filter(isPart) });
+  function step(redo: boolean) {
+    onWake?.();
+    control.step(redo);
+  }
   useSpaceToPlay(() => onPlay?.(), root);
+  useUndoKeys(step, root);
   return (
     <>
       <PillSheet
@@ -357,10 +369,10 @@ export function MixerSheet({
               type="button"
               className={styles.kit}
               aria-haspopup="dialog"
-              aria-label={`Kit, ${KIT_NAMES[mix.kit]}`}
-              onClick={() => setChoosing(true)}
+              aria-label={kits.all['aria-label']}
+              onClick={kits.all.onClick}
             >
-              {KIT_NAMES[mix.kit]}
+              {kits.all.name}
               <ChevronDown size={14} aria-hidden="true" />
             </button>
           )
@@ -370,16 +382,32 @@ export function MixerSheet({
             <button
               type="button"
               className={styles.defaults}
-              disabled={!own && !before}
+              disabled={!own}
               onClick={() => {
                 onWake?.();
-                if (before) return change(before);
-                setBefore(mix);
                 change(null);
               }}
             >
-              {before ? 'Undo' : own ? 'Use my defaults' : 'Using your defaults'}
+              {own ? 'Use defaults' : 'Using defaults'}
             </button>
+            <PillIconCell
+              label="Undo"
+              divided={false}
+              tight
+              disabled={!canUndo}
+              onClick={() => step(false)}
+            >
+              <Undo2 size={17} aria-hidden="true" />
+            </PillIconCell>
+            <PillIconCell
+              label="Redo"
+              divided={false}
+              tight
+              disabled={!canRedo}
+              onClick={() => step(true)}
+            >
+              <Redo2 size={17} aria-hidden="true" />
+            </PillIconCell>
             {onPlay && (
               <PillHeroButton data-play="" onClick={onPlay}>
                 {playing ? 'Pause' : 'Play'}
@@ -389,27 +417,11 @@ export function MixerSheet({
         }
       >
         <div ref={root}>
-          <MixerConsole {...console} />
+          <MixerConsole {...console} under={kits.under} />
           {note && <p className={styles.note}>{note}</p>}
         </div>
       </PillSheet>
-      {choosing && (
-        <ChoiceDrawer<KitId>
-          title="Kit"
-          groupLabel="Kit"
-          value={mix.kit}
-          options={KIT_IDS.map((kit) => ({ value: kit, label: KIT_NAMES[kit] }))}
-          onSelect={(kit) => {
-            const next = { ...control.now(), kit };
-            change(next);
-            // Kept on the device at once, so it is there with no signal.
-            void import('@/lib/playback/offline')
-              .then((m) => m.saveKit(next))
-              .catch(() => undefined);
-          }}
-          onClose={() => setChoosing(false)}
-        />
-      )}
+      {kits.drawer}
     </>
   );
 }

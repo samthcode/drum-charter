@@ -111,33 +111,6 @@
   outline: 2px solid var(--text);
   outline-offset: 0;
 }
-/* The kit a drum comes from, under its strip. */
-.from {
-  appearance: none;
-  display: grid;
-  place-items: center;
-  align-content: start;
-  gap: 1px;
-  width: 54px;
-  min-height: 48px;
-  padding: 5px 0 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 11.5px;
-  line-height: 1.2;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-.from[data-own] {
-  color: var(--text);
-}
-.from:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: -2px;
-  border-radius: 8px;
-}
 .reset {
   display: flex;
   align-items: center;

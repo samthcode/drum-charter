@@ -90,7 +90,7 @@ test('a song follows the defaults until it is given a mix, then keeps it', async
   const chart = await open(page);
   await button(page, 'Mixer').click();
   const mixer = mixerOf(page);
-  await expect(button(mixer, 'Using your defaults')).toBeDisabled();
+  await expect(button(mixer, 'Using defaults')).toBeDisabled();
   await expect(button(mixer, 'Mute Drums')).toHaveAttribute('aria-pressed', 'true');
   // Muted drums come in as soon as they are let back, without starting again.
   await button(mixer, 'Play').click();
@@ -99,23 +99,23 @@ test('a song follows the defaults until it is given a mix, then keeps it', async
   await button(mixer, 'Mute Drums').click();
   await expect.poll(() => drums(page), { timeout: 20_000 }).toBeGreaterThan(2);
   await button(mixer, 'Mute Drums').click();
-  await button(mixer, 'Use my defaults').click();
+  await button(mixer, 'Use defaults').click();
 
   // A fader put back before it is let go has changed nothing.
   const box = (await fader(page, 'Snare').boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 43, { steps: 8 });
-  await expect(button(mixer, 'Use my defaults')).toBeEnabled();
+  await expect(button(mixer, 'Use defaults')).toBeEnabled();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 4, { steps: 8 });
   await expect(fader(page, 'Snare')).toHaveAttribute('aria-valuenow', '0');
   await page.mouse.up();
-  await expect(button(mixer, 'Using your defaults')).toBeDisabled();
+  await expect(button(mixer, 'Using defaults')).toBeDisabled();
 
   await drag(page, fader(page, 'Snare'), 40);
   await expect(fader(page, 'Snare')).toHaveAttribute('aria-valuenow', /^-\d+$/);
   const snare = (await fader(page, 'Snare').getAttribute('aria-valuenow'))!;
-  await expect(button(mixer, 'Use my defaults')).toBeEnabled();
+  await expect(button(mixer, 'Use defaults')).toBeEnabled();
   await button(mixer, 'Close mixer').click();
 
   // New defaults reach other songs, but not this one.
@@ -127,11 +127,46 @@ test('a song follows the defaults until it is given a mix, then keeps it', async
   await expect(fader(page, 'Snare')).toHaveAttribute('aria-valuenow', snare);
   await expect(fader(page, 'Drums')).toHaveAttribute('aria-valuenow', '0');
 
-  await button(mixer, 'Use my defaults').click();
+  await button(mixer, 'Use defaults').click();
   await expect(fader(page, 'Snare')).toHaveAttribute('aria-valuenow', '1');
   await expect(fader(page, 'Drums')).toHaveAttribute('aria-valuenow', '1');
   await button(mixer, 'Undo').click();
   await expect(fader(page, 'Snare')).toHaveAttribute('aria-valuenow', snare);
+});
+
+test('a song’s drums change kit together or alone, and each step can be undone', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await open(page);
+  await button(page, 'Mixer').click();
+  const mixer = mixerOf(page);
+  const from = (part: string) => mixer.getByRole('button', { name: new RegExp(`^${part} from`) });
+  const all = mixer.getByRole('button', { name: /^Kit for every drum/ });
+  const choose = (group: string, name: string) =>
+    page.getByRole('group', { name: group }).getByRole('button', { name, exact: true }).click();
+  await expect(button(mixer, 'Undo')).toBeDisabled();
+
+  await from('Snare').click();
+  await choose('Kit for Snare', 'Jazz');
+  await expect(all).toHaveAccessibleName(/Mixed kits/);
+  await all.click();
+  await choose('Kit for every drum', 'Vintage');
+  await expect(from('Snare')).toHaveAccessibleName(/Vintage/);
+  // A drag is one step, however far it goes.
+  await drag(page, fader(page, 'Snare'), 40);
+  await expect(fader(page, 'Snare')).not.toHaveAttribute('aria-valuenow', '0');
+
+  await button(mixer, 'Undo').click();
+  await expect(fader(page, 'Snare')).toHaveAttribute('aria-valuenow', '0');
+  await page.keyboard.press('Control+z');
+  await expect(from('Snare')).toHaveAccessibleName(/Jazz/);
+  await button(mixer, 'Redo').click();
+  await expect(from('Snare')).toHaveAccessibleName(/Vintage/);
+  await page.keyboard.press('Control+z');
+  await button(mixer, 'Undo').click();
+  await expect(button(mixer, 'Using defaults')).toBeDisabled();
+  await expect(button(mixer, 'Undo')).toBeDisabled();
 });
 
 test('a recording starts alone, and the click and drums can join it', async ({ page }) => {

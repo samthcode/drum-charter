@@ -1,0 +1,142 @@
+'use client';
+
+import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { sourceOf } from '@/lib/playback/kits';
+import { isPart, type Mix } from '@/lib/playback/mix';
+import { saveKit } from '@/lib/playback/offline';
+import type { Voice } from '@/lib/playback/performance';
+import {
+  KIT_IDS,
+  KIT_NAMES,
+  PART_NAMES,
+  PARTS,
+  type KitId,
+  type Part,
+  type Strip,
+} from '@/lib/playback/settings';
+import { ChoiceDrawer } from './choice-drawer';
+import styles from './mixer.module.css';
+import type { MixControl } from './use-mix';
+
+/** The drum that shows whether two kits really differ in a part. */
+const LEAD: Record<Part, Voice> = {
+  kick: 'kick',
+  snare: 'snare',
+  hat: 'hat',
+  toms: 'high',
+  ride: 'ride',
+  cymbals: 'crash',
+  cowbell: 'cowbell',
+};
+/** One line under a strip. */
+const shortName = (kit: KitId) => (kit === 'machine' ? 'Machine' : KIT_NAMES[kit]);
+const soundOf = (kit: KitId, part: Part) => sourceOf(kit, LEAD[part], 'hit')?.id;
+/** The other kits with a sound of their own for a part, so no choice does nothing. */
+function othersFor(part: Part, kit: KitId): KitId[] {
+  const seen = new Set([soundOf(kit, part)]);
+  return KIT_IDS.filter((other) => {
+    const id = soundOf(other, part);
+    if (!id || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+/** The one kit that all of these drums sound like, if there is one. */
+const kitThroughout = ({ kit, parts }: Mix, among: readonly Part[]) =>
+  [kit, ...KIT_IDS].find((all) =>
+    among.every((part) => soundOf(parts[part] ?? kit, part) === soundOf(all, part)),
+  );
+
+/** Chooses where the drums in a mix come from, all at once or one by one. */
+export function useMixerKits({
+  control,
+  parts = PARTS,
+  onAll,
+  onOne,
+}: {
+  control: MixControl;
+  /** The drums that are shown. */
+  parts?: readonly Part[];
+  /** Every drum has just changed to a kit, from what they were. */
+  onAll?: (kit: KitId, before: Mix) => void;
+  onOne?: () => void;
+}) {
+  const { mix, change, now } = control;
+  const [choosing, setChoosing] = useState<Part | 'all' | null>(null);
+  const throughout = kitThroughout(mix, parts);
+  const ownKit = (part: Part) => {
+    const kit = mix.parts[part];
+    return kit && soundOf(kit, part) !== soundOf(mix.kit, part) ? kit : undefined;
+  };
+  function choose(kits: Pick<Mix, 'kit' | 'parts'>) {
+    change({ ...now(), ...kits });
+    // Kept on the device at once, so it is there with no signal.
+    void saveKit(kits).catch(() => undefined);
+  }
+  function chooseAll(kit: KitId) {
+    const before = now();
+    if (kit === before.kit && !Object.keys(before.parts).length) return;
+    choose({ kit, parts: {} });
+    onAll?.(kit, before);
+  }
+  function chooseOne(part: Part, kit: KitId | 'same') {
+    onOne?.();
+    const next = { ...now().parts };
+    if (kit === 'same') delete next[part];
+    else next[part] = kit;
+    choose({ kit: now().kit, parts: next });
+  }
+  const name = throughout ? KIT_NAMES[throughout] : 'Mixed kits';
+  return {
+    /** For the button that changes every drum. */
+    all: {
+      name,
+      'aria-label': `Kit for every drum, ${name}. Change`,
+      onClick: () => setChoosing('all'),
+    },
+    /** For under the strip of a drum. */
+    under: (strip: Strip) =>
+      isPart(strip) && (
+        <button
+          type="button"
+          className={styles.from}
+          data-own={ownKit(strip) ? true : undefined}
+          aria-haspopup="dialog"
+          aria-label={`${PART_NAMES[strip]} from ${KIT_NAMES[ownKit(strip) ?? mix.kit]}. Change`}
+          onClick={() => setChoosing(strip)}
+        >
+          <span>{shortName(ownKit(strip) ?? mix.kit)}</span>
+          <ChevronDown size={12} aria-hidden="true" />
+        </button>
+      ),
+    drawer:
+      choosing === 'all' ? (
+        <ChoiceDrawer<KitId | ''>
+          title="Every drum"
+          groupLabel="Kit for every drum"
+          value={throughout ?? ''}
+          options={KIT_IDS.map((kit) => ({ value: kit, label: KIT_NAMES[kit] }))}
+          onSelect={(kit) => kit && chooseAll(kit)}
+          onClose={() => setChoosing(null)}
+        />
+      ) : (
+        choosing && (
+          <ChoiceDrawer<KitId | 'same'>
+            title={PART_NAMES[choosing]}
+            groupLabel={`Kit for ${PART_NAMES[choosing]}`}
+            value={ownKit(choosing) ?? 'same'}
+            options={[
+              { value: 'same', label: `Same as the kit (${KIT_NAMES[mix.kit]})` },
+              ...othersFor(choosing, mix.kit).map((kit) => ({
+                value: kit,
+                label: KIT_NAMES[kit],
+              })),
+            ]}
+            onSelect={(kit) => chooseOne(choosing, kit)}
+            onClose={() => setChoosing(null)}
+          />
+        )
+      ),
+  };
+}

@@ -3,22 +3,10 @@
 import { useRef, useState } from 'react';
 import { ChevronDown, Play, RotateCcw, Square } from 'lucide-react';
 import { DEMOS } from '@/lib/playback/demos';
-import { sourceOf } from '@/lib/playback/kits';
 import { flip, isPart, withMuted } from '@/lib/playback/mix';
-import { saveKit } from '@/lib/playback/offline';
-import type { Voice } from '@/lib/playback/performance';
-import {
-  KIT_IDS,
-  KIT_NAMES,
-  PART_NAMES,
-  PARTS,
-  STRIPS,
-  type KitId,
-  type Part,
-  type PlaybackSettings,
-} from '@/lib/playback/settings';
-import { ChoiceDrawer } from './choice-drawer';
+import { KIT_NAMES, STRIPS, type PlaybackSettings } from '@/lib/playback/settings';
 import { MixerConsole } from './mixer';
+import { useMixerKits } from './mixer-kits';
 import { usePreferences } from './preferences';
 import { PageLayout, RangeSetting, Segmented, SettingsGroup } from './settings-controls';
 import styles from './settings-sounds.module.css';
@@ -27,34 +15,6 @@ import { DEFAULTS } from './use-mix';
 import { meterPlayer, unmeterPlayer, useScorePlayer } from './use-score-player';
 
 const METERS = { read: meterPlayer, close: unmeterPlayer };
-
-/** The drum that shows whether two kits really differ in a part. */
-const LEAD: Record<Part, Voice> = {
-  kick: 'kick',
-  snare: 'snare',
-  hat: 'hat',
-  toms: 'high',
-  ride: 'ride',
-  cymbals: 'crash',
-  cowbell: 'cowbell',
-};
-const soundOf = (kit: KitId, part: Part) => sourceOf(kit, LEAD[part], 'hit')?.id;
-/** The kits with their own sound for a part, so no choice does nothing. */
-function kitsFor(part: Part): KitId[] {
-  const seen = new Set<string>();
-  return KIT_IDS.filter((kit) => {
-    const id = soundOf(kit, part);
-    if (!id || seen.has(id)) return false;
-    seen.add(id);
-    return true;
-  });
-}
-
-/** The one kit that every drum sounds like, if there is one. */
-const kitThroughout = ({ kit, parts }: Pick<PlaybackSettings, 'kit' | 'parts'>) =>
-  [kit, ...KIT_IDS].find((all) =>
-    PARTS.every((part) => soundOf(parts[part] ?? kit, part) === soundOf(all, part)),
-  );
 
 /** The mix that songs and scores start with. */
 export function MixerPage() {
@@ -73,38 +33,26 @@ export function MixerPage() {
   });
   const { mixing, solo, setSolo, active } = player;
   const { mix, change, now } = mixing;
-  const [choosing, setChoosing] = useState<Part | 'all' | null>(null);
-  const throughout = kitThroughout(mix);
-  const kitOf = (part: Part) => KIT_NAMES[mix.parts[part] ?? mix.kit];
-  /** The offer to put every drum back, which goes once they have been changed again. */
+  /** The offer to put every drum back, which goes once one of them has been changed again. */
   const offer = useRef(0);
-  function chooseForAll(kit: KitId) {
-    const { kit: oldKit, parts: oldParts } = now();
-    if (kit === oldKit && !Object.keys(oldParts).length) return;
-    change({ ...now(), kit, parts: {} });
-    void saveKit({ kit }).catch(() => undefined);
-    offer.current = showToast(`All drums: ${KIT_NAMES[kit]}`, {
-      action: {
-        label: 'Undo',
-        // Only the kits go back, and only if none has been chosen since, here or on another page.
-        onClick: () =>
-          updatePrefs(({ playback }) =>
-            playback.kit === kit && !Object.keys(playback.parts).length
-              ? { playback: { ...playback, kit: oldKit, parts: oldParts } }
-              : {},
-          ),
-      },
-    });
-  }
-  function chooseKit(part: Part, kit: KitId | 'same') {
-    dismissToast(offer.current);
-    const parts = { ...now().parts };
-    if (kit === 'same') delete parts[part];
-    else parts[part] = kit;
-    change({ ...now(), parts });
-    // Kept on the device at once, so it is there with no signal.
-    void saveKit({ kit: mix.kit, parts }).catch(() => undefined);
-  }
+  const kits = useMixerKits({
+    control: mixing,
+    onOne: () => dismissToast(offer.current),
+    onAll: (kit, before) => {
+      offer.current = showToast(`All drums: ${KIT_NAMES[kit]}`, {
+        action: {
+          label: 'Undo',
+          // Only the kits go back, and only if none has been chosen since, here or on another page.
+          onClick: () =>
+            updatePrefs(({ playback }) =>
+              playback.kit === kit && !Object.keys(playback.parts).length
+                ? { playback: { ...playback, kit: before.kit, parts: before.parts } }
+                : {},
+            ),
+        },
+      });
+    },
+  });
   const changed = [mix.parts, mix.levels, playback.muted].some((v) => Object.keys(v).length);
 
   return (
@@ -117,10 +65,10 @@ export function MixerPage() {
                 type="button"
                 className={styles.all}
                 aria-haspopup="dialog"
-                aria-label={`Kit for every drum, ${throughout ? KIT_NAMES[throughout] : 'Mixed kits'}. Change`}
-                onClick={() => setChoosing('all')}
+                aria-label={kits.all['aria-label']}
+                onClick={kits.all.onClick}
               >
-                <strong>{throughout ? KIT_NAMES[throughout] : 'Mixed kits'}</strong>
+                <strong>{kits.all.name}</strong>
                 <ChevronDown size={16} aria-hidden="true" />
               </button>
               <span>{player.status === 'loading' ? 'Getting the kit ready…' : demo.name}</span>
@@ -170,20 +118,7 @@ export function MixerPage() {
           canSolo={(strip) => strip === 'click' || (isPart(strip) && player.parts.includes(strip))}
           playing={player.running}
           meters={METERS}
-          under={(strip) =>
-            isPart(strip) && (
-              <button
-                type="button"
-                className={styles.from}
-                data-own={mix.parts[strip] ? true : undefined}
-                aria-label={`${PART_NAMES[strip]} from ${kitOf(strip)}. Change`}
-                onClick={() => setChoosing(strip)}
-              >
-                {kitOf(strip)}
-                <ChevronDown size={12} aria-hidden="true" />
-              </button>
-            )
-          }
+          under={kits.under}
         />
         <button
           type="button"
@@ -226,31 +161,7 @@ export function MixerPage() {
         />
       </SettingsGroup>
 
-      {choosing === 'all' && (
-        <ChoiceDrawer<KitId | ''>
-          title="Every drum"
-          groupLabel="Kit for every drum"
-          value={throughout ?? ''}
-          options={KIT_IDS.map((kit) => ({ value: kit, label: KIT_NAMES[kit] }))}
-          onSelect={(kit) => kit && chooseForAll(kit)}
-          onClose={() => setChoosing(null)}
-        />
-      )}
-      {choosing && choosing !== 'all' && (
-        <ChoiceDrawer<KitId | 'same'>
-          title={PART_NAMES[choosing]}
-          groupLabel={`Kit for ${PART_NAMES[choosing]}`}
-          value={mix.parts[choosing] ?? 'same'}
-          options={[
-            { value: 'same', label: `Same as the kit (${KIT_NAMES[mix.kit]})` },
-            ...kitsFor(choosing)
-              .filter((kit) => kit !== mix.kit)
-              .map((kit) => ({ value: kit, label: KIT_NAMES[kit] })),
-          ]}
-          onSelect={(kit) => chooseKit(choosing, kit)}
-          onClose={() => setChoosing(null)}
-        />
-      )}
+      {kits.drawer}
     </PageLayout>
   );
 }

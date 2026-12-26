@@ -5,7 +5,7 @@ import { Pause, Play, Repeat, Repeat1, SlidersVertical, Square } from 'lucide-re
 import type { DrumSheet } from '@/lib/drums';
 import type { Range } from '@/lib/drum-clipboard';
 import { PillHeroButton } from './pill-dock';
-import { BeatNote, ClickPanel, ScoreMixer, TempoPanel } from './score-player';
+import { BeatNote, ClickPanel, readyMixer, ScoreMixer, TempoPanel } from './score-player';
 import styles from './score-player.module.css';
 import { usePlayReadout } from './score-progress';
 import { PillSheet } from './ui';
@@ -184,6 +184,7 @@ export function PlaybackSheet({
             className={styles.mixer}
             aria-haspopup="dialog"
             aria-label={player.mixLabel ? `Mixer, ${player.mixLabel.long}` : 'Mixer'}
+            onPointerDown={readyMixer}
             onClick={() => setMixing(true)}
           >
             <SlidersVertical size={16} aria-hidden="true" />

@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Suspense,
   useEffect,
   useEffectEvent,
   useId,
@@ -14,8 +15,8 @@ import { Minus, Pause, Play, Plus, Repeat, SlidersVertical, Square } from 'lucid
 import { scoreName, type DrumSheet, type Feel } from '@/lib/drums';
 import { flip, isPart, withMuted } from '@/lib/playback/mix';
 import { STRIPS, type PlayerMemory } from '@/lib/playback/settings';
+import { lazyView } from '@/lib/lazy-view';
 import { COUNT_IN_LABELS } from '@/lib/settings-catalogue';
-import { MixerSheet } from './mixer';
 import { symbols } from './music-symbols';
 import { usePreferences } from './preferences';
 import styles from './score-player.module.css';
@@ -30,6 +31,10 @@ import {
 } from './use-score-player';
 import { useWorkspace } from './workspace';
 import { PlayProgress, usePlayReadout } from './score-progress';
+
+/** It needs to know every kit, which nothing else does before it plays. */
+const MixerSheet = lazyView(() => import('./mixer').then((m) => m.MixerSheet));
+export const readyMixer = () => void MixerSheet.preload().catch(() => undefined);
 
 export type PlayerPanel = 'tempo' | 'loop' | 'click' | 'mix';
 
@@ -179,6 +184,7 @@ export function ScorePlayerBar({
           aria-haspopup="dialog"
           aria-label={mix ? `Mixer, ${mix.long}` : 'Mixer'}
           title="Mixer"
+          onPointerDown={readyMixer}
           onClick={() => toggle('mix')}
         >
           <SlidersVertical size={17} />
@@ -474,25 +480,27 @@ export function ScoreMixer({
   const { owner, mix, change, now } = mixing;
   const song = owner.kind === 'song' && library.songs.find((s) => s.id === owner.id);
   return (
-    <MixerSheet
-      about={song ? song.title : scoreName(sheet)}
-      control={mixing}
-      strips={['click', 'drums', ...parts]}
-      muted={[...mix.muted.filter(isPart), ...(memory.click ? [] : (['click'] as const))]}
-      solo={solo}
-      // A score is nothing but its drums, so they are only turned up and down together.
-      canMute={(strip) => strip !== 'drums'}
-      onMute={(strip, on) =>
-        strip === 'click'
-          ? player.remember({ click: !on })
-          : change(withMuted(now(), strip, on, false))
-      }
-      onSolo={(strip) => setSolo(flip(STRIPS, solo, strip))}
-      playing={player.running}
-      meters={PLAYER_METERS}
-      onPlay={player.toggle}
-      onClose={onClose}
-    />
+    <Suspense fallback={null}>
+      <MixerSheet
+        about={song ? song.title : scoreName(sheet)}
+        control={mixing}
+        strips={['click', 'drums', ...parts]}
+        muted={[...mix.muted.filter(isPart), ...(memory.click ? [] : (['click'] as const))]}
+        solo={solo}
+        // A score is nothing but its drums, so they are only turned up and down together.
+        canMute={(strip) => strip !== 'drums'}
+        onMute={(strip, on) =>
+          strip === 'click'
+            ? player.remember({ click: !on })
+            : change(withMuted(now(), strip, on, false))
+        }
+        onSolo={(strip) => setSolo(flip(STRIPS, solo, strip))}
+        playing={player.running}
+        meters={PLAYER_METERS}
+        onPlay={player.toggle}
+        onClose={onClose}
+      />
+    </Suspense>
   );
 }
 const PLAYER_METERS = { read: meterPlayer, close: unmeterPlayer };

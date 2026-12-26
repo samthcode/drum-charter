@@ -27,6 +27,17 @@ function subscribe(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
+/**
+ * What was done to each mix, for as long as the app is open. A step is the mix it left, or null for
+ * the defaults. If the mix is no longer what the last step left, something else has changed it, such
+ * as another tab, and the steps no longer apply.
+ */
+type Steps = { past: (Mix | null)[]; future: (Mix | null)[]; left: Mix | null };
+const steps = new Map<string, Steps>();
+const MAX_STEPS = 50;
+const same = (a?: Mix | null, b?: Mix | null) =>
+  JSON.stringify(parseMix(a)) === JSON.stringify(parseMix(b));
+
 const isKept = (library: Library, { kind, id }: MixOwner) =>
   kind === 'defaults' ||
   !!(kind === 'song' ? library.songs : library.sheetMusic)?.some((item) => item.id === id);
@@ -69,18 +80,27 @@ export function useMix(owner: MixOwner) {
   );
   const own = loose ?? stored;
   const mix = own ?? usual;
+  const trail = useSyncExternalStore(
+    subscribe,
+    () => steps.get(key),
+    () => undefined,
+  );
+  // A fader on the move is not a step yet.
+  const done = same(trail?.left, shared ? own : stored) ? trail : undefined;
 
   const latest = useRef(mix);
-  const resting = useRef(mix);
+  const latestOwn = useRef<Mix | null>(null);
+  /** What it was before the fader that is moving. */
+  const start = useRef<{ mix: Mix; own: Mix | null } | null>(null);
   useEffect(() => {
     latest.current = mix;
-    resting.current = stored ?? usual;
+    latestOwn.current = own ?? null;
   });
-  /** Change it. While a fader moves it is only held, until it is let go and settles. */
-  const change = useCallback(
+  const put = useCallback(
     (next: Mix | null, moving = false) => {
       const to: MixOwner = { kind, id };
       latest.current = next ?? latest.current;
+      latestOwn.current = next;
       if (kind === 'defaults' && next && !moving) updatePrefs((now) => asDefaults(next, now));
       const kept = !shared && isKept(getLibrary(), to);
       hold(key, next && (moving || !kept) ? next : null);
@@ -88,13 +108,47 @@ export function useMix(owner: MixOwner) {
     },
     [kind, id, key, updatePrefs, getLibrary, mutate, shared],
   );
+  /** Change it. While a fader moves it is only held, until it is let go and settles. */
+  const change = useCallback(
+    (next: Mix | null, moving = false) => {
+      if (moving) start.current ??= { mix: latest.current, own: latestOwn.current };
+      else {
+        const before = start.current ? start.current.own : latestOwn.current;
+        start.current = null;
+        if (kind !== 'defaults' && !same(before, next)) {
+          const old = steps.get(key);
+          const past = old && same(old.left, before) ? old.past : [];
+          steps.set(key, { past: [...past, before].slice(-MAX_STEPS), future: [], left: next });
+        }
+      }
+      put(next, moving);
+    },
+    [kind, key, put],
+  );
+  const step = useCallback(
+    (redo: boolean) => {
+      const old = steps.get(key);
+      const to = redo ? old?.future[0] : old?.past.at(-1);
+      if (!old || to === undefined || start.current || !same(old.left, latestOwn.current)) return;
+      steps.set(key, {
+        past: redo ? [...old.past, old.left] : old.past.slice(0, -1),
+        future: redo ? old.future.slice(1) : [old.left, ...old.future],
+        left: to,
+      });
+      put(to);
+    },
+    [key, put],
+  );
   /** Store what was held, if it came to anything. */
   const settle = useCallback(() => {
     const next = held.get(key);
-    if (!next) return;
-    if (JSON.stringify(next) === JSON.stringify(resting.current)) hold(key, null);
-    else change(next);
-  }, [key, change]);
+    const from = start.current;
+    if (!next || !from) return;
+    if (!same(next, from.mix)) return change(next);
+    start.current = null;
+    latestOwn.current = from.own;
+    hold(key, shared ? from.own : null);
+  }, [key, change, shared]);
 
   return {
     // Full screen is outside the shared page that it is opened from.
@@ -104,6 +158,10 @@ export function useMix(owner: MixOwner) {
     own: !!own,
     change,
     settle,
+    canUndo: !!done?.past.length,
+    canRedo: !!done?.future.length,
+    /** Take back the last change, or make it again. */
+    step,
     /** The mix as it is now, for something that changes it faster than it is drawn. */
     now: () => latest.current,
   };
