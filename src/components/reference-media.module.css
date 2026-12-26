@@ -1905,10 +1905,15 @@ html:has(.stage[data-aligning]) {
   max-width: 356px;
   margin: auto;
 }
-@media (min-width: 960px), (min-width: 540px) and (max-height: 560px) {
+@media (min-width: 1024px), (min-width: 540px) and (max-height: 520px) {
   .scoreVideo {
     inset: 0 auto 0 8px;
     width: calc(var(--editor-video) - 10px);
     height: 200px;
+  }
+}
+@media (min-width: 540px) and (max-height: 520px) {
+  .scoreVideo {
+    bottom: var(--pill-height);
   }
 }

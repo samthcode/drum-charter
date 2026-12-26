@@ -2888,8 +2888,12 @@ export function DrumEditor({
       // The tabs, menus and fields have keys of their own.
       (target instanceof Element &&
         target.closest(
-          'input, textarea, select, [contenteditable], [role="slider"], [role="menu"], [aria-haspopup="menu"][aria-expanded="true"]',
+          'input, textarea, select, [contenteditable], [role="menu"], [aria-haspopup="menu"][aria-expanded="true"]',
         )) ||
+      // The recording takes navigation keys, but leave the drum keys live after scrubbing.
+      ((event.key.startsWith('Arrow') || event.key === 'PageUp' || event.key === 'PageDown') &&
+        target instanceof Element &&
+        target.closest('[role="slider"]')) ||
       (event.key.startsWith('Arrow') &&
         target instanceof Element &&
         target.closest('[aria-label="Bars"]'))
@@ -3351,6 +3355,7 @@ export function DrumEditor({
         >
           <div
             className={styles.top}
+            data-sheet-pinned={video || undefined}
             data-recording={referencePlayer ? (details ? 'details' : 'controls') : undefined}
           >
             {referencePlayer && (
@@ -3406,6 +3411,7 @@ export function DrumEditor({
             <GroupingSelect meter={activeMeter} bar={barIndex} onPick={pickMetre} />
             <PlayFullScreen
               sheet={named}
+              onOpen={referencePlayer?.pause}
               tempo={tempo}
               chartId={chartId}
               player={player}

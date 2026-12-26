@@ -2146,13 +2146,14 @@ test('the score editor shares the recording, switches scrubbers and keeps score 
   await expect
     .poll(async () => Number(await slider.getAttribute('aria-valuenow')))
     .toBeGreaterThan(7.9);
+  await slider.press('s');
+  await expect(editor.getByText(/^Bar 1, beat 1,/)).toContainText('Snare');
   await button('Score details, 4/4').click();
   expect(await heightOf(pad)).toBe(before);
   await editor.getByLabel('Sheet name').fill('Quiet verse');
   await button('Close score details').click();
   await expect(button('Waveform')).toHaveAttribute('aria-pressed', 'true');
   expect(await heightOf(pad)).toBe(before);
-  await button('Kick').click();
   await button('Play the recording').click();
   await expect.poll(async () => (await audioState(page)).playing).toBe(1);
   await button('Waveform').click();
@@ -2183,17 +2184,30 @@ test('video stays visible in the score editor and returns to the chart at the sa
   await expect(editor.getByRole('button', { name: 'Waveform' })).toHaveCount(0);
   const frame = editor.locator('iframe');
   await expect(frame).toBeVisible();
+  const button = (name: string) => editor.getByRole('button', { name, exact: true });
+  await button('Kick').click();
+  const pad = editor.locator('[data-sheet-gesture]');
+  const position = await pad.boundingBox();
+  await button('Score details, 4/4').click();
+  await expect(editor.getByLabel('Sheet name')).toBeFocused();
+  await button('Close score details').click();
+  expect(await pad.boundingBox()).toEqual(position);
   for (const size of [PHONE, LANDSCAPE, DESKTOP]) {
     await page.setViewportSize(size);
     await pillAtRest(page);
     await expect(frame).toBeInViewport({ ratio: 0.99 });
-    await expect(editor.getByRole('button', { name: 'Play the recording' })).toBeInViewport({
-      ratio: 0.99,
-    });
+    await expect(button('Play the recording')).toBeInViewport({ ratio: 0.99 });
   }
-  await editor.getByRole('button', { name: 'Skip forward 2 seconds' }).click();
+  await button('Play the recording').click();
+  await expect.poll(async () => (await youTubeCalls(page)).at(-1)).toBe('play');
+  await button('Play full screen').click();
+  await expect.poll(async () => (await youTubeCalls(page)).at(-1)).toBe('pause');
+  await page.getByRole('button', { name: 'Close full screen' }).click();
+  await editor.getByRole('slider').press('Home');
+  await editor.getByRole('slider').press('PageUp');
+  await button('Skip forward 2 seconds').click();
   await expect(editor.getByRole('slider')).toHaveAttribute('aria-valuenow', '10');
-  await editor.getByRole('button', { name: 'Cancel sheet music' }).click();
+  await button('Insert + Save to Sheet Music').click();
   await expect(stageOf(page).locator('iframe')).toBeVisible();
   await expect(railOf(page)).toHaveAttribute('aria-valuenow', '10');
 });

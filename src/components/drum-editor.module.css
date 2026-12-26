@@ -1763,10 +1763,16 @@
 .withVideo .body {
   min-height: calc(100% + var(--video-top));
 }
-@media (min-width: 960px), (min-width: 540px) and (max-height: 560px) {
+/* Leave room for the whole single-row rhythm toolbar on tablets. */
+@media (min-width: 1024px), (min-width: 540px) and (max-height: 520px) {
   .editor.withVideo:global(.modal.pill-sheet) {
-    --editor-video: clamp(210px, 100vw - 740px, 360px);
+    --editor-video: clamp(210px, 100vw - 814px, 360px);
     --video-top: 0px;
     --video-left: var(--editor-video);
+  }
+}
+@media (max-height: 520px) {
+  .withVideo :global(.pill-sheet-bar) {
+    margin-left: calc(-1 * var(--video-left));
   }
 }

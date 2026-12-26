@@ -1019,6 +1019,8 @@ function copySheet(dialog: HTMLDialogElement): SheetGhost | null {
     const copy = cloneAsSeen(child as HTMLElement);
     rails.push(...scrolledRails(child as HTMLElement, copy));
     copy.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
+    // A closing sheet must not load a second copy of an embedded player.
+    copy.querySelectorAll('iframe').forEach((frame) => frame.remove());
     ghost.append(copy);
   }
   const ghostBody = ghost.querySelector<HTMLElement>('.pill-sheet-body');
@@ -2142,7 +2144,9 @@ function revealFocusedSheetField(container: HTMLElement, opening = false) {
   if (
     !(active instanceof HTMLElement) ||
     !isTextEntryElement(active) ||
-    !container.contains(active)
+    !container.contains(active) ||
+    // Scrolling the body can't move a field pinned above it.
+    active.closest('[data-sheet-pinned]')
   )
     return;
   const box = container.getBoundingClientRect();
