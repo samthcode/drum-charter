@@ -119,7 +119,8 @@ const speedOf = (page: Page) => stageOf(page).getByRole('slider', { name: 'Playb
 const handleOf = (page: Page) => page.getByRole('separator');
 const transportOf = (page: Page) => page.locator('.play-transport');
 const placeOf = async (page: Page) => Number(await railOf(page).getAttribute('aria-valuenow'));
-const heightOf = async (locator: Locator) => (await locator.boundingBox())!.height;
+// During the opening slide, Chromium can round the two edges of a bounding box differently.
+const heightOf = (locator: Locator) => locator.evaluate((el) => el.getBoundingClientRect().height);
 
 async function drag(page: Page, from: Locator, by: { x?: number; y?: number }, at = 0.5) {
   const box = (await from.boundingBox())!;
