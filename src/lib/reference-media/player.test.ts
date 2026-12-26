@@ -339,3 +339,54 @@ describe('a recording beside a chart', () => {
     expect(yt.calls).toEqual(['play']);
   });
 });
+
+describe('listening from a locked sync point', () => {
+  it.each(['audio', 'youtube'] as const)(
+    'holds the point across play, pause and replay on %s',
+    (source) => {
+      const { player, ready, run, at, events, media } = setUp({ source });
+      ready();
+      player.seek(12.345);
+      player.setSyncLock(true);
+      player.play();
+      run(2);
+      expect(at()).toBeCloseTo(14.345);
+      expect(player.get().lockedTime).toBe(12.345);
+      player.pause();
+      expect(at()).toBe(12.345);
+      expect(media.time).toBe(12.345);
+      player.play();
+      run(1);
+      player.step(-1);
+      expect(at()).toBe(12.344);
+      expect(player.get().lockedTime).toBe(12.344);
+      events.paused();
+      expect(at()).toBe(12.344);
+      player.setSyncLock(false);
+      player.play();
+      run(1);
+      player.pause();
+      expect(at()).toBeCloseTo(13.344);
+      expect(player.get().lockedTime).toBeNull();
+    },
+  );
+
+  it('returns to zero at the end, then follows a deliberate drag and an external pause', () => {
+    const { player, ready, run, at, events } = setUp();
+    ready();
+    player.setSyncLock(true);
+    player.play();
+    run(1);
+    events.ended();
+    expect(at()).toBe(0);
+    expect(player.get().status).toBe('paused');
+    player.scrubStart();
+    player.scrubTo(13);
+    expect(player.syncTime(0)).toBe(13);
+    player.scrubEnd();
+    player.play();
+    run(2);
+    events.paused();
+    expect(at()).toBe(13);
+  });
+});

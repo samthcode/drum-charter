@@ -38,6 +38,8 @@ export type PlayerStatus = 'loading' | 'paused' | 'waiting' | 'playing' | 'ended
 export type PlayerState = {
   status: PlayerStatus;
   duration: number;
+  /** During sync, playback can run ahead of the point being auditioned. */
+  lockedTime: number | null;
   rate: number;
   loop: LoopRange | null;
   offset: number;
@@ -98,6 +100,7 @@ export function createReferencePlayer({
   let state: PlayerState = {
     status: 'loading',
     duration: 0,
+    lockedTime: null,
     rate: 1,
     loop: null,
     offset,
@@ -133,18 +136,35 @@ export function createReferencePlayer({
     // Stopped in the middle of a drag, it stays stopped when that is let go.
     if (scrub) scrub.resume = false;
     clock.stop(now());
+    // A stop can come from our controls, the end of the file or the video iframe.
+    // Only rewind once, even if the engine echoes our pause asynchronously.
+    if (moving && state.lockedTime !== null && (status === 'paused' || status === 'ended')) {
+      status = 'paused';
+      position(state.lockedTime);
+    }
     newRun();
     set({ ...patch, status }, moving ? 'stop' : 'change');
   }
 
-  function go(target: number, event: PlayerEvent = 'seek') {
+  function position(target: number) {
     const to = clamp(target, 0, length());
     clock.seek(to, now());
     lastTick = to;
     pausedSinceSeek = false;
     engine?.seek(to);
+    return to;
+  }
+
+  function go(target: number, event: PlayerEvent = 'seek') {
+    const to = position(target);
     newRun();
-    set(state.status === 'ended' ? { status: 'paused' } : {}, event);
+    set(
+      {
+        ...(state.status === 'ended' && { status: 'paused' }),
+        ...(state.lockedTime !== null && event === 'seek' && { lockedTime: to }),
+      },
+      event,
+    );
   }
 
   const events: EngineEvents = {
@@ -213,6 +233,7 @@ export function createReferencePlayer({
   }
   /** Where the recording is, to draw. */
   const time = (at: number) => scrub?.time ?? clamp(clock.read(at), 0, length());
+  const syncTime = (at: number) => scrub?.time ?? state.lockedTime ?? time(at);
   const mediaLoop = () => state.loop && toMedia(state.loop, state.offset, state.duration);
 
   /** Once a frame: hear where the media is, and send it back when the loop is over. */
@@ -227,8 +248,9 @@ export function createReferencePlayer({
 
   function play() {
     if (destroyed || state.status === 'error') return;
-    if (state.status === 'ended') go(mediaLoop()?.start ?? startPoint(state.offset));
     if (wanted) return;
+    if (state.lockedTime !== null) position(state.lockedTime);
+    else if (state.status === 'ended') go(mediaLoop()?.start ?? startPoint(state.offset));
     wanted = true;
     lastTick = clock.read(now());
     if (scrub) {
@@ -292,6 +314,11 @@ export function createReferencePlayer({
     subscribe,
     tick,
     time,
+    syncTime,
+    setSyncLock(locked: boolean) {
+      pause();
+      set({ lockedTime: locked ? time(now()) : null });
+    },
     running: () => wanted,
     play,
     pause,

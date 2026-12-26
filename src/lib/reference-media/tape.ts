@@ -34,6 +34,8 @@ export type TapeView = {
   /** The moment at the middle of the tape, and the one under the needle. */
   middle: number;
   time: number;
+  /** Live playback crossing a stationary, locked sync point. */
+  playback?: number;
   duration: number;
   offset: number;
   pyramid: readonly Peaks[] | null;
@@ -274,6 +276,10 @@ export function drawTape(ctx: CanvasRenderingContext2D, view: TapeView) {
 
   // On whole screen pixels, so the needle is the one thing that is always sharp.
   ctx.globalAlpha = 1;
+  if (view.playback !== undefined) {
+    ctx.fillStyle = colours.accent ?? colours.muted;
+    ctx.fillRect(x(view.playback) - 1, 0, 2, height);
+  }
   ctx.fillStyle = colours.ink;
   const needle = x(view.time);
   ctx.fillRect(Math.round((needle - 0.75) * ratio) / ratio, 0, 1.5, height);

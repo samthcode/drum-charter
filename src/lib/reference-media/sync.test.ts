@@ -7,6 +7,7 @@ import {
   loopIsOver,
   mediaSections,
   nextRate,
+  parseSyncTime,
   placeText,
   preciseTime,
   sectionAt,
@@ -92,4 +93,15 @@ it('says where it is', () => {
 it('steps down through the speeds and back to full, from any of YouTube’s', () => {
   expect([1, 0.75, 0.5].map(nextRate)).toEqual([0.75, 0.5, 1]);
   expect([0.25, 1.5, 2].map(nextRate)).toEqual([1, 1, 1]);
+});
+
+it('reads a typed timestamp or decimal seconds to the millisecond', () => {
+  expect(parseSyncTime(' 1:02.003 ')).toBe(62.003);
+  expect(parseSyncTime('62,003')).toBe(62.003);
+  expect(parseSyncTime('0:5.5')).toBe(5.5);
+  expect(parseSyncTime('0')).toBe(0);
+  for (const time of [0, 0.001, 59.999, 60, 123.123, 3600])
+    expect(parseSyncTime(preciseTime(time, 3))).toBe(time);
+  for (const value of ['', '-3', '1:60', '1:2:3', '60.', '0.0001', '1e2', 'NaN'])
+    expect(parseSyncTime(value)).toBeNull();
 });

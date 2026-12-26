@@ -92,6 +92,15 @@ export function preciseTime(seconds: number, digits: 1 | 2 | 3 = 1) {
   return `${sign}${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}.${rest}`;
 }
 
+/** Accept a displayed timestamp or decimal seconds from a phone's number pad. */
+export function parseSyncTime(text: string) {
+  const match = /^(?:(\d+):([0-5]?\d)|(\d+))(?:[.,](\d{1,3}))?$/.exec(text.trim());
+  if (!match) return null;
+  const [, minutes, seconds, total, fraction] = match;
+  const whole = total ? Number(total) : Number(minutes) * 60 + Number(seconds);
+  return Number.isSafeInteger(whole) ? Number(`${whole}.${fraction ?? '0'}`) : null;
+}
+
 /** Where the song is, in words, for the rail's value. */
 export function placeText(time: string, timeline: FollowTimeline | null, songTime: number) {
   if (!timeline || songTime < 0 || songTime >= timeline.total) return time;

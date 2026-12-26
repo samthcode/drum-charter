@@ -555,7 +555,7 @@ export function useReferenceMedia({
       ? time === estimate(alignment.beat)
       : time === 0 || time === startPoint(offset);
     const target = estimate(beat);
-    if (fineTune || untouched) player.seek(target);
+    if (player.get().lockedTime === null && (fineTune || untouched)) player.seek(target);
     setSheetOpen(false);
   }
   function finishAlignment(save: boolean) {
@@ -563,13 +563,15 @@ export function useReferenceMedia({
     const { player, beat, rate, loop, time } = alignment;
     player.pause();
     if (save) {
-      const at = player.time(performance.now());
+      const at = player.syncTime(performance.now());
       if (at > MAX_OFFSET) return;
       const next = alignment.fineTune
         ? nudged(sync, at - (anchor?.time ?? player.get().offset))
         : syncAt(timeline, beat, at);
       place(session.source, session.id, next, sync, true);
-    } else player.seek(time);
+    }
+    if (player.get().lockedTime !== null) player.setSyncLock(false);
+    if (!save) player.seek(time);
     if (player.get().rate !== rate) player.setRate(rate);
     player.setLoop(loop);
     setAlignment(null);

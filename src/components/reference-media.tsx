@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -18,7 +19,10 @@ import {
   ChevronLeft,
   ExternalLink,
   Gauge,
+  Lock,
+  LockOpen,
   Pause,
+  Pencil,
   Play,
   Repeat,
   RotateCcw,
@@ -78,6 +82,7 @@ import {
 } from '@/lib/reference-media/tape';
 import { youTubeWatchUrl } from '@/lib/reference-media/youtube';
 import { createYouTubeEngine } from '@/lib/reference-media/youtube-engine';
+import { ReferenceTimeSheet } from './reference-time-sheet';
 import { usePlayerState, type ReferenceMedia, type ReferenceSession } from './use-reference-media';
 import styles from './reference-media.module.css';
 
@@ -231,7 +236,7 @@ function Rail({
   const needle = useRef<HTMLSpanElement>(null);
   const played = useRef<HTMLSpanElement>(null);
   const width = useRef(0);
-  const { offset } = usePlayerState(player);
+  const { offset, lockedTime } = usePlayerState(player);
   useEffect(() => {
     const element = rail.current!;
     const observer = new ResizeObserver(() => {
@@ -322,6 +327,12 @@ function Rail({
         {!sections.length && <span ref={played} className={styles.played} />}
       </span>
       <span ref={needle} className={styles.needle} />
+      {lockedTime !== null && length > 0 && (
+        <span
+          className={styles.lockMark}
+          style={{ left: `${Math.min(100, (lockedTime / length) * 100)}%` }}
+        />
+      )}
     </div>
   );
 }
@@ -475,7 +486,8 @@ function Tape({
       const logGap = logTarget - logCur;
       const zooming = !still && Math.abs(logGap) > 0.004;
       scale.current = zooming ? 2 ** (logCur + logGap * (1 - Math.exp(-dt / 0.06))) : target;
-      middle.current = tapeMiddle(time, width, scale.current, still);
+      const point = aligning ? player.syncTime(now) : time;
+      middle.current = tapeMiddle(point, width, scale.current, still);
 
       const activeSplit = splitRef.current;
       let splitTargetTime: number | null = null;
@@ -543,7 +555,8 @@ function Tape({
         ratio,
         pixelsPerSecond: scale.current,
         middle: middle.current,
-        time,
+        time: point,
+        playback: point !== time ? time : undefined,
         duration: length,
         offset,
         pyramid,
@@ -697,6 +710,27 @@ function Tape({
   );
 }
 
+function TimeSteps({ player, seconds = false }: { player: ReferencePlayer; seconds?: boolean }) {
+  const steps = seconds ? [-10, -5, -1, 1, 5, 10] : [-100, -10, -1, 1, 10, 100];
+  const unit = seconds ? 'second' : 'millisecond';
+  return (
+    <div className={styles.steps} role="group" aria-label={seconds ? 'Seconds' : 'Milliseconds'}>
+      {steps.map((by) => (
+        <button
+          key={by}
+          type="button"
+          onClick={() => player.step(seconds ? by * 1000 : by)}
+          aria-label={`${Math.abs(by)} ${unit}${Math.abs(by) === 1 ? '' : 's'} ${by < 0 ? 'earlier' : 'later'}`}
+        >
+          {by < 0 ? '−' : '+'}
+          {Math.abs(by)}
+        </button>
+      ))}
+      <span aria-hidden="true">{seconds ? 's' : 'ms'}</span>
+    </div>
+  );
+}
+
 /** Both recordings keep their live player and whole-song rail while the beat is being placed. */
 function PrecisionControls({
   media,
@@ -711,7 +745,10 @@ function PrecisionControls({
   zoom: number;
   onZoom: (zoom: number) => void;
 }) {
-  const { status, rate, blocked } = usePlayerState(player);
+  const { status, rate, blocked, duration, lockedTime } = usePlayerState(player);
+  const locked = lockedTime !== null;
+  const [editing, setEditing] = useState<number | null>(null);
+  const timeId = useId();
   const time = useRef<HTMLSpanElement>(null);
   const play = useRef<HTMLButtonElement>(null);
   const [pastLimit, setPastLimit] = useState(false);
@@ -720,7 +757,8 @@ function PrecisionControls({
   useEffect(() => {
     play.current?.focus({ preventScroll: true });
     let over = false;
-    return frames.add((at) => {
+    return frames.add((_, now) => {
+      const at = player.syncTime(now);
       if (time.current) time.current.textContent = preciseTime(at, 3);
       const tooLate = at > MAX_OFFSET;
       if (over !== tooLate) {
@@ -728,7 +766,7 @@ function PrecisionControls({
         setPastLimit(over);
       }
     });
-  }, [frames]);
+  }, [frames, player]);
 
   return (
     <div className={styles.precision}>
@@ -747,7 +785,34 @@ function PrecisionControls({
             <Play size={17} fill="currentColor" />
           )}
         </button>
-        <span ref={time} role="timer" aria-label="Sync position" className={styles.now} />
+        <button
+          type="button"
+          aria-labelledby={`${timeId}-label ${timeId}`}
+          title="Enter time"
+          className={styles.now}
+          onClick={() => {
+            player.pause();
+            setEditing(player.syncTime(performance.now()));
+          }}
+        >
+          <span className="sr-only" id={`${timeId}-label`}>
+            Enter time
+          </span>
+          <span role="timer" aria-label="Sync position">
+            <span id={timeId} ref={time} />
+          </span>
+          <Pencil size={13} />
+        </button>
+        <button
+          type="button"
+          className={styles.lock}
+          aria-label="Lock sync time"
+          aria-pressed={locked}
+          title={locked ? 'Unlock sync time' : 'Lock time to replay from here'}
+          onClick={() => player.setSyncLock(!locked)}
+        >
+          {locked ? <Lock size={17} /> : <LockOpen size={17} />}
+        </button>
         {speeds.length > 1 && (
           <button
             className={styles.quiet}
@@ -771,19 +836,8 @@ function PrecisionControls({
           </button>
         )}
       </div>
-      <div className={styles.steps} role="group" aria-label="Move the playhead">
-        {[-100, -10, -1, 1, 10, 100].map((ms) => (
-          <button
-            key={ms}
-            type="button"
-            onClick={() => player.step(ms)}
-            aria-label={`${Math.abs(ms)} millisecond${Math.abs(ms) === 1 ? '' : 's'} ${ms < 0 ? 'earlier' : 'later'}`}
-          >
-            {ms < 0 ? '−' : '+'}
-            {Math.abs(ms)}
-          </button>
-        ))}
-      </div>
+      {player.source === 'youtube' && <TimeSteps player={player} seconds />}
+      <TimeSteps player={player} />
       <p className={styles.hint}>
         {pastLimit
           ? 'Choose a point in the first hour.'
@@ -791,9 +845,11 @@ function PrecisionControls({
             ? 'Loading the recording…'
             : blocked
               ? 'Press play on the recording to start.'
-              : player.source === 'youtube'
-                ? 'Adjust in milliseconds. YouTube may show a nearby frame.'
-                : 'Drag the waveform or step in milliseconds.'}
+              : locked
+                ? 'Time locked. Pause returns to this point.'
+                : player.source === 'youtube'
+                  ? 'YouTube may show a nearby frame.'
+                  : 'Drag the waveform or step in milliseconds.'}
       </p>
       <div className={styles.commit}>
         {media.alignment?.beat && !media.alignment.fineTune && (
@@ -817,6 +873,14 @@ function PrecisionControls({
           <Check size={17} /> Set here
         </button>
       </div>
+      {editing !== null && (
+        <ReferenceTimeSheet
+          initial={editing}
+          duration={duration}
+          onSeek={player.seek}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </div>
   );
 }
@@ -1728,6 +1792,7 @@ export function ReferenceStage({
       onKeyDown={
         alignment
           ? (event) => {
+              if ((event.target as Element).closest('dialog')) return;
               event.stopPropagation();
               if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
                 if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey)

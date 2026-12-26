@@ -935,9 +935,91 @@ test('a chart with no tempo can still line up bar 1, then choose a beat once it 
   );
 });
 
+test('entering a time and replaying locked audio keeps a precise sync point @safari', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openWithAudio(page);
+  const sheet = sheetOf(page);
+  const stage = stageOf(page);
+  await sheet.getByRole('button', { name: 'Fine-tune' }).click();
+  await stage.getByRole('button', { name: 'Enter time' }).click();
+  const editor = page.getByRole('dialog', { name: 'Enter time' });
+  const field = editor.getByRole('textbox', { name: 'Time in the recording' });
+  const go = editor.getByRole('button', { name: 'Go to time' });
+  await expect(field).toBeFocused();
+  await field.fill('1:85');
+  await expect(go).toBeDisabled();
+  await field.fill('1:15');
+  await expect(go).toBeDisabled();
+  await field.fill('1');
+  await editor.getByRole('button', { name: 'Insert minutes separator' }).click();
+  await expect(field).toBeFocused();
+  await field.pressSequentially('02.345');
+  await expect(field).toHaveValue('1:02.345');
+  await field.press('ArrowLeft');
+  await field.press('Enter');
+  await expect(stage.getByRole('timer')).toHaveText('1:02.345');
+  const lock = stage.getByRole('button', { name: 'Lock sync time' });
+  await lock.click();
+  await expect(lock).toHaveAttribute('aria-pressed', 'true');
+  await stage.getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(62.55);
+  await expect(stage.getByRole('timer')).toHaveText('1:02.345');
+  await stage.getByRole('button', { name: 'Pause the recording' }).click();
+  await expect.poll(async () => (await audioState(page)).time).toBeCloseTo(62.345, 2);
+  await stage.getByRole('button', { name: '1 millisecond later', exact: true }).click();
+  await stage.getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(62.55);
+  await stage.getByRole('button', { name: 'Set here' }).click();
+  await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('1:02.346');
+  await sheet.getByRole('button', { name: 'Fine-tune' }).click();
+  await expect(lock).toHaveAttribute('aria-pressed', 'false');
+});
+
 test.describe('video sync', () => {
   // Let the API fixture intercept every request, including after a reload in WebKit.
   test.use({ serviceWorkers: 'block' });
+
+  test('video jumps in seconds and keeps the locked time through a beat change @safari', async ({
+    page,
+  }) => {
+    await page.setViewportSize(LANDSCAPE);
+    await mockYouTube(page);
+    const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+    await importLibrary(page, library);
+    await page.goto(`/charts/${chart.id}/edit`);
+    await page.getByRole('button', { name: 'Show YouTube video' }).click();
+    const sheet = sheetOf(page);
+    const stage = stageOf(page);
+    await stage.getByRole('button', { name: 'Reference settings' }).click();
+    await sheet.getByRole('button', { name: 'Sync to beat' }).click();
+    await seeWhatIsThere(page);
+    await sheet.getByRole('button', { name: 'Find in video' }).click();
+    await stage.getByRole('button', { name: 'Enter time' }).click();
+    const editor = page.getByRole('dialog', { name: 'Enter time' });
+    await editor.getByRole('textbox').fill('17.003');
+    await editor.getByRole('button', { name: 'Go to time' }).click();
+    await expect(stage.getByRole('timer')).toHaveText('0:17.003');
+    await stage.getByRole('button', { name: '10 seconds later' }).click();
+    await stage.getByRole('button', { name: '5 seconds earlier' }).click();
+    await stage.getByRole('button', { name: '1 second earlier' }).click();
+    await expect(stage.getByRole('timer')).toHaveText('0:21.003');
+    await stage.getByRole('button', { name: 'Lock sync time' }).click();
+    await stage.getByRole('button', { name: 'Play the recording' }).click();
+    await expect.poll(() => placeOf(page)).toBeGreaterThan(21);
+    await expect(stage.getByRole('timer')).toHaveText('0:21.003');
+    await stage.getByRole('button', { name: 'Change beat' }).click();
+    await sheet.getByRole('button', { name: 'Next beat' }).click();
+    await sheet.getByRole('button', { name: 'Find in video' }).click();
+    await expect(stage.getByRole('timer')).toHaveText('0:21.003');
+    await stage.getByRole('button', { name: 'Set here' }).click();
+    await expect(sheet.getByRole('status', { name: 'Intro bar 1 beat 2 is at' })).toHaveText(
+      '0:21.003',
+    );
+    expect(await youTubeCalls(page)).not.toContain('destroy');
+  });
 
   test('a video keeps the same embed across sync, supports slow playback and saves the requested millisecond @safari', async ({
     page,
