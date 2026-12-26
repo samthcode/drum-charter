@@ -17,16 +17,29 @@ const drums = (page: Page) => page.evaluate(() => (window as unknown as { drums:
 /** A song whose verse plays a groove, in a library of its own. */
 async function open(page: Page, prefs: Record<string, unknown> = {}) {
   await page.addInitScript(() => {
-    const heard = window as unknown as { drums: number; recording: GainNode | null };
-    Object.assign(heard, { drums: 0, recording: null });
+    const heard = window as unknown as {
+      drums: number;
+      recording: GainNode | null;
+      struck: Map<AudioNode, number>;
+    };
+    Object.assign(heard, { drums: 0, recording: null, struck: new Map() });
     const sources = AudioBufferSourceNode.prototype;
     const start = sources.start;
     const through = new WeakMap<AudioNode, AudioNode>();
     sources.start = function (...args) {
       // A recording is far longer than any drum.
       if (this.buffer!.duration > 20) heard.recording = through.get(this) as GainNode;
-      else heard.drums++;
+      else {
+        heard.drums++;
+        heard.struck.set(this, args[0] ?? 0);
+      }
       return start.apply(this, args);
+    };
+    const stop = sources.stop;
+    sources.stop = function (...args) {
+      // Taken back before it sounded.
+      if (!args.length) heard.struck.delete(this);
+      return stop.apply(this, args);
     };
     const connect = sources.connect as (to: AudioNode) => AudioNode;
     sources.connect = function (this: AudioNode, to: AudioNode) {
@@ -211,6 +224,24 @@ test('a recording starts alone, and the click and drums can join it', async ({ p
   await button(mixer, 'Solo Snare').click();
   await expect.poll(recording).toBeCloseTo(0.5, 1);
 
+  // Sent to a downbeat as it plays, it has the drums on that beat.
+  await button(mixer, 'Close mixer').click();
+  const onBeat = await page.evaluate(async () => {
+    const { struck, recording } = window as unknown as {
+      struck: Map<AudioNode, number>;
+      recording: GainNode;
+    };
+    struck.clear();
+    const now = recording.context.currentTime;
+    document
+      .querySelector('[aria-label="Place in the recording"]')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    await new Promise((done) => setTimeout(done, 200));
+    return [...struck.values()].filter((at) => at < now + 0.1).length;
+  });
+  expect(onBeat).toBe(2);
+  await button(page, 'Mixer').click();
+
   await button(mixer, 'Pause').click();
   await page.waitForTimeout(500);
   const stopped = await drums(page);
@@ -374,13 +405,22 @@ test('on a phone with a fixed volume, a recording turned down is heard from wher
     await page.waitForTimeout(150);
     expectInStep(await listen(1200));
   }
-  // Dragged to its very end, it is over.
-  const track = (await rail.boundingBox())!;
-  await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(track.x + track.width, track.y + track.height / 2, { steps: 4 });
-  await page.mouse.up();
-  await expect(stage.getByRole('button', { name: /^Play/ })).toBeVisible();
+  // Dragged to its very end, it is over, at any speed.
+  const dragToEnd = async () => {
+    const track = (await rail.boundingBox())!;
+    await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(track.x + track.width, track.y + track.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await expect(stage.getByRole('button', { name: /^Play/ })).toBeVisible();
+  };
+  await dragToEnd();
+  for (let i = 0; i < 2; i++) await speed.press('ArrowRight');
+  await expect(speed).toHaveAttribute('aria-valuenow', '1');
+  await rail.press('Home');
+  await stage.getByRole('button', { name: /^Play/ }).click();
+  await expect.poll(async () => (await hear()).peak).toBeGreaterThan(0);
+  await dragToEnd();
 
   // Back from another app, Play still works, whether it was left playing or paused.
   await rail.focus();

@@ -32,11 +32,13 @@ export function createChartSound(context: AudioContext) {
     },
     /** Move the faders, smoothly if anything is sounding. */
     setMix: (balance: Balance) => mixer.setMix(balance, context.currentTime),
+    /** Returns when it starts to sound. */
     strike({ stroke, rate }: GrooveStroke, at: number, humanise: number) {
       for (const hit of realise(stroke, { rate, humanise, random, has: mixer.has })) {
         const time = at + hit.offset - LIMITER;
         if (time > context.currentTime - 0.03) mixer.strike(hit, time, random);
       }
+      return Math.max(context.currentTime, at - LIMITER);
     },
     /** Take back what has not sounded yet, and let what is ringing ring. */
     cancel: () => mixer.cancelFrom(context.currentTime),

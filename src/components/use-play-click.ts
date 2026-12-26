@@ -116,7 +116,7 @@ export function usePlayClick({
       const progress = media?.progress();
       const t = progress?.time ?? elapsed(now);
       const clock = run();
-      retire(!!media && clock !== current);
+      retire(clock !== current);
       if (clock !== current) {
         // A run that has just begun (Play, Resume, From here) clicks from its first beat (the
         // count-in's first, or where its clock starts), so that beat is heard even a moment

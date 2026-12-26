@@ -132,7 +132,13 @@ export function createAudioEngine(
   };
 
   const turnedDown = () => onPhone && !fixed && level > 0 && level < 1;
-  const fromMemory = () => !!buffer && (rate === 1 || turnedDown()) && !!getContext();
+  /** One that never woke. Only Play tries it again, unless the element can't stand in for it. */
+  let asleep: AudioContext | null = null;
+  const fromMemory = () => {
+    const context = getContext();
+    if (!buffer || !context) return false;
+    return turnedDown() || (rate === 1 && context !== asleep);
+  };
   function fix() {
     if (!onPhone || fixed) return;
     fixed = true;
@@ -266,7 +272,7 @@ export function createAudioEngine(
       scheduleArmPoll();
     }
   }
-  function playAt(time: number, memory = true) {
+  function playAt(time: number) {
     // A speed change or decode can take over between the element passing the
     // cut and the next frame seeking it back. Keep the phase of the new lap.
     if (loop && time >= loop.end) time = loop.start + ((time - loop.end) % (loop.end - loop.start));
@@ -280,7 +286,7 @@ export function createAudioEngine(
       audio.pause();
       return events.waiting();
     }
-    if (memory && buffer && context && context.state !== 'closed' && fromMemory()) {
+    if (buffer && context && context.state !== 'closed' && fromMemory()) {
       try {
         const ended = () => {
           if (active !== source) return;
@@ -318,7 +324,10 @@ export function createAudioEngine(
         // another song.
         const fallback = () => {
           if (active !== source || context.currentTime !== began) return;
-          if (!turnedDown()) return playAt(time, false);
+          if (!turnedDown()) {
+            asleep = context;
+            return playAt(time);
+          }
           quiet();
           running = false;
           events.blocked();
@@ -362,7 +371,10 @@ export function createAudioEngine(
     );
   }
   return {
-    play: () => playAt(held),
+    play() {
+      asleep = null;
+      playAt(held);
+    },
     pause() {
       held = time();
       running = false;

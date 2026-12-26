@@ -86,6 +86,8 @@ export function startBuffer(
   setLoop(range, started);
   source.onended = ended;
   source.start(0, from);
+  // Nothing is left to play, and Safari never says that nothing has ended.
+  const over = from >= buffer.duration - 1 / buffer.sampleRate ? setTimeout(ended) : undefined;
   return {
     from,
     read,
@@ -95,6 +97,7 @@ export function startBuffer(
     /** Unwrapped time lets the click schedule across a turn before it happens. */
     progress: () => ({ time: elapsed(), origin, loop }),
     stop() {
+      clearTimeout(over);
       source.onended = null;
       source.stop(gate.close());
     },

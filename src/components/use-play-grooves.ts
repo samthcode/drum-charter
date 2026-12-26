@@ -104,20 +104,21 @@ export function usePlayGrooves({
       playing = player;
       let clock: object | null = null;
       let scheduledTo = 0;
-      /** When what was last handed over sounds. */
+      /** When what was last handed over starts to sound. */
       let handed: number[] = [];
       let struckTo = -Infinity;
       const pump = (ahead: number) => {
         const progress = media?.progress();
         const t = progress?.time ?? elapsed(performance.now());
         handed = handed.filter((at) => {
-          if (at > context.currentTime) return true;
+          if (at >= context.currentTime) return true;
           struckTo = Math.max(struckTo, at);
           return false;
         });
         if (run() !== clock) {
-          // A recording can be sent anywhere, so what was on its way may no longer be due.
-          if (media && clock) player.cancel();
+          // Sent somewhere else, what was on its way is no longer due. All of it is taken back that
+          // has not begun, even if it was handed over only a moment ago.
+          if (clock) player.cancel();
           handed = [];
           clock = run();
           // The first beat may already be due when Play has no count-in, or by the time a
@@ -144,10 +145,10 @@ export function usePlayGrooves({
             offset === null
               ? context.currentTime + (stroke.time - t) / speed
               : stroke.time + offset;
-          // One that has already sounded is not struck again when the recording is moved.
-          if (media && at <= struckTo + 0.001) continue;
-          handed.push(at);
-          player.strike({ ...stroke, rate: stroke.rate * speed }, at, latest.current.humanise);
+          // One that has already sounded is not struck again.
+          if (at <= struckTo + 0.001) continue;
+          const played = { ...stroke, rate: stroke.rate * speed };
+          handed.push(player.strike(played, at, latest.current.humanise));
         }
       };
       rest = keepAhead(pump, LOOKAHEAD, PUMP_MS, media?.subscribe);
