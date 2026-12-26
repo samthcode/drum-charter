@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   clickFader,
   countInBeats,
@@ -46,7 +46,7 @@ export function usePlayClick({
   timeline,
   count,
   through,
-  audioRef,
+  context,
   sound,
   accentBeatOne,
   onBeat,
@@ -58,7 +58,7 @@ export function usePlayClick({
   timeline: FollowTimeline | null;
   count: PlayCount | null;
   through: boolean;
-  audioRef: RefObject<AudioContext | null>;
+  context: AudioContext | null;
   sound: ClickSound;
   accentBeatOne: boolean;
   onBeat: (isDownbeat: boolean) => void;
@@ -72,7 +72,7 @@ export function usePlayClick({
   const running = status === 'countin' || status === 'playing';
   useEffect(() => {
     if (!running || !timeline || !count) return;
-    let audio = sound === 'silent' ? null : audioRef.current;
+    let audio = sound === 'silent' ? null : context;
     const leadBeats = countInBeats(count.length, count.meter, count.unit);
     const barBeats = clicksPerBar(count.meter, count.unit);
     const beatSeconds = barLength(count) / barBeats;
@@ -206,5 +206,5 @@ export function usePlayClick({
       // A click queued just ahead of a pause or Stop stays silent.
       retire(true);
     };
-  }, [accentBeatOne, audioRef, count, elapsed, media, run, running, sound, through, timeline]);
+  }, [accentBeatOne, context, count, elapsed, media, run, running, sound, through, timeline]);
 }

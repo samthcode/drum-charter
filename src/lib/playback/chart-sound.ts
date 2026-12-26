@@ -2,11 +2,13 @@ import { createBank } from './bank';
 import { BUILT_IN, soundsFor, type KitChoice } from './kits';
 import { createMixer, type Balance } from './mixer';
 import type { Stroke } from './performance';
-import { randomFrom, realise } from './realise';
+import { randomFrom, realise, type Hit } from './realise';
 import type { GrooveStroke } from './grooves';
 
 /** The limiter looks this far ahead, so a stroke is handed over this much early. */
 const LIMITER = 0.006;
+/** One that is due now starts this much later, as the clock can move on while it is made. */
+const SOONEST = 0.005;
 
 /** Plays scores under a chart on the click's own audio clock, so the two stay together. */
 export function createChartSound(context: AudioContext) {
@@ -32,16 +34,17 @@ export function createChartSound(context: AudioContext) {
     },
     /** Move the faders, smoothly if anything is sounding. */
     setMix: (balance: Balance) => mixer.setMix(balance, context.currentTime),
-    /** Returns when it starts to sound. */
+    /** Returns when it starts to sound, not counting any grace notes. */
     strike({ stroke, rate }: GrooveStroke, at: number, humanise: number) {
-      for (const hit of realise(stroke, { rate, humanise, random, has: mixer.has })) {
-        const time = at + hit.offset - LIMITER;
-        if (time > context.currentTime - 0.03) mixer.strike(hit, time, random);
-      }
-      return Math.max(context.currentTime, at - LIMITER);
+      const hits = realise(stroke, { rate, humanise, random, has: mixer.has });
+      const now = context.currentTime;
+      const start = (hit: Hit) => at + hit.offset - LIMITER;
+      for (const hit of hits)
+        if (start(hit) > now - 0.03) mixer.strike(hit, Math.max(start(hit), now + SOONEST), random);
+      return Math.max(start(hits[stroke.grace?.count ?? 0]), now + SOONEST);
     },
-    /** Take back what has not sounded yet, and let what is ringing ring. */
-    cancel: () => mixer.cancelFrom(context.currentTime),
+    /** Take back what starts from `now` on, and let what is ringing ring. */
+    cancel: (now: number) => mixer.cancelFrom(now),
     /** Take back what has not sounded yet and let the rest die away. */
     hush: () => mixer.hush(0.2),
     taps: mixer.taps,

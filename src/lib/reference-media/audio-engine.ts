@@ -132,12 +132,14 @@ export function createAudioEngine(
   };
 
   const turnedDown = () => onPhone && !fixed && level > 0 && level < 1;
-  /** One that never woke. Only Play tries it again, unless the element can't stand in for it. */
-  let asleep: AudioContext | null = null;
+  /** One that never woke, and what its clock said. It is left alone until that has moved, unless
+   * the element can't stand in for it. */
+  let asleep: { context: AudioContext; since: number } | null = null;
   const fromMemory = () => {
     const context = getContext();
     if (!buffer || !context) return false;
-    return turnedDown() || (rate === 1 && context !== asleep);
+    if (asleep?.context !== context || asleep.since !== context.currentTime) asleep = null;
+    return turnedDown() || (rate === 1 && !asleep);
   };
   function fix() {
     if (!onPhone || fixed) return;
@@ -325,7 +327,7 @@ export function createAudioEngine(
         const fallback = () => {
           if (active !== source || context.currentTime !== began) return;
           if (!turnedDown()) {
-            asleep = context;
+            asleep = { context, since: began };
             return playAt(time);
           }
           quiet();
@@ -371,10 +373,7 @@ export function createAudioEngine(
     );
   }
   return {
-    play() {
-      asleep = null;
-      playAt(held);
-    },
+    play: () => playAt(held),
     pause() {
       held = time();
       running = false;

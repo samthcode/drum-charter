@@ -62,7 +62,7 @@ export function useChartMixer({
     if (audioRef.current) setClickLevel(audioRef.current, clickLevel);
   }, [audioRef, clickLevel]);
 
-  const { session, audio } = reference;
+  const { session, audio, alignment } = reference;
   // YouTube plays at its own level where only the phone's buttons can change that, and so does a
   // file that can't be decoded.
   const levelFixed = useSyncExternalStore(
@@ -71,11 +71,10 @@ export function useChartMixer({
     () => false,
   );
   const fixed = levelFixed || (session?.source === 'youtube' && volumeIsFixed());
-  const through = isHeard('recording', muted, solo)
-    ? fixed
-      ? 1
-      : faderGain(levelIn(mix.levels, 'recording'))
-    : 0;
+  const heard = isHeard('recording', muted, solo);
+  const level = fixed ? 1 : faderGain(levelIn(mix.levels, 'recording'));
+  // It is lined up with the chart by ear, so nothing may leave it silent there.
+  const through = alignment ? level || 1 : heard ? level : 0;
   useEffect(() => session?.player.setLevel(through), [session, through]);
 
   return {
@@ -103,6 +102,14 @@ export function useChartMixer({
         songId,
         solo: solo.includes(strip) ? solo.filter((s) => s !== strip) : [...solo, strip],
       }),
+    /** Lets the recording back in, if it has been muted or something else is soloed. */
+    unsilence:
+      recording && !heard
+        ? () => {
+            if (muted.includes('recording')) change(withMuted(now(), 'recording', false, true));
+            setChosen({ songId, solo: NONE });
+          }
+        : undefined,
     /** How loud the recording is just now, from its waveform. */
     recordingLevel() {
       if (session?.source !== 'audio' || !audio?.peaks) return 0;

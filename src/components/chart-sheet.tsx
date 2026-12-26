@@ -408,6 +408,8 @@ function ChartReader({
   const [snapshotLyricSize, setSnapshotLyricSize] = useState<number | null>(null);
   const [snapshotChartSize, setSnapshotChartSize] = useState<number | null>(null);
   const audioRef = useRef<AudioContext | null>(null);
+  /** The same, for what must start again when a phone needs a new one. */
+  const [audioContext, setAudioContext] = useState<AudioContext | null>(null);
   // Set while Play waits for the click's audio to start; cleared to drop that wait.
   const playWaitingRef = useRef(false);
   useEffect(
@@ -791,7 +793,7 @@ function ChartReader({
     // Without a BPM (a lyric-timed song whose tempo was cleared) there is no beat to click.
     count: chartBpm ? (referenceClock ? referenceCount : playCount) : null,
     through: mixer.clicks,
-    audioRef,
+    context: audioContext,
     sound: prefs.clickSound,
     accentBeatOne: prefs.accentBeatOne,
     onBeat: triggerBeatPulse,
@@ -804,7 +806,7 @@ function ChartReader({
     elapsed: follow.elapsed,
     timeline: followTimeline,
     sections: lines,
-    audioRef,
+    context: audioContext,
     mix: mixer.mix,
     muted: mixer.muted,
     solo: mixer.solo,
@@ -1637,6 +1639,7 @@ function ChartReader({
     const audio = wakeContext(audioRef.current);
     if (!audio) return null;
     audioRef.current = audio;
+    setAudioContext(audio);
     setClickLevel(audio, mixer.clickLevel);
     if (audio.state === 'running') return null;
     return audio.resume().catch(() => undefined);
@@ -1772,6 +1775,8 @@ function ChartReader({
       onResume={resumeFollow}
       onFromHere={() => {
         if (readingSection) setActiveSection('song');
+        if (!referenceClock && (mixer.clicks || grooves.wanted))
+          wakeClickAudio(grooves.wanted || undefined);
         follow.fromHere();
       }}
     />
@@ -2797,6 +2802,7 @@ function ChartReader({
             chart={chart}
             timeline={followTimeline}
             readOnly={Boolean(gig)}
+            onUnsilence={mixer.unsilence}
             onUseBpm={
               gig
                 ? undefined

@@ -262,8 +262,14 @@ export function createReferencePlayer({
     };
   }
   /** Where the recording is, to draw. */
-  const time = (at: number) =>
-    scrub?.time ?? clamp(buffered()?.read(at) ?? clock.read(at), 0, length());
+  const time = (at: number) => {
+    if (scrub) return scrub.time;
+    const buffer = buffered();
+    const reached = clamp(buffer?.read(at) ?? clock.read(at), 0, length());
+    const loop = !buffer && state.status === 'playing' && mediaLoop();
+    // It may be read just before `tick` sends it back.
+    return loop && loopIsOver(loop, lastTick, reached) ? loop.start : reached;
+  };
   const syncTime = (at: number) => scrub?.time ?? state.lockedTime ?? time(at);
   const mediaLoop = () => state.loop && toMedia(state.loop, state.offset, state.duration);
 

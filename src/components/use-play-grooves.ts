@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, type RefObject } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { playThroughSilent } from '@/lib/audio-session';
 import { clickFader } from '@/lib/count-in';
 import type { DrumSheet } from '@/lib/drums';
@@ -9,6 +9,7 @@ import type { FollowTimeline } from '@/lib/play-follow';
 import type { ChartSound } from '@/lib/playback/chart-sound';
 import { openMeters, type Meters } from '@/lib/playback/meters';
 import { isHeard, type Mix } from '@/lib/playback/mix';
+import type { Stroke } from '@/lib/playback/performance';
 import type { Strip } from '@/lib/playback/settings';
 import type { MediaClock } from '@/lib/reference-media/player';
 import { laps } from '@/lib/reference-media/sync';
@@ -19,6 +20,8 @@ import { usePreferences } from './preferences';
 /** Grace notes start a moment before their beat, so scores look a little further ahead than the click. */
 const LOOKAHEAD = 0.24;
 const PUMP_MS = 40;
+/** How late a stroke may be found, as for the click, and still be played at once. */
+const LATE_START = 0.15;
 
 /**
  * Sound the scores placed in each section under Play, unless the mix has the drums out. It only
@@ -31,7 +34,7 @@ export function usePlayGrooves({
   elapsed,
   timeline,
   sections,
-  audioRef,
+  context,
   mix,
   muted,
   solo,
@@ -42,7 +45,7 @@ export function usePlayGrooves({
   elapsed: (now: number) => number;
   timeline: FollowTimeline | null;
   sections: readonly { id: string; sheets?: DrumSheet[] }[];
-  audioRef: RefObject<AudioContext | null>;
+  context: AudioContext | null;
   mix: Mix;
   muted: readonly Strip[];
   solo: readonly Strip[];
@@ -77,7 +80,6 @@ export function usePlayGrooves({
   useEffect(() => void loadKit.current?.().catch(() => undefined), [kit, parts]);
 
   useEffect(() => {
-    const context = audioRef.current;
     if (!active || !timeline || !context) return;
     let stopped = false;
     let rest = () => {};
@@ -104,27 +106,23 @@ export function usePlayGrooves({
       playing = player;
       let clock: object | null = null;
       let scheduledTo = 0;
-      /** When what was last handed over starts to sound. */
-      let handed: number[] = [];
-      let struckTo = -Infinity;
+      /** What was lately handed over: when it was due, and when a hand that wanders strikes it. */
+      let handed: { stroke: Stroke; at: number; starts: number }[] = [];
       const pump = (ahead: number) => {
         const progress = media?.progress();
         const t = progress?.time ?? elapsed(performance.now());
-        handed = handed.filter((at) => {
-          if (at >= context.currentTime) return true;
-          struckTo = Math.max(struckTo, at);
-          return false;
-        });
+        handed = handed.filter(({ at }) => at > context.currentTime - 0.5);
         if (run() !== clock) {
           // Sent somewhere else, what was on its way is no longer due. All of it is taken back that
           // has not begun, even if it was handed over only a moment ago.
-          if (clock) player.cancel();
-          handed = [];
+          const now = context.currentTime;
+          if (clock) player.cancel(now);
+          handed = handed.filter(({ starts }) => starts < now);
           clock = run();
           // The first beat may already be due when Play has no count-in, or by the time a
           // recording says that it has started.
-          const from = media ? (clock as { base: number }).base : 0;
-          scheduledTo = t - from < 0.15 ? Math.min(t, from) : t;
+          const from = (clock as { base: number }).base;
+          scheduledTo = t - from < LATE_START ? Math.min(t, from) : t;
         }
         const speed = media?.rate() ?? 1;
         // Still loading, or held: a stroke now would come before its beat.
@@ -145,10 +143,17 @@ export function usePlayGrooves({
             offset === null
               ? context.currentTime + (stroke.time - t) / speed
               : stroke.time + offset;
+          if (at < context.currentTime - LATE_START) continue;
           // One that has already sounded is not struck again.
-          if (at <= struckTo + 0.001) continue;
+          if (handed.some((h) => h.stroke === stroke.stroke && Math.abs(h.at - at) < 0.02))
+            continue;
           const played = { ...stroke, rate: stroke.rate * speed };
-          handed.push(player.strike(played, at, latest.current.humanise));
+          const starts = player.strike(
+            played,
+            Math.max(at, context.currentTime),
+            latest.current.humanise,
+          );
+          handed.push({ stroke: stroke.stroke, at, starts });
         }
       };
       rest = keepAhead(pump, LOOKAHEAD, PUMP_MS, media?.subscribe);
@@ -161,7 +166,7 @@ export function usePlayGrooves({
       playing?.hush();
       release?.();
     };
-  }, [active, audioRef, elapsed, media, placed, run, swing, throughSilent, timeline]);
+  }, [active, context, elapsed, media, placed, run, swing, throughSilent, timeline]);
 
   return useMemo(
     () => ({
@@ -169,7 +174,6 @@ export function usePlayGrooves({
       wanted,
       /** How loud the click or a drum is just now. Call `unmeter` once nothing shows it. */
       meter(strip: Strip) {
-        const context = audioRef.current;
         if (!context) return 0;
         const drums = sound.current?.context === context ? sound.current.player : null;
         if (meters.current?.of !== (drums ?? context)) {
@@ -184,6 +188,6 @@ export function usePlayGrooves({
         meters.current = null;
       },
     }),
-    [audioRef, wanted],
+    [context, wanted],
   );
 }

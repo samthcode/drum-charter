@@ -116,6 +116,24 @@ test('a song follows the defaults until it is given a mix, then keeps it', async
   expect(await drums(page)).toBe(0);
   await button(mixer, 'Mute Drums').click();
   await expect.poll(() => drums(page), { timeout: 20_000 }).toBeGreaterThan(2);
+
+  // Sent back to a section, it has the drums on the very first beat.
+  await button(mixer, 'Close mixer').click();
+  await page.setViewportSize({ ...PHONE, height: 240 });
+  await page.mouse.move(180, 100);
+  await page.mouse.wheel(0, 100);
+  await button(page, 'Play from Verse 1').waitFor();
+  const onBeat = await page.evaluate(async () => {
+    const { struck } = window as unknown as { struck: Map<AudioNode, number> };
+    const now = [...struck.keys()].at(-1)!.context.currentTime;
+    struck.clear();
+    document.querySelector<HTMLElement>('[aria-label="Play from Verse 1"]')!.click();
+    await new Promise((done) => setTimeout(done, 250));
+    return [...struck.values()].filter((at) => at < now + 0.2).length;
+  });
+  expect(onBeat).toBe(2);
+  await page.setViewportSize(PHONE);
+  await button(page, 'Mixer').click();
   await button(mixer, 'Mute Drums').click();
   await button(mixer, 'Use defaults').click();
 
@@ -247,6 +265,20 @@ test('a recording starts alone, and the click and drums can join it', async ({ p
   const stopped = await drums(page);
   await page.waitForTimeout(700);
   expect(await drums(page)).toBe(stopped);
+
+  // It is lined up by ear, so a mix that leaves it out can't keep it silent there.
+  await button(mixer, 'Solo Click').click();
+  await button(mixer, 'Close mixer').click();
+  await moreAction(page, /^Reference audio/);
+  await button(reference, 'Fine-tune').click();
+  await button(page, 'Play the recording').click();
+  await expect.poll(recording).toBeCloseTo(0.5, 1);
+  await button(page, 'Cancel sync').click();
+  await expect(reference.getByText('Muted in the mixer')).toBeVisible();
+  await button(reference, 'Play the recording').click();
+  await expect.poll(recording).toBeCloseTo(0, 2);
+  await button(reference, 'Unmute').click();
+  await expect.poll(recording).toBeCloseTo(0.5, 1);
 });
 
 test('on a phone with a fixed volume, a recording turned down is heard from where it is @safari', async ({

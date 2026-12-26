@@ -57,11 +57,13 @@ function Sync({
   media,
   timeline,
   readOnly,
+  onUnsilence,
 }: {
   player: ReferencePlayer;
   media: ReferenceMedia;
   timeline: FollowTimeline | null;
   readOnly?: boolean;
+  onUnsilence?: () => void;
 }) {
   const { offset, status, duration } = usePlayerState(player);
   const { anchor } = media;
@@ -116,6 +118,14 @@ function Sync({
           </button>
         )}
       </div>
+      {onUnsilence && (
+        <div className={styles.row}>
+          <span className={styles.hint}>Muted in the mixer</span>
+          <button type="button" className={styles.quiet} onClick={onUnsilence}>
+            Unmute
+          </button>
+        </div>
+      )}
       {!readOnly && (
         <details className={styles.adjust}>
           <summary>
@@ -401,6 +411,7 @@ export function ReferenceMediaSheet({
   chart,
   timeline,
   readOnly,
+  onUnsilence,
   onUseBpm,
   onUseMeter,
 }: {
@@ -410,6 +421,8 @@ export function ReferenceMediaSheet({
   timeline: FollowTimeline | null;
   /** Gig mode: choose and control playback without mutating song, audio or chart data. */
   readOnly?: boolean;
+  /** Given while the mixer has the recording out. */
+  onUnsilence?: () => void;
   onUseBpm?: (bpm: number) => void;
   onUseMeter?: (meter: string) => void;
 }) {
@@ -540,6 +553,7 @@ export function ReferenceMediaSheet({
               media={media}
               timeline={timeline}
               readOnly={readOnly}
+              onUnsilence={onUnsilence}
             />
           )}
           {!readOnly && shown && !ruler && (

@@ -1044,6 +1044,9 @@ html:has(.stage:not([data-leaving])) {
   min-height: 44px;
   font-size: 16px;
 }
+.row > .hint {
+  flex: 1;
+}
 .now {
   color: var(--text);
   font-weight: 650;
