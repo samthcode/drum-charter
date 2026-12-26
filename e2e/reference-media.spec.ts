@@ -831,7 +831,7 @@ test('halving a section, repeating it and playing on keeps one continuous source
   expect(await audioState(page)).toMatchObject({ playing: 1, starts: 1, loop: null });
 });
 
-test('a file still seeks and resumes when the browser cannot decode it into memory', async ({
+test('a file still seeks and resumes when the browser cannot decode it into memory @safari', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -849,6 +849,16 @@ test('a file still seeks and resumes when the browser cannot decode it into memo
   await stage.getByRole('button', { name: 'Pause the recording' }).click();
   await stage.getByRole('button', { name: 'Play the recording' }).click();
   await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(8.5);
+  // A pause and resume from the browser's own controls must also reach the chart.
+  const element = await page.evaluateHandle(() =>
+    (window as unknown as { madeAudio: HTMLAudioElement[] }).madeAudio.at(-1)!,
+  );
+  await element.evaluate((audio) => audio.pause());
+  await expect(stage.getByRole('button', { name: 'Play the recording' })).toBeVisible();
+  const held = await element.evaluate((audio) => audio.currentTime);
+  await element.evaluate((audio) => audio.play());
+  await expect(stage.getByRole('button', { name: 'Pause the recording' })).toBeVisible();
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(held + 0.25);
   expect(await audioState(page)).toMatchObject({ starts: 0, playing: 1 });
 });
 

@@ -48,6 +48,7 @@ export function createAudioEngine(
   let rate = 1;
   let held = 0;
   let running = false;
+  let pausedExternally = false;
   let armFrame = 0;
   let armAnchor: number | null = null;
   let armDeadline = 0;
@@ -128,6 +129,11 @@ export function createAudioEngine(
   on('durationchange', reportDuration);
   on('playing', () => {
     // WebKit can restart the element after a rate change, even after pause() returned.
+    // Only an external Pause leaves the element free to resume via media keys.
+    if (pausedExternally && !audio.paused) {
+      running = true;
+      pausedExternally = false;
+    }
     if (active || !running) audio.pause();
     else waitForAudioStart();
   });
@@ -144,6 +150,7 @@ export function createAudioEngine(
     armed = false;
     if (!audio.ended) {
       running = false;
+      pausedExternally = true;
       held = audio.currentTime;
       events.paused();
     }
@@ -192,6 +199,7 @@ export function createAudioEngine(
     }
   }
   function playAt(time: number) {
+    pausedExternally = false;
     const seq = ++playSeq;
     running = true;
     held = time;
@@ -250,10 +258,11 @@ export function createAudioEngine(
       else events.failed({ message: UNREADABLE, retry: false });
     });
   }
-  const time = () => active?.time() ?? (running ? audio.currentTime : held);
+  const time = () => active?.read(performance.now()) ?? (running ? audio.currentTime : held);
   return {
     play: () => playAt(held),
     pause() {
+      pausedExternally = false;
       held = time();
       running = false;
       playSeq++;
@@ -264,12 +273,14 @@ export function createAudioEngine(
       audio.pause();
     },
     seek(to) {
+      pausedExternally = false;
       held = to;
       if (running && buffer && rate === 1 && getContext()) playAt(to);
       else if (running || !buffer || rate !== 1) seekElement(to);
     },
     setRate(next) {
       if (next === rate) return;
+      pausedExternally = false;
       const at = time();
       const toBuffer = running && buffer && next === 1 && getContext();
       // Pause before changing speed so WebKit cannot schedule an automatic restart.
@@ -285,7 +296,14 @@ export function createAudioEngine(
     setLoop(next) {
       loop = next;
       if (active) active.setLoop(next);
-      else if (running && buffer && rate === 1 && next) playAt(audio.currentTime);
+      else if (running && next) {
+        if (audio.currentTime >= next.end) loop = null;
+        else if (buffer && rate === 1) playAt(audio.currentTime);
+      }
+      // The section can already have ended on the render thread while its last
+      // beat is still coming through the speakers. Never promise a missed turn.
+      if (active && !active.progress().loop) loop = null;
+      return !!loop;
     },
     buffered: () => active,
     time,

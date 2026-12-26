@@ -14,7 +14,7 @@ export type MediaEngine = {
   seek: (time: number) => void;
   setRate: (rate: number) => void;
   time: () => number;
-  setLoop?: (loop: Range | null) => void;
+  setLoop?: (loop: Range | null) => boolean;
   buffered?: () => BufferPlayback | null;
   destroy: () => void;
 };
@@ -129,7 +129,8 @@ export function createReferencePlayer({
     (run = { base: at - state.offset });
   function holdBuffer() {
     const active = buffered();
-    if (active) clock.seek(active.time(), now());
+    const at = now();
+    if (active) clock.seek(active.read(at), at);
   }
   const length = () => state.duration || Infinity;
   function changeRate(rate: number) {
@@ -162,11 +163,13 @@ export function createReferencePlayer({
     ready(duration) {
       const known = Number.isFinite(duration) && duration > 0 ? duration : state.duration;
       const first = state.status === 'loading';
-      set({
+      state = {
+        ...state,
         duration: known,
         ...(first && { status: wanted ? 'waiting' : 'paused', failure: null }),
-      });
-      engine?.setLoop?.(mediaLoop());
+      };
+      syncLoop();
+      emit('change');
       if (!first) return;
       engine?.setRate(state.rate);
       const at = clamp(clock.read(now()), 0, length());
@@ -232,6 +235,15 @@ export function createReferencePlayer({
   const time = (at: number) =>
     scrub?.time ?? clamp(buffered()?.read(at) ?? clock.read(at), 0, length());
   const mediaLoop = () => state.loop && toMedia(state.loop, state.offset, state.duration);
+
+  function syncLoop(moved = false) {
+    // A cut, an offset change or a late press can put the end behind us. Carry on
+    // without a surprise rewind at the end of the recording.
+    const range = mediaLoop();
+    const next = moved && range && time(now()) >= range.end ? null : range;
+    const accepted = engine?.setLoop?.(next);
+    if (state.loop && (!next || accepted === false)) state = { ...state, loop: null };
+  }
 
   /** Once a frame: hear where the media is, and send it back when the loop is over. */
   function tick(at: number) {
@@ -328,24 +340,16 @@ export function createReferencePlayer({
       changeRate(rate);
     },
     setLoop(loop: LoopRange | null) {
-      // Shortened behind the playhead, the section has already finished. Carry on
-      // without a surprise rewind at the end of the recording.
-      if (
-        loop &&
-        state.loop?.id === loop.id &&
-        loop.end < state.loop.end &&
-        (buffered()?.time() ?? time(now())) >= loop.end + state.offset
-      )
-        loop = null;
+      const moved = state.loop !== null && state.loop.id === loop?.id;
       state = { ...state, loop };
-      engine?.setLoop?.(mediaLoop());
+      syncLoop(moved);
       newRun();
       emit('change');
     },
     setOffset(next: number) {
       if (next === state.offset) return;
       state = { ...state, offset: next };
-      engine?.setLoop?.(mediaLoop());
+      syncLoop(true);
       newRun();
       emit('move');
     },

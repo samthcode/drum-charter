@@ -155,6 +155,44 @@ describe('a recording beside a chart', () => {
     },
   );
 
+  it('holds the audible position when a turn is already queued, and refuses a missed turn', () => {
+    const { player, events, ready, at } = setUp();
+    const verse = { id: 'a', label: 'Verse', start: 0, end: 8 };
+    let playing = false;
+    const buffer = {
+      from: 0,
+      read: () => 7.85,
+      time: () => 0.05,
+      progress: () => ({ time: 8.05, origin: 0, loop: verse }),
+      setLoop() {},
+      stop() {},
+    };
+    player.attach({
+      play() {
+        playing = true;
+        events.playing();
+      },
+      pause() {
+        playing = false;
+      },
+      buffered: () => (playing ? buffer : null),
+      setLoop: () => !playing,
+      time: buffer.time,
+      seek() {},
+      setRate() {},
+      destroy() {},
+    });
+    ready();
+    player.setLoop(verse);
+    player.play();
+    player.pause();
+    expect(at()).toBeCloseTo(7.85);
+    player.setLoop(null);
+    player.play();
+    player.setLoop(verse);
+    expect(player.get().loop).toBeNull();
+  });
+
   it('plays on when a cut puts the end of the loop behind the playhead', () => {
     const { player, ready, run, at } = setUp({ offset: 2 });
     ready();
