@@ -18,9 +18,9 @@ export const LEAD_IN = 2;
 export const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
 
-/** Offsets are kept to a hundredth of a second, finer than anybody can set one. */
+/** Keep millisecond adjustments through saving and subsequent nudges. */
 export const tidyOffset = (seconds: number) =>
-  Number.isFinite(seconds) ? Math.round(clamp(seconds, -MAX_OFFSET, MAX_OFFSET) * 100) / 100 : 0;
+  Number.isFinite(seconds) ? Math.round(clamp(seconds, -MAX_OFFSET, MAX_OFFSET) * 1000) / 1000 : 0;
 
 /** Where Play starts a recording: at its beginning, or just before a bar 1 further in. */
 export const startPoint = (offset: number) => Math.max(0, offset - LEAD_IN);
@@ -83,12 +83,23 @@ export function firstFrom(times: Float64Array, time: number) {
   return low;
 }
 
-/** `m:ss.t`, for a place set to a tenth of a second. */
-export function preciseTime(seconds: number) {
-  const tenths = Math.round(Math.abs(seconds) * 10);
-  const sign = seconds < 0 && tenths ? '−' : '';
-  const whole = Math.floor(tenths / 10);
-  return `${sign}${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}.${tenths % 10}`;
+/** `m:ss.t`, or with extra precision for lining up a beat. */
+export function preciseTime(seconds: number, digits: 1 | 2 | 3 = 1) {
+  const scale = 10 ** digits;
+  const parts = Math.round(Math.abs(seconds) * scale);
+  const sign = seconds < 0 && parts ? '−' : '';
+  const whole = Math.floor(parts / scale);
+  const rest = String(parts % scale).padStart(digits, '0');
+  return `${sign}${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}.${rest}`;
+}
+
+/** Accept a displayed timestamp or decimal seconds from a phone's number pad. */
+export function parseSyncTime(text: string) {
+  const match = /^(?:(\d+):([0-5]?\d)|(\d+))(?:[.,](\d{1,3}))?$/.exec(text.trim());
+  if (!match) return null;
+  const [, minutes, seconds, total, fraction] = match;
+  const whole = total ? Number(total) : Number(minutes) * 60 + Number(seconds);
+  return Number.isSafeInteger(whole) ? Number(`${whole}.${fraction ?? '0'}`) : null;
 }
 
 /** Where the song is, in words, for the rail's value. */

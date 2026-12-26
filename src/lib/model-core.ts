@@ -158,6 +158,16 @@ export type PreviewMatch = {
   link: string;
 };
 
+/** A beat of a chart, by its section's ID. */
+export type ChartBeat = { section: string; bar: number; beat: number };
+/** A beat, and when it is heard in a recording, in the recording's own seconds. */
+export type SyncAnchor = ChartBeat & { id: string; time: number };
+/**
+ * What a chart calls the known beats of its recordings, by `SyncAnchor.id`, once an edit has given
+ * one another name here or taken its section away. `into` is how far into the song it falls.
+ */
+export type HeardBeats = Record<string, { into: number; beat?: ChartBeat }>;
+
 export type Song = {
   id: string;
   mainChartId?: string;
@@ -181,6 +191,9 @@ export type Song = {
   youtubeOffset?: number;
   // Optional v1 mix, once this song has been given one. Until then it follows Settings.
   mix?: Mix;
+  // Optional v1 beat whose place in the video is known. It decides over `youtubeOffset`, which
+  // stands in where a chart hasn't its section.
+  youtubeAnchor?: SyncAnchor;
 };
 
 export type WorkspaceState = {
@@ -245,6 +258,7 @@ export type Chart = {
   gigPinnedView?: 'chart' | 'lyrics';
   // Optional v1 export look for this arrangement. Never part of a saved version.
   exportLook?: ChartExport;
+  heardBeats?: HeardBeats;
 };
 
 export type ChartVersion = {
@@ -557,10 +571,12 @@ export function restoreChartSnapshot(library: Library, snapshot: Chart) {
 
 // An automatic number is positional, so renumbering alone is not a conflicting edit; an export
 // look is presentation, so a differently styled copy is the same chart (the local look wins).
+// Nor is it another chart for how its recordings are lined up.
 // Score links name IDs in one library, so they never make a chart different either.
 export function chartImportKey(chart: Chart) {
   const { automaticName, ...record } = chart;
   delete record.exportLook;
+  delete record.heardBeats;
   const generated =
     automaticName === 'arrangement' ||
     (!automaticName && /^Arrangement [1-9]\d*$/.test(chart.content.name));

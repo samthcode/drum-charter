@@ -11,6 +11,7 @@ type YTPlayer = {
   setVolume: (percent: number) => void;
   mute: () => void;
   unMute: () => void;
+  getAvailablePlaybackRates: () => number[];
   getCurrentTime: () => number;
   getDuration: () => number;
   destroy: () => void;
@@ -194,6 +195,7 @@ export function createYouTubeEngine(
         player?.cueVideoById({ videoId, startSeconds: time });
       }
     },
+    rates: () => player?.getAvailablePlaybackRates?.() ?? [1],
     setRate(next) {
       rate = next;
       player?.setPlaybackRate(next);
