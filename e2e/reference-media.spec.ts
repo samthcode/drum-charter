@@ -12,7 +12,7 @@ import {
 } from '../src/lib/model';
 import { addChartsToSetlist } from '../src/lib/setlists';
 import { silentPreview } from './audio-fixture';
-import { moreAction, pillAtRest } from './pill-helpers';
+import { moreAction, pillAtRest, seeWhatIsThere } from './pill-helpers';
 import { drumWav, mockYouTube, youTubeCalls } from './reference-fixture';
 
 const PHONE = { width: 360, height: 780 };
@@ -834,6 +834,7 @@ test('what the analysis finds is only offered, and can be undone', async ({ page
   await sheet.getByRole('button', { name: 'Set start to 0:02.39' }).click();
   const start = sheet.getByRole('status', { name: 'Bar 1 is at' });
   await expect(start).toHaveText('0:02.39');
+  await sheet.getByText('Nudge', { exact: true }).click();
   await sheet.getByRole('button', { name: 'Bar 1 a tenth of a second later' }).click();
   await expect(start).toHaveText('0:02.49');
   await sheet.getByRole('button', { name: 'Bar 1 a tenth of a second earlier' }).click();
@@ -849,6 +850,149 @@ test('what the analysis finds is only offered, and can be undone', async ({ page
   ).toEqual([]);
 });
 
+test('the chart tape snaps to the nearest beat and changing the beat keeps a hand-placed playhead @safari', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  const sheet = sheetOf(page);
+  const stage = stageOf(page);
+  const ruler = sheet.getByRole('slider', { name: 'Chart beat' });
+  const find = sheet.getByRole('button', { name: 'Find in waveform' });
+  await sheet.getByRole('button', { name: 'Sync to beat' }).click();
+  await pillAtRest(page);
+  await expect(ruler).toHaveAttribute('aria-valuetext', 'Intro, bar 1, beat 1');
+  expect((await new AxeBuilder({ page }).include('dialog[open]').analyze()).violations).toEqual([]);
+  // Drag a little over half the distance between two adjacent tick marks.
+  const tick = ruler.locator('em').first();
+  const next = ruler.locator('em').nth(1);
+  const pitch = (await next.boundingBox())!.x - (await tick.boundingBox())!.x;
+  await drag(page, ruler, { x: -pitch * 0.6 });
+  await expect(ruler).toHaveAttribute('aria-valuetext', 'Intro, bar 1, beat 2');
+  await ruler.press('ArrowRight');
+  await expect(ruler).toHaveAttribute('aria-valuetext', 'Intro, bar 1, beat 3');
+  await find.click();
+  const position = stage.getByRole('timer', { name: 'Sync position' });
+  await expect(position).toHaveText('0:01.000');
+  await stage.getByRole('button', { name: '1 millisecond later', exact: true }).click();
+  await expect(position).toHaveText('0:01.001');
+  await stage.getByRole('button', { name: 'Change beat' }).click();
+  await expect(ruler).toHaveAttribute('aria-valuetext', 'Intro, bar 1, beat 3');
+  await sheet.getByRole('button', { name: 'Next section' }).click();
+  await expect(ruler).toHaveAttribute('aria-valuetext', 'Verse 1, bar 1, beat 1');
+  await find.click();
+  await expect(position).toHaveText('0:01.001');
+  await stage.getByRole('button', { name: 'Set here' }).click();
+  await expect(sheet.getByRole('status', { name: 'Verse 1 bar 1 is at' })).toHaveText('0:01.001');
+  await expect(sheet.getByText('so bar 1 is at −0:06.999')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('0:00.00');
+});
+
+test('fine-tuning a recording is reversible, even after playing, zooming and dragging', async ({
+  page,
+}) => {
+  await page.setViewportSize(LANDSCAPE);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openWithAudio(page);
+  const sheet = sheetOf(page);
+  const stage = stageOf(page);
+  await sheet.getByRole('button', { name: 'Set start to 0:02.39' }).click();
+  await sheet.getByRole('button', { name: 'Fine-tune' }).click();
+  await expect(stage.getByRole('timer')).toHaveText('0:02.390');
+  expect(
+    (await new AxeBuilder({ page }).include('[data-reference-stage]').analyze()).violations,
+  ).toEqual([]);
+  await stage.getByRole('button', { name: 'Zoom 4×' }).click();
+  await stage.getByRole('button', { name: 'Speed 1×' }).click();
+  await stage.getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(async () => (await audioState(page)).playing).toBe(1);
+  await drag(page, stage.locator('[data-reference-tape]'), { x: 55 });
+  await expect.poll(async () => (await audioState(page)).playing).toBe(0);
+  await stage.getByRole('button', { name: 'Cancel sync' }).click();
+  await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('0:02.39');
+  await expect.poll(async () => (await audioState(page)).rate).toBe(1);
+  await expect.poll(async () => (await audioState(page)).time).toBeCloseTo(0, 2);
+});
+
+test('a chart with no tempo can still line up bar 1, then choose a beat once it has a tempo', async ({
+  page,
+}) => {
+  const made = chartLibrary();
+  made.chart.content.bpm = null;
+  await openWithAudio(page, { made });
+  const sheet = sheetOf(page);
+  await sheet.getByRole('button', { name: 'Set bar 1', exact: true }).click();
+  const stage = stageOf(page);
+  await stage.getByRole('button', { name: '10 milliseconds later', exact: true }).click();
+  await stage.getByRole('button', { name: 'Set here' }).click();
+  await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('0:00.01');
+  await sheet.getByRole('button', { name: 'Use 100 BPM' }).click();
+  await sheet.getByRole('button', { name: 'Sync to beat' }).click();
+  await expect(sheet.getByRole('slider', { name: 'Chart beat' })).toHaveAttribute(
+    'aria-valuetext',
+    'Intro, bar 1, beat 1',
+  );
+});
+
+test.describe('video sync', () => {
+  // Let the API fixture intercept every request, including after a reload in WebKit.
+  test.use({ serviceWorkers: 'block' });
+
+  test('a video keeps the same embed across sync, supports slow playback and saves the requested millisecond @safari', async ({
+    page,
+  }) => {
+    await page.setViewportSize(LANDSCAPE);
+    await mockYouTube(page);
+    const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+    await importLibrary(page, library);
+    await page.goto(`/charts/${chart.id}/edit`);
+    await page.getByRole('button', { name: 'Show YouTube video' }).click();
+    const sheet = sheetOf(page);
+    const stage = stageOf(page);
+    await stage.getByRole('button', { name: 'Reference settings' }).click();
+    await sheet.getByRole('button', { name: 'Sync to beat' }).click();
+    await sheet.getByRole('slider', { name: 'Chart beat' }).press('ArrowRight');
+    await pillAtRest(page);
+    await sheet.getByRole('button', { name: 'Find in video' }).click();
+    await expect(stage.getByRole('timer')).toHaveText('0:00.500');
+    await stage.getByRole('button', { name: 'Speed 1×' }).click();
+    await stage.getByRole('button', { name: 'Play the recording' }).click();
+    await expect.poll(async () => await youTubeCalls(page)).toContain('play');
+    await expect(stage.getByRole('button', { name: 'Speed 0.75×' })).toBeVisible();
+    await stage.getByRole('button', { name: 'Pause the recording' }).click();
+    await railOf(page).press('Home');
+    await railOf(page).press('ArrowRight');
+    await stage.getByRole('button', { name: '1 millisecond earlier', exact: true }).click();
+    await expect(stage.getByRole('timer')).toHaveText('0:04.999');
+    await stage.getByRole('button', { name: 'Set here' }).click();
+    await expect(sheet.getByRole('status', { name: 'Intro bar 1 beat 2 is at' })).toHaveText(
+      '0:04.999',
+    );
+    expect(await youTubeCalls(page)).not.toContain('destroy');
+    await page.reload();
+    await page.getByRole('button', { name: 'Show YouTube video' }).click();
+    await stage.getByRole('button', { name: 'Reference settings' }).click();
+    await expect(sheet.getByRole('status', { name: 'Intro bar 1 beat 2 is at' })).toHaveText(
+      '0:04.999',
+    );
+  });
+});
+
+async function alignChorus(page: Page) {
+  const sheet = sheetOf(page);
+  await sheet.getByRole('button', { name: 'Sync to beat' }).click();
+  const tape = sheet.getByRole('slider', { name: 'Chart beat' });
+  await expect(tape).toHaveAttribute('aria-valuetext', 'Intro, bar 1, beat 1');
+  await tape.press('PageUp');
+  await tape.press('PageUp');
+  await expect(tape).toHaveAttribute('aria-valuetext', 'Chorus 1, bar 1, beat 1');
+  await pillAtRest(page);
+  await sheet.getByRole('button', { name: 'Find in waveform' }).click();
+  await expect(stageOf(page).getByRole('timer')).toHaveText('0:20.000');
+  await stageOf(page).getByRole('button', { name: 'Set here' }).click();
+}
+
 test('a recording is lined up by a beat further in, which holds as the chart changes', async ({
   page,
 }) => {
@@ -856,7 +1000,6 @@ test('a recording is lined up by a beat further in, which holds as the chart cha
   await openWithAudio(page);
   const sheet = sheetOf(page);
   const chorus = sheet.getByRole('status', { name: 'Chorus 1 bar 1 is at' });
-  const setHere = sheet.getByRole('button', { name: 'Set here: Chorus 1 bar 1' });
   await closeSheet(page);
   // The chorus is 24 seconds into the chart, and 20 into this recording: bar 1 is before it starts.
   const rail = railOf(page);
@@ -865,13 +1008,13 @@ test('a recording is lined up by a beat further in, which holds as the chart cha
   for (let step = 0; step < 4; step++) await rail.press('ArrowRight');
   await expect(rail).toHaveAttribute('aria-valuetext', '0:20, Verse 1');
   await moreAction(page, /^Reference audio/);
-  await sheet.getByRole('combobox', { name: 'Section' }).selectOption('Chorus 1');
-  await setHere.click();
+  await alignChorus(page);
   await expect(chorus).toHaveText('0:20.00');
   await expect(sheet.getByText('so bar 1 is at −0:04.00')).toBeVisible();
   await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('0:00.00');
-  await setHere.click();
+  await alignChorus(page);
+  await sheet.getByText('Nudge', { exact: true }).click();
   await sheet.getByRole('button', { name: 'Chorus 1 bar 1 a hundredth of a second later' }).click();
   await expect(chorus).toHaveText('0:20.01');
   await pillAtRest(page);
@@ -904,8 +1047,7 @@ test('moving a boundary on the waveform leaves a recording lined up by a later b
   await rail.press('Home');
   for (let step = 0; step < 4; step++) await rail.press('ArrowRight');
   await moreAction(page, /^Reference audio/);
-  await sheet.getByRole('combobox', { name: 'Section' }).selectOption('Chorus 1');
-  await sheet.getByRole('button', { name: 'Set here: Chorus 1 bar 1' }).click();
+  await alignChorus(page);
   const start = sheet.getByText('so bar 1 is at −0:04.00');
   await expect(start).toBeVisible();
   await sheet.getByRole('button', { name: 'Tap to split' }).click();
@@ -926,6 +1068,7 @@ test('moving a boundary on the waveform leaves a recording lined up by a later b
   await closeSheet(page);
   await stageOf(page).getByRole('button', { name: earlier }).click();
   await moreAction(page, /^Reference audio/);
+  await sheet.getByText('Nudge', { exact: true }).click();
   await sheet.getByRole('button', { name: 'Chorus 1 bar 2 a tenth of a second later' }).click();
   await closeSheet(page);
   await stageOf(page).getByRole('button', { name: 'Undo', exact: true }).click();
@@ -967,8 +1110,7 @@ test('a recording lined up between edits stays put as they are undone', async ({
   await sheet.getByRole('button', { name: 'Tap to split' }).click();
   await stageOf(page).getByRole('button', { name: earlier }).click();
   await moreAction(page, /^Reference audio/);
-  await sheet.getByRole('combobox', { name: 'Section' }).selectOption('Chorus 1');
-  await sheet.getByRole('button', { name: 'Set here: Chorus 1 bar 1' }).click();
+  await alignChorus(page);
   // Both edits are older than the beat. Neither had anything to do with where it is heard.
   const expectHeld = async () => {
     await moreAction(page, /^Reference audio/);
@@ -1176,6 +1318,7 @@ test('replacing or removing a recording can be undone, but never over a newer on
     await sheet.getByRole('button', { name: 'Add', exact: true }).click();
   };
   await link(`https://youtu.be/${VIDEO}`);
+  await sheet.getByText('Nudge', { exact: true }).click();
   await sheet.getByRole('button', { name: 'Bar 1 a tenth of a second later' }).click();
   await expect(start).toHaveText('0:00.10');
   await link(`https://www.youtube.com/watch?v=${VIDEO}`);
@@ -1244,9 +1387,7 @@ test('leaving the chart stops the recording, and gig mode can open it cleanly on
   await expect(gigSheet.getByRole('button', { name: 'Local audio', exact: true })).toBeVisible();
   await expect(gigSheet.getByRole('button', { name: 'Remove', exact: true })).toHaveCount(0);
   await expect(gigSheet.getByRole('button', { name: 'Unlink', exact: true })).toHaveCount(0);
-  await expect(gigSheet.getByRole('button', { name: 'Set here: bar 1', exact: true })).toHaveCount(
-    0,
-  );
+  await expect(gigSheet.getByRole('button', { name: 'Sync to beat', exact: true })).toHaveCount(0);
   await closeSheet(page);
   await stageOf(page).getByRole('button', { name: 'Play the recording' }).click();
   await expect.poll(async () => (await audioState(page)).playing).toBe(1);
@@ -1755,4 +1896,27 @@ test('without a recording the chart has no stage, and Play is the silent timer',
     chart.songId,
   );
   await expect(add).toHaveCount(0);
+});
+
+test('changing the beat still suggests its time when bar 1 falls before the recording', async ({
+  page,
+}) => {
+  await openWithAudio(page);
+  const sheet = sheetOf(page);
+  const stage = stageOf(page);
+  const find = sheet.getByRole('button', { name: 'Find in waveform' });
+  await sheet.getByText('Nudge', { exact: true }).click();
+  await sheet.getByRole('button', { name: 'Bar 1 a tenth of a second earlier' }).click();
+  await sheet.getByRole('button', { name: 'Sync to beat' }).click();
+  await seeWhatIsThere(page); // Find in waveform replaces Sync to beat under the finger.
+  await find.click();
+  await expect(stage.getByRole('timer')).toHaveText('0:00.000');
+  await stage.getByRole('button', { name: 'Change beat' }).click();
+  await sheet.getByRole('button', { name: 'Next beat' }).click();
+  await find.click();
+  await expect(stage.getByRole('timer')).toHaveText('0:00.400');
+  await stage.getByRole('button', { name: 'Change beat' }).click();
+  await sheet.getByRole('button', { name: 'Back to reference settings' }).click();
+  await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('−0:00.10');
+  await expect.poll(async () => (await audioState(page)).time).toBeCloseTo(0, 2);
 });

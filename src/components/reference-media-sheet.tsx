@@ -1,19 +1,31 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ExternalLink, Pause, Play, Scissors } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  ArrowRight,
+  AudioLines,
+  ChevronDown,
+  Crosshair,
+  ExternalLink,
+  Pause,
+  Play,
+  Scissors,
+  Youtube,
+} from 'lucide-react';
 import { durationLabel } from '@/lib/format';
 import type { Chart, Song } from '@/lib/model-core';
-import { prefersReducedMotion } from '@/lib/motion';
 import type { FollowTimeline } from '@/lib/play-follow';
-import { barBeats, beatName, countedSegments, type Beat } from '@/lib/reference-media/anchor';
+import { beatName } from '@/lib/reference-media/anchor';
 import type { DrumCue } from '@/lib/reference-media/analysis';
 import type { MediaSource, ReferencePlayer } from '@/lib/reference-media/player';
+import { beatRuler } from '@/lib/reference-media/ruler';
 import { mediaSections, preciseTime, sectionAt } from '@/lib/reference-media/sync';
 import { parseYouTube, youTubeSearches, youTubeWatchUrl } from '@/lib/reference-media/youtube';
 import { lookedUpBpm } from '@/lib/song-tempo';
 import { tempoText } from '@/lib/tempo-unit';
 import { usePlayerState, type ReferenceMedia } from './use-reference-media';
+import { ReferenceBeatRuler } from './reference-beat-ruler';
+import { PillHeroButton } from './pill-dock';
 import { ErrorMessage, PillSheet } from './ui';
 import styles from './reference-media.module.css';
 
@@ -39,10 +51,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/**
- * Where the chart is in the recording, told by one beat of it: bar 1, or any beat easier to hear.
- * Play is beside it, so it can be set by ear.
- */
+/** One readout for the saved sync. Fine adjustments stay out of the way until requested. */
 function Sync({
   player,
   media,
@@ -54,95 +63,30 @@ function Sync({
   timeline: FollowTimeline | null;
   readOnly?: boolean;
 }) {
-  const { offset, status } = usePlayerState(player);
+  const { offset, status, duration } = usePlayerState(player);
   const { anchor } = media;
   const time = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     let frame = 0;
-    const loop = () => {
-      if (time.current)
-        time.current.textContent = preciseTime(player.time(performance.now()), readOnly ? 1 : 2);
-      frame = requestAnimationFrame(loop);
+    const update = () => {
+      cancelAnimationFrame(frame);
+      if (time.current) time.current.textContent = preciseTime(player.time(performance.now()), 1);
+      if (player.running()) frame = requestAnimationFrame(update);
     };
-    loop();
-    return () => cancelAnimationFrame(frame);
-  }, [player, readOnly]);
-  const nudges = useRef<HTMLDivElement>(null);
-  const [picked, setPicked] = useState<Beat | null>(anchor);
-  const choices = useRef<HTMLDivElement>(null);
-  /**
-   * Choosing a beat brings what comes next into view, so nothing has to move under Play or "Set
-   * here". Where that would hide the choices still to make, it waits for the last of them.
-   */
-  function pick(next: Beat, last = false) {
-    setPicked(next);
-    const [from, to] = [choices.current, nudges.current];
-    const room = to?.closest('.pill-sheet-body')?.clientHeight ?? 0;
-    if (!from || !to) return;
-    const needed = to.getBoundingClientRect().bottom - from.getBoundingClientRect().top + 72;
-    (last || needed <= room ? to : from).scrollIntoView({
-      block: 'nearest',
-      behavior: prefersReducedMotion() ? 'instant' : 'smooth',
-    });
-  }
-  const segments = countedSegments(timeline);
-  // The chart can change under the open sheet, which offers another tempo and metre itself.
-  const segment = segments.find(({ id }) => id === picked?.section) ?? segments[0];
-  const bars = segment ? barBeats(segment) : [];
-  const bar = Math.min(picked?.bar ?? 1, bars.length);
-  const beat: Beat | null = segment
-    ? { section: segment.id, bar, beat: Math.min(picked?.beat ?? 1, bars[bar - 1]) }
-    : null;
-  const known = beatName(timeline, anchor);
-  const Known = known[0].toUpperCase() + known.slice(1);
-  const place = anchor ? Known.slice(Known.lastIndexOf(' bar ')) : Known;
+    const stop = player.subscribe(update);
+    update();
+    return () => {
+      stop();
+      cancelAnimationFrame(frame);
+    };
+  }, [player]);
+  const name = beatName(timeline, anchor);
+  const known = name[0].toUpperCase() + name.slice(1);
+  const place = anchor ? known.slice(known.lastIndexOf(' bar ')) : known;
   const running = status === 'playing' || status === 'waiting';
+  const stamp = (t: number) => preciseTime(t, Math.round(t * 1000) % 10 ? 3 : 2);
   return (
-    <Group title={readOnly ? 'Playback' : 'Sync'}>
-      {!readOnly && beat && (
-        <>
-          <p className={styles.hint}>
-            Stop the recording on a beat you know, then set it. The rest is counted from there.
-          </p>
-          <div ref={choices} className={styles.beatRoom}>
-            <div className={styles.beat} role="group" aria-label="Beat to line up">
-              <select
-                aria-label="Section"
-                value={beat.section}
-                onChange={(event) => pick({ section: event.target.value, bar: 1, beat: 1 })}
-              >
-                {segments.map(({ id, label }) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Bar"
-                value={beat.bar}
-                onChange={(event) => pick({ ...beat, bar: +event.target.value, beat: 1 })}
-              >
-                {bars.map((_, i) => (
-                  <option key={i} value={i + 1}>
-                    Bar {i + 1}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Beat"
-                value={beat.beat}
-                onChange={(event) => pick({ ...beat, beat: +event.target.value }, true)}
-              >
-                {Array.from({ length: bars[bar - 1] }, (_, i) => (
-                  <option key={i} value={i + 1}>
-                    Beat {i + 1}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </>
-      )}
+    <div className={styles.summary}>
       <div className={styles.row}>
         <button
           type="button"
@@ -152,57 +96,59 @@ function Sync({
           onClick={player.toggle}
         >
           {running ? (
-            <Pause size={16} aria-hidden="true" />
+            <Pause size={16} fill="currentColor" />
           ) : (
-            <Play size={16} fill="currentColor" aria-hidden="true" />
+            <Play size={16} fill="currentColor" />
           )}
         </button>
-        <span ref={time} className={styles.now} role="timer" aria-label="Place in the recording" />
+        <span className={styles.now}>
+          <span ref={time} role="timer" aria-label="Place in the recording" />
+          {duration > 0 && <small> / {durationLabel(duration)}</small>}
+        </span>
         {!readOnly && (
           <button
             type="button"
-            className={styles.action}
-            aria-label={beat ? `Set here: ${beatName(timeline, beat)}` : undefined}
+            className={styles.quiet}
+            onClick={() => media.findBeat(anchor, true)}
             disabled={status === 'error'}
-            onClick={() => media.setBeat(beat, player.time(performance.now()))}
           >
-            {beat ? 'Set here' : 'Set bar 1 here'}
+            Fine-tune
           </button>
         )}
       </div>
       {!readOnly && (
-        <>
-          <p className={styles.known}>
-            <span>
-              {/* A long name gives way, never the bar and beat or the time. */}
-              <span>{Known.slice(0, Known.length - place.length)}</span>
+        <details className={styles.adjust}>
+          <summary>
+            <span className={styles.known}>
               <span>
-                {place} is at{' '}
-                <output aria-label={`${Known} is at`}>
-                  {preciseTime(anchor?.time ?? offset, 2)}
-                </output>
+                <span>{known.slice(0, known.length - place.length)}</span>
+                <span>
+                  {place} is at{' '}
+                  <output aria-label={`${known} is at`}>{stamp(anchor?.time ?? offset)}</output>
+                </span>
               </span>
+              {anchor && <small>so bar 1 is at {stamp(offset)}</small>}
             </span>
-            <small>
-              {anchor ? `so bar 1 is at ${preciseTime(offset, 2)}` : 'where the chart starts'}
-            </small>
-          </p>
-          <div ref={nudges} className={styles.nudges} role="group" aria-label={`Move ${known}`}>
+            <span className={styles.adjustLabel}>
+              Nudge <ChevronDown size={14} />
+            </span>
+          </summary>
+          <div className={styles.nudges} role="group" aria-label={`Move ${name}`}>
             {NUDGES.map(({ by, label, words }) => (
               <button
                 key={by}
                 type="button"
                 className={styles.action}
-                aria-label={`${Known} ${words}`}
+                aria-label={`${known} ${words}`}
                 onClick={() => media.nudge(by)}
               >
                 {label}
               </button>
             ))}
           </div>
-        </>
+        </details>
       )}
-    </Group>
+    </div>
   );
 }
 
@@ -232,7 +178,7 @@ function Findings({
   const analysis = media.audio?.analysis;
   if (media.analysing && !analysis)
     return (
-      <Group title="In this recording">
+      <Group title="Audio analysis">
         <p className={styles.hint} role="status">
           Analysing on this device…
         </p>
@@ -240,7 +186,7 @@ function Findings({
     );
   if (!analysis)
     return media.analysisProblem ? (
-      <Group title="In this recording">
+      <Group title="Audio analysis">
         <p className={styles.hint} role="status">
           {media.analysisProblem}
         </p>
@@ -304,7 +250,7 @@ function Findings({
       : tempo.pickup.kind === 'count-in'
         ? `${tempo.pickup.beats}\u2011beat count-in before bar 1`
         : `${tempo.pickup.beats}\u2011beat pick-up before bar 1`
-    : 'Where bar 1 may be';
+    : '';
   const startButtonLabel = (item: (typeof starts)[number]) => {
     if (starts.length === 1 && !bar1AlreadySet) return `Set start to ${preciseTime(item.time, 2)}`;
     return item.kind === 'bar1'
@@ -315,7 +261,7 @@ function Findings({
   const sections = mediaSections(timeline, offset, duration);
 
   return (
-    <Group title="In this recording">
+    <Group title="Audio analysis">
       <div className={styles.finding} data-wide={(onUseBpm && offers.length > 1) || undefined}>
         <span>
           Tempo
@@ -347,10 +293,7 @@ function Findings({
 
       {player && tempo?.changes && tempo.changes.length > 0 && (
         <div className={styles.finding} data-wide>
-          <span>
-            Tempo shifts
-            <small>Press one to hear where the speed changes.</small>
-          </span>
+          <span>Tempo shifts</span>
           <div className={styles.moments}>
             {tempo.changes.map((shift) => (
               <button
@@ -390,8 +333,8 @@ function Findings({
       {player && starts.length > 0 && (
         <div className={styles.finding} data-wide={starts.length > 1 || undefined}>
           <span>
-            Start
-            <small>{pickupHint}</small>
+            {tempo?.pickup ? 'Start' : 'Suggested start'}
+            {tempo?.pickup && <small>{pickupHint}</small>}
           </span>
           <div className={starts.length > 1 ? styles.pair : undefined}>
             {starts.map((item) => (
@@ -409,23 +352,17 @@ function Findings({
         </div>
       )}
 
-      <div className={styles.finding}>
-        <span>
-          Split by ear
-          <small>Play along and press Split here at each change.</small>
-        </span>
-        <button type="button" className={styles.action} onClick={media.openSplitMode}>
-          <Scissors size={13} aria-hidden="true" />
-          Tap to split
+      {!player && (
+        <button type="button" className={styles.quiet} onClick={media.openSplitMode}>
+          <Scissors size={15} /> Tap to split
         </button>
-      </div>
+      )}
 
       {player && cues.length > 0 && (
-        <div className={styles.finding} data-wide>
-          <span>
-            Drummer cues
-            <small>Energy shifts, stops and fills. Press one to hear it.</small>
-          </span>
+        <details className={styles.adjust}>
+          <summary>
+            Drummer cues <ChevronDown size={15} />
+          </summary>
           <div className={styles.moments}>
             {cues.map((cue) => (
               <button
@@ -446,7 +383,7 @@ function Findings({
               </button>
             ))}
           </div>
-        </div>
+        </details>
       )}
 
       {media.analysingDeep && (
@@ -477,6 +414,16 @@ export function ReferenceMediaSheet({
   onUseMeter?: (meter: string) => void;
 }) {
   const { session, audio, youtubeId, adding } = media;
+  const ruler = useMemo(() => beatRuler(timeline), [timeline]);
+  const roles = useMemo(
+    () => new Map(chart.content.sections.map((part) => [part.id, part.role])),
+    [chart.content.sections],
+  );
+  const [picking, setPicking] = useState(
+    Boolean(media.alignment?.beat && !media.alignment.fineTune),
+  );
+  const [index, setIndex] = useState(() => ruler?.indexOf(media.alignment?.beat ?? null) ?? 0);
+  const choosing = picking && ruler && session && !readOnly;
   const picker = useRef<HTMLInputElement>(null);
   const linkId = useId();
   const errorId = useId();
@@ -505,13 +452,49 @@ export function ReferenceMediaSheet({
 
   return (
     <PillSheet
-      title="Reference audio & video"
-      subtitle="Play a recording with the chart, and follow along"
+      title={choosing ? 'Choose a beat' : 'Reference audio & video'}
+      morphKey={choosing ? 'beat' : 'settings'}
+      closeLabel={choosing ? 'Back to reference settings' : undefined}
+      onBeforeDismiss={() => {
+        if (!choosing) return true;
+        if (media.alignment) media.finishAlignment(false);
+        setPicking(false);
+        return false;
+      }}
+      actions={
+        choosing ? (
+          <PillHeroButton onClick={() => media.findBeat(ruler.at(index).beat)}>
+            {shown === 'audio' ? 'Find in waveform' : 'Find in video'} <ArrowRight size={16} />
+          </PillHeroButton>
+        ) : !readOnly && session && shown ? (
+          <>
+            {audio && shown === 'audio' && (
+              <button type="button" className={styles.quiet} onClick={media.openSplitMode}>
+                <Scissors size={15} /> Tap to split
+              </button>
+            )}
+            <PillHeroButton
+              onClick={() => {
+                session.player.pause();
+                if (ruler) {
+                  setIndex(0);
+                  setPicking(true);
+                } else media.findBeat(null);
+              }}
+            >
+              <Crosshair size={16} />
+              {ruler ? 'Sync to beat' : 'Set bar 1'}
+            </PillHeroButton>
+          </>
+        ) : undefined
+      }
+      initialFocus={choosing ? '[role="slider"]' : undefined}
       ariaLabel="Reference audio & video"
-      size={readOnly ? 'compact' : 'tall'}
-      className={beside ? styles.placedBeside : styles.placed}
+      size={readOnly || choosing || !audio ? 'compact' : 'tall'}
+      className={`${beside ? styles.placedBeside : styles.placed} ${choosing ? styles.picking : ''}`}
       onClose={media.closeSheet}
       footer={
+        !choosing &&
         media.notice && (
           <div className={styles.notice} role="status">
             <span>{media.notice.text}</span>
@@ -524,10 +507,17 @@ export function ReferenceMediaSheet({
         )
       }
     >
-      <div className={styles.sheet}>
-        {sources.length > 0 && (
-          <Group title="With the chart">
-            <div className={styles.choice}>
+      {choosing ? (
+        <ReferenceBeatRuler
+          ruler={ruler}
+          roles={roles}
+          index={ruler.at(index).index}
+          onPick={setIndex}
+        />
+      ) : (
+        <div className={styles.sheet}>
+          {sources.length > 0 && (
+            <div className={styles.choice} role="group" aria-label="Show with chart">
               {sources.map(({ source, label }) => (
                 <button
                   key={source}
@@ -542,148 +532,156 @@ export function ReferenceMediaSheet({
                 Hidden
               </button>
             </div>
-          </Group>
-        )}
-        {session && (
-          <Sync
-            key={session.source}
-            player={session.player}
-            media={media}
-            timeline={timeline}
-            readOnly={readOnly}
-          />
-        )}
-        {!readOnly && audio && (session?.source === 'audio' || !session) && (
-          <Findings
-            media={media}
-            player={session?.source === 'audio' ? session.player : null}
-            chart={chart}
-            timeline={timeline}
-            onUseBpm={onUseBpm}
-            onUseMeter={onUseMeter}
-          />
-        )}
-        {!readOnly && (
-          <>
-            <Group title="Local audio">
-              {audio && (
-                <div className={styles.finding}>
-                  <span className={styles.name}>
-                    <span>{audio.name}</span>
-                    <small>
-                      {[audio.duration ? durationLabel(audio.duration) : '', megabytes(audio.size)]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </small>
-                  </span>
-                  <button
-                    type="button"
-                    className={styles.action}
-                    onClick={() => void media.removeFile()}
-                  >
-                    Remove
-                  </button>
-                </div>
-              )}
-              <input
-                ref={picker}
-                type="file"
-                accept={AUDIO_TYPES}
-                hidden
-                aria-label="Audio file"
-                onChange={async (event) => {
-                  const input = event.currentTarget;
-                  const file = input.files?.[0];
-                  if (!file) return;
-                  setFileError('');
-                  const problem = await media.addFile(file);
-                  // So the same file can be chosen again.
-                  input.value = '';
-                  setFileError(problem);
-                }}
-              />
-              <button
-                type="button"
-                className={styles.wide}
-                disabled={adding}
-                onClick={() => picker.current?.click()}
-              >
-                {adding ? 'Opening…' : audio ? 'Choose another file' : 'Choose an audio file'}
-              </button>
-              <ErrorMessage>{fileError}</ErrorMessage>
-              <p className={styles.hint}>
-                {media.temporary
-                  ? 'There was no room to keep this file. It’s here until you close the page.'
-                  : 'Stays on this device. It isn’t uploaded, shared or put in backups.'}
-              </p>
-            </Group>
-            <Group title="YouTube">
-              {youtubeId && (
-                <div className={styles.finding}>
-                  <a
-                    className={styles.name}
-                    href={youTubeWatchUrl(youtubeId)}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <span>
-                      Linked video <ExternalLink size={12} aria-hidden="true" />
+          )}
+          {session && shown && (
+            <Sync
+              key={session.source}
+              player={session.player}
+              media={media}
+              timeline={timeline}
+              readOnly={readOnly}
+            />
+          )}
+          {!readOnly && shown && !ruler && (
+            <p className={styles.hint}>
+              Set bar 1 here. Add sections and a tempo to sync to any beat.
+            </p>
+          )}
+          {!readOnly && audio && (session?.source === 'audio' || !session) && (
+            <Findings
+              media={media}
+              player={session?.source === 'audio' ? session.player : null}
+              chart={chart}
+              timeline={timeline}
+              onUseBpm={onUseBpm}
+              onUseMeter={onUseMeter}
+            />
+          )}
+          {!readOnly && (
+            <>
+              <Group title="Local audio">
+                {audio && (
+                  <div className={styles.finding}>
+                    <span className={styles.name}>
+                      <span>{audio.name}</span>
+                      <small>
+                        {[
+                          audio.duration ? durationLabel(audio.duration) : '',
+                          megabytes(audio.size),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </small>
                     </span>
-                    <small>youtu.be/{youtubeId}</small>
-                  </a>
-                  <button type="button" className={styles.action} onClick={media.unlinkYouTube}>
-                    Unlink
-                  </button>
-                </div>
-              )}
-              <form
-                className={styles.row}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  addLink();
-                }}
-              >
-                <label className="sr-only" htmlFor={linkId}>
-                  YouTube link
-                </label>
+                    <button
+                      type="button"
+                      className={styles.quiet}
+                      onClick={() => void media.removeFile()}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
                 <input
-                  id={linkId}
-                  value={link}
-                  inputMode="url"
-                  autoComplete="off"
-                  autoCapitalize="off"
-                  spellCheck={false}
-                  placeholder={youtubeId ? 'Paste another link' : 'Paste a YouTube link'}
-                  aria-invalid={linkError ? true : undefined}
-                  aria-describedby={linkError ? errorId : undefined}
-                  onChange={(event) => {
-                    setLink(event.target.value);
-                    setLinkError('');
+                  ref={picker}
+                  type="file"
+                  accept={AUDIO_TYPES}
+                  hidden
+                  aria-label="Audio file"
+                  onChange={async (event) => {
+                    const input = event.currentTarget;
+                    const file = input.files?.[0];
+                    if (!file) return;
+                    setFileError('');
+                    const problem = await media.addFile(file);
+                    // So the same file can be chosen again.
+                    input.value = '';
+                    setFileError(problem);
                   }}
                 />
-                <button type="submit" className={styles.action} disabled={!link.trim()}>
-                  Add
+                <button
+                  type="button"
+                  className={styles.wide}
+                  disabled={adding}
+                  onClick={() => picker.current?.click()}
+                >
+                  <AudioLines size={17} />
+                  {adding ? 'Opening…' : audio ? 'Replace file' : 'Choose an audio file'}
                 </button>
-              </form>
-              <div id={errorId}>
-                <ErrorMessage>{linkError}</ErrorMessage>
-              </div>
-              <div className={styles.searches}>
-                {youTubeSearches(song).map(({ label, url }) => (
-                  <a key={label} href={url} target="_blank" rel="noreferrer">
-                    {label}
-                    <ExternalLink size={12} aria-hidden="true" />
-                  </a>
-                ))}
-              </div>
-              <p className={styles.hint}>
-                Nothing is loaded from YouTube until you show a video. Then YouTube can see that
-                you’re watching it.
-              </p>
-            </Group>
-          </>
-        )}
-      </div>
+                <ErrorMessage>{fileError}</ErrorMessage>
+                <p className={styles.hint}>
+                  {media.temporary
+                    ? 'There was no room to keep this file. It’s here until you close the page.'
+                    : 'Only on this device. Excluded from backups.'}
+                </p>
+              </Group>
+              <Group title="YouTube">
+                {youtubeId && (
+                  <div className={styles.finding}>
+                    <a
+                      className={styles.name}
+                      href={youTubeWatchUrl(youtubeId)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <span>
+                        Linked video <ExternalLink size={12} aria-hidden="true" />
+                      </span>
+                      <small>youtu.be/{youtubeId}</small>
+                    </a>
+                    <button type="button" className={styles.quiet} onClick={media.unlinkYouTube}>
+                      Unlink
+                    </button>
+                  </div>
+                )}
+                <form
+                  className={styles.row}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    addLink();
+                  }}
+                >
+                  <label className="sr-only" htmlFor={linkId}>
+                    YouTube link
+                  </label>
+                  <input
+                    id={linkId}
+                    value={link}
+                    inputMode="url"
+                    autoComplete="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    placeholder={youtubeId ? 'Paste another link' : 'Paste a YouTube link'}
+                    aria-invalid={linkError ? true : undefined}
+                    aria-describedby={linkError ? errorId : undefined}
+                    onChange={(event) => {
+                      setLink(event.target.value);
+                      setLinkError('');
+                    }}
+                  />
+                  {link.trim() && (
+                    <button type="submit" className={styles.action}>
+                      <Youtube size={16} /> Add
+                    </button>
+                  )}
+                </form>
+                <div id={errorId}>
+                  <ErrorMessage>{linkError}</ErrorMessage>
+                </div>
+                <div className={styles.searches}>
+                  {youTubeSearches(song).map(({ label, url }) => (
+                    <a key={label} href={url} target="_blank" rel="noreferrer">
+                      {label}
+                      <ExternalLink size={12} aria-hidden="true" />
+                    </a>
+                  ))}
+                </div>
+                <p className={styles.hint}>Showing a video connects to YouTube.</p>
+              </Group>
+            </>
+          )}
+        </div>
+      )}
     </PillSheet>
   );
 }

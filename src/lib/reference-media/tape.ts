@@ -49,6 +49,8 @@ export type TapeView = {
   activeSeamLeftId?: string | null;
   /** Whether live Tap-to-Split mode is active on the stage. */
   splitMode?: boolean;
+  /** A recording being aligned has a sight at each end of the needle. */
+  placing?: boolean;
   /** Snapped bar boundary where tapping Split here will cut right now. */
   splitTargetTime?: number | null;
   /** Live seam drag preview in Split mode. */
@@ -132,7 +134,7 @@ export function drawTape(ctx: CanvasRenderingContext2D, view: TapeView) {
   ctx.font = '600 10px Inter, ui-sans-serif, system-ui, sans-serif';
   ctx.textBaseline = 'top';
   for (const section of shown) {
-    if (section.start <= from) continue;
+    if (view.placing || section.start <= from) continue;
     const at = x(section.start);
     const draggingThis =
       view.dragSeam && Math.abs(view.dragSeam.originalTime - section.start) < 0.05;
@@ -273,7 +275,17 @@ export function drawTape(ctx: CanvasRenderingContext2D, view: TapeView) {
   // On whole screen pixels, so the needle is the one thing that is always sharp.
   ctx.globalAlpha = 1;
   ctx.fillStyle = colours.ink;
-  ctx.fillRect(Math.round((x(view.time) - 0.75) * ratio) / ratio, 0, 1.5, height);
+  const needle = x(view.time);
+  ctx.fillRect(Math.round((needle - 0.75) * ratio) / ratio, 0, 1.5, height);
+  if (view.placing) {
+    for (const y of [0, height]) {
+      ctx.beginPath();
+      ctx.moveTo(needle - 7, y);
+      ctx.lineTo(needle + 7, y);
+      ctx.lineTo(needle, y ? y - 9 : 9);
+      ctx.fill();
+    }
+  }
 }
 
 type Place = (time: number) => number;

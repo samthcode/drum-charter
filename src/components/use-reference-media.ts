@@ -39,10 +39,11 @@ import {
 } from '@/lib/reference-media/media-store';
 import {
   createReferencePlayer,
+  type LoopRange,
   type MediaSource,
   type ReferencePlayer,
 } from '@/lib/reference-media/player';
-import { RATES, tidyOffset } from '@/lib/reference-media/sync';
+import { clamp, MAX_OFFSET, RATES, startPoint, tidyOffset } from '@/lib/reference-media/sync';
 import type { YouTubeReference } from '@/lib/reference-media/youtube';
 import { uid } from '@/lib/uid';
 import { useAudioActions } from './audio';
@@ -111,6 +112,14 @@ export function useReferenceMedia({
   const [held, setHeld] = useState<{ songId: string; audio: LocalAudio | null } | null>(null);
   const [current, setCurrent] = useState<ReferenceSession | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [alignment, setAlignment] = useState<{
+    player: ReferencePlayer;
+    beat: Beat | null;
+    fineTune: boolean;
+    time: number;
+    rate: number;
+    loop: LoopRange | null;
+  } | null>(null);
   const [splitMode, setSplitMode] = useState(false);
   const [adding, setAdding] = useState(false);
   /** What was just done from the sheet, which covers any toast. */
@@ -126,6 +135,8 @@ export function useReferenceMedia({
     setCurrent(null);
     if (splitMode) setSplitMode(false);
   }
+  if (alignment && (standby || !enabled || alignment.player !== current?.player))
+    setAlignment(null);
   if (standby && sheetOpen) setSheetOpen(false);
   if (standby && splitMode) setSplitMode(false);
 
@@ -493,7 +504,7 @@ export function useReferenceMedia({
   }
 
   /** Line one file or video up with the chart, if the song still has it. */
-  function place(source: MediaSource, id: string, sync: Sync, before?: Sync) {
+  function place(source: MediaSource, id: string, sync: Sync, before?: Sync, returning = false) {
     const { offset, anchor } = sync;
     if (source === 'youtube')
       changeSong((stored) => {
@@ -508,10 +519,10 @@ export function useReferenceMedia({
     }
     if (before && JSON.stringify(before) !== JSON.stringify(sync)) {
       // No time: a nudge may move it while this is still shown.
-      const name = beatName(timeline, anchor ?? null);
+      const name = beatName(timeline, knownBeat(sync, played));
       const text = `${name[0].toUpperCase()}${name.slice(1)} set`;
       const undo = () => place(source, id, before);
-      if (sheetOpenRef.current) setNotice({ text, undo, source });
+      if (sheetOpenRef.current || returning) setNotice({ text, undo, source });
       else showToast(text, { action: { label: 'Undo', onClick: undo } });
     }
   }
@@ -525,6 +536,44 @@ export function useReferenceMedia({
   /** Say where a beat, or without one bar 1, is heard in the recording on the stage. */
   function setBeat(beat: Beat | null, seconds: number) {
     if (session && sync) place(session.source, session.id, syncAt(timeline, beat, seconds), sync);
+  }
+  // Keep the draft on this player only. Returning to the ruler keeps the place that was found.
+  function findBeat(beat: Beat | null, fineTune = false) {
+    if (!player) return;
+    player.pause();
+    const { rate, loop, offset, duration } = player.get();
+    const time = player.time(performance.now());
+    setAlignment(
+      alignment ? { ...alignment, beat, fineTune } : { player, beat, rate, loop, time, fineTune },
+    );
+    player.setLoop(null);
+    // Only move an untouched suggestion. A single millisecond step already means the
+    // drummer chose a different place, even if the two times look virtually identical.
+    const estimate = (target: Beat | null) =>
+      clamp(((target && beatTime(timeline, target)) ?? 0) + offset, 0, duration || Infinity);
+    const untouched = alignment
+      ? time === estimate(alignment.beat)
+      : time === 0 || time === startPoint(offset);
+    const target = estimate(beat);
+    if (fineTune || untouched) player.seek(target);
+    setSheetOpen(false);
+  }
+  function finishAlignment(save: boolean) {
+    if (!alignment || !session || alignment.player !== session.player || !sync) return;
+    const { player, beat, rate, loop, time } = alignment;
+    player.pause();
+    if (save) {
+      const at = player.time(performance.now());
+      if (at > MAX_OFFSET) return;
+      const next = alignment.fineTune
+        ? nudged(sync, at - (anchor?.time ?? player.get().offset))
+        : syncAt(timeline, beat, at);
+      place(session.source, session.id, next, sync, true);
+    } else player.seek(time);
+    if (player.get().rate !== rate) player.setRate(rate);
+    player.setLoop(loop);
+    setAlignment(null);
+    setSheetOpen(true);
   }
   /** Move the known beat, and the whole chart with it, a little along the recording. */
   function nudge(seconds: number) {
@@ -561,7 +610,7 @@ export function useReferenceMedia({
     enabled,
     session,
     /** What the chart follows while the recording is out. */
-    clock: player && !failed && !session?.leaving && !standby ? player.clock : null,
+    clock: player && !alignment && !failed && !session?.leaving && !standby ? player.clock : null,
     audio,
     youtubeId,
     /** The one to bring out first. */
@@ -587,6 +636,9 @@ export function useReferenceMedia({
       return true;
     }, []),
     sheetOpen,
+    alignment,
+    findBeat,
+    finishAlignment,
     openSheet: useCallback(() => {
       sheetFromHeader.current = false;
       setSheetOpen(true);

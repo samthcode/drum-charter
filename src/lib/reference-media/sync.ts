@@ -17,9 +17,9 @@ export const LEAD_IN = 2;
 export const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
 
-/** Offsets are kept to a hundredth of a second, finer than anybody can set one. */
+/** Keep millisecond adjustments through saving and subsequent nudges. */
 export const tidyOffset = (seconds: number) =>
-  Number.isFinite(seconds) ? Math.round(clamp(seconds, -MAX_OFFSET, MAX_OFFSET) * 100) / 100 : 0;
+  Number.isFinite(seconds) ? Math.round(clamp(seconds, -MAX_OFFSET, MAX_OFFSET) * 1000) / 1000 : 0;
 
 /** Where Play starts a recording: at its beginning, or just before a bar 1 further in. */
 export const startPoint = (offset: number) => Math.max(0, offset - LEAD_IN);
@@ -82,8 +82,8 @@ export function firstFrom(times: Float64Array, time: number) {
   return low;
 }
 
-/** `m:ss.t`, or with two digits `m:ss.th` for a place set to a hundredth of a second. */
-export function preciseTime(seconds: number, digits: 1 | 2 = 1) {
+/** `m:ss.t`, or with extra precision for lining up a beat. */
+export function preciseTime(seconds: number, digits: 1 | 2 | 3 = 1) {
   const scale = 10 ** digits;
   const parts = Math.round(Math.abs(seconds) * scale);
   const sign = seconds < 0 && parts ? '−' : '';

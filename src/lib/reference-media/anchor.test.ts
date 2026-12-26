@@ -142,3 +142,9 @@ describe('an edit to a chart with a recording lined up', () => {
     expect(offsetOf(sync, { ...gone, timeline })).toBeCloseTo(6);
   });
 });
+
+it('retains a millisecond adjustment across a bar boundary and later nudges', () => {
+  const sync = syncAt(timeline, drop, 23.999);
+  expect(offsetOf(sync, { timeline })).toBeCloseTo(-0.001, 6);
+  expect(nudged(sync, 0.01).anchor?.time).toBe(24.009);
+});
