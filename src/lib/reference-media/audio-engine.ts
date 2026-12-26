@@ -375,7 +375,8 @@ export function createAudioEngine(
     },
     seek(to) {
       held = to;
-      if (running && fromMemory()) playAt(to);
+      // A new level can mean that something else should play it from here on.
+      if (running && (active || waiting || fromMemory())) playAt(to);
       else if (running || !buffer || rate !== 1) seekElement(to);
     },
     setRate(next) {
