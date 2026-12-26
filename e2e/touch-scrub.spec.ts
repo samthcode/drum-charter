@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { mockYouTube } from './reference-fixture';
 import { createDemo } from '../src/lib/demo';
 import { emptyLibrary } from '../src/lib/model';
 
@@ -86,10 +87,10 @@ test('Settings scrub tiles keep a touch drag started on their label or value tex
   }
 });
 
-test('the shelf Aa chip keeps a sideways drag that sets off diagonally', async ({ page }) => {
+async function openDemo(page: Page, youtubeId?: string) {
   const library = emptyLibrary();
   const demo = createDemo();
-  library.songs.push(demo.song);
+  library.songs.push({ ...demo.song, youtubeId });
   library.charts.push(demo.chart);
   await page.goto('/settings/backup');
   await page.locator('input[type=file]').setInputFiles({
@@ -107,6 +108,31 @@ test('the shelf Aa chip keeps a sideways drag that sets off diagonally', async (
   await page.getByRole('button', { name: 'Import safely' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.goto(`/charts/${demo.chart.id}/edit`);
+}
+
+test('playback speed lets vertical swipes scroll and responds to sideways drags and taps', async ({
+  page,
+}) => {
+  await mockYouTube(page);
+  await openDemo(page, 'aB3_dE-9xyZ');
+  await page.getByRole('button', { name: 'Show YouTube video' }).tap();
+  const speed = page.getByRole('slider', { name: 'Playback speed' });
+  await expect(page.locator('[data-reference-stage]')).not.toHaveAttribute('data-sliding');
+  await touchDrag(page, speed, STRAIGHT_UP);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  expect(await valueOf(speed)).toBe(1);
+  await touchDrag(page, speed, [
+    [-10, 1],
+    [-25, 2],
+    [-45, 3],
+  ]);
+  expect(await valueOf(speed)).toBe(0.5);
+  await speed.tap();
+  expect(await valueOf(speed)).toBe(1.5);
+});
+
+test('the shelf Aa chip keeps a sideways drag that sets off diagonally', async ({ page }) => {
+  await openDemo(page);
   const chip = page.getByRole('slider', { name: 'Text size', exact: true });
   await expect(chip).toBeVisible();
   const before = await valueOf(chip);

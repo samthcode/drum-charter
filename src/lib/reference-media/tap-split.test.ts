@@ -36,7 +36,7 @@ function sampleAnalysis(): Analysis {
 }
 
 describe('tap-to-split and boundary refinement', () => {
-  it('holds the split pointer at the start of the current bar until the next bar begins', () => {
+  it('forgives slightly early splits but holds the current bar elsewhere', () => {
     const song = newSong('Bar Start Hold', 'Drummer');
     const chart = newChart(song.id);
     chart.content.bpm = 120; // 2.0 s per bar in 4/4
@@ -57,37 +57,17 @@ describe('tap-to-split and boundary refinement', () => {
         analysis: null,
       });
 
-    // Anywhere inside bar 1 ([0s, 2s)) cannot split because bar 1 starts at the section edge.
-    expect(planAt(0.2).kind).toBe('too-close');
-    expect(planAt(1.9).kind).toBe('too-close');
-
-    // Anywhere inside bar 2 ([2s, 4s)) holds at 2.0s (bar 1 | bar 2) until bar 3 begins at 4.0s.
-    for (const t of [2.0, 2.5, 3.9]) {
-      const plan = planAt(t);
-      expect(plan.kind).toBe('split-section');
-      if (plan.kind === 'split-section') {
-        expect(plan.barInSection).toBe(1);
-        expect(plan.snappedTime).toBeCloseTo(2.0, 3);
-      }
+    expect(planAt(1.8).kind).toBe('too-close');
+    for (const time of [1.9, 2, 2.5, 3.85]) {
+      expect(planAt(time)).toMatchObject({
+        kind: 'split-section',
+        barInSection: 1,
+        snappedTime: 2,
+      });
     }
-
-    // Crossing into bar 3 steps to 4.0s and waits there until 6.0s.
-    const bar3 = planAt(5.95);
-    expect(bar3.kind).toBe('split-section');
-    if (bar3.kind === 'split-section') {
-      expect(bar3.barInSection).toBe(2);
-      expect(bar3.snappedTime).toBeCloseTo(4.0, 3);
-    }
-
-    // Even at the very end of bar 8 (15.9s), it stays at bar 8 start (14.0s) rather than jumping to 16.0s.
-    const bar8 = planAt(15.9);
-    expect(bar8.kind).toBe('split-section');
-    if (bar8.kind === 'split-section') {
-      expect(bar8.barInSection).toBe(7);
-      expect(bar8.snappedTime).toBeCloseTo(14.0, 3);
-    }
-
-    // Crossing into bar 1 of Verse (16.05s) immediately enters Verse and cannot split at its edge.
+    expect(planAt(5.95)).toMatchObject({ kind: 'split-section', barInSection: 3, snappedTime: 6 });
+    // An existing section edge never creates a stray last-bar split.
+    expect(planAt(15.9)).toMatchObject({ kind: 'too-close', snappedTime: 16 });
     expect(planAt(16.05).kind).toBe('too-close');
     const verseBar2 = planAt(18.9);
     expect(verseBar2.kind).toBe('split-section');

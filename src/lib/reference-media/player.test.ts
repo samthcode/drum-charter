@@ -138,6 +138,23 @@ describe('a recording beside a chart', () => {
     expect(at()).toBeCloseTo(10.5, 1);
   });
 
+  it.each([-1, 1])(
+    'keeps both rapid %ss skips while YouTube still reports the old time',
+    (step) => {
+      const { player, ready, run, at, media } = setUp({ source: 'youtube', lag: 250 });
+      ready();
+      player.setRate(1.5);
+      player.play();
+      run(10);
+      player.seek(at() + step);
+      run(0.12);
+      player.seek(at() + step);
+      expect(media.time).toBeCloseTo(15.18 + 2 * step);
+      run(0.3);
+      expect(at()).toBeCloseTo(media.time);
+    },
+  );
+
   it('leaves the loop when sent outside it', () => {
     const { player, ready } = setUp();
     ready();

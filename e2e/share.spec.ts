@@ -209,7 +209,7 @@ test('a chart is shared with its lyrics to be matched, or without, and read by s
   await importLibrary(page, library);
   await openShare(page, lanterns.id, 'Lanterns');
   const sheet = sheetOf(page, 'Lanterns');
-  await expect(sheet).toContainText('Point a camera to open read-only');
+  await expect(sheet).toContainText('Scan to open read-only');
   const choice = sheet.getByRole('group', { name: 'Lyrics' });
   await expect(choice.getByRole('button', { name: 'Match lyrics' })).toHaveAttribute(
     'aria-pressed',

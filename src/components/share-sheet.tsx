@@ -8,6 +8,7 @@ import { pluralize } from '@/lib/format';
 import { fileSlug } from '@/lib/library-store';
 import { emptyLibrary, type Library } from '@/lib/model-core';
 import { prefersReducedMotion } from '@/lib/motion';
+import { readAudio } from '@/lib/reference-media/media-store';
 import type { Sharing } from '@/lib/share/codec';
 import {
   makeShareLink,
@@ -80,18 +81,45 @@ function subjectOf(library: Library, target: ShareTarget): Subject | null {
 
 const LYRICS_LABEL = { matched: 'Match lyrics', typed: 'Include lyrics', mixed: 'With lyrics' };
 const LYRICS_NOTE = {
-  matched: 'The words stay out of the link, and are found on LRCLIB when it opens.',
-  typed: 'The lyrics you typed travel inside the link.',
-  mixed: 'Lyrics you typed travel inside the link. The rest are found on LRCLIB when it opens.',
+  matched: 'Lyrics are looked up online when opened.',
+  typed: 'Your lyrics are included in the link.',
+  mixed: 'Typed lyrics are sent. Others load online.',
 };
+const MEDIA_NOTE = 'Audio and YouTube links aren’t shared.';
 
 function lyricsNote({ kind, cues }: ShareLyrics, included: boolean): string {
-  if (included && kind !== 'none') return LYRICS_NOTE[kind];
-  if (kind !== 'none' && cues.length)
-    return cues.length === 1
-      ? '1 cue written on a lyric line stays behind too.'
-      : `${cues.length} cues written on lyric lines stay behind too.`;
-  return kind === 'none' ? '' : 'Everything but the lyrics goes in the link.';
+  if (kind === 'none') return '';
+  if (included) return LYRICS_NOTE[kind];
+  return cues.length
+    ? `Lyrics and their ${cues.length === 1 ? 'cue' : `${cues.length} cues`} are left out.`
+    : 'Lyrics are left out.';
+}
+
+/** Whether any song in it has a YouTube link or an audio file, neither of which a link carries. */
+function useHasMedia(item: Sharing): boolean {
+  const songs = useMemo(
+    () =>
+      item.kind === 'score'
+        ? []
+        : item.kind === 'chart'
+          ? [item.song]
+          : item.entries.map(({ song }) => song),
+    [item],
+  );
+  const linked = songs.some((song) => song.youtubeId);
+  const [hasAudio, setHasAudio] = useState(false);
+  useEffect(() => {
+    if (linked) return;
+    let gone = false;
+    Promise.all(songs.map((song) => readAudio(song.id))).then(
+      (files) => !gone && setHasAudio(files.some(Boolean)),
+      () => {},
+    );
+    return () => {
+      gone = true;
+    };
+  }, [songs, linked]);
+  return linked || hasAudio;
 }
 
 /** With the lyrics and without them. Both are made up front, so that either is there on a tap. */
@@ -156,6 +184,7 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
   const title = shareTitle(item);
   const lyrics = useMemo(() => shareLyrics(item), [item]);
   const hasLyrics = lyrics.kind !== 'none';
+  const hasMedia = useHasMedia(item);
   const [links, setLinks] = useState<Links | typeof FAILED | null>(null);
   const [withLyrics, setWithLyrics] = useState(hasLyrics);
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
@@ -272,7 +301,7 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
       });
     });
 
-  const note = lyricsNote(lyrics, withLyrics);
+  const note = [lyricsNote(lyrics, withLyrics), hasMedia && MEDIA_NOTE].filter(Boolean).join(' ');
   const showQr = size === 'qr';
   const showWithheld = size !== 'none' && lyrics.withheldLines > 0 && (withLyrics || !hasLyrics);
   const showAddress = copied === 'failed' && Boolean(url);
@@ -358,9 +387,7 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
             <div className={styles.stageInner}>
               <figure className={styles.stage}>
                 <QrPlate code={shownCode} title={title} />
-                <figcaption className={styles.portraitCaption}>
-                  Point a camera to open read-only
-                </figcaption>
+                <figcaption className={styles.portraitCaption}>Scan to open read-only</figcaption>
               </figure>
             </div>
           </div>
@@ -371,7 +398,7 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
               aria-hidden={!showQr || undefined}
             >
               <div>
-                <p className={styles.landscapeCaption}>Point a camera to open read-only</p>
+                <p className={styles.landscapeCaption}>Scan to open read-only</p>
               </div>
             </div>
             <div
