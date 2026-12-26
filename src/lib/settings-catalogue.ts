@@ -255,6 +255,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
       'hold for cover art sheet show hide choose order reorder apple music spotify youtube deezer tidal amazon soundcloud streaming',
   },
   {
+    id: 'reference-skip',
+    page: 'listening',
+    label: 'Skip interval',
+    keywords: 'reference audio video youtube playback seconds jump forward back rewind',
+  },
+  {
     id: 'drum-videos',
     page: 'listening',
     label: 'Drum videos',

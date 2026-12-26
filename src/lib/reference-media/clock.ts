@@ -51,24 +51,28 @@ export function createSmoothClock() {
      * Returns whether it turned out to be somewhere else, and the clock jumped there.
      */
     observe(time: number, now: number): boolean {
-      if (!running) return false;
-      if (sought) {
-        if (now < sought.until && Math.abs(time - sought.to) > SNAP + 0.5 * rate) return false;
-        sought = null;
-      }
-      if (time === reported) return false;
-      reported = time;
+      if (!running || time === reported) return false;
       advance(now);
       const out = time - position;
       const jumped = Math.abs(out) > SNAP;
+      // Wait for a report near the moving playhead. A stale report must not undo a
+      // short skip, even when playing faster than normal.
+      if (sought && now < sought.until && jumped) return false;
+      sought = null;
+      reported = time;
       if (jumped) position = time;
       error = jumped ? 0 : out;
       return jumped;
     },
     start(time: number, now: number) {
       advance(now);
-      // Just sent somewhere, the media may still be saying where it was.
-      const lagging = sought && now < sought.until && Math.abs(time - sought.to) > SNAP;
+      // A late buffering event may have let the clock run ahead. On restart either
+      // the original seek target or the moving playhead can be a valid report.
+      const lagging =
+        sought &&
+        now < sought.until &&
+        Math.abs(time - sought.to) > SNAP &&
+        Math.abs(time - position) > SNAP;
       const from = lagging ? sought!.to : time;
       // Started from about where it stands, it carries on without a jump.
       const near = Math.abs(from - position) <= SNAP;

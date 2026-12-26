@@ -87,7 +87,7 @@ it('says where it is', () => {
   expect(placeText('0:01', timeline, -1)).toBe('0:01');
 });
 
-it('steps down through the speeds and back to full, from any of YouTube’s', () => {
-  expect([1, 0.75, 0.5].map(nextRate)).toEqual([0.75, 0.5, 1]);
-  expect([0.25, 1.5, 2].map(nextRate)).toEqual([1, 1, 1]);
+it('steps down through the speeds and wraps, from any of YouTube’s', () => {
+  expect([1, 0.75, 0.5, 1.5, 1.25].map(nextRate)).toEqual([0.75, 0.5, 1.5, 1.25, 1]);
+  expect([0.25, 2].map(nextRate)).toEqual([1.5, 1.5]);
 });

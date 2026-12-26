@@ -5,9 +5,9 @@ const SEARCH = 0.015;
 const COARSE = 6;
 
 /**
- * Play samples slower at their own pitch. Short overlapping pieces are laid out at full speed, each
+ * Play samples slower or faster at their own pitch. Short overlapping pieces are laid out at their own speed, each
  * taken from close to where the music has got to, wherever it best carries on the piece before
- * (WSOLA, as Chrome slows media down).
+ * (WSOLA, as Chrome does).
  */
 export function createStretch(
   channels: readonly Float32Array[],

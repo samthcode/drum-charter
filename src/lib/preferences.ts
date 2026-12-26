@@ -4,7 +4,13 @@ import { EXTRA_SONG_SORTS } from './collection-sort';
 import { DEFAULT_LISTEN_PROVIDER, LISTEN_PROVIDERS, parseListenProviders } from './listen';
 import { DEFAULT_SHEET_MUSIC_SCALE, SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN } from './drums';
 import { OFF, parsePlayback, parsePlayer, topOf } from './playback/settings';
-import { legacyClickLevel, legacyRecentRows, parsePresets } from './preferences-core';
+import {
+  DEFAULT_SKIP_SECONDS,
+  SKIP_INTERVALS,
+  legacyClickLevel,
+  legacyRecentRows,
+  parsePresets,
+} from './preferences-core';
 
 export * from './preferences-core';
 
@@ -95,6 +101,7 @@ const PreferencesFields = z.object({
   listenProviders: z.unknown().default(null).transform(parseListenProviders),
   listenDrumCovers: z.boolean().default(true),
   listenDrumCams: z.boolean().default(true),
+  referenceSkipSeconds: z.literal(SKIP_INTERVALS).catch(DEFAULT_SKIP_SECONDS),
   timingInspector: z.boolean().default(false),
   visualBeatFlash: z.boolean().default(true),
   playback: z.unknown().default(null).transform(parsePlayback),

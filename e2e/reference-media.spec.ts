@@ -115,10 +115,12 @@ async function closeSheet(page: Page) {
 const sheetOf = (page: Page) => page.getByRole('dialog', { name: 'Reference audio & video' });
 const stageOf = (page: Page) => page.locator('[data-reference-stage]');
 const railOf = (page: Page) => page.getByRole('slider', { name: 'Place in the recording' });
+const speedOf = (page: Page) => stageOf(page).getByRole('slider', { name: 'Playback speed' });
 const handleOf = (page: Page) => page.getByRole('separator');
 const transportOf = (page: Page) => page.locator('.play-transport');
 const placeOf = async (page: Page) => Number(await railOf(page).getAttribute('aria-valuenow'));
-const heightOf = async (locator: Locator) => (await locator.boundingBox())!.height;
+// During the opening slide, Chromium can round the two edges of a bounding box differently.
+const heightOf = (locator: Locator) => locator.evaluate((el) => el.getBoundingClientRect().height);
 
 async function drag(page: Page, from: Locator, by: { x?: number; y?: number }, at = 0.5) {
   const box = (await from.boundingBox())!;
@@ -535,7 +537,9 @@ test('the stage closes and opens again under the keyboard', async ({ page }) => 
           look();
         }),
     );
-  const between = (seen: number[]) => seen.filter((bottom) => bottom > 3 && bottom < 78).length;
+  const resting = await heightOf(stageOf(page));
+  const between = (seen: number[]) =>
+    seen.filter((bottom) => bottom > 3 && bottom < resting - 3).length;
   await hide.focus();
   const closing = edges();
   await hide.press('Enter');
@@ -734,6 +738,22 @@ test('the stage resizes by drag, tap and keyboard, and keeps its height @safari'
   await expect(handleOf(page)).toHaveAttribute('aria-valuenow', '156');
 });
 
+test('the skip interval carries through to the waveform and Split mode', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await page.goto('/settings/listening');
+  await page.getByLabel('Skip interval').selectOption('10');
+  await openWithAudio(page);
+  await closeSheet(page);
+  await handleOf(page).click();
+  const stage = stageOf(page);
+  await stage.getByRole('button', { name: 'Skip forward 10 seconds' }).click();
+  await expect(railOf(page)).toHaveAttribute('aria-valuenow', '10');
+  await stage.getByRole('button', { name: 'Split sections' }).click();
+  await expectControlsInTheClear(page);
+  await stage.getByRole('button', { name: 'Skip back 10 seconds' }).click();
+  await expect(railOf(page)).toHaveAttribute('aria-valuenow', '0');
+});
+
 test('a section loops, slowed down at its own pitch', async ({ page }) => {
   await page.setViewportSize(PHONE);
   await openWithAudio(page);
@@ -754,10 +774,14 @@ test('a section loops, slowed down at its own pitch', async ({ page }) => {
   await expect(stage.getByRole('button', { name: 'Loop Verse' })).toBeVisible();
   expect(await places()).toEqual(before);
   await stage.getByRole('button', { name: 'Loop Verse' }).click();
-  await stage.getByRole('button', { name: '0.5×' }).click();
-  await expect(stage.getByRole('button', { name: '0.5×' })).toHaveAttribute('aria-pressed', 'true');
+  const speed = speedOf(page);
+  await speed.press('Home');
+  await expect(speed).toHaveAttribute('aria-valuenow', '0.5');
   expect(await audioState(page)).toMatchObject({ rate: 0.5, keepsPitch: true });
-  await stage.getByRole('button', { name: '1×', exact: true }).first().click();
+  await drag(page, speed, { x: 60 });
+  expect(await audioState(page)).toMatchObject({ rate: 1.25 });
+  await speed.click();
+  expect(await audioState(page)).toMatchObject({ rate: 1 });
   // From just before its end, it goes back to its start. The verse is 8 to 24 seconds.
   const box = (await rail.boundingBox())!;
   await page.mouse.click(box.x + box.width * (22.5 / 72.4), box.y + 8);
@@ -790,7 +814,7 @@ test('the click under the song keeps to the recording, and stops with it', async
   await page.reload();
   await page.getByRole('button', { name: 'Show reference audio' }).click();
   await handleOf(page).click();
-  await stageOf(page).getByRole('button', { name: '0.5×' }).click();
+  await speedOf(page).press('Home');
   // It starts out muted, as a recording often has a click or drums of its own.
   await page.getByRole('button', { name: 'Mixer', exact: true }).click();
   const mixer = page.getByRole('dialog', { name: 'Mixer', exact: true });
@@ -1299,38 +1323,26 @@ test('a YouTube video is only fetched when shown, stays at least 200 pixels tall
   await railOf(page).press('PageUp');
   await railOf(page).press('PageUp');
   await expect(stageOf(page)).toContainText('Chorus');
-  const measureControls = () =>
-    page.evaluate(() => {
-      const controls = document.querySelector('[data-reference-stage] [class*="controls"]')!;
-      const handle = document.querySelector('[data-reference-stage] [role="separator"]')!;
-      const here = document.querySelector('[data-reference-stage] [class*="here"]')!;
-      const c = controls.getBoundingClientRect();
-      const h = handle.getBoundingClientRect();
-      return {
-        controlsHeight: c.height,
-        handleWidth: h.width,
-        handleHeight: h.height,
-        inside: h.top >= c.top - 1 && h.bottom <= c.bottom + 1,
-        hereText: here.textContent?.trim() ?? '',
-        hereOverflow: here.scrollWidth - here.clientWidth,
-        pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
-      };
-    });
-  // At 360px the inline handle has a generous thumb target and section names do not truncate.
-  const bar360 = await measureControls();
-  expect(bar360.inside).toBe(true);
-  expect(bar360.controlsHeight).toBeLessThanOrEqual(48);
-  expect(bar360.handleWidth).toBeGreaterThanOrEqual(48);
-  expect(bar360.handleHeight).toBeGreaterThanOrEqual(40);
-  expect(bar360.hereText).toBeTruthy();
-  expect(bar360.hereOverflow).toBeLessThanOrEqual(1);
-  expect(bar360.pageOverflow).toBeLessThanOrEqual(0);
-  // At 320px the controls stay on one row with zero sideways overflow.
-  await page.setViewportSize({ width: 320, height: 780 });
-  const bar320 = await measureControls();
-  expect(bar320.inside).toBe(true);
-  expect(bar320.controlsHeight).toBeLessThanOrEqual(48);
-  expect(bar320.pageOverflow).toBeLessThanOrEqual(0);
+  const section = stageOf(page).getByText('Chorus', { exact: false });
+  expect(await section.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+    true,
+  );
+  // The grip straddles the viewer edge, and all controls stay on a single row.
+  for (const width of [360, 320]) {
+    await page.setViewportSize({ width, height: 780 });
+    await expectControlsInTheClear(page);
+    const stage = stageOf(page);
+    const bounds = (await stage.boundingBox())!;
+    const handle = (await handleOf(page).boundingBox())!;
+    expect(handle.y).toBeLessThan(bounds.y + bounds.height);
+    expect(handle.y + handle.height).toBeGreaterThan(bounds.y + bounds.height);
+    const speed = (await speedOf(page).boundingBox())!;
+    for (const button of await stage.getByRole('button').all()) {
+      const box = (await button.boundingBox())!;
+      expect(box.y).toBeLessThan(speed.y + speed.height);
+      expect(box.y + box.height).toBeGreaterThan(speed.y);
+    }
+  }
   await page.setViewportSize(PHONE);
   await railOf(page).press('Home');
   await drag(page, handleOf(page), { y: -500 });
@@ -1340,6 +1352,11 @@ test('a YouTube video is only fetched when shown, stays at least 200 pixels tall
   expect(await heightOf(video)).toBeGreaterThanOrEqual(200);
   await handleOf(page).press('Enter');
   await expect.poll(() => heightOf(video)).toBeGreaterThanOrEqual(319);
+
+  await stageOf(page).getByRole('button', { name: 'Skip forward 2 seconds' }).click();
+  await expect(railOf(page)).toHaveAttribute('aria-valuenow', '2');
+  await stageOf(page).getByRole('button', { name: 'Skip back 2 seconds' }).click();
+  await expect(railOf(page)).toHaveAttribute('aria-valuenow', '0');
 
   // Play begins a little before bar 1, and the chart waits for it.
   await transportOf(page).getByRole('button', { name: 'Play', exact: true }).click();
@@ -1361,17 +1378,22 @@ test('a YouTube video is only fetched when shown, stays at least 200 pixels tall
   await expect(
     transportOf(page).getByRole('button', { name: 'Resume', exact: true }),
   ).toBeVisible();
-  await stageOf(page).getByRole('button', { name: 'Speed 1×' }).click();
-  await expect(stageOf(page).getByRole('button', { name: 'Speed 0.75×' })).toBeVisible();
+  await speedOf(page).click();
+  await expect(speedOf(page)).toHaveAttribute('aria-valuenow', '0.75');
   expect(await youTubeCalls(page)).toContain('rate 0.75');
   // A speed from the video's own menu shows here too.
   await page.evaluate(() =>
     (
       window as unknown as { youTube: { player: { setPlaybackRate: (rate: number) => void } } }
-    ).youTube.player.setPlaybackRate(1.5),
+    ).youTube.player.setPlaybackRate(2),
   );
-  await stageOf(page).getByRole('button', { name: 'Speed 1.5×' }).click();
-  await expect(stageOf(page).getByRole('button', { name: 'Speed 1×' })).toBeVisible();
+  await expect(speedOf(page)).toHaveAttribute('aria-valuenow', '2');
+  await speedOf(page).press('ArrowUp');
+  await expect(speedOf(page)).toHaveAttribute('aria-valuenow', '2');
+  await drag(page, speedOf(page), { x: -20 });
+  await expect(speedOf(page)).toHaveAttribute('aria-valuenow', '1.5');
+  await speedOf(page).press('ArrowLeft');
+  expect(await youTubeCalls(page)).toContain('rate 1.25');
 
   await page.reload();
   await expect(page.getByRole('button', { name: 'Show YouTube video' })).toBeVisible();
@@ -1400,6 +1422,7 @@ test('a video that can’t be embedded says so and links to YouTube', async ({ p
     `https://www.youtube.com/watch?v=${VIDEO}`,
   );
   expect(await heightOf(page.locator('[data-reference-video]'))).toBeGreaterThanOrEqual(200);
+  await expect(stage.getByRole('button', { name: /Skip forward/ })).toBeDisabled();
   // The chart still has its own silent timer.
   await transportOf(page).getByRole('button', { name: 'Play', exact: true }).click();
   await expect(

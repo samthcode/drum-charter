@@ -337,11 +337,14 @@ test('on a phone with a fixed volume, a recording turned down is heard from wher
   await page.keyboard.press('Home');
   // The first few readings after the move still reach back to before it.
   expectInStep((await moved).filter((heard) => heard.rail < 10).slice(4));
-  // Slowed down, it keeps its pitch as well as its place.
+  // At any speed, it keeps its pitch as well as its place.
   await page.getByRole('separator').click();
-  await stage.getByRole('button', { name: '0.5×' }).click();
-  await page.waitForTimeout(150);
-  expectInStep(await listen(1500));
+  const speed = stage.getByRole('slider', { name: 'Playback speed' });
+  for (const key of ['End', 'Home']) {
+    await speed.press(key);
+    await page.waitForTimeout(150);
+    expectInStep(await listen(1200));
+  }
   // Dragged to its very end, it is over.
   const track = (await rail.boundingBox())!;
   await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2);
