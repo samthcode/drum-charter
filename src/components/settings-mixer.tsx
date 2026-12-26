@@ -24,7 +24,7 @@ import { PageLayout, RangeSetting, Segmented, SettingsGroup } from './settings-c
 import styles from './settings-sounds.module.css';
 import { useToast } from './toast';
 import { DEFAULTS } from './use-mix';
-import { meterPlayer, partsIn, unmeterPlayer, useScorePlayer } from './use-score-player';
+import { meterPlayer, unmeterPlayer, useScorePlayer } from './use-score-player';
 
 const METERS = { read: meterPlayer, close: unmeterPlayer };
 
@@ -79,18 +79,20 @@ export function MixerPage() {
   /** The offer to put every drum back, which goes once they have been changed again. */
   const offer = useRef(0);
   function chooseForAll(kit: KitId) {
-    if (kit === throughout) return;
     const { kit: oldKit, parts: oldParts } = now();
+    if (kit === oldKit && !Object.keys(oldParts).length) return;
     change({ ...now(), kit, parts: {} });
     void saveKit({ kit }).catch(() => undefined);
-    offer.current = showToast(`Every drum is now ${KIT_NAMES[kit]}`, {
+    offer.current = showToast(`All drums: ${KIT_NAMES[kit]}`, {
       action: {
         label: 'Undo',
-        // Only the kits go back, and it works from another page too.
+        // Only the kits go back, and only if none has been chosen since, here or on another page.
         onClick: () =>
-          updatePrefs(({ playback }) => ({
-            playback: { ...playback, kit: oldKit, parts: oldParts },
-          })),
+          updatePrefs(({ playback }) =>
+            playback.kit === kit && !Object.keys(playback.parts).length
+              ? { playback: { ...playback, kit: oldKit, parts: oldParts } }
+              : {},
+          ),
       },
     });
   }
@@ -165,9 +167,7 @@ export function MixerPage() {
           canMute={(strip) => strip !== 'drums'}
           onMute={(strip, on) => change(withMuted(now(), strip, on, false))}
           onSolo={(strip) => setSolo(flip(STRIPS, solo, strip))}
-          canSolo={(strip) =>
-            strip === 'click' || (isPart(strip) && partsIn(demo.sheet).includes(strip))
-          }
+          canSolo={(strip) => strip === 'click' || (isPart(strip) && player.parts.includes(strip))}
           playing={player.running}
           meters={METERS}
           under={(strip) =>
@@ -189,15 +189,14 @@ export function MixerPage() {
           type="button"
           className={styles.reset}
           disabled={!changed}
-          onClick={() => {
-            dismissToast(offer.current);
+          onClick={() =>
             change({
               ...now(),
               parts: {},
               levels: {},
               muted: mix.muted.filter((strip) => strip === 'click' || strip === 'drums'),
-            });
-          }}
+            })
+          }
         >
           <RotateCcw size={14} aria-hidden="true" />
           Reset the mix

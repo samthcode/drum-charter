@@ -97,6 +97,7 @@
   background: transparent;
   color: var(--text);
   font: inherit;
+  text-align: left;
   cursor: pointer;
   touch-action: manipulation;
 }
