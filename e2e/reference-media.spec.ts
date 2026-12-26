@@ -2110,3 +2110,90 @@ test('changing the beat still suggests its time when bar 1 falls before the reco
   await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('−0:00.10');
   await expect.poll(async () => (await audioState(page)).time).toBeCloseTo(0, 2);
 });
+
+async function writeScore(page: Page) {
+  await page.locator('.timeline-row [data-field="notes"]').first().click();
+  await page.getByRole('button', { name: 'Add sheet music', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Write sheet music' });
+  await expect(editor.getByRole('group', { name: 'Reference playback' })).toBeVisible();
+  await pillAtRest(page);
+  return editor;
+}
+
+test('the score editor shares the recording, switches scrubbers and keeps score playback separate @safari', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  await closeSheet(page);
+  await railOf(page).press('PageUp');
+  const editor = await writeScore(page);
+  const slider = editor.getByRole('slider', { name: 'Place in the recording' });
+  const button = (name: string) => editor.getByRole('button', { name, exact: true });
+  await expect(slider).toHaveAttribute('aria-valuenow', '8');
+  await button('Skip forward 2 seconds').click();
+  await expect(slider).toHaveAttribute('aria-valuenow', '10');
+  const pad = editor.locator('[data-sheet-gesture]');
+  const before = await heightOf(pad);
+  await button('Waveform').click();
+  await expect(editor.locator('[data-reference-tape] canvas')).toBeVisible();
+  await expect(slider).toHaveAttribute('aria-valuenow', '10');
+  await slider.press('ArrowLeft');
+  await expect(slider).toHaveAttribute('aria-valuenow', '9.9');
+  await button('Skip back 2 seconds').click();
+  await expect(slider).toHaveAttribute('aria-valuenow', '7.9');
+  await drag(page, slider, { x: -30 });
+  await expect
+    .poll(async () => Number(await slider.getAttribute('aria-valuenow')))
+    .toBeGreaterThan(7.9);
+  await button('Score details, 4/4').click();
+  expect(await heightOf(pad)).toBe(before);
+  await editor.getByLabel('Sheet name').fill('Quiet verse');
+  await button('Close score details').click();
+  await expect(button('Waveform')).toHaveAttribute('aria-pressed', 'true');
+  expect(await heightOf(pad)).toBe(before);
+  await button('Kick').click();
+  await button('Play the recording').click();
+  await expect.poll(async () => (await audioState(page)).playing).toBe(1);
+  await button('Waveform').click();
+  await expect(button('Pause the recording')).toBeVisible();
+  await button('Play').click();
+  await expect(button('Pause')).toBeVisible();
+  await expect.poll(async () => (await audioState(page)).playing).toBe(0);
+  await button('Play the recording').click();
+  await expect(button('Play')).toBeVisible();
+  await expect.poll(async () => (await audioState(page)).playing).toBe(1);
+  await button('Insert + Save to Sheet Music').click();
+  await expect(editor).toHaveCount(0);
+  await expect.poll(async () => (await audioState(page)).playing).toBe(0);
+  await expect(page.getByText('Quiet verse', { exact: true }).first()).toBeVisible();
+});
+
+test('video stays visible in the score editor and returns to the chart at the same place', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await mockYouTube(page);
+  const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+  await importLibrary(page, library);
+  await page.goto(`/charts/${chart.id}/edit`);
+  await page.getByRole('button', { name: 'Show YouTube video' }).click();
+  await railOf(page).press('PageUp');
+  const editor = await writeScore(page);
+  await expect(editor.getByRole('button', { name: 'Waveform' })).toHaveCount(0);
+  const frame = editor.locator('iframe');
+  await expect(frame).toBeVisible();
+  for (const size of [PHONE, LANDSCAPE, DESKTOP]) {
+    await page.setViewportSize(size);
+    await pillAtRest(page);
+    await expect(frame).toBeInViewport({ ratio: 0.99 });
+    await expect(editor.getByRole('button', { name: 'Play the recording' })).toBeInViewport({
+      ratio: 0.99,
+    });
+  }
+  await editor.getByRole('button', { name: 'Skip forward 2 seconds' }).click();
+  await expect(editor.getByRole('slider')).toHaveAttribute('aria-valuenow', '10');
+  await editor.getByRole('button', { name: 'Cancel sheet music' }).click();
+  await expect(stageOf(page).locator('iframe')).toBeVisible();
+  await expect(railOf(page)).toHaveAttribute('aria-valuenow', '10');
+});

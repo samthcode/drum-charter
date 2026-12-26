@@ -138,7 +138,7 @@ import {
   planTapSplit,
 } from '@/lib/reference-media/tap-split';
 import { keepBeats } from '@/lib/reference-media/anchor';
-import { useReferenceMedia, type MovedStart } from './use-reference-media';
+import { ScoreRecording, useReferenceMedia, type MovedStart } from './use-reference-media';
 import type { StageSplitControls } from './reference-media';
 import { ReferenceRestore } from './reference-restore';
 import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
@@ -631,6 +631,7 @@ function ChartReader({
     },
   });
   const { session: referenceSession, clock: referenceClock } = reference;
+  const [scoreHost, setScoreHost] = useState<HTMLDivElement | null>(null);
   const pauseReference = referenceSession?.player.pause;
   const mixer = useChartMixer({
     songId: song?.id ?? '',
@@ -1951,7 +1952,7 @@ function ChartReader({
       ? (visibleSheets.find((s) => s.id === scalingSheetId) ?? null)
       : null;
 
-  return (
+  const page = (
     <div
       className="sheet-page"
       data-view={view}
@@ -1981,6 +1982,7 @@ function ChartReader({
           <ReferenceStage
             key={referenceSession.source}
             session={referenceSession}
+            scoreHost={scoreHost}
             media={reference}
             title={`${song.title} on YouTube`}
             songLength={songDuration}
@@ -2764,6 +2766,17 @@ function ChartReader({
         </Suspense>
       )}
     </div>
+  );
+  return (
+    <ScoreRecording
+      value={
+        referenceSession && !referenceSession.leaving && !gig
+          ? { player: referenceSession.player, mount: setScoreHost }
+          : null
+      }
+    >
+      {page}
+    </ScoreRecording>
   );
 }
 

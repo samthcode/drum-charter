@@ -2,6 +2,7 @@
 
 import {
   Fragment,
+  useContext,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -210,6 +211,7 @@ import {
 } from '@/lib/score-repeats';
 import { ScoreRepeats } from './score-repeats';
 import { StavePlayhead } from './score-stage';
+import { ScoreRecording } from './use-reference-media';
 import { useAudition } from './use-score-player';
 import { GroupingSelect } from './meter-grouping';
 import { symbols } from './music-symbols';
@@ -1516,6 +1518,11 @@ export function DrumEditor({
   /** The kept copy this carries on from. */
   draftId?: string;
 }) {
+  const { player: referencePlayer, mount } = useContext(ScoreRecording) ?? {};
+  const video = referencePlayer?.source === 'youtube';
+  const [details, setDetails] = useState(false);
+  const detailsButton = useRef<HTMLButtonElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
   const [keepId] = useState(() => draftId ?? uid());
   const modal = useRef<PillSheetHandle>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -1569,9 +1576,10 @@ export function DrumEditor({
   const [kitSide, setKitSide] = useState(() => readSetting(KIT_MODE_KEY) === 'side');
   const [kitSlim, setKitSlim] = useState(() => readSetting(KIT_SLIM_KEY) === 'slim');
   const [slimPage, setSlimPage] = useState(0);
-  const [landscape, setLandscape] = useState(() =>
+  const [wideAndShort, setWideAndShort] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia(LANDSCAPE_QUERY).matches : false,
   );
+  const landscape = wideAndShort && !video;
   const selectedGrid = useRef<HTMLButtonElement>(null);
   const undoBtn = useRef<HTMLButtonElement>(null);
   const redoBtn = useRef<HTMLButtonElement>(null);
@@ -1599,7 +1607,7 @@ export function DrumEditor({
           : null;
       const prevLabel = activeEl?.getAttribute('aria-label') ?? null;
       const prevText = activeEl?.textContent?.trim() ?? '';
-      setLandscape(mq.matches);
+      setWideAndShort(mq.matches);
       if (activeEl) {
         if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current);
         focusFrame.current = requestAnimationFrame(() => {
@@ -1789,6 +1797,17 @@ export function DrumEditor({
     selected: barRange,
     onBar: followMusic,
   });
+  const stopScore = useEffectEvent(() => player.stop());
+  useEffect(() => {
+    if (!referencePlayer) return;
+    const off = referencePlayer.subscribe((event) => {
+      if (event === 'start') stopScore();
+    });
+    return () => {
+      off();
+      referencePlayer.pause();
+    };
+  }, [referencePlayer]);
   const audition = useAudition(player);
   /** The bar to come back to when the music stops, while the stave follows it. */
   const [followed, setFollowed] = useState<number>();
@@ -2869,7 +2888,7 @@ export function DrumEditor({
       // The tabs, menus and fields have keys of their own.
       (target instanceof Element &&
         target.closest(
-          'input, textarea, select, [contenteditable], [role="menu"], [aria-haspopup="menu"][aria-expanded="true"]',
+          'input, textarea, select, [contenteditable], [role="slider"], [role="menu"], [aria-haspopup="menu"][aria-expanded="true"]',
         )) ||
       (event.key.startsWith('Arrow') &&
         target instanceof Element &&
@@ -3216,7 +3235,7 @@ export function DrumEditor({
         }}
         hideTitle
         closeLabel="Cancel sheet music"
-        className={styles.editor}
+        className={video ? `${styles.editor} ${styles.withVideo}` : styles.editor}
         sheetRef={modal}
         initialFocus=".pill-sheet-dismiss"
         onClose={onClose}
@@ -3268,7 +3287,7 @@ export function DrumEditor({
               />
             )}
             <span className={styles.space} />
-            {moreBelow && (
+            {moreBelow && !video && (
               <button
                 type="button"
                 className={styles.tool}
@@ -3330,8 +3349,15 @@ export function DrumEditor({
           data-kit-side={sideMode || undefined}
           data-kit-slim={slimMode || undefined}
         >
-          <div className={styles.top}>
+          <div
+            className={styles.top}
+            data-recording={referencePlayer ? (details ? 'details' : 'controls') : undefined}
+          >
+            {referencePlayer && (
+              <div className={styles.recording} ref={mount} hidden={details} data-score-recording />
+            )}
             <input
+              ref={nameInput}
               type="text"
               autoComplete="off"
               aria-label="Sheet name"
@@ -3346,6 +3372,23 @@ export function DrumEditor({
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
+            {referencePlayer && !details && (
+              <button
+                type="button"
+                className={styles.detailsButton}
+                ref={detailsButton}
+                title="Score details"
+                aria-label={`Score details, ${signatureOf(activeMeter)}`}
+                onClick={() => {
+                  setDetails(true);
+                  focusSoon(() => nameInput.current);
+                }}
+              >
+                <span>
+                  {signatureOf(activeMeter)} <ChevronDown size={13} />
+                </span>
+              </button>
+            )}
             <select
               value={signatureOf(activeMeter)}
               title={`Time signature for bar ${barIndex + 1}`}
@@ -3370,6 +3413,19 @@ export function DrumEditor({
               className={styles.fullScreen}
               disabled={!hasNotes}
             />
+            {referencePlayer && details && (
+              <button
+                type="button"
+                aria-label="Close score details"
+                className={styles.detailsButton}
+                onClick={() => {
+                  setDetails(false);
+                  focusSoon(() => detailsButton.current);
+                }}
+              >
+                <Check size={18} />
+              </button>
+            )}
           </div>
 
           <div className={styles.score}>
