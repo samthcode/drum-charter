@@ -389,6 +389,30 @@ test('a kit that has been played plays again with no connection', async ({ page 
   await expect(sheet.getByText(/couldn’t be downloaded/)).toHaveCount(0);
 });
 
+test('a kit that fails to download after it was tried leaves the chosen one playing', async ({
+  page,
+}) => {
+  await page.goto('/settings/sounds');
+  const failed: Promise<void>[] = [];
+  let fail = () => {};
+  const late = new Promise<void>((resolve) => (fail = resolve));
+  await page.route('**/sounds/vintage/**', (route) => {
+    failed.push(late.then(() => route.abort()));
+  });
+  await button(page, 'Play').click();
+  await expect.poll(() => sounding(page), { timeout: 20_000 }).toBe(true);
+  await button(page, 'Hear Vintage').click();
+  await expect.poll(() => failed.length).toBeGreaterThan(0);
+  await button(page, 'Stop Vintage').click();
+  await button(page, 'Play').click();
+  await expect(button(page, 'Stop Studio')).toBeVisible();
+  fail();
+  await Promise.all(failed);
+  // Long enough for the failure to reach the player.
+  await page.waitForTimeout(500);
+  await expect(page.getByText(/couldn’t be downloaded/)).toHaveCount(0);
+});
+
 test('Settings tries kits, keeps the chosen one and mixes in parts of others', async ({ page }) => {
   await page.goto('/settings/sounds');
   await button(page, 'Hear Drum machine').click();

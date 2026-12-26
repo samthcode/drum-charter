@@ -524,6 +524,8 @@ export function createPlayer() {
     },
   ) {
     if (!wake()) return;
+    // A kit still on its way for what played before must not reach this.
+    swaps++;
     if (state.status !== 'stopped') silence();
     ({ sheet, play: playing, sound } = next);
     round = 0;
@@ -558,6 +560,7 @@ export function createPlayer() {
   function stop(owner?: string) {
     if (owner && state.owner !== owner) return;
     ticket++;
+    swaps++;
     if (state.status === 'stopped' && !pending) return;
     silence();
     held = null;

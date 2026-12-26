@@ -516,8 +516,7 @@ export function groupSummary(group: SettingsGroup, prefs: Preferences): string {
         : `${SOUND_LABELS[prefs.clickSound]} · ${levelLabel(prefs.clickLevel)}`;
     case 'sounds':
       return [
-        KIT_NAMES[prefs.playback.kit],
-        Object.keys(prefs.playback.parts).length ? 'Mixed' : '',
+        Object.keys(prefs.playback.parts).length ? 'Mixed kits' : KIT_NAMES[prefs.playback.kit],
         prefs.playback.grooves ? 'With charts' : '',
       ]
         .filter(Boolean)

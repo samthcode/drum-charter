@@ -115,7 +115,7 @@ export function SoundsPage() {
   function choose(kit: KitId) {
     if (kit !== playback.kit || Object.keys(playback.parts).length) {
       set({ kit, parts: {} });
-      undo.offer(kit, playback);
+      if (kit !== chosenKit) undo.offer(kit, playback);
     }
     setTrying(null);
     keep({ kit }, kit);

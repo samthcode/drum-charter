@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { sourceOf } from '@/lib/playback/kits';
 import { isPart, type Mix } from '@/lib/playback/mix';
@@ -53,14 +53,15 @@ export const kitThroughout = (
     among.every((part) => soundOf(parts[part] ?? kit, part) === soundOf(all, part)),
   );
 
+/** The last offer, which another page may have made. */
+let offered = 0;
 /** Offers to take back a kit chosen for every drum in the defaults. */
 export function useKitUndo() {
   const { updatePrefs } = usePreferences();
   const { showToast, dismissToast } = useToast();
-  const shown = useRef(0);
   return {
     offer(kit: KitId, before: Pick<Mix, 'kit' | 'parts'>) {
-      shown.current = showToast(`All drums: ${KIT_NAMES[kit]}`, {
+      offered = showToast(`All drums: ${KIT_NAMES[kit]}`, {
         action: {
           label: 'Undo',
           // Only the kits go back, and only if none has been chosen since, here or on another page.
@@ -73,7 +74,7 @@ export function useKitUndo() {
         },
       });
     },
-    withdraw: () => dismissToast(shown.current),
+    withdraw: () => dismissToast(offered),
   };
 }
 
@@ -114,15 +115,15 @@ export function useMixerKits({
   function chooseOne(part: Part, choice: KitId | 'same') {
     if (choice === (ownKit(part) ?? 'same')) return;
     onOne?.();
-    const { kit, parts } = now();
-    const from = choice === 'same' ? main : choice;
-    // The kit they share becomes the kit, and any drum that is not shown keeps its own.
-    const next: Mix['parts'] = {};
-    for (const other of PARTS) {
-      const own = other === part ? from : (parts[other] ?? kit);
-      if (own !== main) next[other] = own;
-    }
-    choose({ kit: main, parts: next });
+    const before = now();
+    const from = Object.fromEntries(
+      PARTS.map((other) => [other, before.parts[other] ?? before.kit]),
+    ) as Record<Part, KitId>;
+    from[part] = choice === 'same' ? main : choice;
+    // A kit they now share becomes the kit, and any drum that is not shown keeps its own.
+    const kit = kitThroughout({ kit: main, parts: from }, parts) ?? main;
+    const own = PARTS.filter((other) => soundOf(from[other], other) !== soundOf(kit, other));
+    choose({ kit, parts: Object.fromEntries(own.map((other) => [other, from[other]])) });
   }
   const name = throughout ? KIT_NAMES[throughout] : 'Mixed kits';
   return {
