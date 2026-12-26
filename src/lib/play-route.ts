@@ -20,7 +20,7 @@ export function parsePlayPath(path: string): (PlayRoute & { under: string }) | n
 export type PlaySource = {
   sheet: DrumSheet;
   tempo?: number;
-  player?: Pick<ScorePlayer, 'session' | 'adopt'>;
+  player?: Pick<ScorePlayer, 'session' | 'adopt' | 'mixing'>;
 };
 /** The scores on show in the page. An unsaved draft is nowhere else, so whatever has one open
  * offers it here for as long as it does. */

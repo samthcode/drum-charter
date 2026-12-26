@@ -1,0 +1,320 @@
+.console {
+  display: flex;
+  gap: 6px;
+  /* Out to the edges, so that a strip cut off there shows that there are more. */
+  margin-inline: calc(-1 * var(--bleed, 0px));
+  padding-inline: calc(var(--bleed, 0px) - 8px);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 24px;
+  scrollbar-width: none;
+}
+.console::-webkit-scrollbar {
+  display: none;
+}
+.group {
+  display: flex;
+  flex: none;
+  padding: 6px 0 10px;
+}
+/* In the middle where they all fit, and from the start where they do not. */
+.group:first-child {
+  margin-left: auto;
+}
+.group:last-child {
+  margin-right: auto;
+}
+/* What the whole song is made of, apart from the drums one by one. */
+.main {
+  padding-inline: 6px;
+  border-radius: 16px;
+  background: var(--surface-alt);
+}
+
+.strip {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  width: 54px;
+  /* In line with the caps, which make room for the scale. */
+  padding-left: 7px;
+}
+.fader {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 54px;
+  margin-left: -7px;
+  cursor: ns-resize;
+  touch-action: pan-x pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  border-radius: 10px;
+}
+.fader:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.level {
+  height: 24px;
+  margin-left: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.travel {
+  --cap: 40px;
+  position: relative;
+  width: 54px;
+  height: clamp(84px, 100dvh - 446px, 190px);
+  margin: calc(var(--cap) / 2 + 2px) 0 calc(var(--cap) / 2 + 6px);
+}
+.track {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  left: 28px;
+  width: 5px;
+  border-radius: 5px;
+  background: #000;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 16%);
+}
+/* A recording is never turned up past its own level. */
+.travel:not([data-top]) .track {
+  top: calc(22% - 6px);
+}
+.meter {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 47px;
+  width: 4px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: linear-gradient(to top, #a9c5b8 80%, #f2cd84 80%);
+}
+.meter > span {
+  position: absolute;
+  /* Over the edge, so that nothing of the colour shows round an empty one. */
+  inset: -1px;
+  background: var(--border);
+  transform-origin: top;
+}
+.scale > span {
+  position: absolute;
+  bottom: calc(var(--at) * 100%);
+  left: 3px;
+  width: 14px;
+  color: var(--muted);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: right;
+  transform: translateY(50%);
+}
+.scale > span::after {
+  position: absolute;
+  top: 50%;
+  left: 19px;
+  width: 16px;
+  height: 1px;
+  background: rgb(255 255 255 / 20%);
+  content: '';
+}
+.scale > [data-mark]::after {
+  left: 15px;
+  width: 25px;
+  background: rgb(255 255 255 / 34%);
+}
+.scale > [data-mark='0'] {
+  color: var(--text);
+}
+.scale > [data-mark='0']::after {
+  background: var(--text);
+}
+/* Metal: lit from above, dipped where a finger rests, and ribbed so that it holds. */
+.cap {
+  --ribs: repeating-linear-gradient(transparent 0 3px, rgb(8 8 12 / 20%) 3px 4px);
+  position: absolute;
+  bottom: calc(var(--at) * 100%);
+  left: 17px;
+  width: 27px;
+  height: var(--cap);
+  border-radius: 5px;
+  background:
+    linear-gradient(transparent calc(50% - 1.5px), #08080c 0 calc(50% + 1.5px), transparent 0),
+    var(--ribs) 0 7px / 100% 9px no-repeat,
+    var(--ribs) 0 calc(100% - 7px) / 100% 9px no-repeat,
+    linear-gradient(#fff 0 2px, #ededf0 5px, #c3c3ca 49%, #dcdce0 51%, #f6f6f8 88%, #8f8f98);
+  box-shadow:
+    0 4px 7px rgb(0 0 0 / 75%),
+    0 0 0 1px #08080c;
+  transform: translateY(50%);
+  transition: filter 0.15s;
+  touch-action: pan-x;
+}
+.cap::after {
+  position: absolute;
+  inset: -5px -9px;
+  content: '';
+}
+.fader[aria-disabled] {
+  cursor: default;
+}
+.fader[aria-disabled] .cap {
+  filter: brightness(0.35);
+}
+
+.buttons {
+  display: grid;
+  grid-auto-rows: 36px;
+  gap: 3px;
+  height: 75px;
+}
+.buttons button {
+  width: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--selection-radius);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.buttons button:focus-visible,
+.kit:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.buttons button[aria-pressed='true'] {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+.main .buttons button[aria-pressed='true'] {
+  background: var(--border);
+}
+.name {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.strip[data-silent] .cap {
+  filter: brightness(0.5);
+}
+.strip[data-silent] .level,
+.strip[data-silent] .name {
+  color: var(--muted);
+}
+
+.note {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  text-wrap: balance;
+}
+.sheet {
+  --bleed: 18px;
+}
+/* Room for a whole kit where the screen has it. */
+.sheet.wide {
+  --pill-width: min(580px, calc(100% - var(--page-inset-left) - var(--page-inset-right)));
+}
+.sheet :global(.pill-sheet-head) {
+  padding-right: 128px;
+}
+.sheet :global(.pill-sheet-subtitle) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kit {
+  position: absolute;
+  top: -10px;
+  right: -4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.defaults {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.sheet .defaults:disabled {
+  color: var(--muted);
+  opacity: 1;
+  cursor: default;
+}
+
+/* A phone on its side. */
+@media (max-height: 480px) {
+  .travel {
+    --cap: 28px;
+    height: clamp(72px, 100dvh - 300px, 120px);
+    margin-bottom: calc(var(--cap) / 2 + 2px);
+  }
+  .cap {
+    --ribs: none;
+  }
+  .buttons {
+    grid-auto-rows: 30px;
+    gap: 2px;
+    height: 62px;
+  }
+  .group {
+    padding-block: 2px 6px;
+  }
+  .level {
+    height: 20px;
+    line-height: 20px;
+  }
+  .name {
+    margin-top: 0;
+  }
+  .sheet :global(.pill-sheet-body) {
+    --pill-sheet-pad-end: 8px;
+  }
+  .sheet .note {
+    display: none;
+  }
+  .sheet :global(.pill-sheet-subtitle) {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .meter {
+    display: none;
+  }
+}
+/* Reduced motion can also be chosen in Settings. */
+:global([data-motion='reduced']) .meter {
+  display: none;
+}

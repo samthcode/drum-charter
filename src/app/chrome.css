@@ -2624,6 +2624,40 @@ html[data-scroll-locked='true'] .sheet-head {
   outline-offset: -2px;
 }
 
+/* The mixer, at the end of the shelf. Lit when it leaves out something that usually sounds. */
+.shelf-mixer {
+  appearance: none;
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: var(--shelf-control, 26px);
+  min-height: var(--shelf-control, 26px);
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+.shelf-mixer[data-on] {
+  color: var(--selection-ink);
+}
+.shelf-mixer[data-on]::before {
+  position: absolute;
+  inset: 2px 0 4px;
+  border-radius: 8px;
+  background: var(--selection-fill);
+  content: '';
+}
+.shelf-mixer svg {
+  position: relative;
+}
+.shelf-mixer:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+
 /* Prominent cut-sections pencil state when automatic sectioning struggled */
 .pill-icon-cell[data-prominent='true'] {
   color: var(--role-chorus, #b997e8);

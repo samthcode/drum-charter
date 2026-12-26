@@ -411,6 +411,7 @@ export function selectBackupLibrary(
   const selected = { ...library };
   delete selected.sheetMusic;
   delete selected.scoreFolders;
+  delete selected.scoreMixes;
   delete selected.deleted;
   return {
     ...selected,

@@ -18,11 +18,12 @@ afterEach(() => {
 
 const sound: SoundSettings = {
   kit: 'machine',
-  volume: 0.8,
+  levels: {},
+  muted: [],
+  solo: [],
   room: 0,
   humanise: 0,
   clickSound: 'beep',
-  clickVolume: 60,
   throughSilent: false,
 };
 const play: PlaySettings = {

@@ -12,6 +12,8 @@ export type MediaEngine = {
   pause: () => void;
   seek: (time: number) => void;
   setRate: (rate: number) => void;
+  /** How much of its own loudness it plays at, from 0 to 1. */
+  setLevel: (level: number) => void;
   time: () => number;
   destroy: () => void;
 };
@@ -110,6 +112,7 @@ export function createReferencePlayer({
   let pausedSinceSeek = false;
   let run: object = {};
   let destroyed = false;
+  let level = 1;
 
   clock.seek(startPoint(offset), now());
 
@@ -277,6 +280,7 @@ export function createReferencePlayer({
     attach(next: MediaEngine) {
       engine?.destroy();
       engine = next;
+      engine.setLevel(level);
     },
     detach() {
       generation++;
@@ -302,6 +306,11 @@ export function createReferencePlayer({
     setRate(rate: number) {
       engine?.setRate(rate);
       changeRate(rate);
+    },
+    setLevel(next: number) {
+      if (next === level) return;
+      level = next;
+      engine?.setLevel(next);
     },
     setLoop: (loop: LoopRange | null) => set({ loop }),
     setOffset(next: number) {

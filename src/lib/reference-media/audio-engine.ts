@@ -27,6 +27,53 @@ export function openSound(
   audio.src = url;
 }
 
+let fixed: boolean | undefined;
+/** Whether the phone's own buttons are the only volume there is, as on an iPhone. There a sound can
+ * still be muted. */
+export function volumeIsFixed(): boolean {
+  if (fixed === undefined) {
+    // Setting a volume and reading it back proves nothing: Safari only puts it back a moment later.
+    try {
+      fixed = document.createElement('audio').matches(':volume-locked');
+    } catch {
+      // Only Safari knows the selector.
+      fixed = false;
+    }
+  }
+  return fixed;
+}
+
+/** Turns a sound down through Web Audio, where its own volume cannot be set. The sound goes nowhere
+ * else from then on, so this waits for a tap, as phones only let audio start from one. */
+function createFader(audio: HTMLAudioElement, signal: AbortSignal) {
+  let context: AudioContext | null = null;
+  let gain: GainNode | null = null;
+  let level = 1;
+  const wake = () => void context?.resume().catch(() => undefined);
+  const connect = () => {
+    if (gain) return wake();
+    if (signal.aborted || !level || level === 1) return;
+    context = new AudioContext();
+    gain = context.createGain();
+    gain.gain.value = level;
+    context.createMediaElementSource(audio).connect(gain).connect(context.destination);
+    wake();
+  };
+  const listen = () => {
+    for (const type of ['pointerup', 'keydown'])
+      window.addEventListener(type, connect, { signal, capture: true });
+  };
+  signal.addEventListener('abort', () => void context?.close().catch(() => undefined));
+  return {
+    set(next: number) {
+      if (next && next !== 1 && !gain) listen();
+      level = next;
+      if (gain && context) gain.gain.setTargetAtTime(next, context.currentTime, 0.015);
+    },
+    wake,
+  };
+}
+
 /** A file on this device, played by an audio element of its own at its own pitch. */
 export function createAudioEngine(blob: Blob, events: EngineEvents): MediaEngine {
   const audio = new Audio();
@@ -131,10 +178,12 @@ export function createAudioEngine(blob: Blob, events: EngineEvents): MediaEngine
     signal: gone.signal,
     onError: () => events.failed({ message: UNREADABLE, retry: false }),
   });
+  const fader = volumeIsFixed() ? createFader(audio, gone.signal) : null;
   return {
     play() {
       const seq = ++playSeq;
       audio.preload = 'auto';
+      fader?.wake();
       playAnchor = audio.currentTime;
       audio.play().catch((error: unknown) => {
         if (seq !== playSeq || gone.signal.aborted) return;
@@ -164,6 +213,11 @@ export function createAudioEngine(blob: Blob, events: EngineEvents): MediaEngine
     setRate(rate) {
       audio.playbackRate = rate;
       audio.preservesPitch = true;
+    },
+    setLevel(level) {
+      audio.muted = !level;
+      if (fader) fader.set(level);
+      else audio.volume = level;
     },
     time: () => audio.currentTime,
     destroy() {

@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronRight, Play, Square, X } from 'lucide-react';
-import { beatsPerBar, startClickLoop } from '@/lib/count-in';
+import { levelLabel } from '@/lib/playback/mix';
+import { OFF, topOf } from '@/lib/playback/settings';
+import { beatsPerBar, setClickLevel, startClickLoop } from '@/lib/count-in';
 import { SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN, SHEET_MUSIC_SCALE_STEP } from '@/lib/drums';
 import { formatKeyCode, RECENT_ROWS, type Preferences } from '@/lib/preferences-core';
 import { homePinnedSetlist } from '@/lib/home';
@@ -352,7 +354,6 @@ function ClickTester() {
         sound: prefs.clickSound,
         accentBeatOne: prefs.accentBeatOne,
         countIn: prefs.countInLength,
-        volume: prefs.clickVolume,
         meter,
       },
       onBeat: (index, downbeat) => {
@@ -367,15 +368,11 @@ function ClickTester() {
       stopLoop.current?.();
       stopLoop.current = null;
     };
-  }, [
-    playing,
-    flashes,
-    meter,
-    prefs.accentBeatOne,
-    prefs.clickSound,
-    prefs.clickVolume,
-    prefs.countInLength,
-  ]);
+  }, [playing, flashes, meter, prefs.accentBeatOne, prefs.clickSound, prefs.countInLength]);
+
+  useEffect(() => {
+    if (audio.current) setClickLevel(audio.current, prefs.clickLevel);
+  }, [playing, prefs.clickLevel]);
 
   // A click left running in a background tab stops.
   useEffect(() => {
@@ -490,12 +487,11 @@ export function ClickPage() {
         <RangeSetting
           id="volume"
           label="Click volume"
-          min={10}
-          max={100}
-          step={5}
-          value={prefs.clickVolume}
-          display={`${prefs.clickVolume}%`}
-          onChange={(value) => setPref('clickVolume', value)}
+          min={OFF}
+          max={topOf('click')}
+          value={prefs.clickLevel}
+          display={levelLabel(prefs.clickLevel)}
+          onChange={(value) => setPref('clickLevel', value)}
         />
         <ChoiceSetting
           id="count-in"

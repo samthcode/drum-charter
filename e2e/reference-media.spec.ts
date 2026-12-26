@@ -791,6 +791,11 @@ test('the click under the song keeps to the recording, and stops with it', async
   await page.getByRole('button', { name: 'Show reference audio' }).click();
   await handleOf(page).click();
   await stageOf(page).getByRole('button', { name: '0.5×' }).click();
+  // It starts out muted, as a recording often has a click or drums of its own.
+  await page.getByRole('button', { name: 'Mixer', exact: true }).click();
+  const mixer = page.getByRole('dialog', { name: 'Mixer', exact: true });
+  await mixer.getByRole('button', { name: 'Mute Click', exact: true }).click();
+  await mixer.getByRole('button', { name: 'Close mixer' }).click();
   /** Where the recording was at each flash of the silent click. */
   const flashes = page.evaluate(
     () =>

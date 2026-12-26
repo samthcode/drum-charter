@@ -12,28 +12,28 @@ High-level structure of DrumCharter: application boundary, routes, core records 
 
 ## Routes
 
-| Route                                        | View                                                                                                   |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `/`, `/search`                               | Home: wordmark, ambient Latest header, setlists, recent covers and pill search.                        |
-| `/songs`, `/library`                         | Songs library: sort, filter, compare arrangements, and act on several songs.                           |
-| `/songs/:id`                                 | Song hub: every arrangement's timeline (`?current=:chartId` marks origin).                             |
-| `/songs/export`                              | Export of the songs chosen in Songs (this tab only).                                                   |
-| `/new`                                       | Creates a blank chart and opens it.                                                                    |
-| `/charts/:id/edit`                           | Chart sheet and lyrics view (in-place editing).                                                        |
-| `/charts/:id/cut`                            | Cut page: restructure sections against the lyrics.                                                     |
-| `/charts/:id/quick`                          | Quick input: type a new chart, or sections to add to one.                                              |
-| `/charts/:id/play/:view?`                    | Standalone read-only gig mode for one song.                                                            |
-| `/sheet-music`                               | Search, create, preview and edit reusable drum scores.                                                 |
-| `/sheet-music/:id/export`                    | Score export: the shared export page for one score.                                                    |
-| `/sheet-music/:id/play`                      | A score playing full screen, over the page beneath.                                                    |
-| `/charts/:id/scores/:scoreId/play`           | The same for a chart's own copy of a score, at the chart's tempo.                                      |
-| `/setlists`, `/setlists/:id`                 | Setlist library and running order.                                                                     |
-| `/setlists/:id/play/:entryId/:view?`         | Setlist gig mode for one entry.                                                                        |
-| `/charts/:id/export`, `/setlists/:id/export` | Shared PDF/Markdown/text export page (`?hub=` returns Back to the song hub).                           |
-| `/s#…`                                       | Something shared, read from the fragment alone; `?song=` opens one song of a set.                      |
-| `/recently-deleted`                          | Search, select, restore or permanently remove deleted items.                                           |
-| `/settings`, `/settings/:page`               | Settings root and pages (`sheet`, `colours`, `click`, `sounds`, `gig`, `new-songs`, `home`, `backup`). |
-| `/charts/:id/look`, `/settings/look`         | Legacy bookmarks redirecting to the chart or Settings.                                                 |
+| Route                                        | View                                                                                                                         |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `/`, `/search`                               | Home: wordmark, ambient Latest header, setlists, recent covers and pill search.                                              |
+| `/songs`, `/library`                         | Songs library: sort, filter, compare arrangements, and act on several songs.                                                 |
+| `/songs/:id`                                 | Song hub: every arrangement's timeline (`?current=:chartId` marks origin).                                                   |
+| `/songs/export`                              | Export of the songs chosen in Songs (this tab only).                                                                         |
+| `/new`                                       | Creates a blank chart and opens it.                                                                                          |
+| `/charts/:id/edit`                           | Chart sheet and lyrics view (in-place editing).                                                                              |
+| `/charts/:id/cut`                            | Cut page: restructure sections against the lyrics.                                                                           |
+| `/charts/:id/quick`                          | Quick input: type a new chart, or sections to add to one.                                                                    |
+| `/charts/:id/play/:view?`                    | Standalone read-only gig mode for one song.                                                                                  |
+| `/sheet-music`                               | Search, create, preview and edit reusable drum scores.                                                                       |
+| `/sheet-music/:id/export`                    | Score export: the shared export page for one score.                                                                          |
+| `/sheet-music/:id/play`                      | A score playing full screen, over the page beneath.                                                                          |
+| `/charts/:id/scores/:scoreId/play`           | The same for a chart's own copy of a score, at the chart's tempo.                                                            |
+| `/setlists`, `/setlists/:id`                 | Setlist library and running order.                                                                                           |
+| `/setlists/:id/play/:entryId/:view?`         | Setlist gig mode for one entry.                                                                                              |
+| `/charts/:id/export`, `/setlists/:id/export` | Shared PDF/Markdown/text export page (`?hub=` returns Back to the song hub).                                                 |
+| `/s#…`                                       | Something shared, read from the fragment alone; `?song=` opens one song of a set.                                            |
+| `/recently-deleted`                          | Search, select, restore or permanently remove deleted items.                                                                 |
+| `/settings`, `/settings/:page`               | Settings root and pages (`sheet`, `colours`, `click`, `sounds`, `mixer`, `listening`, `gig`, `new-songs`, `home`, `backup`). |
+| `/charts/:id/look`, `/settings/look`         | Legacy bookmarks redirecting to the chart or Settings.                                                                       |
 
 Unknown paths render the not-found page.
 
@@ -43,11 +43,11 @@ Types and Zod schemas live in `src/lib/model-core.ts` and `src/lib/model.ts`. Sc
 
 | Record         | Holds                                                                                                                                                                       |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Song`         | Recording metadata, provider reference, artwork, preview match, optional `bpm`/`bpmSource`, `mainChartId`, `hideSheetMusic`, `youtubeId` and `youtubeOffset`.               |
+| `Song`         | Recording metadata, provider reference, artwork, preview match, optional `bpm`/`bpmSource`, `mainChartId`, `hideSheetMusic`, `youtubeId`, `youtubeOffset` and `mix`.        |
 | `Chart`        | Song ID, lyric source, `originalSource` and `pastLyrics`, content (sections, BPM, metre, sizes, pins, written cues, dismissed spots), analysis baseline and optional views. |
 | `ChartVersion` | Immutable snapshot used by setlists: song, content, permission, attribution, warnings and optional lyric source.                                                            |
 | `Setlist`      | Name, notes and ordered entries (`id`, immutable `versionId`, optional live `chartId`, transition note, `pinnedView`, `lastView`).                                          |
-| `Library`      | `schemaVersion: 1`, revision, songs, charts, versions, setlists, optional `sheetMusic`, `scoreFolders`, `deleted` and appearance presets.                                   |
+| `Library`      | `schemaVersion: 1`, revision, songs, charts, versions, setlists, optional `sheetMusic`, `scoreFolders`, `scoreMixes`, `deleted` and appearance presets.                     |
 
 ## Subsystem guides
 

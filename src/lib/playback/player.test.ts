@@ -102,15 +102,15 @@ describe('stored settings', () => {
       parsePlayback({
         kit: 'from-a-later-version',
         parts: { snare: 'jazz', kick: 'gone', banjo: 'jazz' },
-        levels: { snare: 3, kick: 99 },
-        volume: 55,
+        levels: { snare: 3, kick: 99, ride: 0, drums: -6, click: -6 },
+        muted: ['toms', 'click', 'banjo'],
         room: 'big',
       }),
     ).toEqual({
       ...DEFAULT_PLAYBACK,
       parts: { snare: 'jazz' },
-      levels: { snare: 3 },
-      volume: 55,
+      levels: { drums: -6, snare: 3 },
+      muted: ['toms'],
     });
   });
   it('reads a chart tempo in the beat its metre is written in', () => {

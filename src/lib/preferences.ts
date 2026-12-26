@@ -3,8 +3,8 @@ import { CROSS_STICKS } from './drum-style';
 import { EXTRA_SONG_SORTS } from './collection-sort';
 import { DEFAULT_LISTEN_PROVIDER, LISTEN_PROVIDERS, parseListenProviders } from './listen';
 import { DEFAULT_SHEET_MUSIC_SCALE, SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN } from './drums';
-import { parsePlayback, parsePlayer } from './playback/settings';
-import { legacyRecentRows, parsePresets } from './preferences-core';
+import { OFF, parsePlayback, parsePlayer, topOf } from './playback/settings';
+import { legacyClickLevel, legacyRecentRows, parsePresets } from './preferences-core';
 
 export * from './preferences-core';
 
@@ -87,7 +87,7 @@ const PreferencesFields = z.object({
   accentBeatOne: z.boolean().default(true),
   countInLength: CountInLengthSchema.default('call'),
   playClick: z.boolean().default(false),
-  clickVolume: z.number().int().min(10).max(100).default(75),
+  clickLevel: z.number().int().min(OFF).max(topOf('click')).default(0),
   tapCount: TapCountSchema.default(4),
   stopAudioOnCollapse: z.boolean().default(true),
   listenProvider: z.enum(LISTEN_PROVIDERS).default(DEFAULT_LISTEN_PROVIDER),
@@ -129,13 +129,18 @@ const PreferencesFields = z.object({
 
 /**
  * Preferences in a backup. One saved before Recent Songs counted rows has its old count mapped,
- * and a Continuous count-in (the click that kept going) becomes Call-in plus Play's click.
+ * a Continuous count-in (the click that kept going) becomes Call-in plus Play's click, and the
+ * click's volume becomes a level.
  */
 export const PreferencesSchema = z.preprocess((input) => {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
   let fields = input as Record<string, unknown>;
   if (fields.countInLength === 'continuous') {
     fields = { ...fields, countInLength: 'call', playClick: fields.playClick ?? true };
+  }
+  if ('clickVolume' in fields) {
+    const { clickVolume, ...rest } = fields;
+    fields = { clickLevel: legacyClickLevel(clickVolume), ...rest };
   }
   if ('recentRows' in fields) return fields;
   const { recentLimit, ...rest } = fields;

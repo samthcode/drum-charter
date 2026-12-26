@@ -40,6 +40,7 @@ import {
   ScanText,
   Scissors,
   Search,
+  SlidersVertical,
   Sun,
   TextCursorInput,
   Type,
@@ -110,13 +111,20 @@ import {
   showAutoDetect,
   type SectionEditDraft,
 } from '@/lib/sheet';
-import { countInBeatLabel, countInBeats, startClickLoop, type ClickOptions } from '@/lib/count-in';
+import {
+  countInBeatLabel,
+  countInBeats,
+  setClickLevel,
+  startClickLoop,
+  type ClickOptions,
+} from '@/lib/count-in';
 import { takeAdded } from '@/lib/just-added';
 import { buildLyricTimeline, buildSectionTimeline, isFollowSection } from '@/lib/play-follow';
 import { scoreTempo } from '@/lib/playback/chart-tempo';
 import { usePlayFollow } from './use-play-follow';
 import { usePlayClick, type PlayCount } from './use-play-click';
 import { usePlayGrooves } from './use-play-grooves';
+import { useChartMixer } from './use-chart-mixer';
 import { PlayTransport } from './play-transport';
 import { useArrange } from './use-arrange';
 import { ChartNotes, ChartNotesSheet } from './chart-notes';
@@ -194,6 +202,9 @@ const ShareSheet = lazyView(() => import('./share-sheet').then((m) => m.ShareShe
 const ReferenceStage = lazyView(() => import('./reference-media').then((m) => m.ReferenceStage));
 const ReferenceMediaSheet = lazyView(() =>
   import('./reference-media-sheet').then((m) => m.ReferenceMediaSheet),
+);
+const ChartMixerSheet = lazyView(() =>
+  import('./chart-mixer-sheet').then((m) => m.ChartMixerSheet),
 );
 const ChartActionsSheet = lazyView(() =>
   import('./chart-actions').then((m) => m.ChartActionsSheet),
@@ -556,7 +567,6 @@ function ChartReader({
     audioRef,
     sound: prefs.clickSound,
     accentBeatOne: prefs.accentBeatOne,
-    volume: prefs.clickVolume,
     meter: chart?.content.meter,
     unit: chart?.content.tempoUnit,
     onBeat: (isDownbeat, label) => {
@@ -594,11 +604,19 @@ function ChartReader({
       playWaitingRef.current = false;
       stopClick();
       audioActions.stop(song?.id);
-      if (prefs.playClick && chartBpm) wakeClickAudio();
+      if (chartBpm && mixer.clicks) wakeClickAudio();
+      if (grooves.wanted) wakeClickAudio(true);
     },
   });
   const { session: referenceSession, clock: referenceClock } = reference;
   const pauseReference = referenceSession?.player.pause;
+  const mixer = useChartMixer({
+    songId: song?.id ?? '',
+    sections: lines,
+    reference,
+    audioRef,
+  });
+  const [mixing, setMixing] = useState(false);
   // A recording has its own way in, so the click under it needs no count.
   const referenceTempo = useMemo(
     () => songTempo({ bpm: chartBpm, meter: chartMeter ?? '', tempoUnit: chartUnit }),
@@ -731,23 +749,25 @@ function ChartReader({
     timeline: followTimeline,
     // Without a BPM (a lyric-timed song whose tempo was cleared) there is no beat to click.
     count: chartBpm ? (referenceClock ? referenceCount : playCount) : null,
-    through: prefs.playClick,
+    through: mixer.clicks,
     audioRef,
     sound: prefs.clickSound,
     accentBeatOne: prefs.accentBeatOne,
-    volume: prefs.clickVolume,
     onBeat: triggerBeatPulse,
     rate: referenceClock?.rate,
   });
   const grooves = usePlayGrooves({
-    // Two songs are here while a gig turns the page. Only the one on stage sounds. A recording
-    // has a drummer of its own.
-    status: standby || referenceClock ? 'idle' : follow.status,
+    // Two songs are here while a gig turns the page. Only the one on stage sounds.
+    status: standby ? 'idle' : follow.status,
     run: follow.run,
     elapsed: follow.elapsed,
     timeline: followTimeline,
     sections: lines,
     audioRef,
+    mix: mixer.mix,
+    muted: mixer.muted,
+    solo: mixer.solo,
+    rate: referenceClock?.rate,
   });
 
   // A song on its way out of the gig stage stops with it. Before paint, so its follow never
@@ -1567,6 +1587,7 @@ function ChartReader({
     if (!Context) return null;
     const audio = audioRef.current ?? new Context();
     audioRef.current = audio;
+    setClickLevel(audio, mixer.clickLevel);
     if (audio.state === 'running') return null;
     return audio.resume().catch(() => undefined);
   }
@@ -1657,9 +1678,9 @@ function ChartReader({
       );
     };
     // Silent still counts in: the shelf counts and the screen edges flash.
-    if (bpm && (length !== 'none' || prefs.playClick || grooves)) {
+    if (bpm && (length !== 'none' || mixer.clicks || grooves.wanted)) {
       audioActions.stop(song!.id);
-      const waking = wakeClickAudio(grooves || undefined);
+      const waking = wakeClickAudio(grooves.wanted || undefined);
       if (waking) {
         // The clock starts once the click can sound, so the first beat is never lost to the
         // audio waking up. A context that never starts leaves the flash to keep time.
@@ -1704,6 +1725,20 @@ function ChartReader({
         follow.fromHere();
       }}
     />
+  );
+  const mixerButton = transport && (
+    <button
+      key="mixer"
+      type="button"
+      className="shelf-mixer"
+      data-on={mixer.label ? true : undefined}
+      aria-haspopup="dialog"
+      aria-label={mixer.label ? `Mixer, ${mixer.label.long}` : 'Mixer'}
+      title="Mixer"
+      onClick={() => setMixing(true)}
+    >
+      <SlidersVertical size={14} aria-hidden="true" />
+    </button>
   );
   hasBpmRef.current = Boolean(chart.content.bpm) || referenceClock !== null;
   toggleCountRef.current = pressCountInPedal;
@@ -2462,6 +2497,7 @@ function ChartReader({
                         relative={dockSizeIsChart}
                       />
                     ),
+                    (!focused || transportActive) && mixerButton,
                   ]}
                   statuses={[
                     !focused && !transportActive && wakeLocked && <ScreenAwakeStatus key="awake" />,
@@ -2604,6 +2640,7 @@ function ChartReader({
                       relative={dockSizeIsChart}
                     />
                   ),
+                  !lyricsCueEditActive && (!focused || transportActive) && mixerButton,
                 ]}
                 statuses={[
                   showAwakeInNormalShelf && !transportActive && <ScreenAwakeStatus key="awake" />,
@@ -2678,6 +2715,27 @@ function ChartReader({
             }}
             onDelete={() => setDeleting(true)}
             groups={menuGroups}
+          />
+        </Suspense>
+      )}
+      {mixing && !standby && (
+        <Suspense fallback={null}>
+          <ChartMixerSheet
+            mixer={mixer}
+            grooves={grooves}
+            song={song.title}
+            playing={follow.status === 'playing' || follow.status === 'countin'}
+            onPlay={
+              referenceClock || followTimeline
+                ? follow.status === 'playing' || follow.status === 'countin'
+                  ? pausePlay
+                  : startPlay
+                : undefined
+            }
+            onWake={() => {
+              wakeClickAudio(true);
+            }}
+            onClose={() => setMixing(false)}
           />
         </Suspense>
       )}
@@ -2876,7 +2934,6 @@ function useClick({
   audioRef,
   sound,
   accentBeatOne,
-  volume,
   meter,
   unit,
   onBeat,
@@ -2885,7 +2942,6 @@ function useClick({
   audioRef: RefObject<AudioContext | null>;
   sound: ClickOptions['sound'];
   accentBeatOne: boolean;
-  volume: number;
   meter: string | undefined;
   unit: TempoUnit | undefined;
   onBeat: (isDownbeat: boolean, label: number) => void;
@@ -2907,7 +2963,7 @@ function useClick({
         // A context the browser won't start leaves the flash to keep time.
         audio: context?.state === 'running' ? context : null,
         bpm,
-        options: { sound, accentBeatOne, countIn: 'none', volume, meter, unit },
+        options: { sound, accentBeatOne, countIn: 'none', meter, unit },
         onBeat: (_beatInBar, isDownbeat, label) => onBeatRef.current(isDownbeat, label),
       });
     };
@@ -2922,7 +2978,7 @@ function useClick({
       cancelled = true;
       stopLoop?.();
     };
-  }, [accentBeatOne, audioRef, bpm, meter, unit, sound, volume]);
+  }, [accentBeatOne, audioRef, bpm, meter, unit, sound]);
 }
 
 /** A suggestion above the chart. It folds away, rather than vanishing, while the chart is read. */

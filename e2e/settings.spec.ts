@@ -13,7 +13,7 @@ test('Settings drills into pages, saves and switches presets, and searches to a 
   await expect(rim).toHaveAttribute('aria-pressed', 'true');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await page.getByRole('link', { name: 'Back to Settings', exact: true }).click();
-  await expect(page.getByRole('link', { name: /^Click Rim · 75%/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Click Rim · 0 dB/ })).toBeVisible();
 
   // A preset keeps only the pages it was saved with.
   await page.getByRole('button', { name: 'Save as preset', exact: true }).click();

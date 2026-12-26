@@ -11,22 +11,24 @@ import {
   type RefObject,
 } from 'react';
 import { Minus, Pause, Play, Plus, Repeat, SlidersVertical, Square } from 'lucide-react';
-import type { DrumSheet, Feel } from '@/lib/drums';
-import {
-  KIT_IDS,
-  KIT_NAMES,
-  PART_NAMES,
-  type Part,
-  type PlayerMemory,
-} from '@/lib/playback/settings';
+import { scoreName, type DrumSheet, type Feel } from '@/lib/drums';
+import { flip, isPart, withMuted } from '@/lib/playback/mix';
+import { STRIPS, type PlayerMemory } from '@/lib/playback/settings';
 import { COUNT_IN_LABELS } from '@/lib/settings-catalogue';
-import { AppLink } from './app-link';
+import { MixerSheet } from './mixer';
 import { symbols } from './music-symbols';
 import { usePreferences } from './preferences';
 import styles from './score-player.module.css';
 import { Segmented } from './settings-controls';
 import { MetronomeIcon } from './ui';
-import { countedBeat, mixLabel, useSpaceToPlay, type ScorePlayer } from './use-score-player';
+import {
+  countedBeat,
+  meterPlayer,
+  unmeterPlayer,
+  useSpaceToPlay,
+  type ScorePlayer,
+} from './use-score-player';
+import { useWorkspace } from './workspace';
 import { PlayProgress, usePlayReadout } from './score-progress';
 
 export type PlayerPanel = 'tempo' | 'loop' | 'click' | 'mix';
@@ -65,34 +67,32 @@ export function ScorePlayerBar({
   sheet,
   panel,
   onPanel,
-  links = true,
 }: {
   player: ScorePlayer;
   sheet: DrumSheet;
   panel: PlayerPanel | null;
   onPanel: (panel: PlayerPanel | null) => void;
-  /** Off where following a link would leave unsaved work behind. */
-  links?: boolean;
 }) {
   const { status, memory, range, climb } = player;
   const readout = usePlayReadout(player);
   const beat = countedBeat(sheet);
   const shown = Math.round((player.tempo * player.speedNow) / beat.quarters);
   const looping = memory.loop || !!climb;
-  const mix = mixLabel(player.balance);
+  const mix = player.mixLabel;
+  /** The mixer is a sheet of its own. */
+  const opened = panel === 'mix' ? null : panel;
   const toggle = (id: PlayerPanel) => onPanel(panel === id ? null : id);
   const playing = player.running || status === 'loading';
   const root = useRef<HTMLDivElement>(null);
   useSpaceToPlay(player.toggle, root);
-  useEscape(!!panel, () => onPanel(null), root);
+  useEscape(!!opened, () => onPanel(null), root);
   return (
     <div ref={root} className={styles.player}>
-      {panel && (
+      {opened && (
         <div className={styles.panel} id="score-player-panel">
-          {panel === 'tempo' && <TempoPanel player={player} sheet={sheet} />}
-          {panel === 'loop' && <LoopPanel player={player} bars={sheet.bars.length} />}
-          {panel === 'click' && <ClickPanel player={player} />}
-          {panel === 'mix' && <MixPanel player={player} link={links} />}
+          {opened === 'tempo' && <TempoPanel player={player} sheet={sheet} />}
+          {opened === 'loop' && <LoopPanel player={player} bars={sheet.bars.length} />}
+          {opened === 'click' && <ClickPanel player={player} />}
         </div>
       )}
       <div className={styles.bar} role="group" aria-label="Playback">
@@ -176,10 +176,9 @@ export function ScorePlayerBar({
           type="button"
           className={styles.icon}
           data-on={mix ? true : undefined}
-          aria-expanded={panel === 'mix'}
-          aria-controls="score-player-panel"
-          aria-label={mix ? `Kit and mix, ${mix.long}` : 'Kit and mix'}
-          title="Kit and mix"
+          aria-haspopup="dialog"
+          aria-label={mix ? `Mixer, ${mix.long}` : 'Mixer'}
+          title="Mixer"
           onClick={() => toggle('mix')}
         >
           <SlidersVertical size={17} />
@@ -428,7 +427,6 @@ export function ClickPanel({
   /** Whether this player counts in at all. */
   countIn?: boolean;
 }) {
-  const { prefs, setPref } = usePreferences();
   const { memory, remember } = player;
   return (
     <>
@@ -457,93 +455,48 @@ export function ClickPanel({
           />
         </Row>
       )}
-      <Slider
-        label="Click volume"
-        min={10}
-        step={5}
-        value={prefs.playback.clickVolume}
-        display={`${prefs.playback.clickVolume}%`}
-        onChange={(clickVolume) => setPref('playback', { ...prefs.playback, clickVolume })}
-      />
     </>
   );
 }
 
-export function MixPanel({
+/** The mixer for one score, over whatever it is open in. Render it beside that sheet and not in it. */
+export function ScoreMixer({
   player,
-  link = true,
+  sheet,
+  onClose,
 }: {
   player: ScorePlayer;
-  /** Off where following a link would leave unsaved work behind. */
-  link?: boolean;
+  sheet: DrumSheet;
+  onClose: () => void;
 }) {
-  const { prefs, setPref } = usePreferences();
-  const { playback } = prefs;
-  const { muted, solo } = player.balance;
-  const flip = (list: readonly Part[], part: Part) =>
-    list.includes(part) ? list.filter((p) => p !== part) : [...list, part];
+  const { library } = useWorkspace();
+  const { mixing, memory, solo, setSolo, parts } = player;
+  const { owner, mix, change, now } = mixing;
+  const song = owner.kind === 'song' && library.songs.find((s) => s.id === owner.id);
   return (
-    <>
-      <div className={styles.kits} role="group" aria-label="Kit">
-        {KIT_IDS.map((kit) => (
-          <button
-            key={kit}
-            type="button"
-            aria-pressed={playback.kit === kit}
-            onClick={() => setPref('playback', { ...playback, kit })}
-          >
-            {KIT_NAMES[kit]}
-          </button>
-        ))}
-      </div>
-      <div className={styles.parts}>
-        {player.parts.map((part) => {
-          const silent = solo.length ? !solo.includes(part) : muted.includes(part);
-          return (
-            <div
-              key={part}
-              role="group"
-              aria-label={PART_NAMES[part]}
-              data-silent={silent || undefined}
-            >
-              <span>{PART_NAMES[part]}</span>
-              <button
-                type="button"
-                aria-pressed={muted.includes(part)}
-                aria-label={`Mute ${PART_NAMES[part]}`}
-                onClick={() => player.setBalance({ muted: flip(muted, part), solo })}
-              >
-                Mute
-              </button>
-              <button
-                type="button"
-                aria-pressed={solo.includes(part)}
-                aria-label={`Solo ${PART_NAMES[part]}`}
-                onClick={() => player.setBalance({ muted, solo: flip(solo, part) })}
-              >
-                Solo
-              </button>
-            </div>
-          );
-        })}
-      </div>
-      <Slider
-        label="Volume"
-        value={playback.volume}
-        step={5}
-        display={`${playback.volume}%`}
-        onChange={(volume) => setPref('playback', { ...playback, volume })}
-      />
-      {link && (
-        <AppLink href="/settings/sounds" className={styles.more}>
-          More drum sound settings
-        </AppLink>
-      )}
-    </>
+    <MixerSheet
+      about={song ? song.title : scoreName(sheet)}
+      control={mixing}
+      strips={['click', 'drums', ...parts]}
+      muted={[...mix.muted.filter(isPart), ...(memory.click ? [] : (['click'] as const))]}
+      solo={solo}
+      // A score is nothing but its drums, so they are only turned up and down together.
+      canMute={(strip) => strip !== 'drums'}
+      onMute={(strip, on) =>
+        strip === 'click'
+          ? player.remember({ click: !on })
+          : change(withMuted(now(), strip, on, false))
+      }
+      onSolo={(strip) => setSolo(flip(STRIPS, solo, strip))}
+      playing={player.running}
+      meters={PLAYER_METERS}
+      onPlay={player.toggle}
+      onClose={onClose}
+    />
   );
 }
+const PLAYER_METERS = { read: meterPlayer, close: unmeterPlayer };
 
-/** Which panel is open, as a key for the sheet to animate its height by. */
 /** Escape puts an open panel away. Only the next press closes what the player is in. */
 function useEscape(open: boolean, close: () => void, within: RefObject<HTMLElement | null>) {
   const onKey = useEffectEvent((event: KeyboardEvent) => {

@@ -242,6 +242,17 @@ test('a chart is shared with its lyrics to be matched, or without, and read by s
   expect(asked).toEqual(['lyrics-by-id']);
   await expect(other.getByRole('button', { name: 'More chart actions' })).toHaveCount(0);
 
+  // Its mixer works for as long as the page is open.
+  await other.getByRole('button', { name: 'Mixer', exact: true }).click();
+  const mixer = other.getByRole('dialog', { name: 'Mixer', exact: true });
+  const muted = mixer.getByRole('button', { name: 'Mute Click', exact: true });
+  await expect(muted).toHaveAttribute('aria-pressed', 'true');
+  await muted.click();
+  await mixer.getByRole('button', { name: 'Close mixer' }).click();
+  await other.getByRole('button', { name: 'Mixer', exact: true }).click();
+  await expect(muted).toHaveAttribute('aria-pressed', 'false');
+  await mixer.getByRole('button', { name: 'Close mixer' }).click();
+
   // Reading it, in both views, keeps nothing.
   await other.getByRole('button', { name: /Change view/ }).click();
   await other.getByRole('button', { name: 'Lyrics', exact: true }).click();
@@ -343,10 +354,17 @@ test('a shared score plays on the page and is saved to Sheet Music', async ({ pa
   await other.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(other.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
 
+  await other.getByRole('button', { name: 'Mixer', exact: true }).click();
+  const mixer = other.getByRole('dialog', { name: 'Mixer', exact: true });
+  await mixer.getByRole('button', { name: 'Mute Snare' }).click();
+  await mixer.getByRole('button', { name: 'Close mixer' }).click();
+  const muted = { name: 'Mixer, Snare muted', exact: true };
+
   // Full screen has an address of its own, and hands the link's back.
   const address = other.url();
   await other.getByRole('button', { name: 'Play full screen' }).click();
-  await expect(other.getByRole('dialog', { name: 'Pocket' })).toBeVisible();
+  const full = other.getByRole('dialog', { name: 'Pocket' });
+  await expect(full.getByRole('button', muted)).toBeVisible();
   await other.goBack();
   await expect(other.getByRole('dialog', { name: 'Pocket' })).toHaveCount(0);
   await expect(other).toHaveURL(address);
@@ -354,9 +372,9 @@ test('a shared score plays on the page and is saved to Sheet Music', async ({ pa
 
   await other.getByRole('button', { name: 'Save to library' }).click();
   await expect(other).toHaveURL(/\/sheet-music$/);
-  await expect(
-    other.getByRole('button', { name: 'Pocket 4/4 · 1 bar', exact: true }),
-  ).toBeVisible();
+  // It keeps the id that it was shared with, but not the mix that it was tried with.
+  await other.getByRole('button', { name: 'Pocket 4/4 · 1 bar', exact: true }).click();
+  await expect(full.getByRole('button', { name: 'Mixer', exact: true })).toBeVisible();
   await context.close();
 });
 

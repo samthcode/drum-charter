@@ -145,6 +145,7 @@ export function mergeBackupWithIds(
     delete record.hideSheetMusic;
     delete record.youtubeId;
     delete record.youtubeOffset;
+    delete record.mix;
     return JSON.stringify(record);
   };
   for (const song of incoming.songs) {
@@ -183,6 +184,7 @@ export function mergeBackupWithIds(
       stored.youtubeId = song.youtubeId;
       stored.youtubeOffset = song.youtubeOffset;
     }
+    if (!stored.mix && song.mix) stored.mix = song.mix;
   }
   // A deleted song may be absent from the live part of a full backup.
   // Reserve one new identity for its arrangements and all frozen references
@@ -246,6 +248,11 @@ export function mergeBackupWithIds(
       ),
     );
   const scoreMap = importMusic(merged, incoming);
+  const takeMix = (from: string, to = from) => {
+    const mix = incoming.scoreMixes?.[from];
+    if (mix) merged.scoreMixes = { [to]: mix, ...merged.scoreMixes };
+  };
+  for (const [from, to] of scoreMap) takeMix(from, to);
   if (incoming.looks?.scoreLooks) {
     merged.looks ??= { defaultProfile: null, presets: [] };
     merged.looks.scoreLooks ??= {};
@@ -266,6 +273,7 @@ export function mergeBackupWithIds(
     const originalId = score.id;
     if (usedScoreIds.has(score.id)) score.id = uid();
     usedScoreIds.add(score.id);
+    takeMix(originalId, score.id);
     const choice = incoming.looks?.scoreLooks?.[originalId];
     if (!choice) return;
     merged.looks ??= { defaultProfile: null, presets: [] };

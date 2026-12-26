@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 import {
+  clickFader,
   countInBeats,
   countInBeatSounds,
   scheduleClick,
@@ -45,7 +46,6 @@ export function usePlayClick({
   audioRef,
   sound,
   accentBeatOne,
-  volume,
   onBeat,
   rate,
 }: {
@@ -58,7 +58,6 @@ export function usePlayClick({
   audioRef: RefObject<AudioContext | null>;
   sound: ClickSound;
   accentBeatOne: boolean;
-  volume: number;
   onBeat: (isDownbeat: boolean) => void;
   rate?: () => number;
 }) {
@@ -144,7 +143,7 @@ export function usePlayClick({
           cancel = scheduleClick(audio, Math.max(at, audio.currentTime + MIN_AHEAD), {
             sound,
             accent,
-            volume,
+            output: clickFader(audio),
           });
           pending.add(cancel);
         }
@@ -181,17 +180,5 @@ export function usePlayClick({
       // A click queued just ahead of a pause or Stop stays silent.
       hush();
     };
-  }, [
-    accentBeatOne,
-    audioRef,
-    count,
-    elapsed,
-    rate,
-    run,
-    running,
-    sound,
-    through,
-    timeline,
-    volume,
-  ]);
+  }, [accentBeatOne, audioRef, count, elapsed, rate, run, running, sound, through, timeline]);
 }

@@ -30,7 +30,7 @@ import { NotFoundPage } from './not-found';
 import { laySlide, layLines, pathAt, type PlayRoom, type PlaySpot } from './play-layout';
 import { PlayStage } from './play-stage';
 import styles from './play-view.module.css';
-import { pickBars, ScorePlayerBar, usePlayerPanel } from './score-player';
+import { pickBars, ScoreMixer, ScorePlayerBar, usePlayerPanel } from './score-player';
 import { usePlayReadout } from './score-progress';
 import { Segmented } from './settings-controls';
 import { useScorePlayer, type ScorePlayer } from './use-score-player';
@@ -119,7 +119,8 @@ export function PlayView({ path }: { path: string }) {
         </div>
       )}
     </dialog>,
-    document.body,
+    // Within the shell, which sizes the sheets that open over it.
+    document.querySelector('.app-shell') ?? document.body,
   );
 }
 
@@ -138,6 +139,8 @@ function Player({
   const player = useScorePlayer({
     owner: `full:${chartId ?? ''}:${sheet.id}`,
     sheet,
+    chartId,
+    mixOwner: lender?.mixing.owner,
     tempo,
     session: lender?.session,
   });
@@ -281,6 +284,7 @@ function Player({
   }
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+    if (panel === 'mix') return;
     if (event.target instanceof Element && event.target.closest('input')) return;
     const act = {
       ArrowRight: () => move(1, false),
@@ -340,13 +344,7 @@ function Player({
           </p>
         )}
         <div className={styles.surface}>
-          <ScorePlayerBar
-            player={view}
-            sheet={sheet}
-            panel={panel}
-            onPanel={setPanel}
-            links={false}
-          />
+          <ScorePlayerBar player={view} sheet={sheet} panel={panel} onPanel={setPanel} />
           <div className={`${styles.actions} pill-sheet-bar`}>
             <button
               type="button"
@@ -388,6 +386,7 @@ function Player({
           </div>
         </div>
       </div>
+      {panel === 'mix' && <ScoreMixer player={view} sheet={sheet} onClose={() => setPanel(null)} />}
     </>
   );
 }

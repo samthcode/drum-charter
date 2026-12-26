@@ -1,3 +1,4 @@
+import { clickGain } from './playback/mix';
 import type { Preferences } from './preferences';
 import { clicksPerBar, tempoBeats, type TempoUnit } from './tempo-unit';
 
@@ -11,7 +12,6 @@ export type ClickOptions = {
   accentBeatOne: boolean;
   /** The count-in pattern the click opens with before its steady beat. */
   countIn: CountInLength;
-  volume: number; // 10..100
   meter?: string;
   /** What the BPM counts, when it is not the metre's written beat. */
   unit?: TempoUnit;
@@ -62,6 +62,26 @@ export function countInBeatLabel(
   return (index % bar) + 1;
 }
 
+const faders = new WeakMap<AudioContext, GainNode>();
+/** What an app-wide click plays through. */
+export function clickFader(audio: AudioContext): GainNode {
+  let fader = faders.get(audio);
+  if (!fader) {
+    fader = audio.createGain();
+    fader.gain.value = clickGain();
+    fader.connect(audio.destination);
+    faders.set(audio, fader);
+  }
+  return fader;
+}
+/** Set how loud it is, in decibels up or down, even while it plays. */
+export function setClickLevel(audio: AudioContext, level: number) {
+  const fresh = !faders.has(audio);
+  const { gain } = clickFader(audio);
+  if (fresh) gain.value = clickGain(level);
+  else gain.setTargetAtTime(clickGain(level), audio.currentTime, 0.015);
+}
+
 /**
  * Synthesize a single click at exact Web Audio timestamp `time`. Returns a function that
  * silences it if it has not sounded yet.
@@ -69,12 +89,17 @@ export function countInBeatLabel(
 export function scheduleClick(
   audio: AudioContext,
   time: number,
-  options: { sound: ClickSound; accent: boolean; volume: number; output?: AudioNode },
+  options: {
+    sound: ClickSound;
+    accent: boolean;
+    /** Beside a beat's, from 0 to 1. */
+    strength?: number;
+    output: AudioNode;
+  },
 ): () => void {
-  const output = options.output ?? audio.destination;
+  const { output, strength = 1 } = options;
   if (options.sound === 'silent') return () => {};
-  const level = Math.max(0.02, Math.min(1, options.volume / 100));
-  const peak = level * (options.accent ? 0.55 : 0.34);
+  const peak = strength * (options.accent ? 0.55 : 0.34);
 
   const osc = audio.createOscillator();
   const gain = audio.createGain();
@@ -164,6 +189,7 @@ export function startClickLoop({
   };
 
   if (audio && options.sound !== 'silent') {
+    const output = clickFader(audio);
     let nextTime = audio.currentTime + 0.05;
     const pump = () => {
       if (stopped) return;
@@ -179,7 +205,7 @@ export function startClickLoop({
           const cancel = scheduleClick(audio, nextTime, {
             sound: options.sound,
             accent: isDownbeat,
-            volume: options.volume,
+            output,
           });
           pending.add(cancel);
           const id = window.setTimeout(
