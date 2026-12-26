@@ -7,6 +7,7 @@ import {
   loopIsOver,
   mediaSections,
   nextRate,
+  parseSyncTime,
   placeText,
   preciseTime,
   sectionAt,
@@ -83,6 +84,8 @@ it('says where it is', () => {
   expect(preciseTime(2.4)).toBe('0:02.4');
   expect(preciseTime(59.97)).toBe('1:00.0');
   expect(preciseTime(-1.25)).toBe('−0:01.3');
+  expect(preciseTime(59.996, 2)).toBe('1:00.00');
+  expect(preciseTime(-1.05, 2)).toBe('−0:01.05');
   expect(placeText('0:10', timeline, 10)).toBe(`0:10, ${timeline.segments[1].label}`);
   expect(placeText('0:01', timeline, -1)).toBe('0:01');
 });
@@ -90,4 +93,15 @@ it('says where it is', () => {
 it('steps down through the speeds and wraps, from any of YouTube’s', () => {
   expect([1, 0.75, 0.5, 1.5, 1.25].map(nextRate)).toEqual([0.75, 0.5, 1.5, 1.25, 1]);
   expect([0.25, 2].map(nextRate)).toEqual([1.5, 1.5]);
+});
+
+it('reads a typed timestamp or decimal seconds to the millisecond', () => {
+  expect(parseSyncTime(' 1:02.003 ')).toBe(62.003);
+  expect(parseSyncTime('62,003')).toBe(62.003);
+  expect(parseSyncTime('0:5.5')).toBe(5.5);
+  expect(parseSyncTime('0')).toBe(0);
+  for (const time of [0, 0.001, 59.999, 60, 123.123, 3600])
+    expect(parseSyncTime(preciseTime(time, 3))).toBe(time);
+  for (const value of ['', '-3', '1:60', '1:2:3', '60.', '0.0001', '1e2', 'NaN'])
+    expect(parseSyncTime(value)).toBeNull();
 });

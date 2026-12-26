@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -14,9 +15,14 @@ import {
   type PointerEvent,
 } from 'react';
 import {
+  Check,
+  ChevronLeft,
   ExternalLink,
   Gauge,
+  Lock,
+  LockOpen,
   Pause,
+  Pencil,
   Play,
   Repeat,
   RotateCcw,
@@ -25,6 +31,7 @@ import {
   SlidersHorizontal,
   Undo2,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import { DEFAULT_SKIP_SECONDS } from '@/lib/preferences-core';
 import { durationLabel } from '@/lib/format';
@@ -48,6 +55,7 @@ import {
 import {
   beatGrid,
   clamp,
+  MAX_OFFSET,
   mediaSections,
   nextRate,
   placeText,
@@ -77,6 +85,7 @@ import {
 } from '@/lib/reference-media/tape';
 import { youTubeWatchUrl } from '@/lib/reference-media/youtube';
 import { createYouTubeEngine } from '@/lib/reference-media/youtube-engine';
+import { ReferenceTimeSheet } from './reference-time-sheet';
 import { usePlayerState, type ReferenceMedia, type ReferenceSession } from './use-reference-media';
 import { usePreferences } from './preferences';
 import styles from './reference-media.module.css';
@@ -272,6 +281,7 @@ function useScrub(
   tapped: (x: number, box: DOMRect) => number,
   /** Stop playback when the user starts dragging (precision scrubbing in Split mode). */
   stopOnDrag = false,
+  stopOnTap = false,
 ) {
   const press = useRef<{ id: number; x: number; time: number; box: DOMRect; moved: boolean }>(null);
   const stopOnDragRef = useRef(stopOnDrag);
@@ -285,7 +295,10 @@ function useScrub(
     // Once a drag has moved the tape visually, always land where it ended up — even on
     // pointercancel — so the waveform never snaps back to the start of the drag.
     if (held.moved) player.scrubEnd(true);
-    else if (commitTap) player.seek(tapped(event.clientX - held.box.left, held.box));
+    else if (commitTap) {
+      if (stopOnTap) player.pause();
+      player.seek(tapped(event.clientX - held.box.left, held.box));
+    }
   };
   // Put away in the middle of a drag, keep where the tape visually got to.
   useEffect(
@@ -337,6 +350,7 @@ function Rail({
   loopId,
   tape,
   stopOnDrag = false,
+  aligning = false,
 }: {
   player: ReferencePlayer;
   frames: Frames;
@@ -347,12 +361,13 @@ function Rail({
   /** Over the tape, which can lend it some height to press. */
   tape: boolean;
   stopOnDrag?: boolean;
+  aligning?: boolean;
 }) {
   const rail = useRef<HTMLDivElement>(null);
   const needle = useRef<HTMLSpanElement>(null);
   const played = useRef<HTMLSpanElement>(null);
   const width = useRef(0);
-  const { offset } = usePlayerState(player);
+  const { offset, lockedTime } = usePlayerState(player);
   useEffect(() => {
     const element = rail.current!;
     const observer = new ResizeObserver(() => {
@@ -383,7 +398,8 @@ function Rail({
     ({ x, box }) => timeAt(x - box.left, box),
     // A tap near the start edge snaps to 0:00 so a thumb doesn't have to hit a sliver.
     (x, box) => (x <= 12 ? 0 : timeAt(x, box)),
-    stopOnDrag,
+    stopOnDrag || aligning,
+    aligning,
   );
 
   function onKeyDown(event: KeyboardEvent) {
@@ -401,8 +417,10 @@ function Rail({
       Home: 0,
       End: Math.max(0, length - 1),
     }[event.key];
-    if (to !== undefined) player.seek(to);
-    else if (event.key === ' ' || event.key === 'Enter') player.toggle();
+    if (to !== undefined) {
+      if (aligning) player.pause();
+      player.seek(to);
+    } else if (event.key === ' ' || event.key === 'Enter') player.toggle();
     else return;
     event.preventDefault();
   }
@@ -426,7 +444,7 @@ function Rail({
           sections.map((section) => (
             <span
               key={section.id}
-              className={styles.block}
+              className={`${styles.block} ${styles.tone}`}
               data-role={section.role}
               data-section={section.id}
               data-dim={(loopId !== undefined && loopId !== section.id) || undefined}
@@ -440,6 +458,12 @@ function Rail({
         {!sections.length && <span ref={played} className={styles.played} />}
       </span>
       <span ref={needle} className={styles.needle} />
+      {lockedTime !== null && length > 0 && (
+        <span
+          className={styles.lockMark}
+          style={{ left: `${Math.min(100, (lockedTime / length) * 100)}%` }}
+        />
+      )}
     </div>
   );
 }
@@ -529,6 +553,7 @@ function Tape({
   }, [analysis, grid]);
   const cues = analysis?.cues;
   const splitMode = splitActive;
+  const aligning = Boolean(media.alignment);
   const chartSections = split?.chart.content.sections;
   const timings = useMemo(
     () => (chartSections ? sectionTimings(chartSections, bpm, meter || '4/4', unit) : undefined),
@@ -592,7 +617,8 @@ function Tape({
       const logGap = logTarget - logCur;
       const zooming = !still && Math.abs(logGap) > 0.004;
       scale.current = zooming ? 2 ** (logCur + logGap * (1 - Math.exp(-dt / 0.06))) : target;
-      middle.current = tapeMiddle(time, width, scale.current, still);
+      const point = aligning ? player.syncTime(now) : time;
+      middle.current = tapeMiddle(point, width, scale.current, still);
 
       const activeSplit = splitRef.current;
       let splitTargetTime: number | null = null;
@@ -660,14 +686,16 @@ function Tape({
         ratio,
         pixelsPerSecond: scale.current,
         middle: middle.current,
-        time,
+        time: point,
+        playback: point !== time ? time : undefined,
         duration: length,
         offset,
         pyramid,
         sections,
-        grid,
-        audioGrid,
-        cues,
+        grid: aligning ? null : grid,
+        audioGrid: aligning ? null : audioGrid,
+        cues: aligning ? undefined : cues,
+        placing: aligning,
         seams: seamsRef.current,
         activeSeamLeftId,
         splitMode,
@@ -699,6 +727,7 @@ function Tape({
       remove();
     };
   }, [
+    aligning,
     analysis,
     audioGrid,
     bpm,
@@ -725,7 +754,8 @@ function Tape({
       // With reduced motion the tape holds still, so the needle is what is dragged.
       startTime + (prefersReducedMotion() ? x - startX : startX - x) / scale.current,
     (x, box) => middle.current + (x - box.width / 2) / scale.current,
-    splitMode,
+    splitMode || aligning,
+    aligning,
   );
 
   function seamUnderPointer(event: PointerEvent<HTMLElement>): WaveformSeam | null {
@@ -807,6 +837,181 @@ function Tape({
       }}
     >
       <canvas ref={canvas} className={styles.canvas} aria-hidden="true" />
+    </div>
+  );
+}
+
+function TimeSteps({ player, seconds = false }: { player: ReferencePlayer; seconds?: boolean }) {
+  const steps = seconds ? [-10, -5, -1, 1, 5, 10] : [-100, -10, -1, 1, 10, 100];
+  const unit = seconds ? 'second' : 'millisecond';
+  return (
+    <div className={styles.steps} role="group" aria-label={seconds ? 'Seconds' : 'Milliseconds'}>
+      {steps.map((by) => (
+        <button
+          key={by}
+          type="button"
+          onClick={() => player.step(seconds ? by * 1000 : by)}
+          aria-label={`${Math.abs(by)} ${unit}${Math.abs(by) === 1 ? '' : 's'} ${by < 0 ? 'earlier' : 'later'}`}
+        >
+          {by < 0 ? '−' : '+'}
+          {Math.abs(by)}
+        </button>
+      ))}
+      <span aria-hidden="true">{seconds ? 's' : 'ms'}</span>
+    </div>
+  );
+}
+
+/** Both recordings keep their live player and whole-song rail while the beat is being placed. */
+function PrecisionControls({
+  media,
+  frames,
+  player,
+  zoom,
+  onZoom,
+}: {
+  media: ReferenceMedia;
+  frames: Frames;
+  player: ReferencePlayer;
+  zoom: number;
+  onZoom: (zoom: number) => void;
+}) {
+  const { status, rate, blocked, duration, lockedTime } = usePlayerState(player);
+  const locked = lockedTime !== null;
+  const [editing, setEditing] = useState<number | null>(null);
+  const timeId = useId();
+  const time = useRef<HTMLSpanElement>(null);
+  const play = useRef<HTMLButtonElement>(null);
+  const [pastLimit, setPastLimit] = useState(false);
+  const running = status === 'playing' || status === 'waiting';
+  const speeds = player.rates().filter((value) => value <= 1);
+  useEffect(() => {
+    play.current?.focus({ preventScroll: true });
+    let over = false;
+    return frames.add((_, now) => {
+      const at = player.syncTime(now);
+      if (time.current) time.current.textContent = preciseTime(at, 3);
+      const tooLate = at > MAX_OFFSET;
+      if (over !== tooLate) {
+        over = tooLate;
+        setPastLimit(over);
+      }
+    });
+  }, [frames, player]);
+
+  return (
+    <div className={styles.precision}>
+      <div className={styles.transport}>
+        <button
+          className={styles.round}
+          ref={play}
+          type="button"
+          disabled={status === 'error'}
+          onClick={player.toggle}
+          aria-label={running ? 'Pause the recording' : 'Play the recording'}
+        >
+          {running ? (
+            <Pause size={17} fill="currentColor" />
+          ) : (
+            <Play size={17} fill="currentColor" />
+          )}
+        </button>
+        <button
+          type="button"
+          aria-labelledby={`${timeId}-label ${timeId}`}
+          title="Enter time"
+          className={styles.now}
+          onClick={() => {
+            player.pause();
+            setEditing(player.syncTime(performance.now()));
+          }}
+        >
+          <span className="sr-only" id={`${timeId}-label`}>
+            Enter time
+          </span>
+          <span role="timer" aria-label="Sync position">
+            <span id={timeId} ref={time} />
+          </span>
+          <Pencil size={13} />
+        </button>
+        <button
+          type="button"
+          className={styles.lock}
+          aria-label="Lock sync time"
+          aria-pressed={locked}
+          title={locked ? 'Unlock sync time' : 'Lock time to replay from here'}
+          onClick={() => player.setSyncLock(!locked)}
+        >
+          {locked ? <Lock size={17} /> : <LockOpen size={17} />}
+        </button>
+        {speeds.length > 1 && (
+          <button
+            className={styles.quiet}
+            type="button"
+            aria-label={`Speed ${rate}×`}
+            onClick={() => player.setRate(speeds.findLast((value) => value < rate) ?? 1)}
+          >
+            <Gauge size={16} />
+            {rate}×
+          </button>
+        )}
+        {player.source === 'audio' && (
+          <button
+            type="button"
+            className={styles.quiet}
+            aria-label={`Zoom ${zoom}×`}
+            onClick={() => onZoom(zoom >= 16 ? 1 : zoom * 2)}
+          >
+            <ZoomIn size={16} />
+            {zoom}×
+          </button>
+        )}
+      </div>
+      {player.source === 'youtube' && <TimeSteps player={player} seconds />}
+      <TimeSteps player={player} />
+      <p className={styles.hint}>
+        {pastLimit
+          ? 'Choose a point in the first hour.'
+          : status === 'loading'
+            ? 'Loading the recording…'
+            : blocked
+              ? 'Press play on the recording to start.'
+              : locked
+                ? 'Time locked. Pause returns to this point.'
+                : player.source === 'youtube'
+                  ? 'YouTube may show a nearby frame.'
+                  : 'Drag the waveform or step in milliseconds.'}
+      </p>
+      <div className={styles.commit}>
+        {media.alignment?.beat && !media.alignment.fineTune && (
+          <button
+            type="button"
+            className={styles.quiet}
+            onClick={() => {
+              player.pause();
+              media.openSheet();
+            }}
+          >
+            <ChevronLeft size={16} /> Change beat
+          </button>
+        )}
+        <button
+          type="button"
+          className={styles.confirm}
+          disabled={status === 'error' || status === 'loading' || pastLimit || status === 'ended'}
+          onClick={() => media.finishAlignment(true)}
+        >
+          <Check size={17} /> Set here
+        </button>
+      </div>
+      {editing !== null && (
+        <ReferenceTimeSheet
+          initial={editing}
+          duration={duration}
+          onSeek={player.seek}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </div>
   );
 }
@@ -996,6 +1201,10 @@ export function ReferenceStage({
 }) {
   const { source, player } = session;
   const isTape = source === 'audio';
+  const { alignment } = media;
+  const [precisionZoom, setPrecisionZoom] = useState(4);
+  const target = alignment?.beat;
+  const targetSection = timeline?.segments.find((part) => part.id === target?.section);
   const frames = useFrames(player);
   const state = usePlayerState(player);
   const { rate, loop, offset, status, blocked, failure } = state;
@@ -1067,7 +1276,8 @@ export function ReferenceStage({
   const height = Math.min(look[source], most);
   // Suspend Split mode visuals/shortcuts when a very short viewport hides the chip bar (e.g.
   // rotating to 568×320), resuming automatically if the user rotates back to a taller view.
-  const splitActive = isTape && Boolean(split) && media.splitMode && height >= HEIGHTS.audio.chips;
+  const splitActive =
+    !alignment && isTape && Boolean(split) && media.splitMode && height >= HEIGHTS.audio.chips;
   const { min } = HEIGHTS[source];
   const stage = useRef<HTMLElement>(null);
   const pane = useRef<HTMLDivElement>(null);
@@ -1100,7 +1310,7 @@ export function ReferenceStage({
 
   // Keyboard shortcuts while Split mode is active: `S` splits at the playhead; `Escape` exits.
   useEffect(() => {
-    if (!isTape || !split || !media.splitMode || session.leaving) return;
+    if (alignment || !isTape || !split || !media.splitMode || session.leaving) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (media.sheetOpen || document.querySelector('dialog[open]')) return;
@@ -1129,7 +1339,7 @@ export function ReferenceStage({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isTape, media, session.leaving, split, splitActive]);
+  }, [alignment, isTape, media, session.leaving, split, splitActive]);
 
   function keep(patch: Partial<StageLook>) {
     const next = { ...look, ...patch };
@@ -1141,13 +1351,14 @@ export function ReferenceStage({
   }
 
   useEffect(() => {
+    if (alignment) return;
     let second = -1;
     return frames.add((time) => {
       if (Math.floor(time) === second || !clock.current) return;
       second = Math.floor(time);
       clock.current.textContent = formatElapsed(second);
     });
-  }, [frames]);
+  }, [frames, alignment]);
 
   useLayoutEffect(() => {
     const measure = () => setMost(mostHere(source, stage.current!));
@@ -1501,7 +1712,7 @@ export function ReferenceStage({
         </span>
       </button>
       {skip}
-      <span className={styles.adjust} role="group" aria-label="Adjust boundary">
+      <span className={styles.boundaryAdjust} role="group" aria-label="Adjust boundary">
         <button
           type="button"
           className={styles.chip}
@@ -1689,6 +1900,25 @@ export function ReferenceStage({
       className={styles.stage}
       aria-label={isTape ? 'Reference audio' : 'Reference video'}
       data-reference-stage
+      data-aligning={alignment ? '' : undefined}
+      onKeyDown={
+        alignment
+          ? (event) => {
+              if ((event.target as Element).closest('dialog')) return;
+              event.stopPropagation();
+              if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+                if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey)
+                  return;
+                event.preventDefault();
+                player.step((event.key === 'ArrowRight' ? 1 : -1) * (event.shiftKey ? 10 : 1));
+              }
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                media.finishAlignment(false);
+              }
+            }
+          : undefined
+      }
       data-sticky-lock
       data-source={source}
       data-standby={standby || undefined}
@@ -1697,6 +1927,28 @@ export function ReferenceStage({
       onTransitionEnd={() => setSettling(false)}
     >
       <div className={styles.inner}>
+        {alignment && (
+          <div className={styles.target}>
+            <button
+              type="button"
+              aria-label="Cancel sync"
+              className={styles.close}
+              onClick={() => media.finishAlignment(false)}
+            >
+              <X size={20} />
+            </button>
+            <h2>
+              {targetSection && (
+                <span className={styles.tone} data-role={roles.get(targetSection.id)}>
+                  {targetSection.label}
+                </span>
+              )}
+              <span>
+                Bar {target?.bar ?? 1} · Beat {target?.beat ?? 1}
+              </span>
+            </h2>
+          </div>
+        )}
         <Rail
           player={player}
           frames={frames}
@@ -1706,6 +1958,7 @@ export function ReferenceStage({
           loopId={loopId}
           tape={isTape}
           stopOnDrag={splitActive}
+          aligning={!!alignment}
         />
         <div ref={pane} className={styles.pane} style={paneStyle(height) as CSSProperties}>
           {isTape ? (
@@ -1719,7 +1972,7 @@ export function ReferenceStage({
                   sections={sections}
                   timeline={timeline}
                   tempo={tempo}
-                  zoom={look.zoom}
+                  zoom={alignment ? precisionZoom : look.zoom}
                   split={split}
                   splitActive={splitActive}
                   seams={seams}
@@ -1727,10 +1980,14 @@ export function ReferenceStage({
                   startPromptLeft={promptEligible && startPrompt ? startPrompt.left : null}
                   onAdjustBoundary={performAdjustBoundary}
                 />
-                {play}
-                {readouts}
-                {close}
-                {promptEligible && startPrompt && (
+                {!alignment && (
+                  <>
+                    {play}
+                    {readouts}
+                    {close}
+                  </>
+                )}
+                {!alignment && promptEligible && startPrompt && (
                   <button
                     type="button"
                     className={styles.startPrompt}
@@ -1739,7 +1996,7 @@ export function ReferenceStage({
                     onMouseDown={(event) => event.stopPropagation()}
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={() => {
-                      media.setOffset(startPrompt.time, true);
+                      media.setBeat(null, startPrompt.time);
                       setSplitAnnouncement(`Bar 1 set to ${startPrompt.label}`);
                     }}
                   >
@@ -1763,22 +2020,26 @@ export function ReferenceStage({
                   </p>
                 ) : null}
               </div>
-              <div className={styles.chips} inert={height < HEIGHTS.audio.chips}>
-                <div ref={chipRowRef} className={styles.chipRow}>
-                  {media.splitMode && splitChips ? splitChips : chips}
+              {!alignment && (
+                <div className={styles.chips} inert={height < HEIGHTS.audio.chips}>
+                  <div ref={chipRowRef} className={styles.chipRow}>
+                    {media.splitMode && splitChips ? splitChips : chips}
+                  </div>
                 </div>
-              </div>
+              )}
             </>
           ) : (
             <>
               <Video session={session} title={title} resizing={resizing} />
-              <div className={styles.controls}>
-                {play}
-                <span className={styles.place}>{readouts}</span>
-                {chips}
-                {close}
-              </div>
-              {blocked && (
+              {!alignment && (
+                <div className={styles.controls}>
+                  {play}
+                  <span className={styles.place}>{readouts}</span>
+                  {chips}
+                  {close}
+                </div>
+              )}
+              {!alignment && blocked && (
                 <p className={styles.blocked} role="status">
                   Press play on the video to start it.
                 </p>
@@ -1786,7 +2047,17 @@ export function ReferenceStage({
             </>
           )}
         </div>
-        {handleNode}
+        {alignment ? (
+          <PrecisionControls
+            frames={frames}
+            media={media}
+            player={player}
+            zoom={precisionZoom}
+            onZoom={setPrecisionZoom}
+          />
+        ) : (
+          handleNode
+        )}
       </div>
     </section>
   );
