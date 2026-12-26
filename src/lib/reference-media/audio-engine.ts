@@ -31,7 +31,7 @@ export function openSound(
   audio.src = url;
 }
 
-/** Play locally at full speed from memory when possible, keeping the element for slow practice. */
+/** Play from memory at 1× when possible, keeping the element for other speeds. */
 export function createAudioEngine(
   blob: Blob,
   events: EngineEvents,
@@ -108,8 +108,8 @@ export function createAudioEngine(
     scheduleArmPoll();
   };
 
-  // Keep the element ready for immediate cold starts, large files and pitch-preserving slow
-  // practice. Never interrupt a take just because decoding has finished in the background.
+  // Keep the element ready for immediate cold starts, large files and pitch-preserving
+  // speed changes. Never interrupt a take just because decoding has finished in the background.
   void prepareBuffer(blob, duration, gone.signal).then((decoded) => {
     if (!decoded || gone.signal.aborted) return;
     buffer = decoded;
@@ -288,7 +288,7 @@ export function createAudioEngine(
       if (next === rate) return;
       const at = time();
       // A rate change on a playing element can make WebKit undo a subsequent
-      // Pause. Change it while paused, even between two slow speeds.
+      // Pause. Change it while paused, even between two element playback rates.
       if (running) {
         events.waiting();
         cancelArm();

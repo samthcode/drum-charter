@@ -785,10 +785,21 @@ test('changing speed keeps one voice and an interruption waits for Play @safari'
   const play = stage.getByRole('button', { name: 'Play the recording' });
   await play.click();
   await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(0.3);
-  await stage.getByRole('button', { name: '0.5×' }).click();
-  const slow = await audioState(page);
-  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(slow.time + 0.3);
-  await stage.getByRole('button', { name: '1×', exact: true }).first().click();
+  const speed = speedOf(page);
+  for (const [key, rate] of [
+    ['Home', 0.5],
+    ['End', 1.5],
+  ] as const) {
+    await speed.press(key);
+    const changed = await audioState(page);
+    expect(changed).toMatchObject({ rate, keepsPitch: true });
+    await expect
+      .poll(async () => (await audioState(page)).time)
+      .toBeGreaterThan(changed.time + 0.3);
+  }
+  await speed.press('ArrowLeft');
+  await speed.press('ArrowLeft');
+  await expect(speed).toHaveAttribute('aria-valuenow', '1');
   // WebKit can restart the element asynchronously after a rate change and pause.
   const normal = await audioState(page);
   await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(normal.time + 0.5);
