@@ -29,7 +29,7 @@ export function ChartMixerSheet({
     ...(parts.length ? (['drums', ...parts] as const) : []),
   ];
   const note = fixed.length
-    ? 'This device can mute YouTube but not turn it down.'
+    ? 'This device can mute this recording but not turn it down.'
     : !parts.length
       ? 'Drums join in when a score in this chart is set to Once or Loop.'
       : recording

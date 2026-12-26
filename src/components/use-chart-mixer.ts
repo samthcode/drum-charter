@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type RefObject } from 'react';
 import { setClickLevel } from '@/lib/count-in';
 import {
   faderGain,
@@ -20,6 +20,7 @@ import type { ReferenceMedia } from './use-reference-media';
 import { partsIn } from './use-score-player';
 
 const NONE: readonly Strip[] = [];
+const noChanges = () => () => {};
 /** The meter reads a little more than a frame of a recording at a time. */
 const FRAME = 0.03;
 
@@ -62,8 +63,14 @@ export function useChartMixer({
   }, [audioRef, clickLevel]);
 
   const { session, audio } = reference;
-  // YouTube plays at its own level where only the phone's buttons can change that.
-  const fixed = session?.source === 'youtube' && volumeIsFixed();
+  // YouTube plays at its own level where only the phone's buttons can change that, and so does a
+  // file that can't be decoded.
+  const levelFixed = useSyncExternalStore(
+    session?.player.subscribe ?? noChanges,
+    () => session?.player.get().levelFixed ?? false,
+    () => false,
+  );
+  const fixed = levelFixed || (session?.source === 'youtube' && volumeIsFixed());
   const through = isHeard('recording', muted, solo)
     ? fixed
       ? 1

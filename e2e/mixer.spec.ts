@@ -2,7 +2,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { newDrumSheet } from '../src/lib/drums';
 import { emptyLibrary, newChart, newSection, newSong } from '../src/lib/model';
 import { moreAction } from './pill-helpers';
-import { drumWav } from './reference-fixture';
+import { RATE } from '../src/lib/reference-media/test-audio';
+import { drumWav, samplesToWav } from './reference-fixture';
 
 const PHONE = { width: 360, height: 780 };
 const button = (scope: Page | Locator, name: string | RegExp) =>
@@ -216,56 +217,131 @@ test('a recording starts alone, and the click and drums can join it', async ({ p
   expect(await drums(page)).toBe(stopped);
 });
 
-test('on a phone with a fixed volume, a recording’s first fader move is heard as it is made @safari', async ({
+test('on a phone with a fixed volume, a recording turned down is heard from where it is @safari', async ({
   page,
 }) => {
   await page.setViewportSize(PHONE);
-  // An iPhone, where only Web Audio can turn a file down.
+  // An iPhone, where only Web Audio can turn a file down. What it sends to the speaker is kept.
   await page.addInitScript(() => {
     const matches = Element.prototype.matches;
     Element.prototype.matches = function (selector) {
       return selector === ':volume-locked' || matches.call(this, selector);
     };
-    const routed = { state: '', gain: null as GainNode | null };
-    Object.assign(window, { routed });
-    const route = AudioContext.prototype.createMediaElementSource;
-    AudioContext.prototype.createMediaElementSource = function (element) {
-      routed.state = this.state;
-      const source = route.call(this, element);
-      const connect = source.connect.bind(source) as (to: AudioNode) => AudioNode;
-      source.connect = ((to: GainNode) => connect((routed.gain = to))) as typeof source.connect;
-      return source;
+    const speakers = new Map<BaseAudioContext, AnalyserNode>();
+    const connect = AudioNode.prototype.connect as (to: AudioNode) => AudioNode;
+    AudioNode.prototype.connect = function (this: AudioNode, to: AudioNode) {
+      if (to instanceof AudioDestinationNode) {
+        if (!speakers.has(this.context)) speakers.set(this.context, this.context.createAnalyser());
+        connect.call(this, speakers.get(this.context)!);
+      }
+      return connect.call(this, to);
+    } as typeof AudioNode.prototype.connect;
+    /** How loud it is, and which second of the recording its pitch says it is. */
+    const hear = () => {
+      for (const speaker of speakers.values()) {
+        const wave = new Float32Array(speaker.fftSize);
+        speaker.getFloatTimeDomainData(wave);
+        const peak = Math.max(...wave);
+        if (peak < 0.01) continue;
+        const rises: number[] = [];
+        for (let i = 1; i < wave.length; i++)
+          if (wave[i - 1] < 0 && wave[i] >= 0) rises.push(i - wave[i] / (wave[i] - wave[i - 1]));
+        // Mostly silence, just before it starts.
+        if (rises.length < 5) continue;
+        const cycle = (rises.at(-1)! - rises[0]) / (rises.length - 1);
+        return { peak, place: (speaker.context.sampleRate / cycle - 200) / 50 };
+      }
+      return { peak: 0, place: -1 };
     };
+    Object.assign(window, { hear });
   });
+  type Heard = { peak: number; place: number };
+  const hear = () => page.evaluate(() => (window as unknown as { hear: () => Heard }).hear());
+  /** Everything heard for a while, and where the rail said it was. */
+  const listen = (ms: number) =>
+    page.evaluate(
+      (ms) =>
+        new Promise<(Heard & { rail: number })[]>((done) => {
+          const rail = document.querySelector('[aria-label="Place in the recording"]')!;
+          const { hear } = window as unknown as { hear: () => Heard };
+          const all: (Heard & { rail: number })[] = [];
+          const timer = setInterval(
+            () => all.push({ ...hear(), rail: Number(rail.getAttribute('aria-valuenow')) }),
+            25,
+          );
+          setTimeout(() => {
+            clearInterval(timer);
+            done(all.filter(({ peak }) => peak));
+          }, ms);
+        }),
+      ms,
+    );
+  const expectInStep = (heard: Awaited<ReturnType<typeof listen>>) => {
+    expect(heard.length).toBeGreaterThan(10);
+    for (const { place, rail } of heard) {
+      expect(place).toBeGreaterThan(rail - 0.3);
+      expect(place).toBeLessThan(rail + 1.3);
+    }
+  };
+
   await open(page);
   await moreAction(page, /^Reference audio/);
   const reference = page.getByRole('dialog', { name: 'Reference audio & video' });
-  await reference
-    .getByLabel('Audio file')
-    .setInputFiles(drumWav({ bpm: 150, seconds: 30, lead: 0 }));
+  // A tone that climbs 50 Hz a second, so each moment has a pitch of its own.
+  const tone = Float32Array.from({ length: 30 * RATE }, (_, i) => {
+    const t = i / RATE;
+    return 0.8 * Math.sin(2 * Math.PI * (200 * t + 25 * t * t));
+  });
+  await reference.getByLabel('Audio file').setInputFiles(samplesToWav(tone));
   await expect(reference.getByText('rehearsal take.wav')).toBeVisible();
   await reference.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await button(page, 'Mixer').click();
   await button(mixerOf(page), 'Play').click();
   await expect(button(mixerOf(page), 'Pause')).toBeVisible();
-
-  const routed = () =>
-    page.evaluate(() => {
-      const { state, gain } = (window as unknown as { routed: { state: string; gain?: GainNode } })
-        .routed;
-      return { state, gain: gain?.gain.value ?? 1 };
-    });
   // At full volume it plays as any other file does.
-  expect(await routed()).toEqual({ state: '', gain: 1 });
+  expect((await hear()).peak).toBe(0);
+
+  // The fader is heard before it is let go.
   const box = (await fader(page, 'Recording').boundingBox())!;
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x, y + 60, { steps: 8 });
-  await expect.poll(async () => (await routed()).gain).toBeLessThan(0.6);
-  // Sent through Web Audio before that is running, it would fall silent.
-  expect((await routed()).state).toBe('running');
+  await page.mouse.move(x, y + 40, { steps: 8 });
+  await expect.poll(async () => (await hear()).peak).toBeGreaterThan(0.05);
+  const before = (await hear()).peak;
+  await page.mouse.move(x, y + 80, { steps: 8 });
+  await expect.poll(async () => (await hear()).peak).toBeLessThan(before * 0.8);
   await page.mouse.up();
+  const { audio } = await page.evaluate(() => ({
+    audio: (window as unknown as { audio: HTMLAudioElement[] }).audio.filter((a) => !a.paused)
+      .length,
+  }));
+  expect(audio).toBe(0);
+  await button(mixerOf(page), 'Close mixer').click();
+  expectInStep(await listen(600));
+
+  // Moved while paused, it plays from there and nothing of where it was.
+  const stage = page.locator('[data-reference-stage]');
+  const rail = page.getByRole('slider', { name: 'Place in the recording' });
+  await stage.getByRole('button', { name: /^Pause/ }).click();
+  await rail.focus();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  const resumed = listen(1500);
+  await stage.getByRole('button', { name: /^Play/ }).click();
+  expectInStep(await resumed);
+  // And moved while playing.
+  const moved = listen(1500);
+  await rail.focus();
+  await page.keyboard.press('Home');
+  // The first few readings after the move still reach back to before it.
+  expectInStep((await moved).filter((heard) => heard.rail < 10).slice(4));
+  // Slowed down, it keeps its pitch as well as its place.
+  await page.getByRole('separator').click();
+  await stage.getByRole('button', { name: '0.5×' }).click();
+  await page.waitForTimeout(150);
+  expectInStep(await listen(1500));
 });
 
 test('a new score keeps the mix it was written with', async ({ page }) => {

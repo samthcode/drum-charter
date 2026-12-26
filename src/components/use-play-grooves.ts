@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
+import { playThroughSilent } from '@/lib/audio-session';
 import { clickFader } from '@/lib/count-in';
 import type { DrumSheet } from '@/lib/drums';
 import type { FollowTimeline } from '@/lib/play-follow';
@@ -78,8 +79,7 @@ export function usePlayGrooves({
     let stopped = false;
     let interval = 0;
     let playing: ChartSound | null = null;
-    const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
-    if (session && throughSilent) session.type = 'playback';
+    const release = throughSilent ? playThroughSilent() : null;
     const begin = async () => {
       const [{ createChartSound }, { chartStrokes, strokesBetween }] = await Promise.all([
         import('@/lib/playback/chart-sound'),
@@ -132,7 +132,7 @@ export function usePlayGrooves({
       loadKit.current = null;
       window.clearInterval(interval);
       playing?.hush();
-      if (session) session.type = 'auto';
+      release?.();
     };
   }, [active, audioRef, elapsed, placed, rate, run, swing, throughSilent, timeline]);
 

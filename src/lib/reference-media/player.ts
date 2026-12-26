@@ -32,6 +32,8 @@ export type EngineEvents = {
   failed: (failure: MediaFailure) => void;
   /** Its speed was changed from its own controls. */
   rate: (rate: number) => void;
+  /** It can be muted, but this device can't turn it down. */
+  levelFixed: () => void;
   /** A nudge while playing, for when a hidden page draws no frames. */
   beat: () => void;
 };
@@ -46,6 +48,8 @@ export type PlayerState = {
   offset: number;
   blocked: boolean;
   failure: MediaFailure | null;
+  /** Whether it can only be muted, not turned down. */
+  levelFixed: boolean;
 };
 
 /** The looped section, in song time, so it moves with the offset. */
@@ -106,6 +110,7 @@ export function createReferencePlayer({
     offset,
     blocked: false,
     failure: null,
+    levelFixed: false,
   };
   /** Asked to play. It stays true while loading holds the sound up. */
   let wanted = false;
@@ -206,6 +211,7 @@ export function createReferencePlayer({
     rate(rate) {
       if (rate !== state.rate) changeRate(rate);
     },
+    levelFixed: () => set({ levelFixed: true }),
     beat: () => tick(now()),
   };
 

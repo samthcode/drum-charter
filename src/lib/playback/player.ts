@@ -1,3 +1,4 @@
+import { playThroughSilent } from '../audio-session';
 import { scheduleClick, type ClickSound, type CountInLength } from '../count-in';
 import { newDrumSheet, type DrumHit, type DrumSheet, type Feel } from '../drums';
 import { createBank, type Bank } from './bank';
@@ -187,10 +188,6 @@ export function countIn({ count }: PlayedBar, length: CountInLength, rate: numbe
 const shapeOf = ({ tempo, range, swing, feel }: PlaySettings) =>
   JSON.stringify([tempo, range, swing, feel]);
 
-type AudioSession = { type: string };
-const audioSession = () =>
-  (navigator as unknown as { audioSession?: AudioSession }).audioSession ?? null;
-
 /** What single hits sound like on their own, at the start of a quiet bar. */
 const soundsOf = (hits: readonly DrumHit[]): Stroke[] => {
   const sheet = newDrumSheet('4/4');
@@ -234,6 +231,7 @@ export function createPlayer() {
   /** The kit auditioning has got ready. */
   let prepared = '';
   let meters: Meters | null = null;
+  let release: (() => void) | null = null;
 
   function open(): AudioContext | null {
     if (!context) {
@@ -262,8 +260,8 @@ export function createPlayer() {
     return context;
   }
   function claimSpeaker(on: boolean) {
-    const session = audioSession();
-    if (session) session.type = on && sound?.throughSilent ? 'playback' : 'auto';
+    release?.();
+    release = on && sound?.throughSilent ? playThroughSilent() : null;
     if (!on) rest();
   }
   /** Let the audio hardware sleep once the last cymbal has died away, then give back the memory
