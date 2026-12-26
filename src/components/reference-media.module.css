@@ -14,7 +14,9 @@
    `translate`, so the document and YouTube iframe never reflow mid-slide. On notched phones a
    safe-area cap keeps the sliding controls cleanly behind the status bar. */
 .inner {
+  position: relative;
   width: 100%;
+  padding-bottom: 8px;
 }
 .stage[data-sliding]:not([data-source='youtube'][data-gliding]) {
   will-change: translate;
@@ -397,7 +399,7 @@ html:has(.stage:not([data-leaving])) {
 .chipPrimary:hover {
   background: color-mix(in srgb, var(--role-chorus) 26%, transparent);
 }
-@media (max-width: 425px) {
+@media (max-width: 470px) {
   .chipRow {
     gap: 3px;
     padding-inline: max(6px, env(safe-area-inset-left, 0px))
@@ -415,19 +417,132 @@ html:has(.stage:not([data-leaving])) {
   .chipRow .chip:not(.iconOnly) svg {
     display: none;
   }
-  .chipRow .speeds {
+  .chipRow .adjust {
     gap: 2px;
   }
 }
-/* Wide enough for any of its speeds. */
-.speed {
-  width: 64px;
-  padding: 0 4px;
+.chipRow .zoom {
+  min-width: 7em;
 }
+.speed,
+.skip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-control);
+  border-radius: 999px;
+  height: 30px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.skip button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 40px;
+  height: 100%;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 999px;
+  color: inherit;
+  font: inherit;
+}
+.skip button::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+.skip button + button::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  height: 14px;
+  border-left: 1px solid var(--border-control);
+}
+.skip button:enabled:active {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+.speed {
+  position: relative;
+  width: 68px;
+  gap: 4px;
+  cursor: ew-resize;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-y;
+}
+.speed::after {
+  content: '';
+  position: absolute;
+  inset: -6px -1px;
+}
+.speed::before {
+  content: '';
+  position: absolute;
+  inset: auto 10px 3px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--role-chorus) var(--progress),
+    var(--border-control) var(--progress)
+  );
+  opacity: 0.5;
+}
+.speed:is(:hover, :active, :focus-visible)::before {
+  opacity: 1;
+}
+@media (max-width: 470px) {
+  .speed,
+  .skip {
+    font-size: 11px;
+  }
+  .speed {
+    width: 52px;
+  }
+  .speed svg {
+    display: none;
+  }
+  .skip button {
+    width: 36px;
+  }
+}
+@media (max-width: 375px) {
+  .chipRow .chip:not(.iconOnly) {
+    padding-inline: 4px;
+  }
+}
+@media (max-width: 350px) {
+  .chipRow .loopLabel,
+  .splitSuffix {
+    display: none;
+  }
+  .chipRow .chip:has(.loopLabel) svg {
+    display: block;
+  }
+  .chipRow .chip:has(.loopLabel) {
+    width: 28px;
+  }
+  .skip button {
+    width: 32px;
+    gap: 1px;
+  }
+  .skip svg {
+    width: 12px;
+    height: 12px;
+  }
+}
+.skip button:disabled,
 .chip:disabled {
   opacity: 0.45;
 }
-.speeds {
+.adjust {
   display: flex;
   flex: none;
   gap: 4px;
@@ -486,18 +601,18 @@ html:has(.stage:not([data-leaving])) {
   gap: 4px;
   padding-inline: max(2px, env(safe-area-inset-left, 0px)) max(2px, env(safe-area-inset-right, 0px));
 }
+@media (max-width: 350px) {
+  .stage[data-source='youtube'] .controls {
+    gap: 2px;
+  }
+}
 .stage[data-source='youtube'] .play,
 .stage[data-source='youtube'] .close {
   width: 38px;
   height: 40px;
 }
 .stage[data-source='youtube'] .chip {
-  height: 28px;
   padding: 0 7px;
-}
-.stage[data-source='youtube'] .speed {
-  width: 64px;
-  padding: 0 4px;
 }
 .place {
   display: grid;
@@ -505,8 +620,7 @@ html:has(.stage:not([data-leaving])) {
   min-width: 36px;
 }
 .stage[data-source='youtube'] .place {
-  flex: 0 1 82px;
-  width: 82px;
+  flex: 1 1 82px;
   min-width: 44px;
 }
 .blocked {
@@ -516,9 +630,16 @@ html:has(.stage:not([data-leaving])) {
   font-size: 12px;
 }
 
+/* The grip sits on the seam. Its upper half uses the space below the controls,
+   leaving the chart free to scroll on either side. */
 .handle {
-  position: relative;
-  height: 16px;
+  position: absolute;
+  z-index: 2;
+  bottom: -11px;
+  left: 50%;
+  translate: -50% 0;
+  width: 112px;
+  height: 24px;
   cursor: ns-resize;
   touch-action: none;
   user-select: none;
@@ -527,44 +648,21 @@ html:has(.stage:not([data-leaving])) {
 .handle::before {
   content: '';
   position: absolute;
-  top: 6px;
+  top: 13px;
   left: 50%;
-  width: 36px;
+  width: 42px;
   height: 4px;
   border-radius: 999px;
   background: var(--muted);
-  translate: -50% 0;
-}
-.handle::after {
-  content: '';
-  position: absolute;
-  inset: -8px 0 -12px;
-}
-/* Beside the video controls on the same row: saves the extra line while giving a thumb a tall,
-   clear bay to grab. */
-.stage[data-source='youtube'] .handle {
-  flex: 1 1 50px;
-  min-width: 32px;
-  align-self: stretch;
-  height: auto;
-  min-height: 40px;
-  margin-inline: 0;
-}
-.stage[data-source='youtube'] .handle::before {
-  top: 50%;
-  width: 34px;
   translate: -50% -50%;
-}
-.stage[data-source='youtube'] .handle::after {
-  inset: -2px -2px -10px;
 }
 .handle:hover::before,
 .handle:active::before {
   background: var(--text);
 }
 /* On narrow phones the Loop button keeps its icon and accessible label, freeing room so section
-   names and the grab handle stay uncramped. */
-@media (max-width: 410px) {
+   names stay readable. */
+@media (max-width: 460px), (max-height: 560px) and (min-width: 560px) {
   .stage[data-source='youtube'] .loopLabel {
     display: none;
   }
@@ -581,13 +679,6 @@ html:has(.stage:not([data-leaving])) {
   .stage[data-source='youtube'] .blocked {
     width: min(100%, 620px);
     margin-inline: auto;
-  }
-  .stage[data-source='youtube'] .place {
-    flex: 0 0 150px;
-    width: 150px;
-  }
-  .stage[data-source='youtube'] .handle {
-    flex: 1 0 64px;
   }
 }
 
@@ -732,6 +823,7 @@ html:has(.stage:not([data-leaving])) {
     flex: 1;
     flex-direction: column;
     min-height: 0;
+    padding-bottom: 0;
   }
   .stage[data-source='youtube'] .pane {
     display: flex;
@@ -747,14 +839,20 @@ html:has(.stage:not([data-leaving])) {
   .stage[data-source='youtube'] .controls {
     flex-wrap: wrap;
     width: 100%;
+    padding-inline: 2px;
     justify-content: center;
   }
   /* Two rows: what is playing, then what can be done with it. */
   .stage[data-source='youtube'] .place {
-    flex: 1 1 calc(100% - 100px);
+    flex: 1 1 calc(100% - 180px);
     width: auto;
     max-width: none;
   }
+  .stage[data-source='youtube'] .skip button {
+    width: 32px;
+    font-size: 11px;
+  }
+  .stage[data-source='youtube'] .controls > .speed,
   .stage[data-source='youtube'] .controls > .chip {
     order: 1;
   }

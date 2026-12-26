@@ -20,10 +20,13 @@ import {
   Play,
   Repeat,
   RotateCcw,
+  RotateCw,
   Scissors,
   SlidersHorizontal,
+  Undo2,
   X,
 } from 'lucide-react';
+import { DEFAULT_SKIP_SECONDS } from '@/lib/preferences-core';
 import { durationLabel } from '@/lib/format';
 import { sectionBars } from '@/lib/bar-count';
 import type { Chart, Role } from '@/lib/model-core';
@@ -75,6 +78,7 @@ import {
 import { youTubeWatchUrl } from '@/lib/reference-media/youtube';
 import { createYouTubeEngine } from '@/lib/reference-media/youtube-engine';
 import { usePlayerState, type ReferenceMedia, type ReferenceSession } from './use-reference-media';
+import { usePreferences } from './preferences';
 import styles from './reference-media.module.css';
 
 type Paint = (time: number, now: number) => boolean | void;
@@ -130,6 +134,133 @@ const TAP = 4;
 function selectNothing(event: MouseEvent<HTMLElement>) {
   event.preventDefault();
   event.currentTarget.focus({ preventScroll: true });
+}
+
+/** Slide like the shelf's text size control, or tap to cycle through the same stops. */
+function SpeedScrub({ player, rate }: { player: ReferencePlayer; rate: number }) {
+  const drag = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    start: number;
+    stops: readonly number[];
+    last: number;
+    moved: boolean;
+  }>(null);
+  // Include a rate chosen in YouTube's own menu, keeping the same stops throughout a drag.
+  const stops: readonly number[] = RATES.some((value) => value === rate)
+    ? RATES
+    : [...RATES, rate].sort((a, b) => a - b);
+  const min = stops[0];
+  const max = stops[stops.length - 1];
+  const index = stops.indexOf(rate);
+  const change = (next: number) => {
+    if (next !== rate) player.setRate(next);
+  };
+
+  return (
+    <div
+      role="slider"
+      tabIndex={0}
+      className={styles.speed}
+      aria-label="Playback speed"
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={rate}
+      aria-valuetext={`${rate}×`}
+      title="Playback speed — tap to cycle or slide sideways"
+      style={{ '--progress': `${clamp((rate - min) / (max - min), 0, 1) * 100}%` } as CSSProperties}
+      onMouseDown={selectNothing}
+      onPointerDown={(event) => {
+        if (!event.isPrimary || event.button !== 0) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = {
+          id: event.pointerId,
+          x: event.clientX,
+          y: event.clientY,
+          start: index,
+          last: index,
+          stops,
+          moved: false,
+        };
+      }}
+      onPointerMove={(event) => {
+        const held = drag.current;
+        if (!held || held.id !== event.pointerId) return;
+        const delta = event.clientX - held.x;
+        if (!held.moved) {
+          const vertical = Math.abs(event.clientY - held.y);
+          if (vertical >= 10 && vertical > Math.abs(delta)) {
+            drag.current = null;
+            return;
+          }
+          if (Math.abs(delta) < 10) return;
+          held.moved = true;
+        }
+        // YouTube can still be confirming an earlier stop when the drag reverses.
+        const next = clamp(held.start + Math.round(delta / 20), 0, held.stops.length - 1);
+        if (next === held.last) return;
+        held.last = next;
+        player.setRate(held.stops[next]);
+      }}
+      onPointerUp={(event) => {
+        const held = drag.current;
+        if (!held || held.id !== event.pointerId) return;
+        drag.current = null;
+        if (!held.moved) change(nextRate(rate));
+      }}
+      onLostPointerCapture={(event) => {
+        if (event.target === event.currentTarget) drag.current = null;
+      }}
+      onKeyDown={(event) => {
+        const up = stops[index + 1] ?? max;
+        const down = stops[index - 1] ?? min;
+        const next = {
+          ArrowRight: up,
+          ArrowUp: up,
+          ArrowDown: down,
+          ArrowLeft: down,
+          Home: min,
+          End: max,
+          Enter: nextRate(rate),
+          ' ': nextRate(rate),
+        }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        change(next);
+      }}
+    >
+      <Gauge size={14} aria-hidden="true" />
+      {rate}×
+    </div>
+  );
+}
+
+function SkipButtons({ player, disabled }: { player: ReferencePlayer; disabled: boolean }) {
+  const { prefs } = usePreferences();
+  const seconds = prefs.referenceSkipSeconds ?? DEFAULT_SKIP_SECONDS;
+  const interval = `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
+  return (
+    <span className={styles.skip}>
+      {([-1, 1] as const).map((direction) => {
+        const Icon = direction < 0 ? RotateCcw : RotateCw;
+        const label = `Skip ${direction < 0 ? 'back' : 'forward'} ${interval}`;
+        return (
+          <button
+            key={direction}
+            disabled={disabled}
+            type="button"
+            aria-label={label}
+            title={label}
+            onClick={() => player.seek(player.time(performance.now()) + direction * seconds)}
+          >
+            <Icon size={14} aria-hidden="true" />
+            {seconds}
+          </button>
+        );
+      })}
+    </span>
+  );
 }
 
 /** Drag to move through the recording, or tap a place to go there. */
@@ -778,7 +909,7 @@ function isNearFirstBoundary(
 }
 
 /** What the stage has besides the waveform or the video: its rail, its controls and its handle. */
-const FURNITURE = { audio: 33, youtube: 69 };
+const FURNITURE = { audio: 25, youtube: 77 };
 /** Chart always left in view between the stage and the dock. */
 const CHART_ROOM = 96;
 /** The song's header under a stage, where it sticks there. It takes a moment to shrink to this. */
@@ -1354,19 +1485,23 @@ export function ReferenceStage({
     }
   }, [media.splitMode]);
 
+  const skip = <SkipButtons player={player} disabled={status === 'error'} />;
   const splitChips = split && (
     <>
       <button
         ref={splitHereRef}
         type="button"
         className={`${styles.chip} ${styles.chipPrimary}`}
-        aria-label={here ? `Split here in ${here.label}` : undefined}
+        aria-label={here ? `Split here in ${here.label}` : 'Split here'}
         onClick={performTapSplit}
       >
         <Scissors size={13} aria-hidden="true" />
-        Split here
+        <span>
+          Split<span className={styles.splitSuffix}> here</span>
+        </span>
       </button>
-      <span className={styles.speeds} role="group" aria-label="Adjust boundary">
+      {skip}
+      <span className={styles.adjust} role="group" aria-label="Adjust boundary">
         <button
           type="button"
           className={styles.chip}
@@ -1409,11 +1544,13 @@ export function ReferenceStage({
       </button>
       <button
         type="button"
-        className={styles.chip}
+        className={`${styles.chip} ${styles.iconOnly}`}
+        aria-label="Undo"
+        title="Undo"
         disabled={!split.canUndo}
         onClick={split.onUndo}
       >
-        Undo
+        <Undo2 size={15} aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -1432,6 +1569,7 @@ export function ReferenceStage({
 
   const chips = (
     <>
+      {skip}
       <button
         type="button"
         className={styles.chip}
@@ -1474,37 +1612,11 @@ export function ReferenceStage({
           Split
         </button>
       )}
-      {isTape ? (
-        <span className={styles.speeds} role="group" aria-label="Speed">
-          {RATES.map((value) => (
-            <button
-              key={value}
-              type="button"
-              className={styles.chip}
-              aria-pressed={rate === value}
-              onClick={() => player.setRate(value)}
-            >
-              {value}×
-            </button>
-          ))}
-        </span>
-      ) : (
-        // These share one line with everything else, so there is one button for all three.
-        <button
-          type="button"
-          className={`${styles.chip} ${styles.speed}`}
-          aria-label={`Speed ${rate}×`}
-          aria-pressed={rate !== 1}
-          onClick={() => player.setRate(nextRate(rate))}
-        >
-          <Gauge size={13} aria-hidden="true" />
-          {rate}×
-        </button>
-      )}
+      <SpeedScrub player={player} rate={rate} />
       {isTape && (
         <button
           type="button"
-          className={styles.chip}
+          className={`${styles.chip} ${styles.zoom}`}
           onClick={() => keep({ zoom: ZOOMS[(ZOOMS.indexOf(look.zoom) + 1) % ZOOMS.length] })}
         >
           Zoom {look.zoom}×
@@ -1663,7 +1775,6 @@ export function ReferenceStage({
               <div className={styles.controls}>
                 {play}
                 <span className={styles.place}>{readouts}</span>
-                {handleNode}
                 {chips}
                 {close}
               </div>
@@ -1675,7 +1786,7 @@ export function ReferenceStage({
             </>
           )}
         </div>
-        {isTape && handleNode}
+        {handleNode}
       </div>
     </section>
   );

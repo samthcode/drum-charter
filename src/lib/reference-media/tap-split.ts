@@ -38,7 +38,8 @@ const MAX_CHANGES = 100;
 const METER_ADOPT_CONF = 0.45;
 /** Floating-point tolerance when snapping to the start of the current bar. */
 const BAR_EPSILON = 1e-4;
-const floorBars = (bars: number) => Math.floor(bars + BAR_EPSILON);
+// About four pixels at normal zoom. Never borrow more than a tenth of a short bar.
+const EARLY_SECONDS = 0.12;
 
 export type TapSplitPlan =
   | {
@@ -82,7 +83,7 @@ export type TapSplitPlan =
 
 /**
  * Resolves where a live tap at `mediaTime` should cut, holding at the start of the current bar
- * until the next bar begins. Accepts optional precomputed `timings` and `sections` for
+ * until just before the next marker. Accepts optional precomputed `timings` and `sections` for
  * allocation-free 60 fps canvas previewing.
  */
 export function planTapSplit({
@@ -162,12 +163,19 @@ export function planTapSplit({
   };
   const fallbackBarSec = barLength(baseTempo);
 
+  // Preview and commit use the same window, including at a tempo change. Don't reach
+  // past the recording or advance the playhead itself.
+  const ahead =
+    duration > 0 ? Math.min(EARLY_SECONDS, Math.max(0, duration - mediaTime)) : EARLY_SECONDS;
+  const snap = (bars: number, atLimit: number) =>
+    Math.floor(Math.min(bars + 0.1, atLimit) + BAR_EPSILON);
+
   // Case 1: Empty chart — carve Section 1 up to the start of the current bar and leave Section 2 covering the rest.
   if (structural.length === 0) {
     const effectiveOffset =
       offset !== 0 ? offset : (analysis?.tempo?.firstBeat ?? analysis?.silence.start ?? 0);
     const elapsed = mediaTime - effectiveOffset;
-    const barsFromStart = floorBars(elapsed / fallbackBarSec);
+    const barsFromStart = snap(elapsed / fallbackBarSec, (elapsed + ahead) / fallbackBarSec);
     if (barsFromStart < 1) {
       return {
         kind: 'too-close',
@@ -214,7 +222,8 @@ export function planTapSplit({
     if (section) {
       const segmentStart = firstAssumed.start + offset;
       const runs = timings.get(section.id)?.runs ?? [{ ...baseTempo, offset: 0 }];
-      const snappedBar = floorBars(barsInSeconds(runs, Math.max(0, mediaTime - segmentStart)));
+      const elapsed = Math.max(0, mediaTime - segmentStart);
+      const snappedBar = snap(barsInSeconds(runs, elapsed), barsInSeconds(runs, elapsed + ahead));
       if (snappedBar < 1) {
         return {
           kind: 'too-close',
@@ -245,8 +254,10 @@ export function planTapSplit({
       const timelineSegment = timeline?.segments.find((seg) => seg.id === hit.id);
       const segmentStart = timelineSegment ? timelineSegment.start + offset : hit.start;
       const elapsedInSection = Math.max(0, mediaTime - segmentStart);
-      const rawBars = barsInSeconds(runs, elapsedInSection);
-      const snappedBar = floorBars(rawBars);
+      const snappedBar = snap(
+        barsInSeconds(runs, elapsedInSection),
+        barsInSeconds(runs, elapsedInSection + ahead),
+      );
 
       if (total === null) {
         if (section.expression) {
@@ -304,7 +315,8 @@ export function planTapSplit({
     const lastSec = structural.at(-1)!;
     const following = timings.get(lastSec.id)?.following ?? baseTempo;
     const tailBarLen = barLength(following.bpm > 0 ? following : baseTempo);
-    const bars = floorBars((mediaTime - last.end) / tailBarLen);
+    const elapsed = mediaTime - last.end;
+    const bars = snap(elapsed / tailBarLen, (elapsed + ahead) / tailBarLen);
     if (bars < 1) {
       return {
         kind: 'too-close',

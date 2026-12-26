@@ -65,6 +65,17 @@ describe('the smooth clock', () => {
     expect(clock.read(1200)).toBeCloseTo(90.2, 1);
   });
 
+  it('resumes at the seek target when buffering starts late', () => {
+    const clock = createSmoothClock();
+    clock.setRate(1.5, 0);
+    clock.start(15, 0);
+    clock.seek(17, 0);
+    clock.observe(15, 200);
+    clock.stop(300);
+    clock.start(17, 700);
+    expect(clock.read(700)).toBe(17);
+  });
+
   it('holds still when stopped, and carries on from there without a jump', () => {
     const clock = createSmoothClock();
     clock.start(0, 0);
