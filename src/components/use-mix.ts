@@ -7,8 +7,11 @@ import { asDefaults, defaultMix, parseMix, type Mix } from '@/lib/playback/mix';
 import { usePreferences } from './preferences';
 import { useWorkspace } from './workspace';
 
-/** Whose mix it is. A chart's scores use their song's. */
-export type MixOwner = { kind: 'song' | 'score' | 'defaults'; id: string };
+/**
+ * Whose mix it is. A chart's scores use their song's. Something opened from a share link can have the
+ * id that it has here once saved, and is `shared` so that neither mix touches the other.
+ */
+export type MixOwner = { kind: 'song' | 'score' | 'defaults'; id: string; shared?: true };
 export const DEFAULTS: MixOwner = { kind: 'defaults', id: '' };
 
 /** Mixes not in storage: a fader still being moved, or a song or score that is not saved here. */
@@ -54,10 +57,10 @@ export function useMix(owner: MixOwner) {
   const { prefs, updatePrefs } = usePreferences();
   const { library, mutate, getLibrary, readOnly } = useWorkspace();
   const { kind, id } = owner;
-  // What is saved from a shared page can keep its id, and starts from this library's defaults.
-  const key = `${readOnly ? 'shared:' : ''}${kind}:${id}`;
+  const shared = owner.shared || readOnly;
+  const key = `${shared ? 'shared:' : ''}${kind}:${id}`;
   const usual = useMemo(() => defaultMix(prefs), [prefs]);
-  const raw = kind === 'defaults' ? undefined : storedMix(library, owner);
+  const raw = kind === 'defaults' || shared ? undefined : storedMix(library, owner);
   const stored = useMemo(() => parseMix(raw), [raw]);
   const loose = useSyncExternalStore(
     subscribe,
@@ -79,11 +82,11 @@ export function useMix(owner: MixOwner) {
       const to: MixOwner = { kind, id };
       latest.current = next ?? latest.current;
       if (kind === 'defaults' && next && !moving) updatePrefs((now) => asDefaults(next, now));
-      const kept = !readOnly && isKept(getLibrary(), to);
+      const kept = !shared && isKept(getLibrary(), to);
       hold(key, next && (moving || !kept) ? next : null);
       if (kind !== 'defaults' && !moving && kept) mutate((lib) => store(lib, to, next));
     },
-    [kind, id, key, updatePrefs, getLibrary, mutate, readOnly],
+    [kind, id, key, updatePrefs, getLibrary, mutate, shared],
   );
   /** Store what was held, if it came to anything. */
   const settle = useCallback(() => {
@@ -94,7 +97,8 @@ export function useMix(owner: MixOwner) {
   }, [key, change]);
 
   return {
-    owner,
+    // Full screen is outside the shared page that it is opened from.
+    owner: shared ? { ...owner, shared: true as const } : owner,
     mix,
     /** Whether it has a mix of its own, which the defaults no longer reach. */
     own: !!own,

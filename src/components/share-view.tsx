@@ -535,7 +535,11 @@ function SharedDock({
 function SharedScore({ item }: { item: Extract<SharedItem, { kind: 'score' }> }) {
   const { sheet } = item;
   const saving = useSaving(item);
-  const player = useScorePlayer({ owner: `shared:${sheet.id}`, sheet });
+  const player = useScorePlayer({
+    owner: `shared:${sheet.id}`,
+    sheet,
+    mixOwner: { kind: 'score', id: sheet.id, shared: true },
+  });
   const { panel, setPanel } = usePlayerPanel();
   const picking = panel === 'loop' && !!player.range;
   return (

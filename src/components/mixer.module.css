@@ -99,18 +99,20 @@
 }
 .meter > span {
   position: absolute;
-  inset: 0;
+  /* Over the edge, so that nothing of the colour shows round an empty one. */
+  inset: -1px;
   background: var(--border);
   transform-origin: top;
 }
 .scale > span {
   position: absolute;
   bottom: calc(var(--at) * 100%);
-  left: 2px;
+  left: 3px;
   width: 14px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 600;
+  letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   text-align: right;
@@ -119,7 +121,7 @@
 .scale > span::after {
   position: absolute;
   top: 50%;
-  left: 20px;
+  left: 19px;
   width: 16px;
   height: 1px;
   background: rgb(255 255 255 / 20%);
@@ -127,7 +129,7 @@
 }
 .scale > [data-mark]::after {
   left: 15px;
-  width: 26px;
+  width: 25px;
   background: rgb(255 255 255 / 34%);
 }
 .scale > [data-mark='0'] {
@@ -154,6 +156,7 @@
     0 4px 7px rgb(0 0 0 / 75%),
     0 0 0 1px #08080c;
   transform: translateY(50%);
+  transition: filter 0.15s;
   touch-action: pan-x;
 }
 .cap::after {

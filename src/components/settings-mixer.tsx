@@ -143,23 +143,22 @@ export function MixerPage() {
             )
           }
         />
-        {changed && (
-          <button
-            type="button"
-            className={styles.reset}
-            onClick={() =>
-              change({
-                ...now(),
-                parts: {},
-                levels: {},
-                muted: mix.muted.filter((strip) => strip === 'click' || strip === 'drums'),
-              })
-            }
-          >
-            <RotateCcw size={14} aria-hidden="true" />
-            Reset the mix
-          </button>
-        )}
+        <button
+          type="button"
+          className={styles.reset}
+          disabled={!changed}
+          onClick={() =>
+            change({
+              ...now(),
+              parts: {},
+              levels: {},
+              muted: mix.muted.filter((strip) => strip === 'click' || strip === 'drums'),
+            })
+          }
+        >
+          <RotateCcw size={14} aria-hidden="true" />
+          Reset the mix
+        </button>
       </SettingsGroup>
 
       <SettingsGroup title="Drums">

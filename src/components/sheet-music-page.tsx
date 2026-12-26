@@ -32,7 +32,6 @@ import {
   sameScore,
   syncLinkedScore,
   type DrumSheet,
-  saveMusic,
 } from '@/lib/drums';
 import { useScoreList, useScoreLabels } from './score-list';
 import { DrumScore } from './drum-stave';
@@ -328,7 +327,7 @@ export function SheetMusicView() {
     if (position < 0 || !sameScore(latest[position], original)) {
       if (replacement) {
         revealSaved.current = true;
-        mutate((lib) => saveMusic(lib, replacement));
+        mutate((lib) => saveScore(lib, replacement));
         setQuery('');
         showToast('Score changed elsewhere. Saved a copy.');
       } else showToast('Score changed elsewhere. Nothing deleted.', { tone: 'notice' });
@@ -355,7 +354,7 @@ export function SheetMusicView() {
           // A saved edit sheds recovery ordering metadata. Compare the music
           // and title so this alone cannot look like another tab's revision.
           if (replacement ? !current || !sameScore(current, replacement) : current) {
-            mutate((lib) => saveMusic(lib, original));
+            mutate((lib) => saveScore(lib, original));
             setQuery('');
             showToast('Score changed elsewhere. Restored a copy.');
             return;
