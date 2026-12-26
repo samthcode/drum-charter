@@ -48,7 +48,6 @@ export function createAudioEngine(
   let rate = 1;
   let held = 0;
   let running = false;
-  let pausedExternally = false;
   let armFrame = 0;
   let armAnchor: number | null = null;
   let armDeadline = 0;
@@ -128,14 +127,12 @@ export function createAudioEngine(
   });
   on('durationchange', reportDuration);
   on('playing', () => {
-    // WebKit can restart the element after a rate change, even after pause() returned.
-    // Only an external Pause leaves the element free to resume via media keys.
-    if (pausedExternally && !audio.paused) {
-      running = true;
-      pausedExternally = false;
-    }
-    if (active || !running) audio.pause();
-    else waitForAudioStart();
+    // WebKit may restart the old element after switching to the buffer. When
+    // the element owns playback, allow media keys to resume it after any pause.
+    if (active || (!running && buffer && rate === 1)) return audio.pause();
+    if (audio.paused) return;
+    running = true;
+    waitForAudioStart();
   });
   on('waiting', () => {
     cancelArm();
@@ -150,7 +147,6 @@ export function createAudioEngine(
     armed = false;
     if (!audio.ended) {
       running = false;
-      pausedExternally = true;
       held = audio.currentTime;
       events.paused();
     }
@@ -199,7 +195,9 @@ export function createAudioEngine(
     }
   }
   function playAt(time: number) {
-    pausedExternally = false;
+    // A speed change or decode can take over between the element passing the
+    // cut and the next frame seeking it back. Keep the phase of the new lap.
+    if (loop && time >= loop.end) time = loop.start + ((time - loop.end) % (loop.end - loop.start));
     const seq = ++playSeq;
     running = true;
     held = time;
@@ -262,7 +260,6 @@ export function createAudioEngine(
   return {
     play: () => playAt(held),
     pause() {
-      pausedExternally = false;
       held = time();
       running = false;
       playSeq++;
@@ -273,25 +270,26 @@ export function createAudioEngine(
       audio.pause();
     },
     seek(to) {
-      pausedExternally = false;
       held = to;
       if (running && buffer && rate === 1 && getContext()) playAt(to);
       else if (running || !buffer || rate !== 1) seekElement(to);
     },
     setRate(next) {
       if (next === rate) return;
-      pausedExternally = false;
       const at = time();
-      const toBuffer = running && buffer && next === 1 && getContext();
-      // Pause before changing speed so WebKit cannot schedule an automatic restart.
-      if (toBuffer) audio.pause();
+      // A rate change on a playing element can make WebKit undo a subsequent
+      // Pause. Change it while paused, even between two slow speeds.
+      if (running) {
+        events.waiting();
+        cancelArm();
+        armed = false;
+        audio.pause();
+      }
       rate = next;
       audio.playbackRate = rate;
       audio.preservesPitch = true;
-      if (active || toBuffer) {
-        if (active) events.waiting();
-        playAt(at);
-      }
+      if (running) playAt(at);
+      else if (rate !== 1 && buffer) seekElement(held);
     },
     setLoop(next) {
       loop = next;

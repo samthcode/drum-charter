@@ -853,11 +853,16 @@ test('a file still seeks and resumes when the browser cannot decode it into memo
   const element = await page.evaluateHandle(() =>
     (window as unknown as { madeAudio: HTMLAudioElement[] }).madeAudio.at(-1)!,
   );
+  const pause = stage.getByRole('button', { name: 'Pause the recording' });
+  await pause.click();
+  await element.evaluate((audio) => audio.play());
+  await expect(pause).toBeVisible();
   await element.evaluate((audio) => audio.pause());
   await expect(stage.getByRole('button', { name: 'Play the recording' })).toBeVisible();
+  await railOf(page).press('PageUp');
   const held = await element.evaluate((audio) => audio.currentTime);
   await element.evaluate((audio) => audio.play());
-  await expect(stage.getByRole('button', { name: 'Pause the recording' })).toBeVisible();
+  await expect(pause).toBeVisible();
   await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(held + 0.25);
   expect(await audioState(page)).toMatchObject({ starts: 0, playing: 1 });
 });

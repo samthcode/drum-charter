@@ -57,8 +57,7 @@ export function startBuffer(
     return pending ? fold(drawn - pending.origin, pending.loop) : fold(drawn - origin);
   }
 
-  function setLoop(next: Range | null) {
-    const at = context.currentTime;
+  function setLoop(next: Range | null, at = context.currentTime) {
     const here = fold(at - origin);
     const end = Math.min(next?.end ?? 0, buffer.duration);
     const valid = next && here < end && next.start < end ? { start: next.start, end } : null;
@@ -73,7 +72,7 @@ export function startBuffer(
     }
     source.loop = !!loop;
   }
-  setLoop(range);
+  setLoop(range, started);
   source.onended = ended;
   source.start(0, from);
   return {
