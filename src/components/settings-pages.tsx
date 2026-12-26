@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ChevronRight, Play, Square, X } from 'lucide-react';
 import { levelLabel } from '@/lib/playback/mix';
 import { OFF, topOf } from '@/lib/playback/settings';
+import { wakeContext } from '@/lib/audio-session';
 import { beatsPerBar, setClickLevel, startClickLoop } from '@/lib/count-in';
 import { SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN, SHEET_MUSIC_SCALE_STEP } from '@/lib/drums';
 import { formatKeyCode, RECENT_ROWS, type Preferences } from '@/lib/preferences-core';
@@ -400,15 +401,10 @@ function ClickTester() {
       return;
     }
     // Made on every Try, even when Silent, so choosing a sound while it runs is heard at once.
-    if (!audio.current) {
-      const Context =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      try {
-        audio.current = Context ? new Context() : null;
-      } catch {
-        audio.current = null;
-      }
+    try {
+      audio.current = wakeContext(audio.current);
+    } catch {
+      audio.current = null;
     }
     if (audio.current?.state === 'suspended') {
       await audio.current.resume().catch(() => {});

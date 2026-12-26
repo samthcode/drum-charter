@@ -4,11 +4,13 @@ import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { playThroughSilent } from '@/lib/audio-session';
 import { clickFader } from '@/lib/count-in';
 import type { DrumSheet } from '@/lib/drums';
+import { keepAhead } from '@/lib/keep-ahead';
 import type { FollowTimeline } from '@/lib/play-follow';
 import type { ChartSound } from '@/lib/playback/chart-sound';
 import { openMeters, type Meters } from '@/lib/playback/meters';
 import { isHeard, type Mix } from '@/lib/playback/mix';
 import type { Strip } from '@/lib/playback/settings';
+import type { MediaClock } from '@/lib/reference-media/player';
 import { songOffset } from '@/lib/song-clock';
 import type { PlayStatus } from './use-play-follow';
 import { usePreferences } from './preferences';
@@ -20,7 +22,7 @@ const PUMP_MS = 40;
 /**
  * Sound the scores placed in each section under Play, unless the mix has the drums out. It only
  * listens to the follow clock: it never starts, delays or moves it. A kit still loading joins in
- * when it can. `rate` is given when a recording keeps the clock.
+ * when it can. `media` is given when a recording keeps the clock.
  */
 export function usePlayGrooves({
   status,
@@ -32,7 +34,7 @@ export function usePlayGrooves({
   mix,
   muted,
   solo,
-  rate,
+  media,
 }: {
   status: PlayStatus;
   run: () => object;
@@ -43,7 +45,7 @@ export function usePlayGrooves({
   mix: Mix;
   muted: readonly Strip[];
   solo: readonly Strip[];
-  rate?: () => number;
+  media: MediaClock | null;
 }) {
   const { swing, room, humanise, throughSilent } = usePreferences().prefs.playback;
   const sound = useRef<{ context: AudioContext; player: ChartSound } | null>(null);
@@ -77,7 +79,7 @@ export function usePlayGrooves({
     const context = audioRef.current;
     if (!active || !timeline || !context) return;
     let stopped = false;
-    let interval = 0;
+    let rest = () => {};
     let playing: ChartSound | null = null;
     const release = throughSilent ? playThroughSilent() : null;
     const begin = async () => {
@@ -101,40 +103,39 @@ export function usePlayGrooves({
       playing = player;
       let clock: object | null = null;
       let scheduledTo = 0;
-      const pump = () => {
+      const pump = (ahead: number) => {
         const t = elapsed(performance.now());
         if (run() !== clock) {
           // A recording can be sent anywhere, so what was on its way may no longer be due.
-          if (rate && clock) player.cancel();
+          if (media && clock) player.cancel();
           clock = run();
           // The first beat may already be due when Play has no count-in.
           scheduledTo = t < 0.15 ? 0 : t;
         }
-        const speed = rate?.() ?? 1;
+        const speed = media?.rate() ?? 1;
         // Still loading, or held: a stroke now would come before its beat.
         if (!speed) return;
-        const to = t + LOOKAHEAD * speed;
+        const to = t + ahead * speed;
         if (context.state !== 'running' || to <= scheduledTo) return;
-        const offset = rate ? 0 : songOffset(clock!, context, t);
+        const offset = media ? 0 : songOffset(clock!, context, t);
         const due = strokesBetween(strokes, Math.max(0, scheduledTo), to);
         scheduledTo = to;
         for (const stroke of due) {
-          const at = rate ? context.currentTime + (stroke.time - t) / speed : stroke.time + offset;
+          const at = media ? context.currentTime + (stroke.time - t) / speed : stroke.time + offset;
           player.strike({ ...stroke, rate: stroke.rate * speed }, at, latest.current.humanise);
         }
       };
-      pump();
-      interval = window.setInterval(pump, PUMP_MS);
+      rest = keepAhead(pump, LOOKAHEAD, PUMP_MS, media?.subscribe);
     };
     void begin().catch(() => undefined);
     return () => {
       stopped = true;
       loadKit.current = null;
-      window.clearInterval(interval);
+      rest();
       playing?.hush();
       release?.();
     };
-  }, [active, audioRef, elapsed, placed, rate, run, swing, throughSilent, timeline]);
+  }, [active, audioRef, elapsed, media, placed, run, swing, throughSilent, timeline]);
 
   return useMemo(
     () => ({

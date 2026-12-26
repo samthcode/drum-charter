@@ -253,7 +253,42 @@ test('on a phone with a fixed volume, a recording turned down is heard from wher
       }
       return { peak: 0, place: -1 };
     };
-    Object.assign(window, { hear });
+    // A phone that has been in another app can come back with sound that never starts again: it
+    // stays interrupted, or says it runs while its clock stands still.
+    const dead = new WeakMap<BaseAudioContext, { state: string; time: number }>();
+    const contexts = BaseAudioContext.prototype;
+    const read = (name: 'state' | 'currentTime') =>
+      Object.getOwnPropertyDescriptor(contexts, name)!.get!;
+    const [state, time] = [read('state'), read('currentTime')];
+    Object.defineProperty(contexts, 'state', {
+      get(this: BaseAudioContext) {
+        return dead.get(this)?.state ?? state.call(this);
+      },
+    });
+    Object.defineProperty(contexts, 'currentTime', {
+      get(this: BaseAudioContext) {
+        return dead.get(this)?.time ?? time.call(this);
+      },
+    });
+    const resume = AudioContext.prototype.resume;
+    AudioContext.prototype.resume = function () {
+      return dead.has(this) ? new Promise(() => {}) : resume.call(this);
+    };
+    let away = false;
+    Object.defineProperty(document, 'hidden', { get: () => away });
+    const leave = (state: string) => {
+      for (away of [true, false]) {
+        if (away)
+          for (const context of speakers.keys()) {
+            if (dead.has(context)) continue;
+            dead.set(context, { state, time: context.currentTime });
+            void (context as AudioContext).suspend();
+            context.dispatchEvent(new Event('statechange'));
+          }
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+    };
+    Object.assign(window, { hear, leave });
   });
   type Heard = { peak: number; place: number };
   const hear = () => page.evaluate(() => (window as unknown as { hear: () => Heard }).hear());
@@ -353,6 +388,67 @@ test('on a phone with a fixed volume, a recording turned down is heard from wher
   await page.mouse.move(track.x + track.width, track.y + track.height / 2, { steps: 4 });
   await page.mouse.up();
   await expect(stage.getByRole('button', { name: /^Play/ })).toBeVisible();
+
+  // Back from another app, Play still works, whether it was left playing or paused.
+  await rail.focus();
+  await page.keyboard.press('Home');
+  for (const state of ['interrupted', 'running']) {
+    await page.evaluate(
+      (state) => (window as unknown as { leave: (state: string) => void }).leave(state),
+      state,
+    );
+    const returned = listen(1500);
+    await stage.getByRole('button', { name: /^Play/ }).click();
+    expectInStep(await returned);
+  }
+});
+
+test('the click keeps time under a recording while another app is in front', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  // A page that is hidden has its timers slowed to one a second. Every click that sounds is kept.
+  await page.addInitScript(() => {
+    let slow = false;
+    const every = window.setInterval;
+    window.setInterval = ((run: () => void, ms: number) => {
+      let last = performance.now();
+      return every(() => {
+        if (slow && performance.now() - last < 1000) return;
+        last = performance.now();
+        run();
+      }, ms);
+    }) as typeof window.setInterval;
+    const clicks: number[] = [];
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (when = 0) {
+      this.addEventListener('ended', () => clicks.push(when));
+      return start.call(this, when);
+    };
+    const hide = (on: boolean) => {
+      slow = on;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    Object.defineProperty(document, 'hidden', { get: () => slow });
+    Object.assign(window, { clicks, hide });
+  });
+  await open(page);
+  await moreAction(page, /^Reference audio/);
+  const reference = page.getByRole('dialog', { name: 'Reference audio & video' });
+  await reference
+    .getByLabel('Audio file')
+    .setInputFiles(drumWav({ bpm: 150, seconds: 30, lead: 0 }));
+  await expect(reference.getByText('rehearsal take.wav')).toBeVisible();
+  await reference.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await button(page, 'Mixer').click();
+  await button(mixerOf(page), 'Mute Click').click();
+  await button(mixerOf(page), 'Play').click();
+  const clicks = () => page.evaluate(() => (window as unknown as { clicks: number[] }).clicks);
+  await expect.poll(async () => (await clicks()).length).toBeGreaterThan(1);
+  await page.evaluate(() => (window as unknown as { hide: (on: boolean) => void }).hide(true));
+  await page.waitForTimeout(5000);
+  const times = (await clicks()).slice(1);
+  expect(times.length).toBeGreaterThan(10);
+  // One every 0.4 seconds, with none missed and none twice.
+  for (const [i, time] of times.slice(1).entries()) expect(time - times[i]).toBeCloseTo(0.4, 1);
 });
 
 test('a new score keeps the mix it was written with', async ({ page }) => {

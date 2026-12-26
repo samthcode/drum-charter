@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, useSyncExternalStore, type RefObject } from 'react';
+import { volumeIsFixed } from '@/lib/audio-session';
 import { setClickLevel } from '@/lib/count-in';
 import {
   faderGain,
@@ -13,7 +14,6 @@ import {
 } from '@/lib/playback/mix';
 import type { DrumSheet } from '@/lib/drums';
 import { PARTS, type Strip } from '@/lib/playback/settings';
-import { volumeIsFixed } from '@/lib/reference-media/audio-engine';
 import { levelBetween } from '@/lib/reference-media/peaks';
 import { useMix } from './use-mix';
 import type { ReferenceMedia } from './use-reference-media';

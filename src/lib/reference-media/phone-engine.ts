@@ -1,4 +1,4 @@
-import { playThroughSilent } from '../audio-session';
+import { playThroughSilent, wakeContext } from '../audio-session';
 import { createDecodedSound, type DecodedSound } from './decoded-sound';
 import type { EngineEvents, MediaEngine } from './player';
 
@@ -78,14 +78,27 @@ export function createPhoneEngine(
   function wake() {
     if (signal.aborted) return;
     try {
-      if (!context) {
-        context = new AudioContext();
-        context.addEventListener('statechange', changed, { signal });
-      }
-      if (context.state !== 'running') void context.resume().catch(() => undefined);
+      const woken = wakeContext(context);
+      if (!woken) return fix();
+      if (woken === context) return;
+      context = woken;
+      woken.addEventListener('statechange', () => woken === context && changed(), { signal });
+      if (sound) lay(sound.time());
     } catch {
       fix();
     }
+  }
+  /** Put the decoded file in place, to play from there. */
+  function lay(at: number) {
+    sound?.stop();
+    sound = createDecodedSound(context!, buffer!, () => {
+      wanted = false;
+      rest();
+      events.ended();
+    });
+    sound.setLevel(level, false);
+    sound.setRate(rate);
+    sound.seek(at);
   }
   /** Decode it, which takes a phone a second or so. */
   function prepare() {
@@ -129,15 +142,7 @@ export function createPhoneEngine(
     if (sound || !buffer || !context || !turnedDown()) return;
     // Until Web Audio is running it would only go quiet.
     if (elementPlaying && context.state !== 'running') return;
-    const at = elementPlaying ? element.time() : place;
-    sound = createDecodedSound(context, buffer, () => {
-      wanted = false;
-      rest();
-      events.ended();
-    });
-    sound.setLevel(level, false);
-    sound.setRate(rate);
-    sound.seek(at);
+    lay(elementPlaying ? element.time() : place);
     element.destroy();
     elementPlaying = false;
     if (wanted) start();
@@ -156,13 +161,11 @@ export function createPhoneEngine(
   function start() {
     if (!sound || !context) return;
     window.clearTimeout(limit);
-    if (context.state !== 'running') {
-      limit = window.setTimeout(() => {
-        halt();
-        events.blocked();
-      }, WAKE_LIMIT);
-      return;
-    }
+    limit = window.setTimeout(() => {
+      halt();
+      events.blocked();
+    }, WAKE_LIMIT);
+    if (context.state !== 'running') return;
     release ??= playThroughSilent();
     const from = sound.time();
     sound.play();
@@ -174,6 +177,7 @@ export function createPhoneEngine(
     look = window.setInterval(() => {
       if (!sound || sound.time() === from) return;
       window.clearInterval(look);
+      window.clearTimeout(limit);
       events.playing();
     }, LOOK);
   }

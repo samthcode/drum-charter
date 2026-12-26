@@ -1,3 +1,4 @@
+import { keepAhead } from './keep-ahead';
 import { clickGain } from './playback/mix';
 import type { Preferences } from './preferences';
 import { clicksPerBar, tempoBeats, type TempoUnit } from './tempo-unit';
@@ -173,7 +174,7 @@ export function startClickLoop({
 
   let stopped = false;
   let beatCount = 0;
-  let timer = 0;
+  let rest = () => {};
   const beatTimers = new Set<number>();
   const pending = new Set<() => void>();
 
@@ -191,15 +192,14 @@ export function startClickLoop({
   if (audio && options.sound !== 'silent') {
     const output = clickFader(audio);
     let nextTime = audio.currentTime + 0.05;
-    const pump = () => {
-      if (stopped) return;
+    const pump = (ahead: number) => {
       // Catch up after the page was throttled rather than firing a burst of late clicks.
       if (nextTime < audio.currentTime) {
         const missed = Math.ceil((audio.currentTime - nextTime) / intervalSec);
         beatCount += missed;
         nextTime += missed * intervalSec;
       }
-      while (nextTime < audio.currentTime + 0.14) {
+      while (nextTime < audio.currentTime + ahead) {
         const { beatInBar, isDownbeat, label, sounds } = beat(beatCount);
         if (sounds) {
           const cancel = scheduleClick(audio, nextTime, {
@@ -222,8 +222,7 @@ export function startClickLoop({
         nextTime += intervalSec;
       }
     };
-    pump();
-    timer = window.setInterval(pump, 35);
+    rest = keepAhead(pump, 0.14, 35);
   } else {
     // Silent visual-only pulse (or fallback when Web Audio isn't available)
     const tick = () => {
@@ -233,12 +232,13 @@ export function startClickLoop({
       beatCount++;
     };
     tick();
-    timer = window.setInterval(tick, intervalSec * 1000);
+    const timer = window.setInterval(tick, intervalSec * 1000);
+    rest = () => window.clearInterval(timer);
   }
 
   return () => {
     stopped = true;
-    window.clearInterval(timer);
+    rest();
     for (const id of beatTimers) window.clearTimeout(id);
     beatTimers.clear();
     for (const cancel of pending) cancel();

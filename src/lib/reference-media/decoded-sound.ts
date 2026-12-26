@@ -1,3 +1,4 @@
+import { keepAhead } from '../keep-ahead';
 import { createStretch } from './stretch';
 
 /** Long enough to hide a cut, and too short to hear. */
@@ -5,8 +6,6 @@ const FADE = 0.005;
 /** How much slowed-down sound is made at once, in hundredths of a second, and how far ahead. */
 const PIECES = 20;
 const AHEAD = 0.6;
-/** A hidden page's timers may only run once a second. */
-const AHEAD_HIDDEN = 1.6;
 const PUMP_MS = 100;
 
 export type DecodedSound = ReturnType<typeof createDecodedSound>;
@@ -42,10 +41,10 @@ export function createDecodedSound(
     gate.gain.setValueAtTime(0, at);
     gate.gain.linearRampToValueAtTime(1, at + FADE);
     const nodes = new Set<AudioBufferSourceNode>();
-    let timer = 0;
+    let rest = () => {};
     const finish = () => {
       if (playing !== mine) return;
-      window.clearInterval(timer);
+      rest();
       playing = null;
       place = buffer.duration;
       gate.disconnect();
@@ -66,7 +65,7 @@ export function createDecodedSound(
       from,
       at,
       stop() {
-        window.clearInterval(timer);
+        rest();
         const now = context.currentTime;
         gate.gain.cancelScheduledValues(now);
         gate.gain.setTargetAtTime(0, now, FADE / 3);
@@ -87,7 +86,7 @@ export function createDecodedSound(
     );
     const stretch = createStretch(channels, sampleRate, rate, from);
     let laid = 0;
-    const pump = (ahead = document.hidden ? AHEAD_HIDDEN : AHEAD) => {
+    const pump = (ahead: number) => {
       while (!stretch.over() && at + laid / sampleRate < context.currentTime + ahead) {
         const made = stretch.read(PIECES);
         const when = at + laid / sampleRate;
@@ -105,8 +104,9 @@ export function createDecodedSound(
     };
     // Just enough to start on time, as making it all would hold that up. The rest follows at once.
     pump(PIECES / 200);
-    timer = window.setInterval(() => pump(), PUMP_MS);
-    window.setTimeout(() => playing === mine && pump());
+    window.setTimeout(() => {
+      if (playing === mine) rest = keepAhead(pump, AHEAD, PUMP_MS);
+    });
   }
   function stop() {
     place = time();

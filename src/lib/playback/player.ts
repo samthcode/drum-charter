@@ -1,4 +1,4 @@
-import { playThroughSilent } from '../audio-session';
+import { playThroughSilent, wakeContext } from '../audio-session';
 import { scheduleClick, type ClickSound, type CountInLength } from '../count-in';
 import { newDrumSheet, type DrumHit, type DrumSheet, type Feel } from '../drums';
 import { createBank, type Bank } from './bank';
@@ -233,31 +233,29 @@ export function createPlayer() {
   let meters: Meters | null = null;
   let release: (() => void) | null = null;
 
-  function open(): AudioContext | null {
-    if (!context) {
-      const Context =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!Context) return null;
-      context = new Context({ latencyHint: 'interactive' });
-      bank = createBank(context);
-      mixer = createMixer(context, bank);
-      clicks = context.createGain();
+  /** Must run inside a tap: phones only let sound start from one. */
+  function wake(): AudioContext | null {
+    const woken = wakeContext(context, { latencyHint: 'interactive' });
+    if (woken && woken !== context) {
+      // What was playing through one that has died stays where it was.
+      pause();
+      meters?.close();
+      meters = null;
+      prepared = '';
+      context = woken;
+      bank = createBank(woken);
+      mixer = createMixer(woken, bank);
+      clicks = woken.createGain();
       clicks.connect(mixer.side);
-      context.onstatechange = () => {
+      woken.onstatechange = () => {
         // A call, Siri or another app took the speaker. Wait to be asked again.
-        if (context!.state !== 'running' && (state.status === 'playing' || count)) pause();
+        if (woken === context && woken.state !== 'running' && (state.status === 'playing' || count))
+          pause();
       };
       if (sound) applySound(sound);
     }
-    return context;
-  }
-  /** Must run inside a tap: phones only let sound start from one. */
-  function wake(): AudioContext | null {
-    if (!open()) return null;
     window.clearTimeout(resting);
-    if (context!.state !== 'running') void context!.resume().catch(() => undefined);
-    return context;
+    return woken;
   }
   function claimSpeaker(on: boolean) {
     // The new hold first, so that the speaker is never let go of in between.

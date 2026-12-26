@@ -92,6 +92,7 @@ import { scorePlaces, silencedNote } from '@/lib/score-moves';
 import { linkReused } from '@/lib/score-reuse';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import { hasAnalysisBaseline, isUntouchedLyricStart } from '@/lib/slicing-state';
+import { wakeContext } from '@/lib/audio-session';
 import { downloadProjectBackup } from '@/lib/backup';
 import { artistLabel, bpmLabel, pluralize, removedCueMessage } from '@/lib/format';
 import { prefersReducedMotion } from '@/lib/motion';
@@ -793,7 +794,7 @@ function ChartReader({
     sound: prefs.clickSound,
     accentBeatOne: prefs.accentBeatOne,
     onBeat: triggerBeatPulse,
-    rate: referenceClock?.rate,
+    media: referenceClock,
   });
   const grooves = usePlayGrooves({
     // Two songs are here while a gig turns the page. Only the one on stage sounds.
@@ -806,7 +807,7 @@ function ChartReader({
     mix: mixer.mix,
     muted: mixer.muted,
     solo: mixer.solo,
-    rate: referenceClock?.rate,
+    media: referenceClock,
   });
 
   // A song on its way out of the gig stage stops with it. Before paint, so its follow never
@@ -1632,11 +1633,8 @@ function ChartReader({
    */
   function wakeClickAudio(needed = prefs.clickSound !== 'silent'): Promise<unknown> | null {
     if (!needed) return null;
-    const Context =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Context) return null;
-    const audio = audioRef.current ?? new Context();
+    const audio = wakeContext(audioRef.current);
+    if (!audio) return null;
     audioRef.current = audio;
     setClickLevel(audio, mixer.clickLevel);
     if (audio.state === 'running') return null;

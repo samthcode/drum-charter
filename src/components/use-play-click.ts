@@ -12,6 +12,8 @@ import {
 import { barLength } from '@/lib/section-tempo';
 import { clicksPerBar } from '@/lib/tempo-unit';
 import { songClicks, type Click, type FollowTimeline, type Tempo } from '@/lib/play-follow';
+import { keepAhead } from '@/lib/keep-ahead';
+import type { MediaClock } from '@/lib/reference-media/player';
 import { songOffset } from '@/lib/song-clock';
 import type { PlayStatus } from './use-play-follow';
 
@@ -33,7 +35,7 @@ export type PlayCount = Tempo & { length: CountInLength };
  * Play's click, timed from the follow clock: the count-in before the song, then (with
  * `through`) every beat under the song at the chart's tempo, meter and changes. It stops with
  * a pause, Stop or the end; Resume and From here pick the beat up where the clock is. With
- * the Silent sound (or no Web Audio) only `onBeat` fires, for the screen-edge flash. `rate` is
+ * the Silent sound (or no Web Audio) only `onBeat` fires, for the screen-edge flash. `media` is
  * given when a recording keeps the clock, which may run slow and be sent anywhere.
  */
 export function usePlayClick({
@@ -47,7 +49,7 @@ export function usePlayClick({
   sound,
   accentBeatOne,
   onBeat,
-  rate,
+  media,
 }: {
   status: PlayStatus;
   run: () => object;
@@ -59,7 +61,7 @@ export function usePlayClick({
   sound: ClickSound;
   accentBeatOne: boolean;
   onBeat: (isDownbeat: boolean) => void;
-  rate?: () => number;
+  media: MediaClock | null;
 }) {
   const onBeatRef = useRef(onBeat);
   useEffect(() => {
@@ -101,7 +103,7 @@ export function usePlayClick({
       pending.clear();
     };
 
-    const pump = () => {
+    const pump = (ahead: number) => {
       const now = performance.now();
       const t = elapsed(now);
       const clock = run();
@@ -109,17 +111,17 @@ export function usePlayClick({
         // A run that has just begun (Play, Resume, From here) clicks from its first beat (the
         // count-in's first, or where its clock starts), so that beat is heard even a moment
         // late. Picked up part-way (the chart changed while playing), it carries on from now.
-        if (rate && current) hush();
+        if (media && current) hush();
         current = clock;
         const { base } = clock as { base: number };
         const first = t < 0 ? -leadBeats * beatSeconds : base;
         scheduledTo = t - first < LATE_START ? Math.min(t, first) : t;
       }
-      const speed = rate?.() ?? 1;
+      const speed = media?.rate() ?? 1;
       // Still loading, or held: a click now would come before its beat.
       if (!speed) return;
-      const offset = audio && !rate ? songOffset(clock, audio, t) : null;
-      const to = t + LOOKAHEAD;
+      const offset = audio && !media ? songOffset(clock, audio, t) : null;
+      const to = t + ahead * speed;
       if (to <= scheduledTo) return;
       const clicks = countClicks(scheduledTo, to);
       if (through) {
@@ -131,7 +133,7 @@ export function usePlayClick({
         const accent = click.accent && accentBeatOne;
         let cancel: (() => void) | null = null;
         const at =
-          audio && rate
+          audio && media
             ? audio.currentTime + (click.time - t) / speed
             : offset === null
               ? null
@@ -159,12 +161,11 @@ export function usePlayClick({
       }
     };
 
-    let interval = 0;
+    let rest = () => {};
     const begin = () => {
       // A context the browser won't start (no tap woke it) leaves the flash to keep time.
       if (audio?.state !== 'running') audio = null;
-      pump();
-      interval = window.setInterval(pump, PUMP_MS);
+      rest = keepAhead(pump, LOOKAHEAD, PUMP_MS, media?.subscribe);
     };
     let cancelled = false;
     if (audio && audio.state !== 'running') {
@@ -176,9 +177,9 @@ export function usePlayClick({
 
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
+      rest();
       // A click queued just ahead of a pause or Stop stays silent.
       hush();
     };
-  }, [accentBeatOne, audioRef, count, elapsed, rate, run, running, sound, through, timeline]);
+  }, [accentBeatOne, audioRef, count, elapsed, media, run, running, sound, through, timeline]);
 }

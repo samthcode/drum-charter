@@ -1,3 +1,4 @@
+import { volumeIsFixed } from '../audio-session';
 import { createPhoneEngine } from './phone-engine';
 import type { EngineEvents, MediaEngine } from './player';
 
@@ -26,22 +27,6 @@ export function openSound(
     { signal },
   );
   audio.src = url;
-}
-
-let fixed: boolean | undefined;
-/** Whether the phone's own buttons are the only volume there is, as on an iPhone. There a sound can
- * still be muted. */
-export function volumeIsFixed(): boolean {
-  if (fixed === undefined) {
-    // Setting a volume and reading it back proves nothing: Safari only puts it back a moment later.
-    try {
-      fixed = document.createElement('audio').matches(':volume-locked');
-    } catch {
-      // Only Safari knows the selector.
-      fixed = false;
-    }
-  }
-  return fixed;
 }
 
 /** A file on this device, played by an audio element of its own at its own pitch. */
