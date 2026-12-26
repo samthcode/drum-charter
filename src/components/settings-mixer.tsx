@@ -1,16 +1,15 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { ChevronDown, Play, RotateCcw, Square } from 'lucide-react';
 import { DEMOS } from '@/lib/playback/demos';
 import { flip, isPart, withMuted } from '@/lib/playback/mix';
-import { KIT_NAMES, STRIPS, type PlaybackSettings } from '@/lib/playback/settings';
+import { STRIPS, type PlaybackSettings } from '@/lib/playback/settings';
 import { MixerConsole } from './mixer';
-import { useMixerKits } from './mixer-kits';
+import { useKitUndo, useMixerKits } from './mixer-kits';
 import { usePreferences } from './preferences';
 import { PageLayout, RangeSetting, Segmented, SettingsGroup } from './settings-controls';
 import styles from './settings-sounds.module.css';
-import { useToast } from './toast';
 import { DEFAULTS } from './use-mix';
 import { meterPlayer, unmeterPlayer, useScorePlayer } from './use-score-player';
 
@@ -18,8 +17,7 @@ const METERS = { read: meterPlayer, close: unmeterPlayer };
 
 /** The mix that songs and scores start with. */
 export function MixerPage() {
-  const { prefs, setPref, updatePrefs } = usePreferences();
-  const { showToast, dismissToast } = useToast();
+  const { prefs, setPref } = usePreferences();
   const { playback, playClick } = prefs;
   const set = (patch: Partial<PlaybackSettings>) => setPref('playback', { ...playback, ...patch });
   const [demoId, setDemoId] = useState(DEMOS[0].id);
@@ -33,26 +31,8 @@ export function MixerPage() {
   });
   const { mixing, solo, setSolo, active } = player;
   const { mix, change, now } = mixing;
-  /** The offer to put every drum back, which goes once one of them has been changed again. */
-  const offer = useRef(0);
-  const kits = useMixerKits({
-    control: mixing,
-    onOne: () => dismissToast(offer.current),
-    onAll: (kit, before) => {
-      offer.current = showToast(`All drums: ${KIT_NAMES[kit]}`, {
-        action: {
-          label: 'Undo',
-          // Only the kits go back, and only if none has been chosen since, here or on another page.
-          onClick: () =>
-            updatePrefs(({ playback }) =>
-              playback.kit === kit && !Object.keys(playback.parts).length
-                ? { playback: { ...playback, kit: before.kit, parts: before.parts } }
-                : {},
-            ),
-        },
-      });
-    },
-  });
+  const undo = useKitUndo();
+  const kits = useMixerKits({ control: mixing, onOne: undo.withdraw, onAll: undo.offer });
   const changed = [mix.parts, mix.levels, playback.muted].some((v) => Object.keys(v).length);
 
   return (

@@ -265,3 +265,27 @@ test('every drum changes kit at once, and can change back', async ({ page }) => 
   await expect(from('Kick')).toHaveAccessibleName('Kick from Studio. Change');
   await expect(fader(page, 'Snare')).toHaveAttribute('aria-valuenow', '1');
 });
+
+test('a kit in Drum sounds is heard and chosen for every drum', async ({ page }) => {
+  await page.goto('/settings/mixer');
+  await page.getByRole('button', { name: /^Snare from/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Jazz', exact: true }).click();
+  await page.goto('/settings/sounds');
+  const studio = page.getByRole('button', { name: /^Studio/ });
+  const vintage = page.getByRole('button', { name: /^Vintage/ });
+  await expect(page.getByText('Mixed kits', { exact: true })).toBeVisible();
+  await expect(studio).toHaveAttribute('aria-pressed', 'false');
+
+  // Even the kit that the other drums come from is heard whole.
+  await button(page, 'Hear Studio').click();
+  await expect(page.getByText('Trying this kit')).toBeVisible();
+  await button(page, 'Stop Studio').click();
+  await expect(page.getByText('Mixed kits', { exact: true })).toBeVisible();
+
+  await vintage.click();
+  await expect(vintage).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('Mixed kits', { exact: true })).toBeHidden();
+  await button(page, 'Undo').click();
+  await expect(page.getByText('Mixed kits', { exact: true })).toBeVisible();
+  await expect(vintage).toHaveAttribute('aria-pressed', 'false');
+});

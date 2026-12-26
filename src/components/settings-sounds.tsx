@@ -14,6 +14,7 @@ import {
   type KitId,
   type PlaybackSettings,
 } from '@/lib/playback/settings';
+import { kitThroughout, useKitUndo } from './mixer-kits';
 import { usePreferences } from './preferences';
 import { swingLabel } from './score-player';
 import {
@@ -76,7 +77,10 @@ export function SoundsPage() {
   const set = (patch: Partial<PlaybackSettings>) => setPref('playback', { ...playback, ...patch });
   const [demoId, setDemoId] = useState(DEMOS[0].id);
   const demo = DEMOS.find((d) => d.id === demoId)!;
-  // The kit being tried from its own button, which leaves the chosen one alone.
+  /** The kit of every drum, unless they have been mixed in Mixer. */
+  const chosenKit = kitThroughout(playback);
+  const undo = useKitUndo();
+  // The kit being tried from its own button, all of it, which leaves the chosen sounds alone.
   const [trying, setTrying] = useState<KitId | null>(null);
   const player = useScorePlayer({
     owner: 'settings',
@@ -86,7 +90,7 @@ export function SoundsPage() {
     trying: { kit: trying ?? undefined },
   });
   const on = player.active;
-  const heard = trying ?? playback.kit;
+  const heard = trying ?? chosenKit;
 
   const [saved, setSaved] = useState<ReadonlySet<string>>(new Set());
   const [download, setDownload] = useState<Download>(null);
@@ -109,16 +113,22 @@ export function SoundsPage() {
     );
   }
   function choose(kit: KitId) {
-    set({ kit });
+    if (kit !== playback.kit || Object.keys(playback.parts).length) {
+      set({ kit, parts: {} });
+      undo.offer(kit, playback);
+    }
     setTrying(null);
-    keep({ kit, parts: playback.parts }, kit);
+    keep({ kit }, kit);
+  }
+  /** Start or stop the chosen sounds. */
+  function toggle() {
+    setTrying(null);
+    if (on) player.stop();
+    else player.start();
   }
   function tryKit(kit: KitId) {
-    if (on && heard === kit) {
-      player.stop();
-      return;
-    }
-    setTrying(kit === playback.kit ? null : kit);
+    if (on && heard === kit) return toggle();
+    setTrying(kit);
     if (!on) player.start();
   }
   function about(kit: KitId) {
@@ -139,22 +149,22 @@ export function SoundsPage() {
         <div className="settings-tester">
           <div className="settings-tester-head">
             <div>
-              <strong>{KIT_NAMES[heard]}</strong>
+              <strong>{heard ? KIT_NAMES[heard] : 'Mixed kits'}</strong>
               <span>
                 {status === 'loading'
                   ? 'Getting the kit ready…'
-                  : trying
+                  : trying && trying !== chosenKit
                     ? 'Trying this kit'
-                    : Object.keys(playback.parts).length
-                      ? 'With parts from other kits'
-                      : 'Your kit'}
+                    : chosenKit
+                      ? 'Your kit'
+                      : 'Chosen in Mixer'}
               </span>
             </div>
             <button
               type="button"
               className="settings-tester-button"
               data-playing={on || undefined}
-              onClick={() => (on ? player.stop() : player.start())}
+              onClick={toggle}
             >
               {on ? (
                 <Square size={13} fill="currentColor" aria-hidden="true" />
@@ -183,10 +193,10 @@ export function SoundsPage() {
       <SettingsGroup
         title="Drum kit"
         id="kit"
-        footer="Recorded kits are kept on this device once you choose them, so they play offline."
+        footer="Choosing a kit changes every drum. To mix kits, use Mixer. Recorded kits are kept on this device once you choose them, so they play offline."
       >
         {KIT_IDS.map((kit) => {
-          const chosen = playback.kit === kit;
+          const chosen = chosenKit === kit;
           const playing = on && heard === kit;
           return (
             <div key={kit} className={styles.kit}>
@@ -194,7 +204,7 @@ export function SoundsPage() {
                 type="button"
                 className={styles.choose}
                 aria-pressed={chosen}
-                data-setting-focus={chosen ? 'kit' : undefined}
+                data-setting-focus={kit === (chosenKit ?? KIT_IDS[0]) ? 'kit' : undefined}
                 onClick={() => choose(kit)}
               >
                 <span className={styles.tick} aria-hidden="true">

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { sourceOf } from '@/lib/playback/kits';
 import { isPart, type Mix } from '@/lib/playback/mix';
@@ -17,6 +17,8 @@ import {
 } from '@/lib/playback/settings';
 import { ChoiceDrawer } from './choice-drawer';
 import styles from './mixer.module.css';
+import { usePreferences } from './preferences';
+import { useToast } from './toast';
 import type { MixControl } from './use-mix';
 
 /** The drum that shows whether two kits really differ in a part. */
@@ -43,10 +45,37 @@ function othersFor(part: Part, kit: KitId): KitId[] {
   });
 }
 /** The one kit that all of these drums sound like, if there is one. */
-const kitThroughout = ({ kit, parts }: Mix, among: readonly Part[]) =>
+export const kitThroughout = (
+  { kit, parts }: Pick<Mix, 'kit' | 'parts'>,
+  among: readonly Part[] = PARTS,
+) =>
   [kit, ...KIT_IDS].find((all) =>
     among.every((part) => soundOf(parts[part] ?? kit, part) === soundOf(all, part)),
   );
+
+/** Offers to take back a kit chosen for every drum in the defaults. */
+export function useKitUndo() {
+  const { updatePrefs } = usePreferences();
+  const { showToast, dismissToast } = useToast();
+  const shown = useRef(0);
+  return {
+    offer(kit: KitId, before: Pick<Mix, 'kit' | 'parts'>) {
+      shown.current = showToast(`All drums: ${KIT_NAMES[kit]}`, {
+        action: {
+          label: 'Undo',
+          // Only the kits go back, and only if none has been chosen since, here or on another page.
+          onClick: () =>
+            updatePrefs(({ playback }) =>
+              playback.kit === kit && !Object.keys(playback.parts).length
+                ? { playback: { ...playback, kit: before.kit, parts: before.parts } }
+                : {},
+            ),
+        },
+      });
+    },
+    withdraw: () => dismissToast(shown.current),
+  };
+}
 
 /** Chooses where the drums in a mix come from, all at once or one by one. */
 export function useMixerKits({
