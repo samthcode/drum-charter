@@ -32,6 +32,9 @@ export function legacyRecentRows(limit: unknown): RecentRows {
   return limit === 12 ? 4 : limit === 8 ? 3 : 2;
 }
 
+export const SKIP_INTERVALS = [1, 2, 3, 5, 10] as const;
+export const DEFAULT_SKIP_SECONDS = 2;
+
 export type Preferences = {
   // Song Sheet & Reading
   defaultView: 'smart' | 'chart' | 'lyrics';
@@ -88,6 +91,7 @@ export type Preferences = {
   /** Drum cover and drum cam searches in the Listen on sheet. */
   listenDrumCovers: boolean;
   listenDrumCams: boolean;
+  referenceSkipSeconds?: (typeof SKIP_INTERVALS)[number];
   timingInspector: boolean;
   visualBeatFlash: boolean;
   /** How scores sound, and the score player as it was last left. */
@@ -140,6 +144,7 @@ type PresetKey = Exclude<
   | 'listenProviders'
   | 'listenDrumCovers'
   | 'listenDrumCams'
+  | 'referenceSkipSeconds'
   | 'timingInspector'
   | 'player'
   | 'songsSort'
@@ -254,6 +259,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   listenProviders: [...LISTEN_PROVIDERS],
   listenDrumCovers: true,
   listenDrumCams: true,
+  referenceSkipSeconds: DEFAULT_SKIP_SECONDS,
   timingInspector: false,
   visualBeatFlash: true,
   playback: DEFAULT_PLAYBACK,
@@ -382,6 +388,7 @@ export function parsePreferences(input: unknown): Preferences {
     listenProviders: parseListenProviders(raw.listenProviders),
     listenDrumCovers: boolVal(raw.listenDrumCovers, true),
     listenDrumCams: boolVal(raw.listenDrumCams, true),
+    referenceSkipSeconds: oneOf(raw.referenceSkipSeconds, SKIP_INTERVALS, DEFAULT_SKIP_SECONDS),
     timingInspector: boolVal(raw.timingInspector, false),
     visualBeatFlash: boolVal(raw.visualBeatFlash, true),
     playback: parsePlayback(raw.playback),

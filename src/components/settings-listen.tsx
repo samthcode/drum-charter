@@ -17,7 +17,7 @@ import { PillHeroButton } from './pill-dock';
 import { usePreferences } from './preferences';
 import { recentSongs } from '@/lib/chart-names';
 import type { Song } from '@/lib/model-core';
-import type { Preferences } from '@/lib/preferences-core';
+import { DEFAULT_SKIP_SECONDS, SKIP_INTERVALS, type Preferences } from '@/lib/preferences-core';
 import { PageLayout, SettingRow, SettingsGroup, SettingsModeBarContext } from './settings-controls';
 import { Switch } from './ui';
 import { useDragReorder } from './use-drag-reorder';
@@ -62,6 +62,7 @@ export function ListeningPage() {
 function ListenSettings() {
   const { prefs, updatePrefs, setPref } = usePreferences();
   const selectId = useId();
+  const skipId = useId();
   const setModeBar = useContext(SettingsModeBarContext);
   const labelPrefix = useId();
   const [organising, setOrganising] = useState(false);
@@ -246,6 +247,25 @@ function ListenSettings() {
           ))}
         </SettingsGroup>
       )}
+
+      <SettingsGroup title="Reference audio & video">
+        <SettingRow id="reference-skip" label={<label htmlFor={skipId}>Skip interval</label>}>
+          <select
+            id={skipId}
+            className="settings-select"
+            value={prefs.referenceSkipSeconds ?? DEFAULT_SKIP_SECONDS}
+            onChange={(event) =>
+              setPref('referenceSkipSeconds', SKIP_INTERVALS[event.currentTarget.selectedIndex])
+            }
+          >
+            {SKIP_INTERVALS.map((seconds) => (
+              <option key={seconds} value={seconds}>
+                {seconds} {seconds === 1 ? 'second' : 'seconds'}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
+      </SettingsGroup>
 
       <SettingsGroup id="drum-videos" title="Drum videos">
         {(Object.keys(EXTRA_PREFS) as ListenExtra[]).map((extra) => {
