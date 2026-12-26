@@ -87,8 +87,7 @@ export function createDecodedSound(
     );
     const stretch = createStretch(channels, sampleRate, rate, from);
     let laid = 0;
-    const pump = () => {
-      const ahead = document.hidden ? AHEAD_HIDDEN : AHEAD;
+    const pump = (ahead = document.hidden ? AHEAD_HIDDEN : AHEAD) => {
       while (!stretch.over() && at + laid / sampleRate < context.currentTime + ahead) {
         const made = stretch.read(PIECES);
         const when = at + laid / sampleRate;
@@ -104,8 +103,10 @@ export function createDecodedSound(
         sound(piece, when + late, late, stretch.over());
       }
     };
-    pump();
-    timer = window.setInterval(pump, PUMP_MS);
+    // Just enough to start on time, as making it all would hold that up. The rest follows at once.
+    pump(PIECES / 200);
+    timer = window.setInterval(() => pump(), PUMP_MS);
+    window.setTimeout(() => playing === mine && pump());
   }
   function stop() {
     place = time();

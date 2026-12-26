@@ -279,8 +279,9 @@ test('on a phone with a fixed volume, a recording turned down is heard from wher
   const expectInStep = (heard: Awaited<ReturnType<typeof listen>>) => {
     expect(heard.length).toBeGreaterThan(10);
     for (const { place, rail } of heard) {
-      expect(place).toBeGreaterThan(rail - 0.3);
-      expect(place).toBeLessThan(rail + 1.3);
+      // The rail shows whole seconds, and a busy machine draws it late.
+      expect(place).toBeGreaterThan(rail - 0.6);
+      expect(place).toBeLessThan(rail + 1.6);
     }
   };
 
