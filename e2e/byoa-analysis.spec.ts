@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { emptyLibrary, newChart, newSection, newSong, type Library } from '../src/lib/model';
 import { structuredSong } from '../src/lib/reference-media/test-audio';
 import { moreAction, pillAtRest } from './pill-helpers';
-import { samplesToWav } from './reference-fixture';
+import { audioState, watchAudio, samplesToWav } from './reference-fixture';
 
 const PHONE = { width: 360, height: 780 };
 const LANDSCAPE = { width: 667, height: 375 };
@@ -49,29 +49,6 @@ async function importLibrary(page: Page, library: Library) {
   await page.getByRole('button', { name: 'Import safely', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
 }
-
-async function watchAudio(page: Page) {
-  await page.addInitScript(() => {
-    const made: HTMLAudioElement[] = [];
-    Object.assign(window, { madeAudio: made });
-    window.Audio = class extends Audio {
-      constructor(src?: string) {
-        super(src);
-        made.push(this);
-      }
-    };
-  });
-}
-
-const audioState = (page: Page) =>
-  page.evaluate(() => {
-    const made = (window as unknown as { madeAudio: HTMLAudioElement[] }).madeAudio;
-    const last = made.at(-1);
-    return {
-      playing: made.filter((audio) => !audio.paused).length,
-      time: last?.currentTime ?? 0,
-    };
-  });
 
 async function expectControlsInTheClear(page: Page, container: Locator) {
   const { width, height } = page.viewportSize()!;

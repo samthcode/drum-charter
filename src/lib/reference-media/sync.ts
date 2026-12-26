@@ -1,4 +1,10 @@
-import { positionAt, songClicks, type FollowTimeline, type Tempo } from '../play-follow';
+import {
+  positionAt,
+  songClicks,
+  type Click,
+  type FollowTimeline,
+  type Tempo,
+} from '../play-follow';
 
 /*
  * The recording and the chart keep different clocks. `offset` is where bar 1 falls in the
@@ -37,6 +43,32 @@ export function toMedia(range: Range, offset: number, duration: number): Range |
 /** Whether the loop is over and the recording should go back. A place past it plays on. */
 export const loopIsOver = (loop: Range, before: number, now: number) =>
   before < loop.end && now >= loop.end;
+
+/** Look ahead on the uninterrupted audio clock, including the first downbeat of each lap. */
+export function recordingClicks(
+  timeline: FollowTimeline,
+  tempo: Tempo,
+  from: number,
+  to: number,
+  loop?: Range | null,
+): Click[] {
+  if (!loop || to <= loop.end) return songClicks(timeline, tempo, Math.max(0, from), to);
+  const { start, end } = loop;
+  const length = end - start;
+  const clicks = songClicks(timeline, tempo, Math.max(0, from), end);
+  const first = Math.max(1, Math.floor((from - start) / length));
+  for (let lap = first; start + lap * length < to; lap++) {
+    const shift = lap * length;
+    const beats = songClicks(
+      timeline,
+      tempo,
+      Math.max(start, from - shift),
+      Math.min(end, to - shift),
+    );
+    for (const beat of beats) clicks.push({ ...beat, time: beat.time + shift });
+  }
+  return clicks;
+}
 
 export type MediaSection = Range & { id: string; label: string };
 

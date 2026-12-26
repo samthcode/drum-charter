@@ -13,7 +13,7 @@ import {
 import { addChartsToSetlist } from '../src/lib/setlists';
 import { silentPreview } from './audio-fixture';
 import { moreAction, pillAtRest } from './pill-helpers';
-import { drumWav, mockYouTube, youTubeCalls } from './reference-fixture';
+import { audioState, watchAudio, drumWav, mockYouTube, youTubeCalls } from './reference-fixture';
 
 const PHONE = { width: 360, height: 780 };
 const LANDSCAPE = { width: 667, height: 375 };
@@ -59,32 +59,6 @@ async function importLibrary(page: Page, library: Library) {
   await page.getByRole('button', { name: 'Import safely', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
 }
-
-/** Keep hold of the page's audio elements, which are never in the document. */
-async function watchAudio(page: Page) {
-  await page.addInitScript(() => {
-    const made: HTMLAudioElement[] = [];
-    Object.assign(window, { madeAudio: made });
-    window.Audio = class extends Audio {
-      constructor(src?: string) {
-        super(src);
-        made.push(this);
-      }
-    };
-  });
-}
-/** Whether any audio the page made is sounding, where it is, and how fast it goes. */
-const audioState = (page: Page) =>
-  page.evaluate(() => {
-    const made = (window as unknown as { madeAudio: HTMLAudioElement[] }).madeAudio;
-    const last = made.at(-1);
-    return {
-      playing: made.filter((audio) => !audio.paused).length,
-      time: last?.currentTime ?? 0,
-      rate: last?.playbackRate ?? 1,
-      keepsPitch: last?.preservesPitch ?? true,
-    };
-  });
 
 /** Open a chart and give its song a made-up drum track at 100 BPM that starts at 2.4s. */
 async function openWithAudio(
@@ -798,6 +772,50 @@ test('a section loops, slowed down at its own pitch', async ({ page }) => {
     'aria-pressed',
     'false',
   );
+});
+
+test('halving a section, repeating it and playing on keeps one continuous source @safari', async ({
+  page,
+}) => {
+  await page.setViewportSize(DESKTOP);
+  await openWithAudio(page);
+  await closeSheet(page);
+  const stage = stageOf(page);
+  await handleOf(page).click();
+  const loop = stage.getByRole('button', { name: 'Loop Intro' });
+  await loop.click();
+  await page.getByRole('button', { name: /^Edit Intro bars: 4/ }).click();
+  await page.getByLabel('Bar count or expression').fill('2');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+  await stage.getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(() => audioState(page)).toMatchObject({ starts: 1, loop: [0, 4] });
+  // The audio clock runs straight through four seconds while the chart returns to the intro.
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(4.3);
+  expect(await placeOf(page)).toBeLessThan(3);
+  await loop.click();
+  await expect(railOf(page)).toHaveAttribute('aria-valuetext', /Verse/);
+  expect(await audioState(page)).toMatchObject({ playing: 1, starts: 1, loop: null });
+});
+
+test('a file still seeks and resumes when the browser cannot decode it into memory', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    OfflineAudioContext.prototype.decodeAudioData = () =>
+      Promise.reject(new Error('Cannot decode'));
+  });
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  await closeSheet(page);
+  const stage = stageOf(page);
+  await stage.getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(0);
+  await railOf(page).press('PageUp');
+  await expect(railOf(page)).toHaveAttribute('aria-valuetext', /Verse/);
+  await stage.getByRole('button', { name: 'Pause the recording' }).click();
+  await stage.getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(8.5);
+  expect(await audioState(page)).toMatchObject({ starts: 0, playing: 1 });
 });
 
 test('the click under the song keeps to the recording, and stops with it', async ({ page }) => {

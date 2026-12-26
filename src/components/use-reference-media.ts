@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -61,18 +62,20 @@ const message = (reason: unknown, fallback: string) =>
  * do with them. Nothing is loaded, from this device or from YouTube, until it is asked for.
  */
 export function useReferenceMedia({
+  audioRef,
   song,
   enabled,
   standby = false,
   onStart,
 }: {
+  audioRef: RefObject<AudioContext | null>;
   song: Song | undefined;
   /** Only where there is a stage to show it on. */
   enabled: boolean;
   /** An outgoing or peeking setlist page: silence it without unmounting an open stage mid-turn. */
   standby?: boolean;
   /** The recording has started, whoever pressed Play. Called inside the press when there is one. */
-  onStart: () => void;
+  onStart: (source: MediaSource) => void;
 }) {
   const { mutate } = useWorkspaceActions();
   const { registerReference } = useAudioActions();
@@ -147,7 +150,7 @@ export function useReferenceMedia({
     // Anything else that plays stops it, as it stops them.
     const unregister = registerReference(player.pause);
     player.subscribe((event) => {
-      if (event === 'start') onStartRef.current();
+      if (event === 'start') onStartRef.current(player.source);
     });
     return () => {
       unregister();
@@ -171,13 +174,16 @@ export function useReferenceMedia({
       .then((blob) => {
         if (gone) return;
         const events = player.events();
-        if (blob) player.attach(createAudioEngine(blob, events));
+        if (blob)
+          player.attach(
+            createAudioEngine(blob, events, player.get().duration, () => audioRef.current),
+          );
         else events.failed({ message: 'This file is no longer on this device.', retry: false });
       });
     return () => {
       gone = true;
     };
-  }, [player, songId]);
+  }, [audioRef, player, songId]);
 
   const needsAnalysis =
     enabled &&

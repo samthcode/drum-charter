@@ -1,3 +1,5 @@
+import { prepareBuffer, startBuffer, type BufferPlayback } from './buffer-playback';
+import type { Range } from './sync';
 import type { EngineEvents, MediaEngine } from './player';
 
 export const UNREADABLE = 'This browser can’t play that file. MP3, M4A and WAV work everywhere.';
@@ -27,13 +29,25 @@ export function openSound(
   audio.src = url;
 }
 
-/** A file on this device, played by an audio element of its own at its own pitch. */
-export function createAudioEngine(blob: Blob, events: EngineEvents): MediaEngine {
+/** Play locally at full speed from memory when possible, keeping the element for slow practice. */
+export function createAudioEngine(
+  blob: Blob,
+  events: EngineEvents,
+  duration: number,
+  getContext: () => AudioContext | null,
+): MediaEngine {
   const audio = new Audio();
   const url = URL.createObjectURL(blob);
   const gone = new AbortController();
   const on = (type: string, handle: () => void) =>
     audio.addEventListener(type, handle, { signal: gone.signal });
+  let buffer: AudioBuffer | null = null;
+  let active: BufferPlayback | null = null;
+  let wakeTimer: ReturnType<typeof setTimeout> | undefined;
+  let loop: Range | null = null;
+  let rate = 1;
+  let held = 0;
+  let running = false;
   let armFrame = 0;
   let armAnchor: number | null = null;
   let armDeadline = 0;
@@ -91,36 +105,57 @@ export function createAudioEngine(blob: Blob, events: EngineEvents): MediaEngine
     scheduleArmPoll();
   };
 
+  // Keep the element ready for immediate cold starts, large files and pitch-preserving slow
+  // practice. Never interrupt a take just because decoding has finished in the background.
+  void prepareBuffer(blob, duration, gone.signal).then((decoded) => {
+    if (!decoded || gone.signal.aborted) return;
+    buffer = decoded;
+    if (!running) events.ready(decoded.duration);
+    else if (loop && rate === 1 && !active) playAt(audio.currentTime);
+  });
+  const reportDuration = () => {
+    if (!buffer || rate !== 1) events.ready(audio.duration);
+  };
+
   // Open with `metadata` so WebKit/GStreamer finishes typefind cleanly, then upgrade to `auto`
   // once metadata is known so local blob audio pre-buffers and seeks stay warm ahead of Play.
   audio.preload = 'metadata';
   audio.preservesPitch = true;
   on('loadedmetadata', () => {
     audio.preload = 'auto';
-    events.ready(audio.duration);
+    reportDuration();
   });
-  on('durationchange', () => events.ready(audio.duration));
-  on('playing', waitForAudioStart);
+  on('durationchange', reportDuration);
+  on('playing', () => {
+    if (!active && running) waitForAudioStart();
+  });
   on('waiting', () => {
     cancelArm();
     armed = false;
-    if (!audio.paused) events.waiting();
+    if (running && !active && !audio.paused) events.waiting();
   });
   // The end pauses it too, and a pause already undone is old news.
   on('pause', () => {
-    if (!audio.paused) return;
+    if (!audio.paused || active || !running) return;
     cancelArm();
     playAnchor = null;
     armed = false;
-    if (!audio.ended) events.paused();
+    if (!audio.ended) {
+      running = false;
+      held = audio.currentTime;
+      events.paused();
+    }
   });
   on('ended', () => {
+    if (!audio.ended || active || !running) return;
+    running = false;
     cancelArm();
     playAnchor = null;
     armed = false;
     events.ended();
   });
   on('timeupdate', () => {
+    if (!running || active) return;
     if (armAnchor !== null) {
       if (audio.seeking || audio.currentTime < armAnchor) armAnchor = audio.currentTime;
       else if (audio.currentTime > armAnchor + 0.001) confirmPlaying();
@@ -129,48 +164,122 @@ export function createAudioEngine(blob: Blob, events: EngineEvents): MediaEngine
   });
   openSound(audio, url, {
     signal: gone.signal,
-    onError: () => events.failed({ message: UNREADABLE, retry: false }),
-  });
-  return {
-    play() {
-      const seq = ++playSeq;
-      audio.preload = 'auto';
-      playAnchor = audio.currentTime;
-      audio.play().catch((error: unknown) => {
-        if (seq !== playSeq || gone.signal.aborted) return;
-        playAnchor = null;
-        const name = error instanceof Error ? error.name : '';
-        // AbortError is a pause that overtook the play.
-        if (name === 'NotAllowedError') events.blocked();
-      });
+    onError: () => {
+      if (!buffer || rate !== 1) events.failed({ message: UNREADABLE, retry: false });
     },
+  });
+  function stopBuffer() {
+    clearTimeout(wakeTimer);
+    active?.stop();
+    active = null;
+  }
+  function seekElement(time: number) {
+    if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) audio.preload = 'auto';
+    if (playAnchor !== null) playAnchor = time;
+    audio.currentTime = time;
+    if (armAnchor !== null) {
+      armAnchor = time;
+      armDeadline = performance.now() + 450;
+      scheduleArmPoll();
+    }
+  }
+  function playAt(time: number) {
+    const seq = ++playSeq;
+    running = true;
+    held = time;
+    stopBuffer();
+    const context = getContext();
+    if (buffer && rate === 1 && context && context.state !== 'closed') {
+      try {
+        const source = startBuffer(context, buffer, time, loop, () => {
+          if (active !== source) return;
+          clearTimeout(wakeTimer);
+          active = null;
+          running = false;
+          events.ended();
+        });
+        active = source;
+        cancelArm();
+        armed = false;
+        playAnchor = null;
+        audio.pause();
+        if (context.state === 'running') events.playing();
+        else {
+          events.waiting();
+          // A browser can leave resume() pending indefinitely. Only the still-current
+          // source may fall back, never one replaced by a seek, pause or another song.
+          const fallback = () => {
+            if (active !== source) return;
+            buffer = null;
+            playAt(time);
+          };
+          wakeTimer = setTimeout(fallback, 1000);
+          void context.resume().then(() => {
+            if (active !== source) return;
+            clearTimeout(wakeTimer);
+            events.playing();
+          }, fallback);
+        }
+        return;
+      } catch {
+        stopBuffer();
+        buffer = null;
+      }
+    }
+    if (Math.abs(audio.currentTime - time) > 0.001) seekElement(time);
+    audio.preload = 'auto';
+    playAnchor = time;
+    audio.play().catch((error: unknown) => {
+      if (seq !== playSeq || gone.signal.aborted) return;
+      playAnchor = null;
+      if (error instanceof Error && error.name === 'AbortError') return;
+      running = false;
+      if (error instanceof Error && error.name === 'NotAllowedError') events.blocked();
+      else events.failed({ message: UNREADABLE, retry: false });
+    });
+  }
+  const time = () => active?.time() ?? (running ? audio.currentTime : held);
+  return {
+    play: () => playAt(held),
     pause() {
+      held = time();
+      running = false;
       playSeq++;
+      stopBuffer();
       cancelArm();
       playAnchor = null;
       armed = false;
       audio.pause();
     },
-    seek(time) {
-      if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) audio.preload = 'auto';
-      if (playAnchor !== null) playAnchor = time;
-      audio.currentTime = time;
-      if (armAnchor !== null) {
-        armAnchor = time;
-        armDeadline = performance.now() + 450;
-        scheduleArmPoll();
-      }
+    seek(to) {
+      held = to;
+      if (running && buffer && rate === 1 && getContext()) playAt(to);
+      else if (running || !buffer || rate !== 1) seekElement(to);
     },
-    setRate(rate) {
+    setRate(next) {
+      if (next === rate) return;
+      const at = time();
+      const switchEngine = active || (next === 1 && getContext());
+      rate = next;
       audio.playbackRate = rate;
       audio.preservesPitch = true;
+      if (running && buffer && switchEngine) {
+        if (active) events.waiting();
+        playAt(at);
+      }
     },
-    time: () => audio.currentTime,
+    setLoop(next) {
+      loop = next;
+      if (active) active.setLoop(next);
+      else if (running && buffer && rate === 1 && next) playAt(audio.currentTime);
+    },
+    buffered: () => active,
+    time,
     destroy() {
       playSeq++;
+      stopBuffer();
+      buffer = null;
       cancelArm();
-      playAnchor = null;
-      armed = false;
       gone.abort();
       audio.pause();
       audio.removeAttribute('src');

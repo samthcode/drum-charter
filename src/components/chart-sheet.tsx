@@ -587,14 +587,16 @@ function ChartReader({
   // for lyrics-only songs whose lyrics carry timestamps.
   const playAvailable = lines.some(isFollowSection) || followTimeline !== null;
   const reference = useReferenceMedia({
+    audioRef,
     song,
     enabled: !gig?.shared && !snapshot && !quick && !cut && Boolean(chart),
     standby,
-    onStart: () => {
+    onStart: (source) => {
       playWaitingRef.current = false;
       stopClick();
       audioActions.stop(song?.id);
-      if (prefs.playClick && chartBpm) wakeClickAudio();
+      if (source === 'audio') wakeClickAudio(true);
+      else if (prefs.playClick && chartBpm) wakeClickAudio();
     },
   });
   const { session: referenceSession, clock: referenceClock } = reference;
@@ -737,7 +739,7 @@ function ChartReader({
     accentBeatOne: prefs.accentBeatOne,
     volume: prefs.clickVolume,
     onBeat: triggerBeatPulse,
-    rate: referenceClock?.rate,
+    media: referenceClock,
   });
   const grooves = usePlayGrooves({
     // Two songs are here while a gig turns the page. Only the one on stage sounds. A recording
@@ -1565,7 +1567,14 @@ function ChartReader({
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Context) return null;
-    const audio = audioRef.current ?? new Context();
+    let audio = audioRef.current;
+    if (!audio || audio.state === 'closed') {
+      try {
+        audio = new Context({ latencyHint: 'interactive' });
+      } catch {
+        return null;
+      }
+    }
     audioRef.current = audio;
     if (audio.state === 'running') return null;
     return audio.resume().catch(() => undefined);

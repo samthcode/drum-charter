@@ -9,6 +9,7 @@ import {
   nextRate,
   placeText,
   preciseTime,
+  recordingClicks,
   sectionAt,
   startPoint,
   tidyOffset,
@@ -71,6 +72,20 @@ describe('the beat grid', () => {
     expect([...grid.accents.slice(0, 5)]).toEqual([1, 0, 0, 0, 1]);
     expect(grid.times[firstFrom(grid.times, 24)]).toBeCloseTo(24);
     expect(firstFrom(grid.times, 1000)).toBe(80);
+  });
+
+  it('queues exactly one downbeat at each turn, even after many laps of a shortened section', () => {
+    const tempo = { bpm: 120, meter: '4/4' };
+    const loop = { start: 8, end: 11.5 };
+    // At 11.5 the unlooped chart would give an unaccented beat.
+    for (const turn of [11.5, 15, 358]) {
+      const clicks = (from: number, to: number) => recordingClicks(timeline, tempo, from, to, loop);
+      expect([...clicks(turn - 0.6, turn), ...clicks(turn, turn + 0.6)]).toEqual([
+        { time: turn - 0.5, accent: false },
+        { time: turn, accent: true },
+        { time: turn + 0.5, accent: false },
+      ]);
+    }
   });
 
   it('is absent without a tempo or sections', () => {
