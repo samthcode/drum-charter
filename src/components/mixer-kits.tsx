@@ -65,9 +65,11 @@ export function useMixerKits({
   const { mix, change, now } = control;
   const [choosing, setChoosing] = useState<Part | 'all' | null>(null);
   const throughout = kitThroughout(mix, parts);
+  /** What each drum is compared with. Drums changed one by one can come to share another kit. */
+  const main = throughout ?? mix.kit;
   const ownKit = (part: Part) => {
-    const kit = mix.parts[part];
-    return kit && soundOf(kit, part) !== soundOf(mix.kit, part) ? kit : undefined;
+    const kit = mix.parts[part] ?? mix.kit;
+    return soundOf(kit, part) !== soundOf(main, part) ? kit : undefined;
   };
   function choose(kits: Pick<Mix, 'kit' | 'parts'>) {
     change({ ...now(), ...kits });
@@ -80,12 +82,14 @@ export function useMixerKits({
     choose({ kit, parts: {} });
     onAll?.(kit, before);
   }
-  function chooseOne(part: Part, kit: KitId | 'same') {
+  function chooseOne(part: Part, choice: KitId | 'same') {
+    if (choice === (ownKit(part) ?? 'same')) return;
     onOne?.();
-    const next = { ...now().parts };
-    if (kit === 'same') delete next[part];
-    else next[part] = kit;
-    choose({ kit: now().kit, parts: next });
+    const { kit, parts } = now();
+    const from = choice === 'same' ? main : choice;
+    const next = { ...parts, [part]: from };
+    if (from === kit) delete next[part];
+    choose({ kit, parts: next });
   }
   const name = throughout ? KIT_NAMES[throughout] : 'Mixed kits';
   return {
@@ -103,10 +107,10 @@ export function useMixerKits({
           className={styles.from}
           data-own={ownKit(strip) ? true : undefined}
           aria-haspopup="dialog"
-          aria-label={`${PART_NAMES[strip]} from ${KIT_NAMES[ownKit(strip) ?? mix.kit]}. Change`}
+          aria-label={`${PART_NAMES[strip]} from ${KIT_NAMES[ownKit(strip) ?? main]}. Change`}
           onClick={() => setChoosing(strip)}
         >
-          <span>{shortName(ownKit(strip) ?? mix.kit)}</span>
+          <span>{shortName(ownKit(strip) ?? main)}</span>
           <ChevronDown size={12} aria-hidden="true" />
         </button>
       ),
@@ -127,8 +131,8 @@ export function useMixerKits({
             groupLabel={`Kit for ${PART_NAMES[choosing]}`}
             value={ownKit(choosing) ?? 'same'}
             options={[
-              { value: 'same', label: `Same as the kit (${KIT_NAMES[mix.kit]})` },
-              ...othersFor(choosing, mix.kit).map((kit) => ({
+              { value: 'same', label: `Same as the kit (${KIT_NAMES[main]})` },
+              ...othersFor(choosing, main).map((kit) => ({
                 value: kit,
                 label: KIT_NAMES[kit],
               })),

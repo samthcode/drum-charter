@@ -22,6 +22,7 @@ import {
   levelText,
   levelWords,
   withLevel,
+  type Mix,
 } from '@/lib/playback/mix';
 import { OFF, STRIP_NAMES, topOf, type Strip } from '@/lib/playback/settings';
 import { useMixerKits } from './mixer-kits';
@@ -308,6 +309,14 @@ function useMeters(
   }, [root, playing]);
 }
 
+const sameStrip = (strip: Strip, a: Mix, b: Mix) =>
+  levelIn(a.levels, strip) === levelIn(b.levels, strip) &&
+  (['muted', 'withRecording'] as const).every(
+    (key) =>
+      (a[key] as readonly Strip[]).includes(strip) === (b[key] as readonly Strip[]).includes(strip),
+  ) &&
+  (!isPart(strip) || (a.parts[strip] ?? a.kit) === (b.parts[strip] ?? b.kit));
+
 /** Ctrl or Cmd and Z, for the mixer and not for the page under it. */
 function useUndoKeys(step: (redo: boolean) => void, within: RefObject<HTMLElement | null>) {
   const onKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
@@ -345,13 +354,40 @@ export function MixerSheet({
   onClose: () => void;
 }) {
   const { control, strips, playing } = console;
-  const { own, change, canUndo, canRedo } = control;
+  const { mix, own, change, canUndo, canRedo } = control;
   const root = useRef<HTMLDivElement>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const redoButton = useRef<HTMLButtonElement>(null);
   const kits = useMixerKits({ control, parts: strips.filter(isPart) });
+  /** The mix before a step, or before the defaults came back. */
+  const stepped = useRef<Mix | null>(null);
   function step(redo: boolean) {
     onWake?.();
+    stepped.current = control.now();
     control.step(redo);
   }
+  function clear() {
+    onWake?.();
+    stepped.current = control.now();
+    change(null);
+  }
+  useEffect(() => {
+    const before = stepped.current;
+    stepped.current = null;
+    if (!before) return;
+    // The one strip that changed may be out of sight.
+    const [changed, ...others] = strips.filter((strip) => !sameStrip(strip, before, mix));
+    if (changed && !others.length)
+      root.current?.querySelector(`[data-strip="${changed}"]`)?.scrollIntoView({
+        inline: 'nearest',
+        block: 'nearest',
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      });
+    // The button that was pressed may have nothing left to do, and would drop the focus.
+    const { activeElement } = document;
+    if (activeElement === document.body || activeElement?.matches(':disabled'))
+      (canUndo ? undoButton : redoButton).current?.focus({ preventScroll: true });
+  }, [mix, own, canUndo, canRedo, strips]);
   useSpaceToPlay(() => onPlay?.(), root);
   useUndoKeys(step, root);
   return (
@@ -379,18 +415,11 @@ export function MixerSheet({
         }
         actions={
           <>
-            <button
-              type="button"
-              className={styles.defaults}
-              disabled={!own}
-              onClick={() => {
-                onWake?.();
-                change(null);
-              }}
-            >
-              {own ? 'Use defaults' : 'Using defaults'}
+            <button type="button" className={styles.defaults} disabled={!own} onClick={clear}>
+              <span>{own ? 'Use' : 'Using'} </span>defaults
             </button>
             <PillIconCell
+              ref={undoButton}
               label="Undo"
               divided={false}
               tight
@@ -400,6 +429,7 @@ export function MixerSheet({
               <Undo2 size={17} aria-hidden="true" />
             </PillIconCell>
             <PillIconCell
+              ref={redoButton}
               label="Redo"
               divided={false}
               tight
@@ -410,7 +440,11 @@ export function MixerSheet({
             </PillIconCell>
             {onPlay && (
               <PillHeroButton data-play="" onClick={onPlay}>
-                {playing ? 'Pause' : 'Play'}
+                {/* Both take up room, so that nothing beside it moves. */}
+                <span className={styles.play}>
+                  <span data-on={!playing || undefined}>Play</span>
+                  <span data-on={playing || undefined}>Pause</span>
+                </span>
               </PillHeroButton>
             )}
           </>

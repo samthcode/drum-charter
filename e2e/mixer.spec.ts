@@ -225,6 +225,12 @@ test('a new score keeps the mix it was written with', async ({ page }) => {
   await button(editor, /^Playback options/).click();
   await button(page.getByRole('dialog', { name: 'Playback', exact: true }), 'Mixer').click();
   await button(mixerOf(page), 'Mute Snare').click();
+  // A fader that ends up where it was leaves the rest of the mix alone, though nothing is saved yet.
+  await fader(page, 'Snare').press('End');
+  await fader(page, 'Snare').press('ArrowUp');
+  await expect(fader(page, 'Snare')).toHaveAttribute('aria-valuenow', '6');
+  await button(mixerOf(page), 'Undo').click();
+  await expect(fader(page, 'Snare')).toHaveAttribute('aria-valuenow', '0');
   await page.keyboard.press('Escape');
   await expect(mixerOf(page)).toHaveCount(0);
   await page.keyboard.press('Escape');

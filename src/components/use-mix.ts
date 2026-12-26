@@ -86,7 +86,8 @@ export function useMix(owner: MixOwner) {
     () => undefined,
   );
   // A fader on the move is not a step yet.
-  const done = same(trail?.left, shared ? own : stored) ? trail : undefined;
+  const saved = !shared && isKept(library, owner);
+  const done = same(trail?.left, saved ? stored : own) ? trail : undefined;
 
   const latest = useRef(mix);
   const latestOwn = useRef<Mix | null>(null);
@@ -147,8 +148,9 @@ export function useMix(owner: MixOwner) {
     if (!same(next, from.mix)) return change(next);
     start.current = null;
     latestOwn.current = from.own;
-    hold(key, shared ? from.own : null);
-  }, [key, change, shared]);
+    // What is not saved here has nowhere else to be.
+    hold(key, saved ? null : from.own);
+  }, [key, change, saved]);
 
   return {
     // Full screen is outside the shared page that it is opened from.
