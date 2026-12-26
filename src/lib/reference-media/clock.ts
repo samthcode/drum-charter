@@ -24,7 +24,7 @@ export function createSmoothClock() {
   /** Seconds still to work off. */
   let error = 0;
   let reported: number | null = null;
-  let seekUntil = 0;
+  let sought: { to: number; until: number } | null = null;
 
   function advance(now: number) {
     const dt = (now - at) / 1000;
@@ -57,8 +57,8 @@ export function createSmoothClock() {
       const jumped = Math.abs(out) > SNAP;
       // Wait for a report near the moving playhead. A stale report must not undo a
       // short skip, even when playing faster than normal.
-      if (now < seekUntil && jumped) return false;
-      seekUntil = 0;
+      if (sought && now < sought.until && jumped) return false;
+      sought = null;
       reported = time;
       if (jumped) position = time;
       error = jumped ? 0 : out;
@@ -66,9 +66,14 @@ export function createSmoothClock() {
     },
     start(time: number, now: number) {
       advance(now);
-      // Just sent somewhere, the media may still be saying where it was.
-      const lagging = now < seekUntil && Math.abs(time - position) > SNAP;
-      const from = lagging ? position : time;
+      // A late buffering event may have let the clock run ahead. On restart either
+      // the original seek target or the moving playhead can be a valid report.
+      const lagging =
+        sought &&
+        now < sought.until &&
+        Math.abs(time - sought.to) > SNAP &&
+        Math.abs(time - position) > SNAP;
+      const from = lagging ? sought!.to : time;
       // Started from about where it stands, it carries on without a jump.
       const near = Math.abs(from - position) <= SNAP;
       error = near ? from - position : 0;
@@ -89,7 +94,7 @@ export function createSmoothClock() {
       position = time;
       error = 0;
       reported = null;
-      seekUntil = now + SEEK_WAIT;
+      sought = { to: time, until: now + SEEK_WAIT };
     },
     setRate(next: number, now: number) {
       advance(now);

@@ -499,6 +499,10 @@ html:has(.stage:not([data-leaving])) {
   opacity: 1;
 }
 @media (max-width: 470px) {
+  .speed,
+  .skip {
+    font-size: 11px;
+  }
   .speed {
     width: 52px;
   }
@@ -527,7 +531,11 @@ html:has(.stage:not([data-leaving])) {
   }
   .skip button {
     width: 32px;
-    font-size: 11px;
+    gap: 1px;
+  }
+  .skip svg {
+    width: 12px;
+    height: 12px;
   }
 }
 .skip button:disabled,

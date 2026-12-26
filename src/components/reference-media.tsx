@@ -144,6 +144,7 @@ function SpeedScrub({ player, rate }: { player: ReferencePlayer; rate: number })
     y: number;
     start: number;
     stops: readonly number[];
+    last: number;
     moved: boolean;
   }>(null);
   // Include a rate chosen in YouTube's own menu, keeping the same stops throughout a drag.
@@ -178,6 +179,7 @@ function SpeedScrub({ player, rate }: { player: ReferencePlayer; rate: number })
           x: event.clientX,
           y: event.clientY,
           start: index,
+          last: index,
           stops,
           moved: false,
         };
@@ -195,7 +197,11 @@ function SpeedScrub({ player, rate }: { player: ReferencePlayer; rate: number })
           if (Math.abs(delta) < 10) return;
           held.moved = true;
         }
-        change(held.stops[clamp(held.start + Math.round(delta / 20), 0, held.stops.length - 1)]);
+        // YouTube can still be confirming an earlier stop when the drag reverses.
+        const next = clamp(held.start + Math.round(delta / 20), 0, held.stops.length - 1);
+        if (next === held.last) return;
+        held.last = next;
+        player.setRate(held.stops[next]);
       }}
       onPointerUp={(event) => {
         const held = drag.current;
