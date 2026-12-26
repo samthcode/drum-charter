@@ -2641,8 +2641,17 @@ html[data-scroll-locked='true'] .sheet-head {
   color: var(--muted);
 }
 .shelf-mixer[data-on] {
-  background: var(--selection-fill);
   color: var(--selection-ink);
+}
+.shelf-mixer[data-on]::before {
+  position: absolute;
+  inset: 2px 0 4px;
+  border-radius: 8px;
+  background: var(--selection-fill);
+  content: '';
+}
+.shelf-mixer svg {
+  position: relative;
 }
 .shelf-mixer:focus-visible {
   outline: 2px solid var(--text);

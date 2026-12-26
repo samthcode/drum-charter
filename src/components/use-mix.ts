@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { saveMusic, type DrumSheet } from '@/lib/drums';
 import type { Library } from '@/lib/model-core';
 import { asDefaults, defaultMix, parseMix, type Mix } from '@/lib/playback/mix';
 import { usePreferences } from './preferences';
@@ -11,10 +12,10 @@ export type MixOwner = { kind: 'song' | 'score' | 'defaults'; id: string };
 export const DEFAULTS: MixOwner = { kind: 'defaults', id: '' };
 
 /** Mixes not in storage: a fader still being moved, or a song or score that is not saved here. */
-const held = new Map<string, { mix: Mix; moving: boolean }>();
+const held = new Map<string, Mix>();
 const listeners = new Set<() => void>();
-function hold(key: string, mix: Mix | null, moving = false) {
-  if (mix) held.set(key, { mix, moving });
+function hold(key: string, mix: Mix | null) {
+  if (mix) held.set(key, mix);
   else held.delete(key);
   for (const listener of listeners) listener();
 }
@@ -40,12 +41,21 @@ function store(library: Library, { kind, id }: MixOwner, mix: Mix | null) {
   if (!Object.keys(library.scoreMixes).length) delete library.scoreMixes;
 }
 
+/** Save a new score or a copy, with the mix that it was written with or copied from. */
+export function saveScore(library: Library, sheet: DrumSheet) {
+  const score = saveMusic(library, sheet);
+  const mix = held.get(`score:${sheet.id}`) ?? library.scoreMixes?.[sheet.id];
+  if (mix) store(library, { kind: 'score', id: score.id }, structuredClone(mix));
+  return score;
+}
+
 /** The mix something plays with: its own once it has been given one, and the defaults until then. */
 export function useMix(owner: MixOwner) {
   const { prefs, updatePrefs } = usePreferences();
-  const { library, mutate, getLibrary } = useWorkspace();
+  const { library, mutate, getLibrary, readOnly } = useWorkspace();
   const { kind, id } = owner;
-  const key = `${kind}:${id}`;
+  // What is saved from a shared page can keep its id, and starts from this library's defaults.
+  const key = `${readOnly ? 'shared:' : ''}${kind}:${id}`;
   const usual = useMemo(() => defaultMix(prefs), [prefs]);
   const raw = kind === 'defaults' ? undefined : storedMix(library, owner);
   const stored = useMemo(() => parseMix(raw), [raw]);
@@ -54,7 +64,7 @@ export function useMix(owner: MixOwner) {
     () => held.get(key),
     () => undefined,
   );
-  const own = loose?.mix ?? stored;
+  const own = loose ?? stored;
   const mix = own ?? usual;
 
   const latest = useRef(mix);
@@ -69,25 +79,19 @@ export function useMix(owner: MixOwner) {
       const to: MixOwner = { kind, id };
       latest.current = next ?? latest.current;
       if (kind === 'defaults' && next && !moving) updatePrefs((now) => asDefaults(next, now));
-      const kept = isKept(getLibrary(), to);
-      hold(key, next && (moving || !kept) ? next : null, moving);
+      const kept = !readOnly && isKept(getLibrary(), to);
+      hold(key, next && (moving || !kept) ? next : null);
       if (kind !== 'defaults' && !moving && kept) mutate((lib) => store(lib, to, next));
     },
-    [kind, id, key, updatePrefs, getLibrary, mutate],
+    [kind, id, key, updatePrefs, getLibrary, mutate, readOnly],
   );
   /** Store what was held, if it came to anything. */
   const settle = useCallback(() => {
-    const next = held.get(key)?.mix;
+    const next = held.get(key);
     if (!next) return;
     if (JSON.stringify(next) === JSON.stringify(resting.current)) hold(key, null);
     else change(next);
   }, [key, change]);
-  // A score that has just been saved takes the mix it was written with.
-  const saved = kind !== 'defaults' && !!loose && !loose.moving && isKept(library, owner);
-  useEffect(() => {
-    const mine = held.get(key);
-    if (saved && mine) change(mine.mix);
-  }, [saved, key, change]);
 
   return {
     owner,

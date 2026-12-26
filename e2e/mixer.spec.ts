@@ -180,3 +180,24 @@ test('a recording starts alone, and the click and drums can join it', async ({ p
   await page.waitForTimeout(700);
   expect(await drums(page)).toBe(stopped);
 });
+
+test('a new score keeps the mix it was written with', async ({ page }) => {
+  await page.goto('/sheet-music');
+  await button(page, 'New score').first().click();
+  const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
+  await button(editor, 'Snare').click();
+  await button(editor, 'Play').click();
+  await button(editor, /^Playback options/).click();
+  await button(page.getByRole('dialog', { name: 'Playback', exact: true }), 'Mixer').click();
+  await button(mixerOf(page), 'Mute Snare').click();
+  await page.keyboard.press('Escape');
+  await expect(mixerOf(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await button(editor, 'Save').click();
+  await page
+    .locator('main')
+    .getByRole('button', { name: /^1-bar/ })
+    .first()
+    .click();
+  await expect(button(page, 'Mixer, Snare muted')).toBeVisible();
+});

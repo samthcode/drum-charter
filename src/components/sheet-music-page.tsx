@@ -29,10 +29,10 @@ import {
   scoreMatches,
   newDrumSheet,
   linkedSaveMessage,
-  saveMusic,
   sameScore,
   syncLinkedScore,
   type DrumSheet,
+  saveMusic,
 } from '@/lib/drums';
 import { useScoreList, useScoreLabels } from './score-list';
 import { DrumScore } from './drum-stave';
@@ -46,6 +46,7 @@ import { PillMenuButton } from './shell';
 import { useToast } from './toast';
 import { Button, EmptyState, PillSheet, type PillSheetHandle } from './ui';
 import { focusInPlace } from './use-visual-viewport';
+import { saveScore } from './use-mix';
 import { useWorkspace } from './workspace';
 import styles from './sheet-music-page.module.css';
 
@@ -230,7 +231,7 @@ export function SheetMusicView() {
 
   function saveNew(sheet: DrumSheet) {
     revealSaved.current = true;
-    mutate((lib) => saveMusic(lib, sheet));
+    mutate((lib) => saveScore(lib, sheet));
     setLength('');
     setMeter('');
     setQuery('');
@@ -258,7 +259,7 @@ export function SheetMusicView() {
 
   function saveCopy(sheet: DrumSheet) {
     revealSaved.current = true;
-    mutate((lib) => saveMusic(lib, sheet));
+    mutate((lib) => saveScore(lib, sheet));
     keepInView(sheet);
     showToast('Copy saved');
   }
@@ -281,7 +282,7 @@ export function SheetMusicView() {
       }
       const copy = { ...source, name: scoreCopyName(source, scores) };
       revealSaved.current = true;
-      mutate((lib) => saveMusic(lib, copy));
+      mutate((lib) => saveScore(lib, copy));
       if (currentFolder !== null) setFolder(copy.folder ?? '');
       if (!scoreMatches(copy, query)) setQuery('');
       showToast('Score duplicated');

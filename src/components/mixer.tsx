@@ -114,6 +114,11 @@ function StripControls({
       aria-label={name}
       data-strip={strip}
       data-silent={silent || undefined}
+      onFocus={(event) => {
+        // The keyboard can land on one that is nearly all out of sight, which no browser minds.
+        if (event.target.matches(':focus-visible'))
+          event.currentTarget.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+      }}
     >
       <Fader strip={strip} control={control} fixed={fixed.includes(strip)} />
       <div className={styles.buttons}>
@@ -278,9 +283,10 @@ function useMeters(
     latest.current = { source, silent };
   });
   useEffect(() => () => latest.current.source?.close(), []);
+  /** How far up each one is. It outlives the music, which may stop with some still falling. */
+  const shown = useRef(new Map<Element, number>());
   useEffect(() => {
-    if (!playing || prefersReducedMotion()) return;
-    const shown = new Map<Element, number>();
+    if (prefersReducedMotion()) return;
     let frame = 0;
     let last = performance.now();
     const draw = (now: number) => {
@@ -289,22 +295,18 @@ function useMeters(
       const { source, silent } = latest.current;
       for (const meter of root.current?.querySelectorAll('[data-meter]') ?? []) {
         const strip = meter.getAttribute('data-meter') as Strip;
-        const peak = silent.includes(strip) ? 0 : (source?.read(strip) ?? 0);
+        const peak = !playing || silent.includes(strip) ? 0 : (source?.read(strip) ?? 0);
         const size = peak ? Math.max(0, Math.min(1, 1 - (20 * Math.log10(peak)) / FLOOR)) : 0;
-        const before = shown.get(meter) ?? 0;
+        const before = shown.current.get(meter) ?? 0;
         const next = Math.max(size, before - fall, 0);
         if (next === before) continue;
-        shown.set(meter, next);
+        shown.current.set(meter, next);
         (meter.firstElementChild as HTMLElement).style.transform = `scaleY(${1 - next})`;
       }
-      frame = requestAnimationFrame(draw);
+      if (playing || [...shown.current.values()].some(Boolean)) frame = requestAnimationFrame(draw);
     };
     frame = requestAnimationFrame(draw);
-    return () => {
-      cancelAnimationFrame(frame);
-      for (const meter of shown.keys())
-        (meter.firstElementChild as HTMLElement).style.transform = '';
-    };
+    return () => cancelAnimationFrame(frame);
   }, [root, playing]);
 }
 

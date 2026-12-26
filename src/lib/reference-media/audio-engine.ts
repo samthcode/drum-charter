@@ -32,9 +32,13 @@ let fixed: boolean | undefined;
  * still be muted. */
 export function volumeIsFixed(): boolean {
   if (fixed === undefined) {
-    const probe = document.createElement('audio');
-    probe.volume = 0.5;
-    fixed = probe.volume !== 0.5;
+    // Setting a volume and reading it back proves nothing: Safari only puts it back a moment later.
+    try {
+      fixed = document.createElement('audio').matches(':volume-locked');
+    } catch {
+      // Only Safari knows the selector.
+      fixed = false;
+    }
   }
   return fixed;
 }
