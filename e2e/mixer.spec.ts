@@ -216,7 +216,7 @@ test('a recording starts alone, and the click and drums can join it', async ({ p
   expect(await drums(page)).toBe(stopped);
 });
 
-test('on a phone with a fixed volume, a recording’s first fader move is heard as it is made', async ({
+test('on a phone with a fixed volume, a recording’s first fader move is heard as it is made @safari', async ({
   page,
 }) => {
   await page.setViewportSize(PHONE);

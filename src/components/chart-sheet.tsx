@@ -1736,8 +1736,8 @@ function ChartReader({
       aria-label={mixer.label ? `Mixer, ${mixer.label.long}` : 'Mixer'}
       title="Mixer"
       onClick={() => {
-        mixer.ready();
         setMixing(true);
+        mixer.ready();
       }}
     >
       <SlidersVertical size={14} aria-hidden="true" />
