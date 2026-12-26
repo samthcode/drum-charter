@@ -1379,8 +1379,12 @@ test('a YouTube video is only fetched when shown, stays at least 200 pixels tall
   await page.evaluate(() =>
     (
       window as unknown as { youTube: { player: { setPlaybackRate: (rate: number) => void } } }
-    ).youTube.player.setPlaybackRate(1.5),
+    ).youTube.player.setPlaybackRate(2),
   );
+  await expect(speedOf(page)).toHaveAttribute('aria-valuenow', '2');
+  await speedOf(page).press('ArrowUp');
+  await expect(speedOf(page)).toHaveAttribute('aria-valuenow', '2');
+  await drag(page, speedOf(page), { x: -20 });
   await expect(speedOf(page)).toHaveAttribute('aria-valuenow', '1.5');
   await speedOf(page).press('ArrowLeft');
   expect(await youTubeCalls(page)).toContain('rate 1.25');
@@ -1412,6 +1416,7 @@ test('a video that can’t be embedded says so and links to YouTube', async ({ p
     `https://www.youtube.com/watch?v=${VIDEO}`,
   );
   expect(await heightOf(page.locator('[data-reference-video]'))).toBeGreaterThanOrEqual(200);
+  await expect(stage.getByRole('button', { name: /Skip forward/ })).toBeDisabled();
   // The chart still has its own silent timer.
   await transportOf(page).getByRole('button', { name: 'Play', exact: true }).click();
   await expect(

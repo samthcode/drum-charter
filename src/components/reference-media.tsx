@@ -138,10 +138,21 @@ function selectNothing(event: MouseEvent<HTMLElement>) {
 
 /** Slide like the shelf's text size control, or tap to cycle through the same stops. */
 function SpeedScrub({ player, rate }: { player: ReferencePlayer; rate: number }) {
-  const drag = useRef<{ id: number; x: number; start: number; moved: boolean }>(null);
-  const min = RATES[0];
-  const max = RATES[RATES.length - 1];
-  const index = RATES.findIndex((value) => value >= rate);
+  const drag = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    start: number;
+    stops: readonly number[];
+    moved: boolean;
+  }>(null);
+  // Include a rate chosen in YouTube's own menu, keeping the same stops throughout a drag.
+  const stops: readonly number[] = RATES.some((value) => value === rate)
+    ? RATES
+    : [...RATES, rate].sort((a, b) => a - b);
+  const min = stops[0];
+  const max = stops[stops.length - 1];
+  const index = stops.indexOf(rate);
   const change = (next: number) => {
     if (next !== rate) player.setRate(next);
   };
@@ -152,8 +163,8 @@ function SpeedScrub({ player, rate }: { player: ReferencePlayer; rate: number })
       tabIndex={0}
       className={styles.speed}
       aria-label="Playback speed"
-      aria-valuemin={Math.min(rate, min)}
-      aria-valuemax={Math.max(rate, max)}
+      aria-valuemin={min}
+      aria-valuemax={max}
       aria-valuenow={rate}
       aria-valuetext={`${rate}×`}
       title="Playback speed — tap to cycle or slide sideways"
@@ -165,7 +176,9 @@ function SpeedScrub({ player, rate }: { player: ReferencePlayer; rate: number })
         drag.current = {
           id: event.pointerId,
           x: event.clientX,
-          start: index < 0 ? RATES.length - 1 : index,
+          y: event.clientY,
+          start: index,
+          stops,
           moved: false,
         };
       }}
@@ -173,9 +186,16 @@ function SpeedScrub({ player, rate }: { player: ReferencePlayer; rate: number })
         const held = drag.current;
         if (!held || held.id !== event.pointerId) return;
         const delta = event.clientX - held.x;
-        if (Math.abs(delta) < 10 && !held.moved) return;
-        held.moved = true;
-        change(RATES[clamp(held.start + Math.round(delta / 20), 0, RATES.length - 1)]);
+        if (!held.moved) {
+          const vertical = Math.abs(event.clientY - held.y);
+          if (vertical >= 10 && vertical > Math.abs(delta)) {
+            drag.current = null;
+            return;
+          }
+          if (Math.abs(delta) < 10) return;
+          held.moved = true;
+        }
+        change(held.stops[clamp(held.start + Math.round(delta / 20), 0, held.stops.length - 1)]);
       }}
       onPointerUp={(event) => {
         const held = drag.current;
@@ -187,8 +207,8 @@ function SpeedScrub({ player, rate }: { player: ReferencePlayer; rate: number })
         if (event.target === event.currentTarget) drag.current = null;
       }}
       onKeyDown={(event) => {
-        const up = RATES.find((value) => value > rate) ?? max;
-        const down = RATES.findLast((value) => value < rate) ?? min;
+        const up = stops[index + 1] ?? max;
+        const down = stops[index - 1] ?? min;
         const next = {
           ArrowRight: up,
           ArrowUp: up,
@@ -210,7 +230,7 @@ function SpeedScrub({ player, rate }: { player: ReferencePlayer; rate: number })
   );
 }
 
-function SkipButtons({ player }: { player: ReferencePlayer }) {
+function SkipButtons({ player, disabled }: { player: ReferencePlayer; disabled: boolean }) {
   const { prefs } = usePreferences();
   const seconds = prefs.referenceSkipSeconds ?? DEFAULT_SKIP_SECONDS;
   const interval = `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
@@ -222,6 +242,7 @@ function SkipButtons({ player }: { player: ReferencePlayer }) {
         return (
           <button
             key={direction}
+            disabled={disabled}
             type="button"
             aria-label={label}
             title={label}
@@ -1458,6 +1479,7 @@ export function ReferenceStage({
     }
   }, [media.splitMode]);
 
+  const skip = <SkipButtons player={player} disabled={status === 'error'} />;
   const splitChips = split && (
     <>
       <button
@@ -1472,7 +1494,7 @@ export function ReferenceStage({
           Split<span className={styles.splitSuffix}> here</span>
         </span>
       </button>
-      <SkipButtons player={player} />
+      {skip}
       <span className={styles.adjust} role="group" aria-label="Adjust boundary">
         <button
           type="button"
@@ -1541,7 +1563,7 @@ export function ReferenceStage({
 
   const chips = (
     <>
-      <SkipButtons player={player} />
+      {skip}
       <button
         type="button"
         className={styles.chip}

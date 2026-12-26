@@ -464,7 +464,7 @@ html:has(.stage:not([data-leaving])) {
   height: 14px;
   border-left: 1px solid var(--border-control);
 }
-.skip button:active {
+.skip button:enabled:active {
   background: var(--selection-fill);
   color: var(--selection-ink);
 }
@@ -475,7 +475,7 @@ html:has(.stage:not([data-leaving])) {
   cursor: ew-resize;
   user-select: none;
   -webkit-user-select: none;
-  touch-action: none;
+  touch-action: pan-y;
 }
 .speed::after {
   content: '';
@@ -530,6 +530,7 @@ html:has(.stage:not([data-leaving])) {
     font-size: 11px;
   }
 }
+.skip button:disabled,
 .chip:disabled {
   opacity: 0.45;
 }
@@ -603,7 +604,6 @@ html:has(.stage:not([data-leaving])) {
   height: 40px;
 }
 .stage[data-source='youtube'] .chip {
-  height: 28px;
   padding: 0 7px;
 }
 .place {
