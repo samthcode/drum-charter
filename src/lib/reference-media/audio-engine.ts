@@ -160,6 +160,7 @@ export function createAudioEngine(
   on('ended', () => {
     if (!audio.ended || active || !running) return;
     running = false;
+    held = 0;
     cancelArm();
     playAnchor = null;
     armed = false;
@@ -216,6 +217,7 @@ export function createAudioEngine(
           if (active !== source) return;
           stopBuffer();
           running = false;
+          held = 0;
           events.ended();
         });
         active = source;
