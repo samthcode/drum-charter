@@ -109,15 +109,22 @@
 /* Reserve room for the extra scroll control when the keyboard comes up. */
 @media (max-width: 420px) {
   .editor .insert {
-    max-width: 82px;
     padding-inline: 7px;
+  }
+  .editor :global(.pill-sheet-actions) {
+    gap: 1px;
+  }
+}
+@media (max-width: 387px) {
+  .editor .insert {
+    max-width: 82px;
+    line-height: 1;
+    gap: 0;
   }
   .insert small {
     white-space: normal;
     text-wrap: balance;
-  }
-  .editor :global(.pill-sheet-actions) {
-    gap: 1px;
+    font-size: 9.5px;
   }
 }
 

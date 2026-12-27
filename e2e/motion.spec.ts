@@ -85,7 +85,8 @@ test(
       (window as unknown as KeyboardWindow).testKeyboard(360);
       const samples = [];
       do {
-        await new Promise(requestAnimationFrame);
+        // Sample after ResizeObserver has revealed the field for this paint.
+        await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
         const box = body.getBoundingClientRect();
         const input = group.getBoundingClientRect();
         samples.push({

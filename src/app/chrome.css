@@ -6591,17 +6591,23 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .modal.pill-sheet[data-keyboard='true'] {
     bottom: var(--keyboard-bottom);
-    /* Keep the sheet's top still while its body scrolls the field into view.
-       On a short screen give the field and action bar room, within the visible area. */
-    --sheet-keyboard-height: min(
-      var(--viewport-height) - var(--keyboard-gap) - 20px + 12px * var(--keyboard-progress),
-      max(240px, var(--viewport-height) - var(--keyboard-gap) - var(--sheet-rest-top, 0px))
+    /* Use the same top clearance as at rest, even when focus arrives halfway
+       through a page change. Only borrow from it to fit 240px on short screens. */
+    --sheet-available: calc(var(--viewport-height) - var(--keyboard-gap) - 20px);
+    --sheet-keyboard-height: clamp(
+      var(--sheet-available),
+      240px,
+      var(--sheet-available) + 12px * var(--keyboard-progress)
     );
-    /* Leave at least 2px of the smallest (8px) top gap during a spring. */
-    --sheet-spring-room: 6px;
-    --sheet-spring-height: calc(var(--sheet-keyboard-height) + var(--sheet-spring-room));
+    --sheet-spring-height: var(--sheet-keyboard-height);
     max-height: var(--sheet-keyboard-height);
     transition: none;
+  }
+  /* Only the opening spring retargets as the keyboard moves. Keep its
+     bounce within the smallest (8px) top gap. */
+  .modal.pill-sheet[data-keyboard='true'][data-morphing='true'] {
+    --sheet-spring-room: 6px;
+    --sheet-spring-height: calc(var(--sheet-keyboard-height) + var(--sheet-spring-room));
   }
   .modal.pill-sheet.pill-sheet-tall {
     height: min(680px, calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px));

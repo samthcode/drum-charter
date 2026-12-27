@@ -389,6 +389,12 @@ test.describe('touch with the keyboard up', () => {
     const title = editor.getByLabel('Song name');
     await expect(title).toBeFocused();
     await showKeyboard(page, 360);
+    // The keyboard can arrive mid-transition from the shorter choice page.
+    // Both fields should fit without tapping (and auto-scrolling) the second.
+    await expect
+      .poll(() => editor.evaluate((d) => d.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(360);
+    await expect(editor.getByLabel('Artist (optional)')).toBeInViewport({ ratio: 1 });
     await title.fill('Hold the line');
     await editor.getByRole('button', { name: 'Back', exact: true }).tap();
     await showKeyboard(page, null);
