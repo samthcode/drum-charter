@@ -1707,7 +1707,22 @@
 .top[data-recording] input[type='text'] {
   order: -1;
 }
+@container (max-width: 399px) {
+  /* Reserve room to rename even when 12/8 offers a much longer grouping. */
+  .top[data-recording='details'] select {
+    field-sizing: content;
+    appearance: none;
+    text-align: center;
+    min-width: 44px;
+    letter-spacing: -0.04em;
+  }
+}
 @container (max-width: 310px) {
+  .top[data-recording='details'] select + select {
+    padding-inline: 2px;
+    font-size: 13px;
+    letter-spacing: -0.06em;
+  }
   .detailsButton span {
     min-width: 44px;
     padding-inline: 2px;
@@ -1755,6 +1770,10 @@
   --video-top: var(--editor-video);
   --video-left: 0px;
   padding: calc(var(--video-top) + 44px) 0 0 var(--video-left);
+}
+.withVideo :global(.pill-sheet-body) {
+  /* The video restores this scroll position when the available space changes. */
+  overflow-anchor: none;
 }
 .withVideo .top[data-recording] {
   position: absolute;

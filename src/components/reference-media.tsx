@@ -1140,18 +1140,32 @@ function Video({
     // Keep the same iframe and position, but never play under a sheet or behind the keyboard.
     const cramped = matchMedia('(height < 300px), (width < 520px) and (height < 420px)');
     const body = dialog.querySelector<HTMLElement>(':scope > .pill-sheet-body');
-    let savedScroll: { before: number; clamped: number } | undefined;
+    let wanted = 0;
+    let last = 0;
+    const rememberScroll = () => {
+      if (!body) return;
+      const top = body.scrollTop;
+      if (top === last) return;
+      // As the keyboard retreats the browser can clamp the scroll several times.
+      // Only a move down the page or away from its end is a new choice of position.
+      if (top > last || top < body.scrollHeight - body.clientHeight - 1) wanted = top;
+      last = top;
+    };
     const update = () => {
       const hidden = cramped.matches || dialog.dataset.keyboard === 'true';
       if ((hidden || dialog.hasAttribute('data-covered')) && player.running()) player.pause();
       if (hidden === dialog.hasAttribute('data-video-hidden')) return;
-      // Hiding the video can clamp the scroll position. Restore it only if the drummer
-      // hasn't scrolled to a different part of the editor in the meantime.
-      const before = body?.scrollTop;
+      if (hidden && body) wanted = body.scrollTop;
       dialog.toggleAttribute('data-video-hidden', hidden);
-      if (!body || before === undefined) return;
-      if (hidden) savedScroll = { before, clamped: body.scrollTop };
-      else if (before === savedScroll?.clamped) body.scrollTop = savedScroll.before;
+      if (!body) return;
+      if (hidden) {
+        // Read the initial clamp now, before the viewport can change again.
+        last = body.scrollTop;
+        body.addEventListener('scroll', rememberScroll);
+      } else {
+        body.removeEventListener('scroll', rememberScroll);
+        body.scrollTop = wanted;
+      }
     };
     const observer = new MutationObserver(update);
     observer.observe(dialog, { attributeFilter: ['data-covered', 'data-keyboard'] });
@@ -1159,6 +1173,7 @@ function Video({
     update();
     return () => {
       observer.disconnect();
+      body?.removeEventListener('scroll', rememberScroll);
       cramped.removeEventListener('change', update);
       dialog.removeAttribute('data-video-hidden');
     };

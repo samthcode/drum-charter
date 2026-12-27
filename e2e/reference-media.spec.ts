@@ -2197,11 +2197,12 @@ test('video stays visible in the score editor and returns to the chart at the sa
   expect(await pad.boundingBox()).toEqual(position);
   await button('Play the recording').click();
   await expect(button('Pause the recording')).toBeVisible();
-  for (const [size, height] of [
-    [PHONE, 440],
-    [{ width: 375, height: 553 }, 290],
-    [LANDSCAPE, 190],
+  for (const [size, height, reducedMotion] of [
+    [PHONE, 440, 'reduce'],
+    [{ width: 375, height: 553 }, 290, 'no-preference'],
+    [LANDSCAPE, 190, 'no-preference'],
   ] as const) {
+    await page.emulateMedia({ reducedMotion });
     await page.setViewportSize(size);
     await button('Kick').scrollIntoViewIfNeeded();
     const beforeKeyboard = await pad.boundingBox();
@@ -2241,6 +2242,7 @@ test('video stays visible in the score editor and returns to the chart at the sa
   await button('Play full screen').click();
   await expect.poll(async () => (await youTubeCalls(page)).at(-1)).toBe('pause');
   await page.getByRole('button', { name: 'Close full screen' }).click();
+  await expect(page).toHaveURL(`/charts/${chart.id}/edit`);
   await editor.getByRole('slider').press('Home');
   await editor.getByRole('slider').press('PageUp');
   await button('Skip forward 2 seconds').click();
