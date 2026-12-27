@@ -23,7 +23,7 @@ import { useRecoveryFiles } from './recovery-files';
 import { downloadLibraryBackup } from '@/lib/backup';
 import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { gigHref, setlistCoverSongs } from '@/lib/setlists';
-import { useWorkspace } from './workspace';
+import { useWorkspace, useWorkspaceStatus } from './workspace';
 import { useBackupHealth, usePreferences } from './preferences';
 import { useBackupCheck } from './use-backup-check';
 import { Busy, Button, EmptyState, SurfaceItem } from './ui';
@@ -60,6 +60,7 @@ function useGridColumns(grid: HTMLElement | null) {
 
 export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: boolean }) {
   const { library, ready } = useWorkspace();
+  const { status, error } = useWorkspaceStatus();
   const recovery = useRecoveryFiles();
   const { prefs } = usePreferences();
   const { backupReminder, markBackupDone, dismissBackupNudge } = useBackupHealth();
@@ -76,8 +77,9 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
   );
   const [creatingSetlist, setCreatingSetlist] = useState(false);
   const [onboardingDismissed, setOnboardingDismissed] = useState(false);
-  const onboardingSeen = onboardingDismissed || (ready ? hasSeenOnboarding() : true);
-  const showOnboarding = shouldShowOnboarding(ready, library, onboardingSeen);
+  const storageBlocked = status === 'error' || status === 'conflict' || Boolean(error);
+  const onboardingSeen = onboardingDismissed || hasSeenOnboarding();
+  const showOnboarding = shouldShowOnboarding(ready, library, onboardingSeen, storageBlocked);
   const sortedSetlists = [...library.setlists].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
   const pinnedSetlist = homePinnedSetlist(library.setlists, prefs);
   // The pinned card already shows its setlist. Three keep Recent Songs in reach on a phone;
@@ -207,14 +209,6 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
   const setlistsFirst = homeSetlistsFirst(prefs.homeOrder, setlists.length);
   // When the pinned card is the only setlist, a second invitation below would send mixed signals.
   const setlistsShown = pinnedSetlist && setlists.length === 0 ? null : setlistsSection;
-
-  if (!ready) {
-    return (
-      <div className="home home-loading">
-        <h1 className="home-wordmark">DrumCharter</h1>
-      </div>
-    );
-  }
 
   if (showOnboarding) {
     return (

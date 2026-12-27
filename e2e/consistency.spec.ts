@@ -3,9 +3,9 @@ import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { duplicateChart, type Library } from '../src/lib/model';
 import { moreAction, pillAtRest, skipOnboarding, switchSheetView } from './pill-helpers';
+import { setlistFixture } from './setlist-fixture';
 
 test.beforeEach(({ page }) => skipOnboarding(page));
-import { setlistFixture } from './setlist-fixture';
 
 async function saved(page: Page) {
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();

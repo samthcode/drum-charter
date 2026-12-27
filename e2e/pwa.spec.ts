@@ -2,9 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { newDrumSheet } from '../src/lib/drums';
 import { makeShareLink } from '../src/lib/share/link';
 import { moreAction, skipOnboarding } from './pill-helpers';
+import { setlistFixture } from './setlist-fixture';
 
 test.beforeEach(({ page }) => skipOnboarding(page));
-import { setlistFixture } from './setlist-fixture';
 
 async function goOffline(page: Page) {
   const client = await page.context().newCDPSession(page);

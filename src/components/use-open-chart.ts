@@ -305,16 +305,24 @@ export function useOpenChart() {
   }, [openRecordingWithSignal]);
 
   const demo = useCallback(async () => {
-    const { createDemo } = await import('@/lib/demo');
-    const { song, chart } = createDemo();
-    const current = getLibrary();
-    if (current.looks?.defaultProfile)
-      chart.content.profile = structuredClone(current.looks.defaultProfile);
-    mutate((lib) => {
-      lib.songs.unshift(song);
-      lib.charts.unshift(chart);
-    });
-    router.push(`/charts/${chart.id}/edit`);
+    if (openingRef.current) return;
+    openingRef.current = true;
+    setOpening(true);
+    try {
+      const { createDemo } = await import('@/lib/demo');
+      const { song, chart } = createDemo();
+      const current = getLibrary();
+      if (current.looks?.defaultProfile)
+        chart.content.profile = structuredClone(current.looks.defaultProfile);
+      mutate((lib) => {
+        lib.songs.unshift(song);
+        lib.charts.unshift(chart);
+      });
+      router.push(`/charts/${chart.id}/edit`);
+    } finally {
+      openingRef.current = false;
+      setOpening(false);
+    }
   }, [getLibrary, mutate, router]);
 
   return { blank, openRecording, cancelOpening, trySampleSong, demo, opening };

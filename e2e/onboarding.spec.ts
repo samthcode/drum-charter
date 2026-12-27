@@ -119,7 +119,7 @@ test('Input your notes, Start from scratch, Start blank, Explore demo, and Skip 
   await page.evaluate(() => localStorage.removeItem('drumcharter:onboarding:v1'));
   await page.goto('/');
   await page.getByRole('searchbox', { name: 'Song title', exact: true }).fill('Basement Groove');
-  await expect(page.getByText(/No recording match for/)).toBeVisible();
+  await expect(page.locator('.onboarding-get-note')).toContainText(/No recording match for/);
   await page.getByRole('button', { name: /Input your notes/ }).click();
   await expect(page).toHaveURL(/\/charts\/[\w-]+\/quick$/);
   await expect(page.getByRole('heading', { name: 'Basement Groove', exact: true })).toBeVisible();
@@ -151,8 +151,46 @@ test('Start from scratch and Start blank without title work directly from onboar
   await expect(page.getByRole('heading', { level: 1, name: 'Untitled song' })).toBeVisible();
 });
 
-test('Explore demo opens Northbound and a user with standalone sheet music never sees onboarding', async ({
+test('Enter waits visibly while searching, opens the first recording on arrival, and never creates an empty chart on no-match', async ({
   page,
+}) => {
+  let pendingSearch: Route | null = null;
+  await page.route('**/api/music?**', async (route) => {
+    const action = new URL(route.request().url()).searchParams.get('action');
+    if (action === 'search') {
+      pendingSearch = route;
+      return;
+    }
+    await route.fulfill({ json: { data: [] } });
+  });
+
+  await page.goto('/');
+  const input = page.getByRole('searchbox', { name: 'Song title', exact: true });
+
+  // No-match + Enter must stay on onboarding rather than creating a chart.
+  await input.fill('Basement Groove');
+  await expect.poll(() => pendingSearch).not.toBeNull();
+  await pendingSearch!.fulfill({ json: { data: [] } });
+  await expect(page.locator('.onboarding-get-note')).toContainText(/No recording match for/);
+  await input.press('Enter');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Start with a song title.', exact: true }),
+  ).toBeVisible();
+
+  // Enter while a search is in flight waits visibly and opens the first recording when it arrives.
+  pendingSearch = null;
+  await input.fill('Superstition');
+  await input.press('Enter');
+  await expect(page.getByText('Opening first match…', { exact: true })).toBeVisible();
+  await expect.poll(() => pendingSearch).not.toBeNull();
+  await pendingSearch!.fulfill({ json: { data: recordings } });
+  await expect(page.getByRole('heading', { level: 1, name: 'Superstition' })).toBeVisible();
+});
+
+test('Explore demo opens Northbound and a user with only standalone sheet music never sees onboarding', async ({
+  page,
+  browser,
 }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /Explore demo/ }).click();
@@ -160,17 +198,22 @@ test('Explore demo opens Northbound and a user with standalone sheet music never
     page.getByRole('heading', { level: 1, name: 'Northbound', exact: true }),
   ).toBeVisible();
 
-  // Fresh storage with only a standalone drum score imported must bypass onboarding.
-  const scoreOnly = emptyLibrary();
-  scoreOnly.sheetMusic = [newDrumSheet('4/4')];
-  await page.evaluate(() => localStorage.removeItem('drumcharter:onboarding:v1'));
-  await importLibrary(page, scoreOnly);
-  await page.evaluate(() => localStorage.removeItem('drumcharter:onboarding:v1'));
-  await page.goto('/');
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'DrumCharter', exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'Start with a song title.' }),
-  ).toHaveCount(0);
+  // Verify score-only bypass in a clean browser context so Northbound isn't in IndexedDB.
+  const fresh = await browser.newContext();
+  const scorePage = await fresh.newPage();
+  try {
+    const scoreOnly = emptyLibrary();
+    scoreOnly.sheetMusic = [newDrumSheet('4/4')];
+    await importLibrary(scorePage, scoreOnly);
+    await scorePage.evaluate(() => localStorage.removeItem('drumcharter:onboarding:v1'));
+    await scorePage.goto('/');
+    await expect(
+      scorePage.getByRole('heading', { level: 1, name: 'DrumCharter', exact: true }),
+    ).toBeVisible();
+    await expect(
+      scorePage.getByRole('heading', { level: 1, name: 'Start with a song title.' }),
+    ).toHaveCount(0);
+  } finally {
+    await fresh.close();
+  }
 });

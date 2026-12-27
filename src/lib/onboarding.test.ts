@@ -6,10 +6,12 @@ import {
   hasSeenOnboarding,
   isLibraryEmpty,
   markOnboardingSeen,
+  resetOnboardingSession,
   shouldShowOnboarding,
 } from './onboarding';
 
 beforeEach(() => {
+  resetOnboardingSession();
   const items = new Map<string, string>();
   const storage = {
     getItem: (key: string) => items.get(key) ?? null,
@@ -22,6 +24,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetOnboardingSession();
   vi.unstubAllGlobals();
 });
 
@@ -64,10 +67,11 @@ describe('onboarding visibility rules', () => {
     expect(isLibraryEmpty(withDeleted)).toBe(false);
   });
 
-  it('shows only when ready, unseen, and the library is empty', () => {
+  it('shows only when ready, loaded cleanly, unseen, and the library is empty', () => {
     const empty = emptyLibrary();
     expect(shouldShowOnboarding(false, empty, false)).toBe(false);
     expect(shouldShowOnboarding(true, empty, true)).toBe(false);
+    expect(shouldShowOnboarding(true, empty, false, true)).toBe(false);
     expect(shouldShowOnboarding(true, empty, false)).toBe(true);
 
     const populated = emptyLibrary();
@@ -75,10 +79,25 @@ describe('onboarding visibility rules', () => {
     expect(shouldShowOnboarding(true, populated, false)).toBe(false);
   });
 
-  it('persists the seen flag in localStorage', () => {
+  it('persists the seen flag in localStorage and survives blocked storage for the session', () => {
     expect(hasSeenOnboarding()).toBe(false);
     markOnboardingSeen();
     expect(localStorage.getItem(ONBOARDING_STORAGE_KEY)).toBe('seen');
+    expect(hasSeenOnboarding()).toBe(true);
+
+    resetOnboardingSession();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: () => {
+          throw new Error('blocked');
+        },
+        setItem: () => {
+          throw new Error('blocked');
+        },
+      },
+    });
+    expect(hasSeenOnboarding()).toBe(false);
+    markOnboardingSeen();
     expect(hasSeenOnboarding()).toBe(true);
   });
 });

@@ -1,18 +1,23 @@
 'use client';
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { FileText, LoaderCircle, Search, X, Zap } from 'lucide-react';
 import type { Rgb } from '@/lib/cover-colours';
-import { artistLabel, compactDuration } from '@/lib/format';
+import { artistLabel, compactDuration, pluralize } from '@/lib/format';
 import type { Song } from '@/lib/model-core';
 import { markOnboardingSeen } from '@/lib/onboarding';
 import { CoverWash } from './cover-wash';
+import { PillDock } from './pill-dock';
 import { SongArt } from './song-art';
 import { useCatalogue } from './song-search';
 import { SAMPLE_SONG, useOpenChart } from './use-open-chart';
 
-/** Same signature orchid fallback tone used by Home's pinned card. */
-const ONBOARDING_WASH_FALLBACK: Rgb = [150, 100, 220];
+/** Three-pool opening wash (orchid, warm gold, rose) matching the approved CoverWash Bloom look. */
+const ONBOARDING_WASH_FALLBACK: readonly [Rgb, Rgb, Rgb] = [
+  [150, 100, 220],
+  [138, 106, 42],
+  [138, 58, 92],
+];
 
 const SUGGESTED_SONGS = [SAMPLE_SONG.title, 'Superstition', 'Rosanna'] as const;
 
@@ -33,21 +38,61 @@ export function FirstVisitOnboarding({
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [hoveredSong, setHoveredSong] = useState<Song | null>(null);
+  const [lastWashSong, setLastWashSong] = useState<Song | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(false);
 
   const trimmed = query.trim();
   const catalogue = useCatalogue(trimmed);
   const matches = catalogue.songs.slice(0, 3);
-  const washSong =
+  const activeMatchSong =
     hoveredSong && matches.some((song) => song.id === hoveredSong.id)
       ? hoveredSong
       : (matches[0] ?? null);
 
+  // Hold the previous song's wash while a new query is still loading so it never snaps back
+  // mid-typing, and return to the default 3-pool palette once cleared or settled with no match.
+  const settledWashSong = !trimmed ? null : catalogue.busy ? lastWashSong : activeMatchSong;
+  if (settledWashSong !== lastWashSong && !catalogue.busy) {
+    setLastWashSong(settledWashSong);
+  }
+  const washSong = settledWashSong;
+
   useEffect(() => () => cancelOpening(), [cancelOpening]);
+
+  const selectRecording = useCallback(
+    (song: Song) => {
+      if (opening) return;
+      setWaiting(false);
+      setOpeningId(song.id);
+      setHoveredSong(song);
+      markOnboardingSeen();
+      void openRecording(song).finally(() => setOpeningId(null));
+    },
+    [opening, openRecording],
+  );
+
+  // If Enter was pressed while search was still running, open the first recording once it arrives.
+  const openFirstRef = useRef(() => {});
+  useEffect(() => {
+    openFirstRef.current = () => {
+      setWaiting(false);
+      if (trimmed.length >= 2 && matches.length > 0) {
+        selectRecording(matches[0]);
+      }
+    };
+  });
+  useEffect(() => {
+    if (!waiting || catalogue.busy) return;
+    const timer = window.setTimeout(() => openFirstRef.current(), 0);
+    return () => window.clearTimeout(timer);
+  }, [waiting, catalogue.busy]);
 
   function handleQueryChange(next: string) {
     setQuery(next);
     setHoveredSong(null);
+    setWaiting(false);
+    if (!next.trim()) setLastWashSong(null);
     if (opening) {
       cancelOpening();
       setOpeningId(null);
@@ -60,34 +105,30 @@ export function FirstVisitOnboarding({
     onSkip();
   }
 
-  function handleSelectRecording(song: Song) {
-    if (opening) return;
-    setOpeningId(song.id);
-    setHoveredSong(song);
-    markOnboardingSeen();
-    void openRecording(song).finally(() => setOpeningId(null));
-  }
-
   function handleInputNotes() {
     cancelOpening();
+    setWaiting(false);
     markOnboardingSeen();
     blank(trimmed, false, 'quick');
   }
 
   function handleStartFromScratch() {
     cancelOpening();
+    setWaiting(false);
     markOnboardingSeen();
     blank(trimmed, false, 'chart');
   }
 
   function handleStartBlankUntitled() {
     cancelOpening();
+    setWaiting(false);
     markOnboardingSeen();
     blank('', false, 'chart');
   }
 
   function handleExploreDemo() {
     cancelOpening();
+    setWaiting(false);
     markOnboardingSeen();
     void demo();
   }
@@ -98,18 +139,43 @@ export function FirstVisitOnboarding({
       inputRef.current?.focus();
       return;
     }
-    if (matches.length > 0 && !catalogue.busy) {
-      handleSelectRecording(matches[0]);
+    if (trimmed.length < 2) return;
+    if (catalogue.busy) {
+      setWaiting(true);
       return;
     }
-    if (!catalogue.busy && trimmed.length >= 2 && matches.length === 0) {
-      handleInputNotes();
+    if (matches.length > 0) {
+      selectRecording(matches[0]);
     }
   }
 
+  const statusAnnouncement = opening
+    ? 'Preparing lyrics and sections…'
+    : waiting
+      ? 'Opening the first recording found…'
+      : trimmed.length >= 2 && catalogue.busy
+        ? 'Searching recordings…'
+        : trimmed.length >= 2 && catalogue.error
+          ? 'Could not reach recordings right now.'
+          : trimmed.length >= 2 && matches.length === 0
+            ? `No recording match for ${trimmed}.`
+            : trimmed.length >= 2 && matches.length > 0
+              ? `${pluralize(matches.length, 'recording')} found.`
+              : '';
+
   return (
     <div className="onboarding">
-      <CoverWash songs={washSong ? [washSong] : []} fallback={ONBOARDING_WASH_FALLBACK} />
+      <CoverWash
+        songs={washSong ? [washSong] : []}
+        preload={matches}
+        fallback={ONBOARDING_WASH_FALLBACK}
+        fixedPools
+        keepPrevious
+      />
+
+      <p className="sr-only" role="status" aria-live="polite">
+        {statusAnnouncement}
+      </p>
 
       <div className="onboarding-inner">
         <header className="onboarding-top">
@@ -133,7 +199,7 @@ export function FirstVisitOnboarding({
             className="onboarding-search-input"
             type="search"
             value={query}
-            maxLength={300}
+            maxLength={160}
             enterKeyHint="search"
             autoComplete="off"
             spellCheck={false}
@@ -196,91 +262,97 @@ export function FirstVisitOnboarding({
                   <span className="onboarding-get-dot" aria-hidden="true" />
                   Get your chart
                 </h2>
-                <span className="onboarding-get-meta">Recordings</span>
+                <span className="onboarding-get-meta">
+                  {waiting ? 'Opening first match…' : 'Recordings'}
+                </span>
               </div>
 
-              {trimmed.length < 2 ? (
-                <p className="onboarding-get-note">Keep typing to search recordings…</p>
-              ) : catalogue.busy ? (
-                <div
-                  className="onboarding-skel-list"
-                  aria-busy="true"
-                  aria-label="Searching recordings"
-                >
-                  {SKELETON_ROWS.map((row, index) => (
-                    <div key={index} className="onboarding-skel-row">
-                      <span className="onboarding-skel-box onboarding-skel-art" />
-                      <span className="onboarding-skel-lines">
-                        <span
-                          className="onboarding-skel-box onboarding-skel-l1"
-                          style={{ '--skel-w': row.title } as CSSProperties}
-                        />
-                        <span
-                          className="onboarding-skel-box onboarding-skel-l2"
-                          style={{ '--skel-w': row.artist } as CSSProperties}
-                        />
-                      </span>
-                      <span className="onboarding-skel-box onboarding-skel-meta" />
-                    </div>
-                  ))}
-                </div>
-              ) : catalogue.error ? (
-                <div className="onboarding-get-note">
-                  <span>
-                    Couldn&rsquo;t reach recordings right now — you can still use{' '}
-                    <strong>Input your notes</strong> or <strong>Start from scratch</strong>.
-                  </span>
-                  <button
-                    type="button"
-                    className="onboarding-retry"
-                    onClick={() => catalogue.retry()}
+              <div className="onboarding-get-body">
+                {trimmed.length < 2 ? (
+                  <p className="onboarding-get-note">Keep typing to search recordings…</p>
+                ) : catalogue.busy ? (
+                  <div
+                    className="onboarding-skel-list"
+                    aria-busy="true"
+                    aria-label="Searching recordings"
                   >
-                    Retry
-                  </button>
-                </div>
-              ) : matches.length === 0 ? (
-                <p className="onboarding-get-note">
-                  No recording match for <strong>&ldquo;{trimmed}&rdquo;</strong> — jump straight
-                  into <strong>Input your notes</strong> or <strong>Start from scratch</strong>.
-                </p>
-              ) : (
-                <ul className="onboarding-results" aria-label="Recording matches">
-                  {matches.map((song, index) => {
-                    const isOpening = openingId === song.id;
-                    const badge = song.bpm
-                      ? `${Math.round(song.bpm)} BPM`
-                      : compactDuration(song.duration);
-                    return (
-                      <li key={`${trimmed}:${song.id}`}>
-                        <button
-                          type="button"
-                          className="onboarding-result"
-                          disabled={opening}
-                          style={{ '--stagger-delay': `${index * 65}ms` } as CSSProperties}
-                          onMouseDown={(event) => event.preventDefault()}
-                          onMouseEnter={() => setHoveredSong(song)}
-                          onFocus={() => setHoveredSong(song)}
-                          onClick={() => handleSelectRecording(song)}
-                        >
-                          <SongArt song={song} className="onboarding-result-art" />
-                          <span className="onboarding-result-copy">
-                            <strong>{song.title}</strong>
-                            <small>{artistLabel(song.artist)}</small>
-                          </span>
-                          {isOpening ? (
-                            <span className="onboarding-result-badge">
-                              <LoaderCircle className="spin" size={13} aria-hidden="true" />
-                              Opening…
+                    {SKELETON_ROWS.map((row, index) => (
+                      <div key={index} className="onboarding-skel-row">
+                        <span className="onboarding-skel-box onboarding-skel-art" />
+                        <span className="onboarding-skel-lines">
+                          <span
+                            className="onboarding-skel-box onboarding-skel-l1"
+                            style={{ '--skel-w': row.title } as CSSProperties}
+                          />
+                          <span
+                            className="onboarding-skel-box onboarding-skel-l2"
+                            style={{ '--skel-w': row.artist } as CSSProperties}
+                          />
+                        </span>
+                        <span className="onboarding-skel-box onboarding-skel-meta" />
+                      </div>
+                    ))}
+                  </div>
+                ) : catalogue.error ? (
+                  <div className="onboarding-get-error">
+                    <span>
+                      Couldn&rsquo;t reach recordings right now — you can still use{' '}
+                      <strong>Input your notes</strong> or <strong>Start from scratch</strong>.
+                    </span>
+                    <button
+                      type="button"
+                      className="onboarding-retry"
+                      onClick={() => catalogue.retry()}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : matches.length === 0 ? (
+                  <p className="onboarding-get-note">
+                    No recording match for{' '}
+                    <strong className="onboarding-quoted">&ldquo;{trimmed}&rdquo;</strong> — jump
+                    straight into <strong>Input your notes</strong> or{' '}
+                    <strong>Start from scratch</strong>.
+                  </p>
+                ) : (
+                  <ul className="onboarding-results" aria-label="Recording matches">
+                    {matches.map((song, index) => {
+                      const isOpening = openingId === song.id;
+                      const badge = song.bpm
+                        ? `${Math.round(song.bpm)} BPM`
+                        : compactDuration(song.duration);
+                      return (
+                        <li key={`${trimmed}:${song.id}`}>
+                          <button
+                            type="button"
+                            className="onboarding-result"
+                            disabled={opening}
+                            style={{ '--stagger-delay': `${index * 65}ms` } as CSSProperties}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onMouseEnter={() => setHoveredSong(song)}
+                            onFocus={() => setHoveredSong(song)}
+                            onClick={() => selectRecording(song)}
+                          >
+                            <SongArt song={song} className="onboarding-result-art" />
+                            <span className="onboarding-result-copy">
+                              <strong>{song.title}</strong>
+                              <small>{artistLabel(song.artist)}</small>
                             </span>
-                          ) : badge ? (
-                            <span className="onboarding-result-badge">{badge}</span>
-                          ) : null}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+                            {isOpening ? (
+                              <span className="onboarding-result-badge">
+                                <LoaderCircle className="spin" size={13} aria-hidden="true" />
+                                Opening…
+                              </span>
+                            ) : badge ? (
+                              <span className="onboarding-result-badge">{badge}</span>
+                            ) : null}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
             </section>
 
             <div className="onboarding-split">
@@ -294,7 +366,7 @@ export function FirstVisitOnboarding({
                 <Zap size={19} aria-hidden="true" />
                 <span>
                   <strong>Input your notes</strong>
-                  <small>Quick input · bars &amp; BPM</small>
+                  <small>Quick bars &amp; BPM</small>
                 </span>
               </button>
 
@@ -314,30 +386,34 @@ export function FirstVisitOnboarding({
             </div>
           </div>
         )}
-
-        <div className="onboarding-dock" role="group" aria-label="Other ways to start">
-          <button
-            type="button"
-            className="onboarding-dock-cell"
-            disabled={opening}
-            onClick={handleStartBlankUntitled}
-          >
-            <small aria-hidden="true">No title</small>
-            <strong>Start blank</strong>
-          </button>
-          <span className="onboarding-dock-vdiv" aria-hidden="true" />
-          <button
-            type="button"
-            className="onboarding-dock-cell onboarding-dock-demo"
-            title="Adds an editable Northbound demo chart to your library"
-            disabled={opening}
-            onClick={handleExploreDemo}
-          >
-            <small aria-hidden="true">Just looking</small>
-            <strong>Explore demo</strong>
-          </button>
-        </div>
       </div>
+
+      <PillDock
+        className="onboarding-pill-dock"
+        idle={
+          <div className="onboarding-dock-cells" role="group" aria-label="Other ways to start">
+            <button
+              type="button"
+              className="pill-cell pill-flex pill-vdiv onboarding-dock-cell"
+              disabled={opening}
+              onClick={handleStartBlankUntitled}
+            >
+              <small aria-hidden="true">No title</small>
+              <strong>Start blank</strong>
+            </button>
+            <button
+              type="button"
+              className="pill-cell pill-flex onboarding-dock-cell onboarding-dock-demo"
+              title="Adds an editable Northbound demo chart to your library"
+              disabled={opening}
+              onClick={handleExploreDemo}
+            >
+              <small aria-hidden="true">Just looking</small>
+              <strong>Explore demo</strong>
+            </button>
+          </div>
+        }
+      />
     </div>
   );
 }
