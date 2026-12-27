@@ -1858,6 +1858,12 @@ html:has(.stage[data-aligning]) {
 .scoreSeek[data-waveform] :is(.scoreLabel, .track, .needle) {
   visibility: hidden;
 }
+@media (min-width: 600px) and (max-height: 520px) {
+  /* Keep the waveform within the short header and the full tape available to drag. */
+  .scoreSeek .canvas {
+    clip-path: inset(5px 0);
+  }
+}
 .scoreTransport button.scoreSwitch {
   color: var(--text);
   flex: none;

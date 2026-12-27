@@ -1140,15 +1140,18 @@ function Video({
     // Keep the same iframe and position, but never play under a sheet or behind the keyboard.
     const cramped = matchMedia('(height < 300px), (width < 520px) and (height < 420px)');
     const body = dialog.querySelector<HTMLElement>(':scope > .pill-sheet-body');
-    let scrollTop = 0;
+    let savedScroll: { before: number; clamped: number } | undefined;
     const update = () => {
       const hidden = cramped.matches || dialog.dataset.keyboard === 'true';
       if ((hidden || dialog.hasAttribute('data-covered')) && player.running()) player.pause();
       if (hidden === dialog.hasAttribute('data-video-hidden')) return;
-      // Removing the video can leave no overflow and clamp the pad's scroll position to zero.
-      if (hidden && body) scrollTop = body.scrollTop;
+      // Hiding the video can clamp the scroll position. Restore it only if the drummer
+      // hasn't scrolled to a different part of the editor in the meantime.
+      const before = body?.scrollTop;
       dialog.toggleAttribute('data-video-hidden', hidden);
-      if (!hidden && body) body.scrollTop = scrollTop;
+      if (!body || before === undefined) return;
+      if (hidden) savedScroll = { before, clamped: body.scrollTop };
+      else if (before === savedScroll?.clamped) body.scrollTop = savedScroll.before;
     };
     const observer = new MutationObserver(update);
     observer.observe(dialog, { attributeFilter: ['data-covered', 'data-keyboard'] });

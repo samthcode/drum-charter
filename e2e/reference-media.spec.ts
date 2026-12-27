@@ -2219,6 +2219,17 @@ test('video stays visible in the score editor and returns to the chart at the sa
     await expect(button('Play the recording')).toBeVisible();
     await expect.poll(() => pad.boundingBox()).toEqual(beforeKeyboard);
   }
+  // If the drummer scrolls while the video is tucked away, keep the new place.
+  await page.setViewportSize({ ...LANDSCAPE, height: 287 });
+  await expect(frame).toBeHidden();
+  const body = editor.locator('.pill-sheet-body');
+  const scrolled = await body.evaluate((el) => {
+    el.scrollTop = (el.scrollHeight - el.clientHeight) / 2;
+    return el.scrollTop;
+  });
+  await page.setViewportSize(LANDSCAPE);
+  await expect(frame).toBeVisible();
+  expect(await body.evaluate((el) => el.scrollTop)).toBe(scrolled);
   for (const size of [PHONE, LANDSCAPE, DESKTOP]) {
     await page.setViewportSize(size);
     await pillAtRest(page);
