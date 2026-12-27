@@ -273,7 +273,10 @@ export function ScoreLanes({
   /** Where Shift extends from: the fixed end, unless the selection has gone from it. */
   function held(kind: 'bars' | 'beats') {
     const end = fixed.current;
-    if (end?.kind === kind && isChosen(kind, end.from)) return end.from;
+    // A drag over the notes began in a beat too.
+    const from = kind === 'beats' && end?.kind === 'steps' ? steps[end.from]?.index : end?.from;
+    if (from !== undefined && (end!.kind === 'bars') === (kind === 'bars') && isChosen(kind, from))
+      return from;
     const run = runOf(kind);
     return run?.kind === kind ? run.from : undefined;
   }
@@ -369,9 +372,12 @@ export function ScoreLanes({
   }
   const chosenBars = selection?.kind === 'bars' ? selection : undefined;
   const on = (bar: number) => !!chosenBars && bar >= chosenBars.from && bar <= chosenBars.to;
-  /** The one number that Tab comes to. */
-  const stop =
-    chosenBars?.from ?? (lit ? beats.find((b) => b.start + b.length > lit.from)!.bar : 0);
+  /** The one number that Tab comes to, which stays where the selection was once it is cleared. */
+  const chosenAt =
+    chosenBars?.from ?? (lit && beats.find((b) => b.start + b.length > lit.from)!.bar);
+  const [lastAt, setLastAt] = useState(0);
+  if (chosenAt !== undefined && chosenAt !== lastAt) setLastAt(chosenAt);
+  const stop = chosenAt ?? Math.min(lastAt, sheet.bars.length - 1);
 
   // ---- Keeping the right line in view
   const reveal = (n: number, block: ScrollLogicalPosition) =>

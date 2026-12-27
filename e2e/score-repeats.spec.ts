@@ -168,6 +168,16 @@ test('the page works from the keyboard, and plays from the selection', async ({ 
   await expect(button(editor, 'Bar 3')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('clearing from the keyboard keeps the place in a long score', async ({ page }) => {
+  const { repeats } = await openRepeats(page, 24);
+  await button(repeats, 'Bar 1').press('End');
+  await button(repeats, 'Bar 24').press('Enter');
+  await selected(repeats, 'Bar 24');
+  await button(repeats, 'Clear selection').press('Enter');
+  await expect(button(repeats, 'Bar 24')).toBeFocused();
+  await expect(button(repeats, 'Bar 24')).toBeInViewport();
+});
+
 test.describe('touch', () => {
   test.use({ viewport: { width: 360, height: 780 }, hasTouch: true });
   test('a drag along a line at the edge of the page takes nothing past it', async ({ page }) => {
