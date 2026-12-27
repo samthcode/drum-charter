@@ -41,8 +41,8 @@ export type RepeatPlan =
       notice?: string;
       /** The marks this was asked to take away, which are no loss to report. */
       asked?: readonly ('signs' | 'passages' | 'jumps')[];
-      /** The bars it was asked to delete, with the marks inside them. */
-      deleted?: Range;
+      /** The marks that should still be there, where bars were deleted with others in them. */
+      kept?: ReturnType<typeof marksOutside>;
     }
   | { error: string };
 
@@ -94,7 +94,7 @@ export function settleRepeat(before: DrumSheet, plan: RepeatPlan): Outcome {
   syncMusic(sheet);
   if (!DrumSheetSchema.safeParse(sheet).success)
     return { error: 'A rhythm runs across those barlines. Keep its bars together.' };
-  const kept = plan.deleted ? marksOutside(before, plan.deleted) : { ...before };
+  const kept = plan.kept ?? { ...before };
   for (const key of plan.asked ?? []) delete kept[key];
   const lost =
     losesMarks(kept, sheet) &&
@@ -114,10 +114,12 @@ function marksOutside(sheet: DrumSheet, [from, to]: Range) {
   };
 }
 /** The score without the bars. When the last ending goes with them so does its time through, and
- * the signs that were played last stay with the bars that are now. */
+ * the signs in an ending that is played last stay with the bars that are now. */
 export function deleteBars(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
   if (to - from + 1 >= sheet.bars.length) return { error: 'A score needs at least one bar.' };
-  const passage = sheet.passages?.find((p) => p.start < from && from <= p.end && p.end <= to);
+  const passage = sheet.passages?.find(
+    (p) => p.endings && p.start < from && from <= p.end && p.end <= to,
+  );
   let left: RepeatPlan = { sheet, selection: chosen(from, to) };
   let now = passage;
   while (now?.endings && now.endings.at(-1)!.bar >= from) {
@@ -125,23 +127,33 @@ export function deleteBars(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
     if ('error' in left) return left;
     now = passageAt(left.sheet, now.start);
   }
-  if (now !== passage)
+  const carried = (jump: Jump) =>
+    !!passage && actsLast(jump) && jump.bar >= from && jump.bar <= passage.end;
+  if (now)
     left = carryJumps(
       left,
-      across([passage!.endings!.at(-1)!.bar, passage!.end], [now!.start, from - 1]),
+      across([from, passage!.end], [now.endings?.at(-1)!.bar ?? now.start, from - 1]),
     );
   if ('error' in left) return left;
   const next = removeBars(left.sheet, from, to);
-  // Without the ending, the repeat is there to end some other way.
-  const repeat = passage?.endings && passageAt(next, passage.start);
   const at = Math.min(from, next.bars.length - 1);
+  // Without the ending, the repeat is there to end some other way.
+  const repeat = now !== passage && passageAt(next, passage!.start);
+  const marks = marksOutside(sheet, [from, to]);
   return {
     sheet: next,
-    selection: repeat ? chosen(repeat.start, repeat.end) : chosen(at, at),
-    notice: [`Bar${from === to ? '' : 's'} ${barsText(from, to)} deleted.`, left.notice]
-      .filter(Boolean)
-      .join(' '),
-    deleted: [from, to],
+    selection: repeat
+      ? chosen(repeat.start, repeat.end)
+      : now
+        ? chosen(from - 1, from - 1)
+        : chosen(at, at),
+    // Where they went is only known now, as one can need a sign that was deleted.
+    notice: movedText(
+      next.jumps?.filter((j) =>
+        sheet.jumps!.some((old) => carried(old) && jumpText(old) === jumpText(j)),
+      ),
+    ),
+    kept: { ...marks, jumps: sheet.jumps?.filter((j) => marks.jumps!.includes(j) || carried(j)) },
   };
 }
 
@@ -253,6 +265,14 @@ const across =
   (old: Range, now: Range) =>
   ({ bar }: Jump) =>
     bar < old[0] || bar > old[1] ? bar : Math.max(now[0], bar + now[1] - old[1]);
+/** Where signs have gone, such as "Fine and D.C. moved to bar 4." */
+const movedText = (jumps: Jump[] = []) =>
+  [...new Set(jumps.map((jump) => jump.bar))]
+    .map((bar) => {
+      const names = jumps.filter((jump) => jump.bar === bar).map(jumpText);
+      return `${names.join(' and ')} moved to bar ${bar + 1}.`;
+    })
+    .join(' ');
 /** A D.C., D.S., Fine or To Coda acts on the last time through, so an edit that changes which bars
  * are played last takes them to the bar that `to` gives. */
 function carryJumps(plan: RepeatPlan, to: (jump: Jump) => number): RepeatPlan {
@@ -267,14 +287,12 @@ function carryJumps(plan: RepeatPlan, to: (jump: Jump) => number): RepeatPlan {
   });
   if (!moved.length) return plan;
   const kept = keptJumps({ bars: plan.sheet.bars, jumps });
-  const notes = [...new Set(moved.map((jump) => jump.bar))].flatMap((bar) => {
-    const names = moved.filter((jump) => jump.bar === bar && kept?.includes(jump)).map(jumpText);
-    return names.length ? `${names.join(' and ')} moved to bar ${bar + 1}.` : [];
-  });
   return {
     ...plan,
     sheet: { ...plan.sheet, jumps: kept },
-    notice: [plan.notice, ...notes].filter(Boolean).join(' '),
+    notice: [plan.notice, movedText(moved.filter((jump) => kept?.includes(jump)))]
+      .filter(Boolean)
+      .join(' '),
   };
 }
 /** Make the bars an ending of the repeat they are in, or come straight after. Without endings yet,

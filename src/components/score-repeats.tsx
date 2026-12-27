@@ -195,7 +195,15 @@ export function ScoreRepeats({
         aria-label={`Delete ${named}`}
         title={`Delete ${named}`}
         aria-disabled={'error' in erase || undefined}
-        onClick={() => run(erase)}
+        onClick={() => {
+          const outcome = settleRepeat(sheet, erase);
+          setChosen(undefined);
+          if ('error' in outcome) return apply(outcome);
+          // The next bars are now under the bin.
+          ignoreDoubleTap();
+          const notice = [`${head} deleted.`, outcome.notice].filter(Boolean).join(' ');
+          apply({ ...outcome, notice });
+        }}
       >
         <Trash2 size={17} />
       </button>

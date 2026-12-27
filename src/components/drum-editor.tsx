@@ -98,7 +98,6 @@ import {
   insertBars,
   orderedRange,
   pasteClipboard,
-  removeBars,
   copyCounts,
   FINE,
   pasteCounts,
@@ -202,7 +201,7 @@ import {
   useEditorPlayer,
 } from './score-editor-player';
 import { PlayFullScreen } from './play-full-screen';
-import { barsTogether } from '@/lib/score-repeats';
+import { barsTogether, deleteBars, settleRepeat } from '@/lib/score-repeats';
 import { ScoreRepeats } from './score-repeats';
 import { StavePlayhead } from './score-stage';
 import { useAudition } from './use-score-player';
@@ -1776,6 +1775,8 @@ export function DrumEditor({
   };
   const selection = !focused && !covering && scopeEnd !== undefined ? place : undefined;
   const barRange = selection?.kind === 'bars' ? range : undefined;
+  /** Beats or notes that fill their bars are called those bars, and repeat as they do. */
+  const fillsBars = !!selection && wholeSelection(sheet, selection).kind === 'bars';
   const player = useEditorPlayer({
     sheet,
     chartId,
@@ -2324,12 +2325,16 @@ export function DrumEditor({
     lift.current = outcome.lift;
     if (outcome.notice) setNotice(outcome.notice);
   }
-  function removeSelected() {
-    const [first, last] = [copied.from, copied.to];
-    edit((next) => {
-      const left = removeBars(sheet, first, last);
-      Object.assign(next, { sheet: left }, beatPlace(Math.min(first, left.bars.length - 1), 0));
-    });
+  function removeBars(first: number, last: number) {
+    const left = settleRepeat(sheet, deleteBars(sheet, [first, last]));
+    if ('error' in left) return setNotice(left.error);
+    const { bars } = left.sheet;
+    edit((next) =>
+      Object.assign(next, { sheet: left.sheet }, beatPlace(Math.min(first, bars.length - 1), 0)),
+    );
+    if (left.notice) setNotice(left.notice);
+    if (bars.length === 1)
+      focusSoon(() => controls.current?.querySelector<HTMLButtonElement>('[aria-label="Add bar"]'));
   }
   function changeRange(action: RangeAction) {
     if (!selection) return;
@@ -2343,11 +2348,11 @@ export function DrumEditor({
       if ('error' in swell) setNotice(swell.error);
       else keep(swell.sheet);
     } else if (action === 'repeat') {
-      if (selection.kind === 'bars') openRepeats();
+      if (fillsBars) openRepeats();
       else apply(repeatSelection(sheet, selection));
     } else if (action === 'fill') keep(fillSelection(sheet, selection, drum, brush));
     else if (action === 'clear') keep(clearSelection(sheet, selection));
-    else removeSelected();
+    else removeBars(copied.from, copied.to);
   }
   /** A tap on a brush goes onto the note in Focus or the selected notes, or stays on for new hits. */
   function pickBrush({ name, brush: choice }: BrushChoice) {
@@ -2669,17 +2674,6 @@ export function DrumEditor({
     });
   }
   const barsLeft = sheet.bars.length - (joined[1] - joined[0] + 1);
-  function removeBar() {
-    edit((next) =>
-      Object.assign(
-        next,
-        { sheet: removeBars(next.sheet, barIndex) },
-        beatPlace(Math.min(joined[0], barsLeft - 1), 0),
-      ),
-    );
-    if (barsLeft === 1)
-      focusSoon(() => controls.current?.querySelector<HTMLButtonElement>('[aria-label="Add bar"]'));
-  }
   const canRepeat = rhythm ? active.length > 0 && step + 1 < rhythm.steps : beat.hits.length > 0;
   /** Play the beat, or the step of a rhythm, again straight after it, and go there. */
   function repeat() {
@@ -3445,13 +3439,14 @@ export function DrumEditor({
                 >
                   <ClipboardPaste size={15} />
                   <small aria-hidden="true">
-                    {clipboard ? describeClipboard(clipboard) : 'Paste'}
+                    {clipboard ? capitalise(describeClipboard(clipboard)) : 'Paste'}
                   </small>
                 </button>
               </div>
               {selection ? (
                 <RangeTools
                   bars={selection.kind === 'bars'}
+                  repeats={fillsBars}
                   name={scopeName}
                   drum={drum}
                   disabled={rangeOff}
@@ -3508,7 +3503,7 @@ export function DrumEditor({
                     disabled={!barsLeft}
                     aria-label={`Delete ${joinedName}`}
                     title={`Delete ${joinedName}`}
-                    onClick={removeBar}
+                    onClick={() => removeBars(...joined)}
                   >
                     <Trash2 size={15} />
                     <small aria-hidden="true">Delete</small>

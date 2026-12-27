@@ -86,7 +86,33 @@ describe('deleting bars', () => {
     expect(sheet.jumps).toEqual(before.jumps);
     expect(sheet.bars).toEqual(before.bars);
     expect(selection).toEqual({ kind: 'bars', from: 0, to: 3 });
-    expect(notice).toBe('Bar 5 deleted. D.C. moved to bar 4.');
+    expect(notice).toBe('D.C. moved to bar 4.');
+  });
+  it('keeps the signs of an ending that is only cut short', () => {
+    const sheet = score(6, {
+      passages: [
+        passage(0, 5, {
+          endings: [
+            { bar: 2, passes: [1] },
+            { bar: 4, passes: [2] },
+          ],
+        }),
+      ],
+      jumps: [{ kind: 'da-capo', bar: 5 }],
+    });
+    const { selection, ...left } = gone(sheet, 5);
+    expect(played(left.sheet)).toBe('1 2 3 4 1 2 5 1 2 5');
+    expect(selection).toEqual({ kind: 'bars', from: 4, to: 4 });
+    // One that needs a sign which was deleted is not said to have moved.
+    const coda = score(8, {
+      passages: [{ ...twoEndings, end: 4 }],
+      jumps: [
+        { kind: 'to-coda', bar: 1 },
+        { kind: 'da-capo', bar: 4, until: 'coda' },
+        { kind: 'coda', bar: 6 },
+      ],
+    });
+    expect(gone(coda, 3, 7).notice).toMatch(/^A repeat or phrase mark/);
   });
   it('takes the time through of a third ending, or of several, with it', () => {
     const two = score(5, { passages: [{ ...twoEndings }] });
@@ -104,13 +130,12 @@ describe('deleting bars', () => {
       ],
     });
     sheet.bars[1] = sheet.bars[0];
-    expect(gone(sheet, 1).notice).toBe('Bar 2 deleted.');
-    expect(gone(sheet, 0).notice).toBe('Bar 1 deleted. A % there had to be written out.');
+    expect(gone(sheet, 1).notice).toBeUndefined();
+    expect(gone(sheet, 0).notice).toBe('A % there had to be written out.');
     expect(gone(sheet, 2).notice).toMatch(/no longer fitted/);
-    expect(gone(sheet, 2, 3)).toMatchObject({
-      notice: 'Bars 3–4 deleted.',
-      selection: { from: 1, to: 1 },
-    });
+    const both = gone(sheet, 2, 3);
+    expect(both.notice).toBeUndefined();
+    expect(both.selection).toMatchObject({ from: 1, to: 1 });
     expect(deleteBars(sheet, [0, 3])).toHaveProperty('error');
   });
 });

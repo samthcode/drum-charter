@@ -77,7 +77,7 @@
 [data-picking] .number > span::before {
   content: '';
   position: absolute;
-  inset: -4px -6px;
+  inset: -4px -5px;
   border: 1.5px solid currentColor;
   border-radius: 7px;
 }
@@ -164,6 +164,8 @@
 }
 /* A reason flashes each time it is given, or a second refusal would look like nothing happened. */
 .refused {
+  /* One block, however many lines it takes. */
+  display: inline-block;
   border-radius: 6px;
   animation: refused 700ms ease-out;
 }
@@ -217,6 +219,8 @@
 }
 .name > .icon:last-child {
   margin-right: -8px;
+}
+.name > p ~ .icon {
   color: var(--muted);
 }
 .actions {
@@ -264,7 +268,6 @@
   width: 15px;
 }
 .shelf .wide,
-.shelf .main,
 .shelf .chips button {
   display: flex;
   align-items: center;
@@ -275,15 +278,13 @@
   background: var(--drawer-control);
   white-space: nowrap;
 }
-.wide,
-.main {
+.wide {
   flex: 1 0 auto;
   padding: 0 14px;
 }
 .shelf svg {
   flex: none;
 }
-.shelf .main,
 .shelf .chips button[aria-pressed='true'] {
   background: var(--text);
   color: var(--canvas);
@@ -358,6 +359,10 @@
   outline: 2px solid var(--accent);
   outline-offset: -4px;
 }
+/* As wide pressed as not, so nothing beside it moves. */
+.page :global(.pill-hero-primary) {
+  border: 1px solid transparent;
+}
 .history {
   display: flex;
   gap: inherit;
@@ -418,13 +423,12 @@
   }
 }
 @media (min-width: 900px) {
-  .wide,
-  .main {
+  .wide {
     min-width: 160px;
   }
 }
 @media (hover: hover) {
-  .shelf button:hover:not(:disabled, [aria-disabled='true'], [aria-pressed='true'], .main) {
+  .shelf button:hover:not(:disabled, [aria-disabled='true'], [aria-pressed='true']) {
     background: var(--selection-fill);
   }
 }

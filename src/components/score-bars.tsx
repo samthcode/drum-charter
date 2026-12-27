@@ -149,6 +149,7 @@ export type RangeAction =
 /** What can be done to the selected notes, in place of the bar's own actions. */
 export function RangeTools({
   bars,
+  repeats,
   name,
   drum,
   disabled,
@@ -156,6 +157,8 @@ export function RangeTools({
 }: {
   /** Whether whole bars are selected, which can also go. */
   bars: boolean;
+  /** Whether Repeat opens the Repeats page. */
+  repeats: boolean;
   /** "beats 2–4" */
   name: string;
   drum: Drum;
@@ -175,7 +178,7 @@ export function RangeTools({
     {
       action: 'repeat',
       label: `Repeat ${name}`,
-      icon: bars ? <RefreshCw size={16} /> : <Repeat2 size={17} />,
+      icon: repeats ? <RefreshCw size={16} /> : <Repeat2 size={17} />,
     },
     {
       action: 'fill',

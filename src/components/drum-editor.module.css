@@ -575,7 +575,7 @@
 /* Each takes the same room around what it shows, so signs and words come out evenly spaced. */
 .marks button {
   flex: 1 1 auto;
-  min-width: 31px;
+  min-width: 27px;
   font-size: 12px;
   color: var(--micro-label, var(--muted));
 }
