@@ -9192,16 +9192,24 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     padding: 6px 8px;
   }
   .onboarding-skel-box {
+    position: relative;
+    overflow: hidden;
     display: block;
     border-radius: 8px;
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .onboarding-skel-box::after {
+    content: '';
+    position: absolute;
+    inset: 0;
     background: linear-gradient(
       95deg,
-      rgba(255, 255, 255, 0.06) 20%,
-      rgba(255, 255, 255, 0.16) 50%,
-      rgba(255, 255, 255, 0.06) 80%
+      rgba(255, 255, 255, 0) 18%,
+      rgba(255, 255, 255, 0.11) 50%,
+      rgba(255, 255, 255, 0) 82%
     );
-    background-size: 240% 100%;
-    animation: onboarding-shimmer 1.15s ease-in-out infinite;
+    transform: translateX(-100%);
+    animation: onboarding-shimmer 1.4s ease-in-out infinite;
   }
   .onboarding-skel-art {
     width: 38px;
@@ -9230,10 +9238,10 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
   }
   @keyframes onboarding-shimmer {
     0% {
-      background-position: 120% 0;
+      transform: translateX(-100%);
     }
     100% {
-      background-position: -120% 0;
+      transform: translateX(100%);
     }
   }
   .onboarding-result {
@@ -9437,14 +9445,20 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     .onboarding-get-card,
     .onboarding-result,
     .onboarding-tile,
-    .onboarding-skel-box {
+    .onboarding-skel-box::after {
       animation: none;
+    }
+    .onboarding-skel-box::after {
+      display: none;
     }
   }
   html[data-motion='reduced'] .onboarding-get-card,
   html[data-motion='reduced'] .onboarding-result,
   html[data-motion='reduced'] .onboarding-tile,
-  html[data-motion='reduced'] .onboarding-skel-box {
+  html[data-motion='reduced'] .onboarding-skel-box::after {
     animation: none;
+  }
+  html[data-motion='reduced'] .onboarding-skel-box::after {
+    display: none;
   }
 }
