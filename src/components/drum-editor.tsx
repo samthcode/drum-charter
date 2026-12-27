@@ -1752,12 +1752,13 @@ export function DrumEditor({
   const barRange = selection?.kind === 'bars' ? range : undefined;
   const player = useEditorPlayer({
     sheet,
+    chartId,
     tempo,
     bar: barIndex,
     selected: barRange,
     onBar: followMusic,
   });
-  const audition = useAudition();
+  const audition = useAudition(player);
   /** The bar to come back to when the music stops, while the stave follows it. */
   const [followed, setFollowed] = useState<number>();
   /** The moving end of a selection, which the stave follows into other bars. */

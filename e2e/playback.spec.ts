@@ -308,15 +308,15 @@ test.describe('phone', () => {
 test('a solo is shown while it lasts, and never silences another score', async ({ page }) => {
   await library(page, { player: { tempo: 160, countIn: 'none', loop: true } });
   let sheet = await preview(page);
-  await button(sheet, 'Kit and mix').click();
-  await button(sheet, 'Solo Hi-hat').click();
-  await button(sheet, /^Kit and mix, Hi-hat soloed$/).click();
-  await expect(button(sheet, 'Solo Hi-hat')).toHaveCount(0);
-  await expect(button(sheet, /^Kit and mix, Hi-hat soloed$/)).toBeVisible();
+  await button(sheet, 'Mixer').click();
+  const mixer = page.getByRole('dialog', { name: 'Mixer', exact: true });
+  await button(mixer, 'Solo Hi-hat').click();
+  await button(mixer, 'Close mixer').click();
+  await expect(button(sheet, /^Mixer, Hi-hat soloed$/)).toBeVisible();
   await sheet.getByRole('button', { name: /^Close/ }).click();
 
   sheet = await open(page, 'Backbeat');
-  await expect(button(sheet, 'Kit and mix')).toBeVisible();
+  await expect(button(sheet, 'Mixer')).toBeVisible();
   await button(sheet, 'Play').click();
   await expect.poll(() => loudest(page), { timeout: 20_000 }).toBeGreaterThan(0.02);
 });
@@ -330,8 +330,13 @@ test('a solo is let go of when its drum is taken out of the score', async ({ pag
   await button(editor, 'Play').click();
   await button(editor, /^Playback options/).click();
   const options = page.getByRole('dialog', { name: 'Playback', exact: true });
-  await button(options, 'Solo Kick').click();
-  await button(options, 'Close playback options').click();
+  await button(options, 'Mixer').click();
+  const mixer = page.getByRole('dialog', { name: 'Mixer', exact: true });
+  await button(mixer, 'Solo Kick').click();
+  await button(mixer, 'Close mixer').click();
+  // A second press on the same × at once would count as a double tap.
+  await page.keyboard.press('Escape');
+  await expect(options).toHaveCount(0);
   await expect(button(editor, /^Playback options, .* Kick soloed$/)).toBeVisible();
   await button(editor, 'Kick').click();
   await expect(button(editor, /soloed$/)).toHaveCount(0);
@@ -384,6 +389,30 @@ test('a kit that has been played plays again with no connection', async ({ page 
   await expect(sheet.getByText(/couldn’t be downloaded/)).toHaveCount(0);
 });
 
+test('a kit that fails to download after it was tried leaves the chosen one playing', async ({
+  page,
+}) => {
+  await page.goto('/settings/sounds');
+  const failed: Promise<void>[] = [];
+  let fail = () => {};
+  const late = new Promise<void>((resolve) => (fail = resolve));
+  await page.route('**/sounds/vintage/**', (route) => {
+    failed.push(late.then(() => route.abort()));
+  });
+  await button(page, 'Play').click();
+  await expect.poll(() => sounding(page), { timeout: 20_000 }).toBe(true);
+  await button(page, 'Hear Vintage').click();
+  await expect.poll(() => failed.length).toBeGreaterThan(0);
+  await button(page, 'Stop Vintage').click();
+  await button(page, 'Play').click();
+  await expect(button(page, 'Stop Studio')).toBeVisible();
+  fail();
+  await Promise.all(failed);
+  // Long enough for the failure to reach the player.
+  await page.waitForTimeout(500);
+  await expect(page.getByText(/couldn’t be downloaded/)).toHaveCount(0);
+});
+
 test('Settings tries kits, keeps the chosen one and mixes in parts of others', async ({ page }) => {
   await page.goto('/settings/sounds');
   await button(page, 'Hear Drum machine').click();
@@ -394,11 +423,12 @@ test('Settings tries kits, keeps the chosen one and mixes in parts of others', a
   await button(page, 'Stop Drum machine').click();
 
   await button(page, /^Drum machine /).click();
+  await page.goto('/settings/mixer');
   await button(page, 'Snare from Drum machine. Change').click();
   await page.getByRole('dialog').getByText('Studio', { exact: true }).click();
   await expect(button(page, 'Snare from Studio. Change')).toBeVisible();
   await page.reload();
-  await expect(button(page, /^Drum machine /)).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, 'Kick from Drum machine. Change')).toBeVisible();
   await expect(button(page, 'Snare from Studio. Change')).toBeVisible();
 });
 

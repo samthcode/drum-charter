@@ -19,9 +19,11 @@ import {
   scoresByBar,
   type HeardBar,
 } from '@/lib/score-placement';
+import { withMuted } from '@/lib/playback/mix';
 import { usePreferences } from './preferences';
 import { Segmented } from './settings-controls';
 import { Switch } from './ui';
+import { useMix } from './use-mix';
 import styles from './score-places.module.css';
 
 /** Bars to a row, as drummers count phrases. */
@@ -346,26 +348,37 @@ function BarStepper({
 }
 
 /** Placing a score does nothing for the ear until Settings lets the chart play it, so offer
- * that here. Once shown it stays, so turning it on can be seen and taken back. */
-export function PlayScoresSwitch() {
+ * that here, or lets the song play it if its mix is its own. Once shown it stays, so turning it on
+ * can be seen and taken back. */
+export function PlayScoresSwitch({ songId }: { songId: string }) {
   const { prefs, setPref } = usePreferences();
   const { playback } = prefs;
-  const [offered] = useState(!playback.grooves);
+  const { mix, own, change } = useMix({ kind: 'song', id: songId });
+  const on = own ? !mix.muted.includes('drums') : playback.grooves;
+  const [offered] = useState(!on);
   if (!offered) return null;
   return (
     <div className={styles.setting}>
       <span id="play-scores-here">
-        Hear scores when playing charts
+        {own ? 'Hear scores when playing this song' : 'Hear scores when playing charts'}
         <small>
-          {playback.grooves
-            ? 'Scores play at their bars in every chart'
-            : 'Off for every chart, so none are heard'}
+          {own
+            ? on
+              ? 'Scores play at their bars'
+              : 'Drums are muted in this song’s mixer'
+            : on
+              ? 'Scores play at their bars in every chart'
+              : 'Off for every chart, so none are heard'}
         </small>
       </span>
       <Switch
-        checked={playback.grooves}
+        checked={on}
         aria-labelledby="play-scores-here"
-        onChange={(grooves) => setPref('playback', { ...playback, grooves })}
+        onChange={(grooves) =>
+          own
+            ? change(withMuted(mix, 'drums', !grooves, false))
+            : setPref('playback', { ...playback, grooves })
+        }
       />
     </div>
   );

@@ -18,7 +18,7 @@ function setUp({
   let stale: { time: number; until: number } | null = null;
   const calls: string[] = [];
   const heard: PlayerEvent[] = [];
-  const media = { time: 0, playing: false, rate: 1 };
+  const media = { time: 0, playing: false, rate: 1, level: 0 };
   const player = createReferencePlayer({ source, offset, now: () => now });
   const events: EngineEvents = player.events();
   player.attach({
@@ -38,6 +38,7 @@ function setUp({
       media.time = time;
     },
     setRate: (rate) => (media.rate = rate),
+    setLevel: (level) => (media.level = level),
     time: () => (stale && now < stale.until ? stale.time : media.time),
     destroy: () => calls.push('destroy'),
   });
@@ -155,6 +156,59 @@ describe('a recording beside a chart', () => {
     },
   );
 
+  it('holds the audible position when a turn is already queued, and refuses a missed turn', () => {
+    const { player, events, ready, at } = setUp();
+    const verse = { id: 'a', label: 'Verse', start: 0, end: 8 };
+    let playing = false;
+    const buffer = {
+      from: 0,
+      read: () => 7.85,
+      time: () => 0.05,
+      progress: () => ({ time: 8.05, origin: 0, loop: verse }),
+      setLoop() {},
+      setLevel() {},
+      stop() {},
+    };
+    player.attach({
+      play() {
+        playing = true;
+        events.playing();
+      },
+      pause() {
+        playing = false;
+      },
+      buffered: () => (playing ? buffer : null),
+      setLoop: () => !playing,
+      time: buffer.time,
+      seek() {},
+      setRate() {},
+      setLevel() {},
+      destroy() {},
+    });
+    ready();
+    player.setLoop(verse);
+    player.play();
+    player.pause();
+    expect(at()).toBeCloseTo(7.85);
+    player.setLoop(null);
+    player.play();
+    player.setLoop(verse);
+    expect(player.get().loop).toBeNull();
+  });
+
+  it('plays on when a cut puts the end of the loop behind the playhead', () => {
+    const { player, ready, run, at } = setUp({ offset: 2 });
+    ready();
+    const verse = { id: 'a', label: 'Verse', start: 8, end: 16 };
+    player.setLoop(verse);
+    player.seek(15);
+    player.play();
+    player.setLoop({ ...verse, end: 12 });
+    expect(player.get().loop).toBeNull();
+    run(1);
+    expect(at()).toBeCloseTo(16);
+  });
+
   it('leaves the loop when sent outside it', () => {
     const { player, ready } = setUp();
     ready();
@@ -185,6 +239,24 @@ describe('a recording beside a chart', () => {
     expect(heard).not.toContain('start');
   });
 
+  it('hands its level to whatever makes the sound', () => {
+    const { player, media } = setUp();
+    expect(media.level).toBe(1);
+    player.setLevel(0.5);
+    expect(media.level).toBe(0.5);
+    const next = { level: 0 };
+    player.attach({
+      play() {},
+      pause() {},
+      seek() {},
+      setRate() {},
+      setLevel: (level) => (next.level = level),
+      time: () => 0,
+      destroy() {},
+    });
+    expect(next.level).toBe(0.5);
+  });
+
   it('holds the beat after a drag until the sound is really back', () => {
     const { player, ready, media, events } = setUp();
     ready();
@@ -195,6 +267,7 @@ describe('a recording beside a chart', () => {
       pause() {},
       seek: (time) => (quiet.time = time),
       setRate() {},
+      setLevel() {},
       time: () => quiet.time,
       destroy() {},
     });

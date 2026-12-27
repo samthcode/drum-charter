@@ -1,5 +1,6 @@
 import type { Analysis } from './analysis';
 import { openSound, UNREADABLE } from './audio-engine';
+import { decodeAudio } from './decode-audio';
 import type { Peaks } from './peaks';
 import { parsePcmWavHeader } from './wav';
 import type { WorkerInput, WorkerMessage } from '../../workers/reference-audio.worker';
@@ -60,42 +61,6 @@ export async function readDuration(file: Blob): Promise<number> {
   });
 }
 
-async function decodeWithContext(
-  bytes: ArrayBuffer,
-  useLive: boolean,
-  timeoutMs: number | null,
-): Promise<AudioBuffer> {
-  let context: BaseAudioContext;
-  let close = () => {};
-  if (!useLive) {
-    try {
-      // An offline context resamples as it decodes, and needs no press to start it.
-      context = new OfflineAudioContext(1, 1, SAMPLE_RATE);
-    } catch {
-      const live = new AudioContext();
-      context = live;
-      close = () => void live.close();
-    }
-  } else {
-    const live = new AudioContext();
-    context = live;
-    close = () => void live.close();
-  }
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    if (timeoutMs === null) return await context.decodeAudioData(bytes);
-    return await Promise.race([
-      context.decodeAudioData(bytes),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('decode-stall')), timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-    close();
-  }
-}
-
 type DecodedSource =
   | { kind: 'samples'; samples: Float32Array; sampleRate: number }
   | { kind: 'wav'; wavBytes: ArrayBuffer };
@@ -112,17 +77,12 @@ async function decode(file: Blob, duration: number): Promise<DecodedSource> {
     10_000,
     Math.min(30_000, Math.round(Math.max(duration * 150, (file.size / 1_000_000) * 1500))),
   );
-  try {
-    // Pass a copy on the first attempt so a WebKit OfflineAudioContext stall can retry cleanly.
-    const buffer = await decodeWithContext(bytes.slice(0), false, firstTimeoutMs);
-    return { kind: 'samples', samples: mixDown(buffer), sampleRate: buffer.sampleRate };
-  } catch (reason) {
-    if (reason instanceof Error && reason.message === 'decode-stall') {
-      const buffer = await decodeWithContext(bytes, true, null);
-      return { kind: 'samples', samples: mixDown(buffer), sampleRate: buffer.sampleRate };
-    }
-    throw reason;
-  }
+  const buffer = await decodeAudio(bytes, {
+    channels: 1,
+    sampleRate: SAMPLE_RATE,
+    stall: firstTimeoutMs,
+  });
+  return { kind: 'samples', samples: mixDown(buffer), sampleRate: buffer.sampleRate };
 }
 
 /** One channel of everything, on the page's thread but quick: it only adds and copies. */

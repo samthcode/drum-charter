@@ -15,6 +15,7 @@ import {
   parsePresets,
   PREFS_STORAGE_KEY,
   PreferencesSchema,
+  presetInUse,
   presetValues,
   readPreferences,
   resetPreferences,
@@ -70,8 +71,8 @@ describe('PreferencesSchema', () => {
     expect(parsePreferences({ defaultSheetMusicScale: 65 }).defaultSheetMusicScale).toBe(65);
     expect(parsePreferences({ defaultSheetMusicScale: 20 }).defaultSheetMusicScale).toBe(100);
     expect(SETTINGS_GROUP_KEYS.sheet).toContain('defaultSheetMusicScale');
-    expect(PreferencesSchema.safeParse({ clickVolume: 5 }).success).toBe(false);
-    expect(PreferencesSchema.safeParse({ clickVolume: 101 }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ clickLevel: -41 }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ clickLevel: 7 }).success).toBe(false);
     expect(PreferencesSchema.safeParse({ tapCount: 5 }).success).toBe(false);
     expect(PreferencesSchema.safeParse({ recentRows: 5 }).success).toBe(false);
     // A song count saved before Recent Songs counted rows becomes rows, in backups and storage.
@@ -116,7 +117,7 @@ describe('PreferencesSchema', () => {
       PreferencesSchema.safeParse({
         defaultChartScale: 14,
         defaultLyricSize: 30,
-        clickVolume: 10,
+        clickLevel: -12,
         tapCount: 3,
         recentRows: 4,
       }).success,
@@ -168,7 +169,7 @@ describe('settings presets', () => {
 
   it('parses stored presets defensively and keeps them through a reset', () => {
     const presets = [
-      { id: 'a', name: '  Loud room ', groups: ['click', 'nope'], values: { clickVolume: 100 } },
+      { id: 'a', name: '  Loud room ', groups: ['click', 'nope'], values: { clickLevel: 6 } },
       { id: 'a', name: 'Duplicate id', groups: ['click'], values: {} },
       { id: 'b', name: '', groups: ['click'], values: {} },
       { id: 'c', name: 'No pages', groups: [], values: {} },
@@ -176,21 +177,41 @@ describe('settings presets', () => {
         id: 'd',
         name: 'Bad value',
         groups: ['click'],
-        values: { clickVolume: 400, clickSound: 'rim', oops: 1 },
+        values: { clickLevel: 400, clickSound: 'rim', oops: 1 },
       },
-      { id: 'e', name: 'Only bad', groups: ['click'], values: { clickVolume: 400 } },
+      { id: 'e', name: 'Only bad', groups: ['click'], values: { clickLevel: 400 } },
     ];
     // A backup with odd presets still restores; the presets are tidied as they load.
     expect(PreferencesSchema.safeParse({ presets }).success).toBe(true);
     const stored = parsePreferences({ presets });
     expect(stored.presets.map((preset) => preset.name)).toEqual(['Loud room', 'Bad value']);
-    expect(stored.presets[0]).toMatchObject({ groups: ['click'], values: { clickVolume: 100 } });
+    expect(stored.presets[0]).toMatchObject({ groups: ['click'], values: { clickLevel: 6 } });
     // An invalid value is dropped rather than kept as the default it would parse to.
     expect(stored.presets[1].values).toEqual({ clickSound: 'rim' });
 
     const reset = resetPreferences({ ...stored, oledBlack: true });
     expect(reset.oledBlack).toBe(false);
     expect(reset.presets).toEqual(stored.presets);
+  });
+
+  it('reads volumes saved before the mixer as levels, in presets too', () => {
+    const playback = { volume: 40, levels: { snare: 3 } };
+    const old = { clickVolume: 38, playback };
+    const levels = { snare: 3, drums: -12 };
+    const click = { id: 'a', name: 'Old', groups: ['click', 'sounds'], values: old };
+    for (const parsed of [
+      parsePreferences({ ...old, presets: [click] }),
+      PreferencesSchema.parse({ ...old, presets: [click] }),
+    ]) {
+      expect(parsed.clickLevel).toBe(-6);
+      expect(parsed.playback.levels).toEqual(levels);
+      expect(parsed.presets[0].values).toMatchObject({ clickLevel: -6, playback: { levels } });
+      expect(presetInUse(parsed, parsed.presets[0])).toBe(true);
+    }
+    expect(parsePreferences({ clickVolume: 75, playback: { volume: 80 } })).toMatchObject({
+      clickLevel: 0,
+      playback: { levels: {} },
+    });
   });
 
   it('steps from the preset last applied while several are in use', () => {
@@ -214,7 +235,7 @@ describe('settings presets', () => {
     expect(nextPreset(prefs, 'b', 1)?.id).toBe('c');
     expect(nextPreset(prefs, 'b', -1)?.id).toBe('a');
     // A preset no longer in use stops leading.
-    expect(nextPreset({ ...prefs, clickVolume: 30 }, 'b', 1)?.id).toBe('b');
+    expect(nextPreset({ ...prefs, clickLevel: -30 }, 'b', 1)?.id).toBe('b');
     expect(nextPreset({ ...DEFAULT_PREFERENCES, presets: [] }, null, 1)).toBeNull();
   });
 
@@ -223,7 +244,7 @@ describe('settings presets', () => {
       id,
       name: id,
       groups: ['click'],
-      values: { clickVolume: 50 },
+      values: { clickLevel: -6 },
     });
     const own = [preset('a'), preset('b')];
     expect(mergePresets(own, [preset('b'), preset('c')])).toEqual({
@@ -245,7 +266,7 @@ describe('settings presets', () => {
       id,
       name: id,
       groups: ['click'],
-      values: { clickVolume: 50 },
+      values: { clickLevel: -6 },
     });
     // b was deleted from [a, b, c], then d was saved.
     const ids = (list: SettingsPreset[]) => list.map((item) => item.id);
@@ -268,7 +289,7 @@ describe('settings presets', () => {
       id: 'new',
       name: 'New',
       groups: ['click'],
-      values: { clickVolume: 50 },
+      values: { clickLevel: -6 },
     };
     const current = { ...resetPreferences(before), presets: [saved] };
     const undone = undoReset(before, current);

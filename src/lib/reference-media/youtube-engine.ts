@@ -8,6 +8,9 @@ type YTPlayer = {
   seekTo: (seconds: number, allowSeekAhead: boolean) => void;
   cueVideoById: (video: { videoId: string; startSeconds?: number }) => void;
   setPlaybackRate: (rate: number) => void;
+  setVolume: (percent: number) => void;
+  mute: () => void;
+  unMute: () => void;
   getAvailablePlaybackRates: () => number[];
   getCurrentTime: () => number;
   getDuration: () => number;
@@ -96,6 +99,13 @@ export function createYouTubeEngine(
   let cued = 0;
   let asked = false;
   let rate = 1;
+  let level = 1;
+  /** YouTube remembers the last volume it had anywhere, so it is always told. */
+  const applyLevel = () => {
+    if (level) player?.unMute();
+    else player?.mute();
+    if (level) player?.setVolume(Math.round(level * 100));
+  };
   let starting: ReturnType<typeof setTimeout> | undefined;
   let mountFrame = 0;
   const awaitStart = () => {
@@ -124,6 +134,7 @@ export function createYouTubeEngine(
             onReady({ target }) {
               if (gone) return;
               player = target;
+              applyLevel();
               const frame = host.querySelector('iframe');
               if (frame) frame.title = title;
               events.ready(target.getDuration());
@@ -188,6 +199,10 @@ export function createYouTubeEngine(
     setRate(next) {
       rate = next;
       player?.setPlaybackRate(next);
+    },
+    setLevel(next) {
+      level = next;
+      applyLevel();
     },
     time: () => (begun ? (player?.getCurrentTime() ?? 0) : cued),
     destroy() {

@@ -20,7 +20,6 @@
   align-items: center;
 }
 .kit button,
-.part button,
 .reset {
   appearance: none;
   border: 0;
@@ -31,7 +30,6 @@
   touch-action: manipulation;
 }
 .kit button:focus-visible,
-.part button:focus-visible,
 .reset:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: -2px;
@@ -84,49 +82,34 @@
   color: var(--canvas);
 }
 
-.part.part {
-  display: grid;
-  grid-template: none / 66px minmax(0, 1fr) 46px 118px;
+/* The kit that all of the drums come from. */
+.all {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 52px;
-  padding: 0;
-  font-size: 15px;
-}
-.part.part > * {
-  grid-area: auto;
-}
-.part output {
-  color: var(--muted);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  white-space: nowrap;
-}
-.part button {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  height: 44px;
-  padding: 0;
+  justify-self: start;
+  gap: 5px;
+  margin-left: -6px;
+  padding: 0 6px;
+  border: 0;
   border-radius: 8px;
-  color: var(--muted);
-  font-size: 13px;
-  white-space: nowrap;
-}
-.part button[data-own] {
+  background: transparent;
   color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
 }
-/* Beside its name and kit, a phone would leave the slider too short to set. */
-@media (max-width: 480px) {
-  .part.part {
-    grid-template: 'name level kit' 44px 'range range range' / 1fr 46px 118px;
-    row-gap: 0;
-  }
-  .part.part > input {
-    grid-area: range;
-  }
+/* As tall as a finger, without moving the line under it. */
+.all::after {
+  position: absolute;
+  inset: -12px -6px;
+  content: '';
+}
+.all:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 0;
 }
 .reset {
   display: flex;

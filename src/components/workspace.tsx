@@ -66,6 +66,8 @@ type WorkspaceActions = {
   reload: () => Promise<void>;
   retry: () => void;
   getLibrary: () => Library;
+  /** Someone else's library, which `mutate` cannot change. */
+  readOnly?: boolean;
   /** Let go of edits an earlier page left behind. */
   /** Let go of the edits one earlier page left behind, or of all of them. */
   forgetUnsaved: (page?: string) => void;
@@ -415,6 +417,7 @@ export function ReadOnlyWorkspace({
       reload: async () => {},
       retry: nothing,
       getLibrary: () => library,
+      readOnly: true,
       forgetUnsaved: nothing,
     }),
     [library],

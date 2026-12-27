@@ -1,3 +1,5 @@
+import { keepAhead } from './keep-ahead';
+import { clickGain } from './playback/mix';
 import type { Preferences } from './preferences';
 import { clicksPerBar, tempoBeats, type TempoUnit } from './tempo-unit';
 
@@ -11,7 +13,6 @@ export type ClickOptions = {
   accentBeatOne: boolean;
   /** The count-in pattern the click opens with before its steady beat. */
   countIn: CountInLength;
-  volume: number; // 10..100
   meter?: string;
   /** What the BPM counts, when it is not the metre's written beat. */
   unit?: TempoUnit;
@@ -62,6 +63,26 @@ export function countInBeatLabel(
   return (index % bar) + 1;
 }
 
+const faders = new WeakMap<AudioContext, GainNode>();
+/** What an app-wide click plays through. */
+export function clickFader(audio: AudioContext): GainNode {
+  let fader = faders.get(audio);
+  if (!fader) {
+    fader = audio.createGain();
+    fader.gain.value = clickGain();
+    fader.connect(audio.destination);
+    faders.set(audio, fader);
+  }
+  return fader;
+}
+/** Set how loud it is, in decibels up or down, even while it plays. */
+export function setClickLevel(audio: AudioContext, level: number) {
+  const fresh = !faders.has(audio);
+  const { gain } = clickFader(audio);
+  if (fresh) gain.value = clickGain(level);
+  else gain.setTargetAtTime(clickGain(level), audio.currentTime, 0.015);
+}
+
 /**
  * Synthesize a single click at exact Web Audio timestamp `time`. Returns a function that
  * silences it if it has not sounded yet.
@@ -69,12 +90,17 @@ export function countInBeatLabel(
 export function scheduleClick(
   audio: AudioContext,
   time: number,
-  options: { sound: ClickSound; accent: boolean; volume: number; output?: AudioNode },
+  options: {
+    sound: ClickSound;
+    accent: boolean;
+    /** Beside a beat's, from 0 to 1. */
+    strength?: number;
+    output: AudioNode;
+  },
 ): () => void {
-  const output = options.output ?? audio.destination;
+  const { output, strength = 1 } = options;
   if (options.sound === 'silent') return () => {};
-  const level = Math.max(0.02, Math.min(1, options.volume / 100));
-  const peak = level * (options.accent ? 0.55 : 0.34);
+  const peak = strength * (options.accent ? 0.55 : 0.34);
 
   const osc = audio.createOscillator();
   const gain = audio.createGain();
@@ -148,7 +174,7 @@ export function startClickLoop({
 
   let stopped = false;
   let beatCount = 0;
-  let timer = 0;
+  let rest = () => {};
   const beatTimers = new Set<number>();
   const pending = new Set<() => void>();
 
@@ -164,22 +190,22 @@ export function startClickLoop({
   };
 
   if (audio && options.sound !== 'silent') {
+    const output = clickFader(audio);
     let nextTime = audio.currentTime + 0.05;
-    const pump = () => {
-      if (stopped) return;
+    const pump = (ahead: number) => {
       // Catch up after the page was throttled rather than firing a burst of late clicks.
       if (nextTime < audio.currentTime) {
         const missed = Math.ceil((audio.currentTime - nextTime) / intervalSec);
         beatCount += missed;
         nextTime += missed * intervalSec;
       }
-      while (nextTime < audio.currentTime + 0.14) {
+      while (nextTime < audio.currentTime + ahead) {
         const { beatInBar, isDownbeat, label, sounds } = beat(beatCount);
         if (sounds) {
           const cancel = scheduleClick(audio, nextTime, {
             sound: options.sound,
             accent: isDownbeat,
-            volume: options.volume,
+            output,
           });
           pending.add(cancel);
           const id = window.setTimeout(
@@ -196,8 +222,7 @@ export function startClickLoop({
         nextTime += intervalSec;
       }
     };
-    pump();
-    timer = window.setInterval(pump, 35);
+    rest = keepAhead(pump, 0.14, 35);
   } else {
     // Silent visual-only pulse (or fallback when Web Audio isn't available)
     const tick = () => {
@@ -207,12 +232,13 @@ export function startClickLoop({
       beatCount++;
     };
     tick();
-    timer = window.setInterval(tick, intervalSec * 1000);
+    const timer = window.setInterval(tick, intervalSec * 1000);
+    rest = () => window.clearInterval(timer);
   }
 
   return () => {
     stopped = true;
-    window.clearInterval(timer);
+    rest();
     for (const id of beatTimers) window.clearTimeout(id);
     beatTimers.clear();
     for (const cancel of pending) cancel();

@@ -69,10 +69,20 @@ export function recoveryFiles(
   const oversized: string[] = [];
   let bytes = overhead;
   let part: NonNullable<Library['sheetMusic']> = [];
+  const mixesOf = (sheets: typeof part) => {
+    const mixes = sheets.flatMap(({ id }) => {
+      const mix = library.scoreMixes?.[id];
+      return mix ? [[id, mix] as const] : [];
+    });
+    return mixes.length ? { scoreMixes: Object.fromEntries(mixes) } : {};
+  };
   function finish() {
     if (part.length)
       scores.push(
-        JSON.stringify({ ...envelope, library: { ...envelope.library, sheetMusic: part } }),
+        JSON.stringify({
+          ...envelope,
+          library: { ...envelope.library, sheetMusic: part, ...mixesOf(part) },
+        }),
       );
     part = [];
     bytes = overhead;
@@ -80,7 +90,7 @@ export function recoveryFiles(
   const batch = uid();
   for (const [index, score] of (library.sheetMusic ?? []).entries()) {
     const sheet = { ...score, recovery: { batch, index, sourceId: score.id } };
-    const size = encoder.encode(JSON.stringify(sheet)).length;
+    const size = encoder.encode(JSON.stringify([sheet, mixesOf([sheet])])).length;
     if (bytes + size + (part.length ? 1 : 0) > limit) finish();
     if (size + overhead > limit) {
       oversized.push(sheet.name || 'Untitled score');
@@ -90,7 +100,7 @@ export function recoveryFiles(
     part.push(sheet);
   }
   finish();
-  const rest = backupOf({ ...library, sheetMusic: [] }, {}, preferences);
+  const rest = backupOf({ ...library, sheetMusic: [], scoreMixes: undefined }, {}, preferences);
   const json = JSON.stringify(rest);
   const songs = encoder.encode(json).length <= limit ? json : null;
   return { scores, songs, oversized, date: dateStamp(new Date()) };

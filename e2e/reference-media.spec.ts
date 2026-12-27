@@ -13,7 +13,7 @@ import {
 import { addChartsToSetlist } from '../src/lib/setlists';
 import { silentPreview } from './audio-fixture';
 import { moreAction, pillAtRest, seeWhatIsThere } from './pill-helpers';
-import { drumWav, mockYouTube, youTubeCalls } from './reference-fixture';
+import { audioState, watchAudio, drumWav, mockYouTube, youTubeCalls } from './reference-fixture';
 
 const PHONE = { width: 360, height: 780 };
 const LANDSCAPE = { width: 667, height: 375 };
@@ -59,32 +59,6 @@ async function importLibrary(page: Page, library: Library) {
   await page.getByRole('button', { name: 'Import safely', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
 }
-
-/** Keep hold of the page's audio elements, which are never in the document. */
-async function watchAudio(page: Page) {
-  await page.addInitScript(() => {
-    const made: HTMLAudioElement[] = [];
-    Object.assign(window, { madeAudio: made });
-    window.Audio = class extends Audio {
-      constructor(src?: string) {
-        super(src);
-        made.push(this);
-      }
-    };
-  });
-}
-/** Whether any audio the page made is sounding, where it is, and how fast it goes. */
-const audioState = (page: Page) =>
-  page.evaluate(() => {
-    const made = (window as unknown as { madeAudio: HTMLAudioElement[] }).madeAudio;
-    const last = made.at(-1);
-    return {
-      playing: made.filter((audio) => !audio.paused).length,
-      time: last?.currentTime ?? 0,
-      rate: last?.playbackRate ?? 1,
-      keepsPitch: last?.preservesPitch ?? true,
-    };
-  });
 
 /** Open a chart and give its song a made-up drum track at 100 BPM that starts at 2.4s. */
 async function openWithAudio(
@@ -800,6 +774,110 @@ test('a section loops, slowed down at its own pitch', async ({ page }) => {
   );
 });
 
+test('changing speed keeps one voice and an interruption waits for Play @safari', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  await closeSheet(page);
+  await handleOf(page).click();
+  const stage = stageOf(page);
+  const play = stage.getByRole('button', { name: 'Play the recording' });
+  await play.click();
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(0.3);
+  const speed = speedOf(page);
+  for (const [key, rate] of [
+    ['Home', 0.5],
+    ['End', 1.5],
+  ] as const) {
+    await speed.press(key);
+    const changed = await audioState(page);
+    expect(changed).toMatchObject({ rate, keepsPitch: true });
+    await expect
+      .poll(async () => (await audioState(page)).time)
+      .toBeGreaterThan(changed.time + 0.3);
+  }
+  await speed.press('ArrowLeft');
+  await speed.press('ArrowLeft');
+  await expect(speed).toHaveAttribute('aria-valuenow', '1');
+  // WebKit can restart the element asynchronously after a rate change and pause.
+  const normal = await audioState(page);
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(normal.time + 0.5);
+  expect((await audioState(page)).playing).toBe(1);
+
+  const held = await page.evaluate(async () => {
+    const { sources } = window as unknown as { sources: Map<AudioBufferSourceNode, number> };
+    const [source, origin] = [...sources][0];
+    const context = source.context as AudioContext;
+    await context.suspend();
+    return context.currentTime - origin;
+  });
+  await expect(play).toBeVisible();
+  expect((await audioState(page)).playing).toBe(0);
+  await play.click();
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(held + 0.25);
+  expect((await audioState(page)).playing).toBe(1);
+});
+
+test('halving a section, repeating it and playing on keeps one continuous source @safari', async ({
+  page,
+}) => {
+  await page.setViewportSize(DESKTOP);
+  await openWithAudio(page);
+  await closeSheet(page);
+  const stage = stageOf(page);
+  await handleOf(page).click();
+  const loop = stage.getByRole('button', { name: 'Loop Intro' });
+  await loop.click();
+  await page.getByRole('button', { name: /^Edit Intro bars: 4/ }).click();
+  await page.getByLabel('Bar count or expression').fill('2');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+  await stage.getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(() => audioState(page)).toMatchObject({ starts: 1, loop: [0, 4] });
+  // The audio clock runs straight through four seconds while the chart returns to the intro.
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(4.3);
+  expect(await placeOf(page)).toBeLessThan(3);
+  await loop.click();
+  await expect(railOf(page)).toHaveAttribute('aria-valuetext', /Verse/);
+  expect(await audioState(page)).toMatchObject({ playing: 1, starts: 1, loop: null });
+});
+
+test('a file still seeks and resumes when the browser cannot decode it into memory @safari', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    OfflineAudioContext.prototype.decodeAudioData = () =>
+      Promise.reject(new Error('Cannot decode'));
+  });
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  await closeSheet(page);
+  const stage = stageOf(page);
+  await stage.getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(0);
+  await railOf(page).press('PageUp');
+  await expect(railOf(page)).toHaveAttribute('aria-valuetext', /Verse/);
+  await stage.getByRole('button', { name: 'Pause the recording' }).click();
+  await stage.getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(8.5);
+  // A pause and resume from the browser's own controls must also reach the chart.
+  const element = await page.evaluateHandle(() =>
+    (window as unknown as { madeAudio: HTMLAudioElement[] }).madeAudio.at(-1)!,
+  );
+  const pause = stage.getByRole('button', { name: 'Pause the recording' });
+  await pause.click();
+  await element.evaluate((audio) => audio.play());
+  await expect(pause).toBeVisible();
+  await element.evaluate((audio) => audio.pause());
+  await expect(stage.getByRole('button', { name: 'Play the recording' })).toBeVisible();
+  await railOf(page).press('PageUp');
+  const held = await element.evaluate((audio) => audio.currentTime);
+  await element.evaluate((audio) => audio.play());
+  await expect(pause).toBeVisible();
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(held + 0.25);
+  expect(await audioState(page)).toMatchObject({ starts: 0, playing: 1 });
+});
+
 test('the click under the song keeps to the recording, and stops with it', async ({ page }) => {
   await page.setViewportSize(PHONE);
   await openWithAudio(page);
@@ -815,6 +893,11 @@ test('the click under the song keeps to the recording, and stops with it', async
   await page.getByRole('button', { name: 'Show reference audio' }).click();
   await handleOf(page).click();
   await speedOf(page).press('Home');
+  // It starts out muted, as a recording often has a click or drums of its own.
+  await page.getByRole('button', { name: 'Mixer', exact: true }).click();
+  const mixer = page.getByRole('dialog', { name: 'Mixer', exact: true });
+  await mixer.getByRole('button', { name: 'Mute Click', exact: true }).click();
+  await mixer.getByRole('button', { name: 'Close mixer' }).click();
   /** Where the recording was at each flash of the silent click. */
   const flashes = page.evaluate(
     () =>
@@ -992,9 +1075,9 @@ test('entering a time and replaying locked audio keeps a precise sync point @saf
   await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(62.55);
   await expect(stage.getByRole('timer')).toHaveText('1:02.345');
   await stage.getByRole('button', { name: 'Pause the recording' }).click();
-  await expect.poll(async () => (await audioState(page)).time).toBeCloseTo(62.345, 2);
   await stage.getByRole('button', { name: '1 millisecond later', exact: true }).click();
   await stage.getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(async () => (await audioState(page)).from).toBeCloseTo(62.346, 4);
   await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(62.55);
   await stage.getByRole('button', { name: 'Set here' }).click();
   await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('1:02.346');

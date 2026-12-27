@@ -1,26 +1,22 @@
+import { playThroughSilent, wakeContext } from '../audio-session';
 import { scheduleClick, type ClickSound, type CountInLength } from '../count-in';
 import { newDrumSheet, type DrumHit, type DrumSheet, type Feel } from '../drums';
 import { createBank, type Bank } from './bank';
 import { BUILT_IN, soundsFor, sourcesOf, type KitChoice } from './kits';
-import { createMixer, type Mixer } from './mixer';
+import { openMeters, type Meters } from './meters';
+import { clickGain, levelIn } from './mix';
+import { createMixer, type Balance, type Mixer } from './mixer';
 import { perform, type Performance, type PlayedBar, type Stroke } from './performance';
 import { randomFrom, realise, type Hit } from './realise';
 import { saveKit } from './offline';
-import type { KitId, Part } from './settings';
+import type { KitId, Part, Strip } from './settings';
 
 /** How the player sounds, from Settings and the player itself. */
-export type SoundSettings = {
+export type SoundSettings = Balance & {
   kit: KitId;
   kitParts?: Partial<Record<Part, KitId>>;
-  volume: number;
-  room: number;
-  levels?: Partial<Record<Part, number>>;
-  muted?: readonly Part[];
-  solo?: readonly Part[];
   humanise: number;
   clickSound: ClickSound;
-  /** From 10 to 100, as the other clicks are. */
-  clickVolume: number;
   /** Sound even when an iPhone's silent switch is on. */
   throughSilent: boolean;
 };
@@ -192,10 +188,6 @@ export function countIn({ count }: PlayedBar, length: CountInLength, rate: numbe
 const shapeOf = ({ tempo, range, swing, feel }: PlaySettings) =>
   JSON.stringify([tempo, range, swing, feel]);
 
-type AudioSession = { type: string };
-const audioSession = () =>
-  (navigator as unknown as { audioSession?: AudioSession }).audioSession ?? null;
-
 /** What single hits sound like on their own, at the start of a quiet bar. */
 const soundsOf = (hits: readonly DrumHit[]): Stroke[] => {
   const sheet = newDrumSheet('4/4');
@@ -238,36 +230,38 @@ export function createPlayer() {
   let swaps = 0;
   /** The kit auditioning has got ready. */
   let prepared = '';
+  let meters: Meters | null = null;
+  let release: (() => void) | null = null;
 
-  function open(): AudioContext | null {
-    if (!context) {
-      const Context =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!Context) return null;
-      context = new Context({ latencyHint: 'interactive' });
-      bank = createBank(context);
-      mixer = createMixer(context, bank);
-      clicks = context.createGain();
+  /** Must run inside a tap: phones only let sound start from one. */
+  function wake(): AudioContext | null {
+    const woken = wakeContext(context, { latencyHint: 'interactive' });
+    if (woken && woken !== context) {
+      // What was playing through one that has died stays where it was.
+      pause();
+      meters?.close();
+      meters = null;
+      prepared = '';
+      context = woken;
+      bank = createBank(woken);
+      mixer = createMixer(woken, bank);
+      clicks = woken.createGain();
       clicks.connect(mixer.side);
-      context.onstatechange = () => {
+      woken.onstatechange = () => {
         // A call, Siri or another app took the speaker. Wait to be asked again.
-        if (context!.state !== 'running' && (state.status === 'playing' || count)) pause();
+        if (woken === context && woken.state !== 'running' && (state.status === 'playing' || count))
+          pause();
       };
       if (sound) applySound(sound);
     }
-    return context;
-  }
-  /** Must run inside a tap: phones only let sound start from one. */
-  function wake(): AudioContext | null {
-    if (!open()) return null;
     window.clearTimeout(resting);
-    if (context!.state !== 'running') void context!.resume().catch(() => undefined);
-    return context;
+    return woken;
   }
   function claimSpeaker(on: boolean) {
-    const session = audioSession();
-    if (session) session.type = on && sound?.throughSilent ? 'playback' : 'auto';
+    // The new hold first, so that the speaker is never let go of in between.
+    const before = release;
+    release = on && sound?.throughSilent ? playThroughSilent() : null;
+    before?.();
     if (!on) rest();
   }
   /** Let the audio hardware sleep once the last cymbal has died away, then give back the memory
@@ -297,9 +291,8 @@ export function createPlayer() {
     bank.keep(sourcesOf(kit));
   }
   function applySound(next: SoundSettings, glide = 0) {
-    const { volume, room, levels, muted, solo } = next;
-    mixer.setMix({ volume, room, levels, muted, solo }, glide);
-    clicks.gain.value = next.clickVolume / 100;
+    mixer.setMix(next, glide);
+    clicks.gain.value = clickGain(levelIn(next.levels, 'click'));
   }
 
   const make = (to: DrumSheet, { tempo, range, swing, feel }: PlaySettings) => {
@@ -390,7 +383,7 @@ export function createPlayer() {
     const cancel = scheduleClick(context!, time, {
       sound: sound!.clickSound,
       accent: weight === 0,
-      volume: weight === 3 ? 38 : weight === 2 ? 78 : 100,
+      strength: weight === 3 ? 0.38 : weight === 2 ? 0.78 : 1,
       output: clicks,
     });
     cancelClicks.push({ time, counted, cancel });
@@ -529,6 +522,8 @@ export function createPlayer() {
     },
   ) {
     if (!wake()) return;
+    // A kit still on its way for what played before must not reach this.
+    swaps++;
     if (state.status !== 'stopped') silence();
     ({ sheet, play: playing, sound } = next);
     round = 0;
@@ -563,6 +558,7 @@ export function createPlayer() {
   function stop(owner?: string) {
     if (owner && state.owner !== owner) return;
     ticket++;
+    swaps++;
     if (state.status === 'stopped' && !pending) return;
     silence();
     held = null;
@@ -703,6 +699,15 @@ export function createPlayer() {
     },
     /** The bars being played, in the order they sound. */
     music: () => runs.at(-1)?.music ?? held?.music ?? null,
+    /** How loud a strip is just now, from 0 to 1. Call `unmeter` once nothing shows it. */
+    meter(strip: Strip) {
+      if (context) meters ??= openMeters(context, { ...mixer.taps, click: clicks });
+      return meters?.read(strip) ?? 0;
+    },
+    unmeter() {
+      meters?.close();
+      meters = null;
+    },
     /** Play single hits at once, to hear a drum as it is written. */
     async audition(hits: readonly DrumHit[], settings: SoundSettings) {
       if (!wake() || pending || state.status === 'playing' || state.status === 'counting') return;

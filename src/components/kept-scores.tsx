@@ -7,7 +7,6 @@ import {
   musicCopy,
   newDrumSheet,
   placeMusic,
-  saveMusic,
   scoreMeta,
   scoreTitle,
   scoreRange,
@@ -28,6 +27,7 @@ import { DrumScore } from './drum-stave';
 import { PillHeroButton } from './pill-dock';
 import { useToast } from './toast';
 import { PillSheet, type PillSheetHandle } from './ui';
+import { saveScore } from './use-mix';
 import { useWorkspaceActions } from './workspace';
 import styles from './sheet-music.module.css';
 
@@ -58,7 +58,7 @@ export function useSaveToSheetMusic() {
   const { mutate } = useWorkspaceActions();
   const { showToast } = useToast();
   return (sheet: DrumSheet) => {
-    mutate((lib) => saveMusic(lib, sheet));
+    mutate((lib) => saveScore(lib, sheet));
     showToast('Saved to Sheet Music');
   };
 }

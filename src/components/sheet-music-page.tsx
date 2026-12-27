@@ -29,7 +29,6 @@ import {
   scoreMatches,
   newDrumSheet,
   linkedSaveMessage,
-  saveMusic,
   sameScore,
   syncLinkedScore,
   type DrumSheet,
@@ -46,6 +45,7 @@ import { PillMenuButton } from './shell';
 import { useToast } from './toast';
 import { Button, EmptyState, PillSheet, type PillSheetHandle } from './ui';
 import { focusInPlace } from './use-visual-viewport';
+import { saveScore } from './use-mix';
 import { useWorkspace } from './workspace';
 import styles from './sheet-music-page.module.css';
 
@@ -230,7 +230,7 @@ export function SheetMusicView() {
 
   function saveNew(sheet: DrumSheet) {
     revealSaved.current = true;
-    mutate((lib) => saveMusic(lib, sheet));
+    mutate((lib) => saveScore(lib, sheet));
     setLength('');
     setMeter('');
     setQuery('');
@@ -258,7 +258,7 @@ export function SheetMusicView() {
 
   function saveCopy(sheet: DrumSheet) {
     revealSaved.current = true;
-    mutate((lib) => saveMusic(lib, sheet));
+    mutate((lib) => saveScore(lib, sheet));
     keepInView(sheet);
     showToast('Copy saved');
   }
@@ -281,7 +281,7 @@ export function SheetMusicView() {
       }
       const copy = { ...source, name: scoreCopyName(source, scores) };
       revealSaved.current = true;
-      mutate((lib) => saveMusic(lib, copy));
+      mutate((lib) => saveScore(lib, copy));
       if (currentFolder !== null) setFolder(copy.folder ?? '');
       if (!scoreMatches(copy, query)) setQuery('');
       showToast('Score duplicated');
@@ -327,7 +327,7 @@ export function SheetMusicView() {
     if (position < 0 || !sameScore(latest[position], original)) {
       if (replacement) {
         revealSaved.current = true;
-        mutate((lib) => saveMusic(lib, replacement));
+        mutate((lib) => saveScore(lib, replacement));
         setQuery('');
         showToast('Score changed elsewhere. Saved a copy.');
       } else showToast('Score changed elsewhere. Nothing deleted.', { tone: 'notice' });
@@ -354,7 +354,7 @@ export function SheetMusicView() {
           // A saved edit sheds recovery ordering metadata. Compare the music
           // and title so this alone cannot look like another tab's revision.
           if (replacement ? !current || !sameScore(current, replacement) : current) {
-            mutate((lib) => saveMusic(lib, original));
+            mutate((lib) => saveScore(lib, original));
             setQuery('');
             showToast('Score changed elsewhere. Restored a copy.');
             return;

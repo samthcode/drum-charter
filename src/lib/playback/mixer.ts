@@ -12,28 +12,24 @@ import {
   type Part,
   type Source,
 } from './kits';
+import { faderGain, isHeard, levelIn, type Mix } from './mix';
 import type { Voice } from './performance';
 import { randomFrom, type Hit } from './realise';
+import type { Strip } from './settings';
 
 export const gainOf = (decibels: number) => 10 ** (decibels / 20);
 
-export type Mix = {
-  /** Overall volume, from 0 to 1. */
-  volume: number;
+export type Balance = Pick<Mix, 'levels'> & {
+  muted: readonly Strip[];
+  /** When anything is soloed, only that sounds. */
+  solo: readonly Strip[];
   /** How much of the room is heard, from 0 to 1. */
   room: number;
-  /** Decibels up or down for each part. */
-  levels?: Partial<Record<Part, number>>;
-  muted?: readonly Part[];
-  /** When any part is soloed, only soloed parts sound. */
-  solo?: readonly Part[];
 };
 
 /** What a full snare stroke comes to before the overall volume. It leaves room for a whole kit
  * struck together, and for an accent over that: any less, and the limiter flattens accents in *ff*. */
 const HEADROOM = -17;
-/** The volume setting that leaves the level as it is. */
-const UNITY = 0.8;
 const LIMIT = -2.5;
 const RATIO = 20;
 /** Web Audio's compressor turns everything up by this much to make up for what it takes off.
@@ -255,20 +251,20 @@ export function createMixer(context: BaseAudioContext, bank: Bank) {
     /** For a click, which has its own level but must arrive exactly with the drums. The limiter
      * looks 6 ms ahead, so anything that went around it would sound early. */
     side: limiter as AudioNode,
+    /** Where each strip can be listened to. */
+    taps: { ...parts, drums: volume } as Record<Part | 'drums', AudioNode>,
     setKit(next: KitChoice) {
       choice = next;
     },
-    setMix({ volume: v, room: r, levels = {}, muted = [], solo = [] }: Mix, at = 0) {
+    setMix({ levels, muted, solo, room: r }: Balance, at = 0) {
       const time = Math.max(at, context.currentTime);
       const glide = (param: AudioParam, value: number) =>
         at ? param.setTargetAtTime(value, time, 0.015) : (param.value = value);
-      // Loudness follows the square of the slider, as it does on a mixing desk.
-      glide(volume.gain, (v / UNITY) ** 2);
       glide(roomLevel.gain, r * r * 1.1);
-      for (const part of PARTS) {
-        const heard = solo.length ? solo.includes(part) : !muted.includes(part);
-        glide(parts[part].gain, heard ? gainOf(levels[part] ?? 0) : 0);
-      }
+      const through = (strip: Strip) =>
+        isHeard(strip, muted, solo) ? faderGain(levelIn(levels, strip)) : 0;
+      glide(volume.gain, through('drums'));
+      for (const part of PARTS) glide(parts[part].gain, through(part));
     },
     has: (voice: Voice, sound: KitSound) => hasOwn(choice, voice, sound),
     /** Start one sound. Returns whether anything was ready to play. */

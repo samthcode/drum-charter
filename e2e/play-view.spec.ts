@@ -306,7 +306,7 @@ test.describe('desktop', () => {
     await button(preview, 'Play full screen').click();
     const view = fullScreen(page);
     for (const [within, name] of [
-      [view, /^Kit and mix/],
+      [view, /^Loop/],
       [preview, /^Tempo/],
     ] as const) {
       const panel = within.locator('#score-player-panel');

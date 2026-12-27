@@ -429,11 +429,15 @@ const openSheets: HTMLDialogElement[] = [];
 /** How each open sheet takes back over from the copy of a sheet that closed on top of it. */
 const sheetReturns = new WeakMap<HTMLDialogElement, (copy: SheetGhost) => void>();
 
+/** The full-screen dialog that a sheet is part of, which hides any sheet open behind it. */
+const screenOf = (sheet: Element) =>
+  sheet.parentElement?.closest('dialog:not(.pill-sheet)') ?? null;
+
 /** The sheet directly beneath this one, skipping any already closing. */
 function sheetBelow(sheet: HTMLDialogElement): HTMLDialogElement | undefined {
   return openSheets
     .slice(0, Math.max(0, openSheets.indexOf(sheet)))
-    .findLast((open) => !open.dataset.closing);
+    .findLast((open) => !open.dataset.closing && screenOf(open) === screenOf(sheet));
 }
 
 /**
@@ -442,10 +446,11 @@ function sheetBelow(sheet: HTMLDialogElement): HTMLDialogElement | undefined {
  * lowest one's backdrop dims the page for them all.
  */
 function markStack() {
-  openSheets.forEach((sheet, index) => {
-    sheet.toggleAttribute('data-stacked', index > 0);
-    sheet.toggleAttribute('data-covered', index < openSheets.length - 1);
-  });
+  for (const sheet of openSheets) {
+    const stack = openSheets.filter((open) => screenOf(open) === screenOf(sheet));
+    sheet.toggleAttribute('data-stacked', stack[0] !== sheet);
+    sheet.toggleAttribute('data-covered', stack.at(-1) !== sheet);
+  }
 }
 
 function untrackSheet(sheet: HTMLDialogElement) {
@@ -958,7 +963,10 @@ function copySheet(dialog: HTMLDialogElement): SheetGhost | null {
     : dialog.style.getPropertyValue('--sheet-backdrop') || '1';
 
   // The pill tokens (width, radius, bottom inset) live on the persistent app shell.
-  (document.querySelector('.app-shell') ?? document.body).append(backdrop, ghost);
+  (screenOf(dialog) ?? document.querySelector('.app-shell') ?? document.body).append(
+    backdrop,
+    ghost,
+  );
   if (ghostBody && body) ghostBody.scrollTop = body.scrollTop;
   for (const { twin, scrollLeft } of rails) twin.scrollLeft = scrollLeft;
   // Fresh elements replay their entrance animations (the bar's actions sliding in, and
