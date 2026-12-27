@@ -44,7 +44,7 @@ export function FirstVisitOnboarding({
 
   const trimmed = query.trim();
   const catalogue = useCatalogue(trimmed);
-  const matches = catalogue.songs.slice(0, 3);
+  const matches = catalogue.songs;
   const activeMatchSong =
     hoveredSong && matches.some((song) => song.id === hoveredSong.id)
       ? hoveredSong
@@ -167,7 +167,7 @@ export function FirstVisitOnboarding({
     <div className="onboarding">
       <CoverWash
         songs={washSong ? [washSong] : []}
-        preload={matches}
+        preload={matches.slice(0, 3)}
         fallback={ONBOARDING_WASH_FALLBACK}
         fixedPools
         keepPrevious
@@ -263,7 +263,11 @@ export function FirstVisitOnboarding({
                   Get your chart
                 </h2>
                 <span className="onboarding-get-meta">
-                  {waiting ? 'Opening first match…' : 'Recordings'}
+                  {waiting
+                    ? 'Opening first match…'
+                    : !catalogue.busy && matches.length > 3
+                      ? `${matches.length} recordings`
+                      : 'Recordings'}
                 </span>
               </div>
 
@@ -328,7 +332,9 @@ export function FirstVisitOnboarding({
                             type="button"
                             className="onboarding-result"
                             disabled={opening}
-                            style={{ '--stagger-delay': `${index * 65}ms` } as CSSProperties}
+                            style={
+                              { '--stagger-delay': `${Math.min(index, 4) * 55}ms` } as CSSProperties
+                            }
                             onMouseDown={(event) => event.preventDefault()}
                             onMouseEnter={() => setHoveredSong(song)}
                             onFocus={() => setHoveredSong(song)}

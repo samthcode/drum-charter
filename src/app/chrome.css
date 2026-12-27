@@ -8896,6 +8896,7 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     width: 100%;
     display: flex;
     flex-direction: column;
+    overflow-x: clip;
   }
   .onboarding .cover-wash-pools rect,
   .onboarding .cover-wash-pools ellipse {
@@ -9079,6 +9080,7 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
     border: 1px solid var(--border-control);
+    animation: onboarding-slide-in 320ms var(--ease-out) backwards;
   }
   .onboarding-get-head {
     display: flex;
@@ -9173,6 +9175,14 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     margin: 0;
     padding: 0;
   }
+  .onboarding-results {
+    max-height: 178px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+  }
   .onboarding-skel-row {
     display: grid;
     grid-template-columns: 38px 1fr 48px;
@@ -9239,9 +9249,7 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     grid-template-columns: 38px 1fr auto;
     align-items: center;
     gap: 10px;
-    opacity: 0;
-    transform: translateX(-20px);
-    animation: onboarding-slide-in 320ms var(--ease-out) var(--stagger-delay, 0ms) forwards;
+    animation: onboarding-slide-in 320ms var(--ease-out) var(--stagger-delay, 0ms) backwards;
     transition: background-color var(--dur-instant) ease;
   }
   .onboarding-result:hover:not(:disabled) {
@@ -9311,6 +9319,7 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     justify-content: space-between;
     gap: 12px;
     min-width: 0;
+    animation: onboarding-slide-in 320ms var(--ease-out) var(--tile-delay, 45ms) backwards;
     transition:
       transform var(--dur-fast) var(--ease-out),
       border-color var(--dur-instant) ease,
@@ -9340,6 +9349,7 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     overflow-wrap: anywhere;
   }
   .onboarding-tile-notes {
+    --tile-delay: 45ms;
     border: 0;
     background: linear-gradient(155deg, #b8d3c6, #96b7a8);
     color: #08080c;
@@ -9353,6 +9363,7 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     filter: brightness(1.04);
   }
   .onboarding-tile-scratch {
+    --tile-delay: 110ms;
     border: 1px dashed rgba(255, 255, 255, 0.24);
     background: rgba(16, 16, 23, 0.74);
     color: var(--text);
@@ -9415,9 +9426,14 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     .onboarding-options .onboarding-tile {
       min-height: 114px;
     }
+    .onboarding-results {
+      max-height: 194px;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
-    .onboarding-result {
+    .onboarding-get-card,
+    .onboarding-result,
+    .onboarding-tile {
       opacity: 1;
       transform: none;
       animation: none;
@@ -9426,7 +9442,9 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
       animation: none;
     }
   }
-  html[data-motion='reduced'] .onboarding-result {
+  html[data-motion='reduced'] .onboarding-get-card,
+  html[data-motion='reduced'] .onboarding-result,
+  html[data-motion='reduced'] .onboarding-tile {
     opacity: 1;
     transform: none;
     animation: none;

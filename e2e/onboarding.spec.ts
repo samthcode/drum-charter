@@ -48,6 +48,45 @@ const recordings = [
     instrumental: false,
     previewMatch: null,
   },
+  {
+    id: 'rec-3',
+    title: 'Superstition (Brass Mix)',
+    artist: 'Beck, Bogert & Appice',
+    album: 'Live in Japan',
+    duration: 262,
+    provider: 'itunes',
+    providerId: '103',
+    sourceUrl: '',
+    version: '',
+    instrumental: false,
+    previewMatch: null,
+  },
+  {
+    id: 'rec-4',
+    title: 'Superstition (Acoustic)',
+    artist: 'Studio Session',
+    album: 'Unplugged',
+    duration: 215,
+    provider: 'itunes',
+    providerId: '104',
+    sourceUrl: '',
+    version: '',
+    instrumental: false,
+    previewMatch: null,
+  },
+  {
+    id: 'rec-5',
+    title: 'Superstition (Extended Cut)',
+    artist: 'Funk Collective',
+    album: 'Late Night',
+    duration: 310,
+    provider: 'itunes',
+    providerId: '105',
+    sourceUrl: '',
+    version: '',
+    instrumental: false,
+    previewMatch: null,
+  },
 ];
 
 test('first visit shows CoverWash Bloom, animates loading skeletons into recording results, and routes cleanly', async ({
@@ -89,6 +128,13 @@ test('first visit shows CoverWash Bloom, animates loading skeletons into recordi
   await expect(
     matchesList.getByRole('button', { name: /Superstition \(Live\).*Stevie Ray Vaughan/ }),
   ).toBeVisible();
+  await expect(page.getByText('5 recordings', { exact: true })).toBeVisible();
+  expect(await matchesList.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  const fifth = matchesList.getByRole('button', {
+    name: /Superstition \(Extended Cut\).*Funk Collective/,
+  });
+  await fifth.scrollIntoViewIfNeeded();
+  await expect(fifth).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
   // Picking a recording opens the chart and marks onboarding seen.
