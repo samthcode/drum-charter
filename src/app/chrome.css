@@ -6597,6 +6597,9 @@ html[data-scroll-locked='true'] .sheet-head {
       var(--viewport-height) - var(--keyboard-gap) - 20px + 12px * var(--keyboard-progress),
       max(240px, var(--viewport-height) - var(--keyboard-gap) - var(--sheet-rest-top, 0px))
     );
+    /* Leave at least 2px of the smallest (8px) top gap during a spring. */
+    --sheet-spring-room: 6px;
+    --sheet-spring-height: calc(var(--sheet-keyboard-height) + var(--sheet-spring-room));
     max-height: var(--sheet-keyboard-height);
     transition: none;
   }

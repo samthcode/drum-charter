@@ -4,6 +4,8 @@ import { useEffect, useRef, type RefObject, type MouseEvent, type TouchEvent } f
 import { DUR_MED, prefersReducedMotion } from '@/lib/motion';
 
 const KEYBOARD_THRESHOLD = 80;
+// Once a keyboard is present, even a suggestion row can move the action bar.
+const KEYBOARD_STEP = 24;
 
 const TEXT_INPUT_TYPES = new Set([
   '',
@@ -309,10 +311,12 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
       // panel). Compare consecutive reports, not the distance left to glide,
       // or the animation restarts every frame. Follow small native steps directly.
       const switched = keyboardOpen !== keyboard;
-      const jumped = keyboardOpen && Math.abs(height - lastHeight) > KEYBOARD_THRESHOLD;
+      const step = Math.abs(height - lastHeight);
+      const jumped =
+        keyboardOpen && (step > KEYBOARD_THRESHOLD || (!glide && step > KEYBOARD_STEP));
       if (switched || jumped) {
         glide =
-          current && (glide || Math.abs(height - current.height) > KEYBOARD_THRESHOLD)
+          current && (jumped || glide || Math.abs(height - current.height) > KEYBOARD_THRESHOLD)
             ? {
                 from: current,
                 start: now,

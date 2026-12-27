@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { newDrumSheet } from '../src/lib/drums';
 import { openChart } from './chart-fixture';
+import { moreAction } from './pill-helpers';
 import { keyboardFixture, showKeyboard, type KeyboardWindow } from './keyboard-fixture';
 import { skipOnboarding } from './pill-helpers';
 
@@ -91,15 +92,16 @@ test(
           sheetTop: dialog.getBoundingClientRect().top,
           fieldVisible: input.top >= box.top && input.bottom <= box.bottom,
         });
-      } while (dialog.dataset.morphing || dialog.dataset.keyboard !== 'true');
+      } while (dialog.dataset.morphing || dialog.getBoundingClientRect().bottom > 360);
       return samples;
     });
     await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
     const frames = await recording;
     await expect(page.getByLabel('Section notes')).toBeFocused();
     expect(Math.min(...frames.map((frame) => frame.sheetTop))).toBeGreaterThanOrEqual(0);
-    expect(frames.at(-2)?.fieldVisible).toBe(true);
-    expect(frames.at(-1)?.fieldVisible).toBe(true);
+    // Include the frame before landing whenever it was painted. A stalled
+    // WebKit tab can finish via the sheet's fallback in a single frame.
+    for (const frame of frames.slice(-2)) expect(frame.fieldVisible).toBe(true);
   },
 );
 
@@ -127,6 +129,56 @@ test('switching keyboard layouts while typing glides from the current position',
   expect(path.some((y) => y < path[0] && y > path.at(-1)!)).toBe(true);
   expect(path.at(-1)).toBeLessThanOrEqual(300);
   expect(path).toEqual([...path].sort((a, b) => b - a));
+});
+
+test('the score name never dips below its resting position as the keyboard moves', async ({
+  page,
+}) => {
+  await keyboardFixture(page);
+  await page.goto('/sheet-music');
+  await page.getByRole('button', { name: 'New score', exact: true }).first().tap();
+  const editor = page.getByRole('dialog', { name: 'Write sheet music' });
+  const name = editor.getByLabel('Sheet name');
+  await expect(editor).not.toHaveAttribute('data-morphing');
+  await name.tap();
+  const path = await name.evaluate(async (field) => {
+    const top = () => field.getBoundingClientRect().top;
+    const positions = [top()];
+    for (const height of [360, null]) {
+      if (height === null) field.blur();
+      (window as unknown as KeyboardWindow).testKeyboard(height);
+      const start = performance.now();
+      do {
+        await new Promise(requestAnimationFrame);
+        positions.push(top());
+      } while (performance.now() - start < 400);
+    }
+    return positions;
+  });
+  expect(Math.max(...path)).toBeLessThanOrEqual(path[0] + 1);
+});
+
+test('a keyboard resize keeps the end of a tall lyrics field in view', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 560 });
+  await keyboardFixture(page);
+  await openChart(page, false);
+  await moreAction(page, 'Edit lyrics');
+  const field = page.getByLabel('Song lyrics', { exact: true });
+  await expect(field).toBeFocused();
+  await showKeyboard(page, 300);
+  await expect(page.getByRole('dialog')).not.toHaveAttribute('data-morphing');
+  const visible = await field.evaluate(async (textarea) => {
+    const body = textarea.closest('.pill-sheet-body')!;
+    body.scrollTop = body.scrollHeight;
+    const endVisible = () =>
+      textarea.getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom;
+    const before = endVisible();
+    (window as unknown as KeyboardWindow).testKeyboard(288);
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    return { before, after: endVisible() };
+  });
+  expect(visible).toEqual({ before: true, after: true });
 });
 
 test('a sheet closed with the keyboard up comes down to meet the dock', async ({ page }) => {

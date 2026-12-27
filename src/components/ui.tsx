@@ -552,7 +552,7 @@ function measureSheetHeightBounds(dialog: HTMLDialogElement): SheetHeightBounds 
 // The viewport and the spring can run in either order within a frame. Keep
 // the live CSS limit in charge whenever the keyboard moves the bottom edge.
 function springHeightLimit(bounds: SheetHeightBounds) {
-  return `var(--sheet-keyboard-height, ${bounds.overshootCeiling.toFixed(2)}px)`;
+  return `var(--sheet-spring-height, ${bounds.overshootCeiling.toFixed(2)}px)`;
 }
 
 function sheetViewportKey(dialog: HTMLDialogElement): string {
@@ -1632,7 +1632,9 @@ function useDialogLifecycle({
               unlockMorphSections(body);
               body.style.flex = 'none';
               d.style.height = '';
-              d.style.maxHeight = '';
+              // The keyboard can recede before landing. Keep the unclamped
+              // content height and let the live viewport bound the spring.
+              d.style.maxHeight = 'none';
               naturalHeight = d.getBoundingClientRect().height;
               openNaturalHeight = naturalHeight;
               lockMorphSections(body);
@@ -2111,13 +2113,15 @@ function revealFocusedSheetField(container: HTMLElement, opening = false) {
   const dialog = container.closest('dialog')!;
   // Use the space the field will have at rest, never the sliver exposed by
   // the spring. As the keyboard rises, scroll only what it would cover.
-  const growing = dialog.style.maxHeight !== '' && !dialog.dataset.dragging;
-  const height = growing
-    ? box.height +
-      parseFloat(getComputedStyle(dialog).maxHeight) -
-      dialog.getBoundingClientRect().height
-    : box.height;
-  const pad = Math.min(12, Math.max(0, (height - target.height) / 2));
+  let height = box.height;
+  if (dialog.style.maxHeight) {
+    const style = getComputedStyle(dialog);
+    const room = parseFloat(style.getPropertyValue('--sheet-spring-room')) || 0;
+    height += parseFloat(style.maxHeight) - room - dialog.getBoundingClientRect().height;
+  }
+  // Allow the focus outline at either end, tapering the padding away
+  // when the field and the body are almost exactly the same size.
+  const pad = Math.min(12, Math.abs(height - target.height) / 2);
   const space = height - 2 * pad;
   if (space <= 0 || !target.height) return;
   const group = active.closest('.field, [data-field-group]')?.getBoundingClientRect();
@@ -2126,8 +2130,9 @@ function revealFocusedSheetField(container: HTMLElement, opening = false) {
   const start = offset + top - pad;
   const end = offset + target.bottom - height + pad;
   const scroll = opening ? 0 : container.scrollTop;
-  // A field taller than the visible area can only align at one edge.
-  const next = target.height <= space ? Math.min(start, Math.max(scroll, end)) : start;
+  // Keep a short field inside the body, or the body inside a tall field.
+  // Either way, leave a deliberate scroll alone while it still fits.
+  const next = Math.min(Math.max(start, end), Math.max(Math.min(start, end), scroll));
   if (Math.abs(container.scrollTop - next) >= 0.5) container.scrollTop = next;
 }
 
@@ -2348,14 +2353,28 @@ export function PillSheet({
     if (!open) return;
     const container = bodyRef.current;
     if (!container) return;
-    // The observer sees the actual, clamped sheet size after layout. Delayed
-    // scroll corrections can undo a deliberate scroll or move a pressed target.
-    const reveal = () => revealFocusedSheetField(container);
-    const observer = new ResizeObserver(reveal);
+    // Pulling a sheet down and letting it spring back resizes its body too.
+    // Preserve the user's scroll until focus or the viewport actually changes.
+    const dialog = container.closest('dialog')!;
+    let dragViewport: string | null = null;
+    const holdDrag = () => {
+      dragViewport = sheetViewportKey(dialog);
+    };
+    const reveal = () => {
+      dragViewport = null;
+      revealFocusedSheetField(container);
+    };
+    const observer = new ResizeObserver(() => {
+      if (dialog.dataset.dragging || (dragViewport && dragViewport === sheetViewportKey(dialog)))
+        return;
+      reveal();
+    });
+    dialog.addEventListener(SHEET_DRAG, holdDrag);
     observer.observe(container);
     container.addEventListener('focusin', reveal);
     return () => {
       observer.disconnect();
+      dialog.removeEventListener(SHEET_DRAG, holdDrag);
       container.removeEventListener('focusin', reveal);
     };
   }, [open]);
