@@ -8,7 +8,9 @@
   margin: 0;
   padding: 0;
   border: 0;
+  /* Never scrolled, even to show a bar that takes the focus: the stage moves the music to it. */
   overflow: hidden;
+  overflow: clip;
   background: var(--canvas);
   color: var(--text);
   outline: none;
