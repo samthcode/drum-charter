@@ -119,7 +119,7 @@ export function repeatBars(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
         ? 'Repeat moved, without its endings.'
         : `Repeat moved from bar${old.start === old.end ? '' : 's'} ${barsText(old.start, old.end)}.`,
   };
-  return to > old.end ? carryJumps(plan, [old.end, old.end], [to, to]) : plan;
+  return to > old.end ? carryJumps(plan, across([old.end, old.end], [to, to])) : plan;
 }
 export const changePassage = (sheet: DrumSheet, old: Passage, next?: Passage): RepeatPlan => ({
   sheet: swapPassage(sheet, old, next),
@@ -139,7 +139,7 @@ export function addSign(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
   // At the close of a repeat the new bars are played in it, and after a D.C. they would not be.
   return next.passages?.some((p) => p.end === end) ||
     next.jumps?.some((jump) => isReturn(jump) && jump.bar === to)
-    ? carryJumps(plan, [to, to], [end, end])
+    ? carryJumps(plan, across([to, to], [end, end]))
     : plan;
 }
 /** Write these bars as a sign that repeats the music before them. */
@@ -202,15 +202,21 @@ export function keepWritten(sheet: DrumSheet, bar: number): RepeatPlan {
 const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 const ONE_ENDING = 'Select only the bars of one ending.';
 const LAST_BARS = 'Select the last bars of a repeat, or bars straight after one.';
-/** A D.C., D.S., Fine or To Coda acts on the last time through, so those in the bars that were
- * played last go to the bars that are now. */
-function carryJumps(plan: RepeatPlan, old: Range, now: Range): RepeatPlan {
+const actsLast = (jump: Jump) => jump.kind !== 'segno' && jump.kind !== 'coda';
+/** From the bars that were played last to the ones that are now, as far from the end. */
+const across =
+  (old: Range, now: Range) =>
+  ({ bar }: Jump) =>
+    bar < old[0] || bar > old[1] ? bar : Math.max(now[0], bar + now[1] - old[1]);
+/** A D.C., D.S., Fine or To Coda acts on the last time through, so an edit that changes which bars
+ * are played last takes them to the bar that `to` gives. */
+function carryJumps(plan: RepeatPlan, to: (jump: Jump) => number): RepeatPlan {
   if ('error' in plan || !plan.sheet.jumps) return plan;
   const moved: Jump[] = [];
   const jumps = plan.sheet.jumps.map((jump) => {
-    if (jump.kind === 'segno' || jump.kind === 'coda' || jump.bar < old[0] || jump.bar > old[1])
-      return jump;
-    const next = { ...jump, bar: Math.max(now[0], jump.bar + now[1] - old[1]) };
+    const bar = actsLast(jump) ? to(jump) : jump.bar;
+    if (bar === jump.bar) return jump;
+    const next = { ...jump, bar };
     moved.push(next);
     return next;
   });
@@ -250,8 +256,7 @@ export function makeEnding(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
           plays: plays + 1,
           endings: [...endings, { bar: from, passes: [plays + 1] }],
         }),
-        [endings.at(-1)!.bar, end],
-        [from, to],
+        across([endings.at(-1)!.bar, end], [from, to]),
       );
     if (start === end) return { error: 'The repeat needs two bars or more to end differently.' };
     const first = Math.max(start + 1, 2 * from - to - 1);
@@ -265,8 +270,7 @@ export function makeEnding(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
           { bar: from, passes: [plays] },
         ],
       }),
-      [first, end],
-      [from, to],
+      across([first, end], [from, to]),
     );
   }
   if (from === start) return { error: 'Leave a bar before it that is played every time.' };
@@ -295,13 +299,17 @@ export function makeEnding(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
           : e,
     ),
   });
-  if (close > end) return carryJumps(plan, [end, end], [close, close]);
-  // Bars that go to an earlier ending are not played last, so a way back cannot stay in them.
-  const back = sheet.jumps?.find(isReturn);
-  const now = 'error' in plan ? undefined : passageAt(plan.sheet, start)!.endings!;
-  return back && now && back.bar >= now[0].bar && back.bar < now.at(-1)!.bar
-    ? carryJumps(plan, [back.bar, back.bar], [close, close])
-    : plan;
+  if ('error' in plan) return plan;
+  const now = passageAt(plan.sheet, start)!.endings!;
+  const lastBar = now.at(-1)!.bar;
+  return carryJumps(plan, (jump) => {
+    const { bar } = jump;
+    if (bar === end && close > end) return close;
+    // One that was played last cannot stay in bars that go to an earlier ending.
+    const wasLast = bar < endings[0].bar || bar >= endings.at(-1)!.bar;
+    if (!wasLast || bar < now[0].bar || bar >= lastBar) return bar;
+    return isReturn(jump) ? close : Math.max(lastBar, bar + close - end);
+  });
 }
 /** Another ending at the close of a repeat, in new bars that start as a copy of the last ones. */
 export function copyEnding(
@@ -335,7 +343,7 @@ export function copyEnding(
     selection: chosen(end + 1, pasted.bar),
     ...(pasted.notice && { notice: pasted.notice }),
   };
-  return carryJumps(plan, [from, end], [end + 1, pasted.bar]);
+  return carryJumps(plan, across([from, end], [end + 1, pasted.bar]));
 }
 /** Take an ending away. The last one leaves its bars after the repeat, and takes its time through
  * with it if there are others. Any other joins the next. */
@@ -403,7 +411,7 @@ export function toggleJump(sheet: DrumSheet, jump: Jump): RepeatPlan {
   const back = jumps.find(isReturn);
   const passage = passageAt(sheet, jump.bar);
   const ending = passage ? endingAt(passage, jump.bar) : -1;
-  if (isReturn(jump) && !same && ending >= 0 && ending < passage!.endings!.length - 1)
+  if (actsLast(jump) && !same && ending >= 0 && ending < passage!.endings!.length - 1)
     return { error: `Write ${jumpText(jump)} in the last ending, which is played last.` };
   if (isReturn(jump) && !same && !validJumps(after)) return { error: whatIsMissing(sheet, jump) };
   const next = keptJumps(after);

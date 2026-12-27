@@ -3997,6 +3997,7 @@ export function DrumEditor({
           canUndo={!!past.length}
           canRedo={!!future.length}
           onSelect={(next) => (next ? selectWhole(next) : deselect())}
+          onClearNotice={() => setNotice('')}
           onApply={apply}
           onUndo={undo}
           onPlay={togglePlay}

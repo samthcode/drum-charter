@@ -199,6 +199,17 @@ describe('endings', () => {
     expect(played(taken)).toBe('1 2 3 4 1 2 3 5 1 2');
     // It is the same for a % added at the close of the repeat.
     expect(played(done(before, addSign(before, [3, 3])).sheet)).toBe('1 2 3 4 5 1 2 3 4 5 1 2');
+    // Bars that go to an earlier ending cannot keep the Fine either.
+    const fine = score(8, {
+      passages: [{ ...twoEndings, end: 4 }],
+      jumps: [
+        { kind: 'fine', bar: 3 },
+        { kind: 'da-capo', bar: 7, until: 'fine' },
+      ],
+    });
+    expect(toggleJump({ ...fine, jumps: [] }, { kind: 'fine', bar: 2 })).toHaveProperty('error');
+    const later = done(fine, makeEnding(fine, [2, 3])).sheet;
+    expect(played(later)).toBe('1 2 3 4 1 2 5 6 7 8 1 2 5');
     const plain = { ...before, passages: undefined };
     expect(played(done(plain, addSign(plain, [3, 3])).sheet)).toBe('1 2 3 4 5 1 2');
     const third = done(copied.sheet, copyEnding(copied.sheet, copied.sheet.passages![0])).sheet;

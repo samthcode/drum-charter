@@ -267,16 +267,18 @@ export function ScoreLanes({
 
   // ---- Tapping and the keyboard
   function isChosen(kind: Kind, index: number) {
-    const start = beats[kind === 'bars' ? firstBeat[index] : index]?.start;
+    const start =
+      kind === 'steps'
+        ? steps[index]?.at / FINE
+        : beats[kind === 'bars' ? firstBeat[index] : index]?.start;
     return !!lit && start >= lit.from - 0.01 && start < lit.to - 0.01;
   }
   /** Where Shift extends from: the fixed end, unless the selection has gone from it. */
   function held(kind: 'bars' | 'beats') {
     const end = fixed.current;
-    // A drag over the notes began in a beat too.
-    const from = kind === 'beats' && end?.kind === 'steps' ? steps[end.from]?.index : end?.from;
-    if (from !== undefined && (end!.kind === 'bars') === (kind === 'bars') && isChosen(kind, from))
-      return from;
+    if (end && (end.kind === 'bars') === (kind === 'bars') && isChosen(end.kind, end.from))
+      // A drag over the notes began in a beat too.
+      return kind === 'beats' && end.kind === 'steps' ? steps[end.from].index : end.from;
     const run = runOf(kind);
     return run?.kind === kind ? run.from : undefined;
   }

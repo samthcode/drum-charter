@@ -74,6 +74,7 @@ export function ScoreRepeats({
   canUndo,
   canRedo,
   onSelect,
+  onClearNotice,
   onApply,
   onUndo,
   onPlay,
@@ -89,6 +90,7 @@ export function ScoreRepeats({
   canUndo: boolean;
   canRedo: boolean;
   onSelect: (next: Selection | undefined) => void;
+  onClearNotice: () => void;
   onApply: (outcome: Outcome) => void;
   onUndo: (redo: boolean) => void;
   onPlay: () => void;
@@ -118,7 +120,11 @@ export function ScoreRepeats({
         : ending >= 0
           ? 'ending'
           : 'tools';
-  const setLevel = (level: Level) => setChosen({ at, level });
+  function setLevel(level: Level) {
+    // What it says is about the controls being left.
+    onClearNotice();
+    setChosen({ at, level });
+  }
   const shown = `${level}${at ? '' : ' none'}`;
   const was = useRef(shown);
   /** When something in the shelf was last pressed. */
@@ -331,6 +337,7 @@ export function ScoreRepeats({
             aria-pressed={picking}
             onClick={() => {
               // One bar is where the page starts, not a choice to build on.
+              onClearNotice();
               if (!picking && (!bars || bars[0] === bars[1])) onSelect(undefined);
               setPicking(!picking);
             }}
