@@ -6591,13 +6591,18 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .modal.pill-sheet[data-keyboard='true'] {
     bottom: var(--keyboard-bottom);
-    /* Use the same top clearance as at rest, even when focus arrives halfway
-       through a page change. Only borrow from it to fit 240px on short screens. */
+    /* Keep the usual top clearance, borrowing up to 12px on short screens. */
     --sheet-available: calc(var(--viewport-height) - var(--keyboard-gap) - 20px);
-    --sheet-keyboard-height: clamp(
+    --sheet-ceiling: clamp(
       var(--sheet-available),
       240px,
       var(--sheet-available) + 12px * var(--keyboard-progress)
+    );
+    /* Keep an already open sheet still while there is room for the heading,
+       two fields and the action bar. Short forms travel with the keyboard. */
+    --sheet-keyboard-height: min(
+      var(--sheet-ceiling),
+      max(340px, var(--viewport-height) - var(--keyboard-gap) - var(--sheet-rest-top, 20px))
     );
     --sheet-spring-height: var(--sheet-keyboard-height);
     max-height: var(--sheet-keyboard-height);

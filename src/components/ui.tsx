@@ -640,6 +640,38 @@ function unlockMorphSections(body: HTMLElement | null) {
   }
 }
 
+// A responsive attachment first learns its width after the dialog opens or
+// changes page. Retarget the spring on reflow, without observing the spring itself.
+function observeSheetFit(
+  dialog: HTMLDialogElement,
+  body: HTMLElement | null,
+  onFit: (height: number) => void,
+) {
+  const responsive = dialog.querySelectorAll('[data-fit-on-open]');
+  if (!body || !responsive.length) return;
+  const observer = new ResizeObserver(() => {
+    if (!dialog.open || dialog.dataset.closing) return;
+    const { height, maxHeight } = dialog.style;
+    const { flex } = body.style;
+    const { scrollTop } = body;
+    const opening = dialog.dataset.morphing === 'true';
+    if (opening) unlockMorphSections(body);
+    // WebKit can reuse the flex body's pre-layout height after a score wraps.
+    // Measure its intrinsic size and let the live viewport bound the spring.
+    body.style.flex = 'none';
+    dialog.style.height = '';
+    dialog.style.maxHeight = 'none';
+    onFit(dialog.getBoundingClientRect().height);
+    if (opening) lockMorphSections(body);
+    dialog.style.height = height;
+    dialog.style.maxHeight = maxHeight;
+    body.style.flex = flex;
+    body.scrollTop = scrollTop;
+  });
+  for (const element of responsive) observer.observe(element);
+  return observer;
+}
+
 /**
  * Spring a pill sheet's surface (height, width and top corners) back down into the
  * resting pill on the B2 close spring, then call `onFinish` once.
@@ -1614,35 +1646,10 @@ function useDialogLifecycle({
           // by at most one frame and a bit, so a stall slows the morph rather than leaping.
           let lastTime = 0;
 
-          // Responsive attachments first learn their width after showModal.
-          // Retarget the active spring when they reflow, before we release
-          // the fixed height. Never observe the animating dialog itself.
-          const responsive = d.querySelectorAll('[data-fit-on-open]');
-          if (body && responsive.length) {
-            fitObserver = new ResizeObserver(() => {
-              if (d.dataset.morphing !== 'true') return;
-              const current = d.style.height;
-              const currentMax = d.style.maxHeight;
-              // WebKit can reuse the flex body's pre-layout height even
-              // after the score wraps. Measure its intrinsic size instead.
-              const flex = body.style.flex;
-              const { scrollTop } = body;
-              unlockMorphSections(body);
-              body.style.flex = 'none';
-              d.style.height = '';
-              // The keyboard can recede before landing. Keep the unclamped
-              // content height and let the live viewport bound the spring.
-              d.style.maxHeight = 'none';
-              naturalHeight = d.getBoundingClientRect().height;
-              openNaturalHeight = naturalHeight;
-              lockMorphSections(body);
-              d.style.height = current;
-              d.style.maxHeight = currentMax;
-              body.style.flex = flex;
-              body.scrollTop = scrollTop;
-            });
-            for (const element of responsive) fitObserver.observe(element);
-          }
+          fitObserver = observeSheetFit(d, body, (height) => {
+            naturalHeight = height;
+            openNaturalHeight = height;
+          });
 
           // Finish at once only if frames stop arriving (a hidden tab), never part-way
           // through a settle that is merely running slowly.
@@ -2251,6 +2258,7 @@ export function PillSheet({
     const body = bodyRef.current;
     if (!d || !d.open || d.dataset.closing) return;
 
+    if (pageChanged) d.style.removeProperty('--sheet-rest-top');
     releasePageHoldRef.current?.();
     releasePageHoldRef.current = body && pageChanged ? holdSheetOpening(body) : null;
     const releaseHold = () => {
@@ -2289,7 +2297,7 @@ export function PillSheet({
     // snaps when the spring lets go of it. Allow headroom above resting max-height so
     // growing to a max-height page keeps its bounce without going offscreen.
     const bounds = measureSheetHeightBounds(d);
-    const toHeight = Math.min(bounds.restingMax, d.getBoundingClientRect().height);
+    let toHeight = Math.min(bounds.restingMax, d.getBoundingClientRect().height);
     if (fromHeight === null || Math.abs(fromHeight - toHeight) < 2) {
       stableHeightRef.current = toHeight;
       releaseHold();
@@ -2305,9 +2313,12 @@ export function PillSheet({
         easing: 'ease-out',
       });
 
+    const fitObserver = observeSheetFit(d, body, (height) => {
+      toHeight = Math.min(bounds.restingMax, height);
+    });
     morphSpringRef.current = runSpring({
       from: fromHeight,
-      to: toHeight,
+      to: () => toHeight,
       velocity,
       config: B2_SPRINGS.open,
       precision: 0.1,
@@ -2324,6 +2335,7 @@ export function PillSheet({
         d.style.height = `${clamped.toFixed(2)}px`;
       },
       onComplete: () => {
+        fitObserver?.disconnect();
         morphSpringRef.current = null;
         releaseHold();
         if (d.dataset.closing) return;
@@ -2333,6 +2345,7 @@ export function PillSheet({
         stableHeightRef.current = toHeight;
       },
     });
+    return () => fitObserver?.disconnect();
   }, [morphKey, pageKey, open, ref, cancelOpenMorph]);
 
   // Stop any page morph when the sheet unmounts.
@@ -2358,7 +2371,18 @@ export function PillSheet({
     const holdDrag = () => {
       dragViewport = sheetViewportKey(dialog);
     };
-    const reveal = () => {
+    const reveal = (event?: FocusEvent) => {
+      // Only anchor a settled sheet on first focus. A spring or swipe owns
+      // the inline height, and a field switch must keep the original anchor.
+      if (
+        event &&
+        isTextEntryElement(document.activeElement) &&
+        dialog.dataset.keyboard !== 'true' &&
+        !dialog.dataset.dragging &&
+        !dialog.style.height
+      ) {
+        dialog.style.setProperty('--sheet-rest-top', `${dialog.getBoundingClientRect().top}px`);
+      }
       dragViewport = null;
       revealFocusedSheetField(container);
     };
@@ -2372,6 +2396,7 @@ export function PillSheet({
     container.addEventListener('focusin', reveal);
     return () => {
       observer.disconnect();
+      dialog.style.removeProperty('--sheet-rest-top');
       dialog.removeEventListener(SHEET_DRAG, holdDrag);
       container.removeEventListener('focusin', reveal);
     };

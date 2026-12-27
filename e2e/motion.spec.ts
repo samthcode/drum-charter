@@ -132,32 +132,38 @@ test('switching keyboard layouts while typing glides from the current position',
   expect(path).toEqual([...path].sort((a, b) => b - a));
 });
 
-test('the score name never dips below its resting position as the keyboard moves', async ({
-  page,
-}) => {
-  await keyboardFixture(page);
-  await page.goto('/sheet-music');
-  await page.getByRole('button', { name: 'New score', exact: true }).first().tap();
-  const editor = page.getByRole('dialog', { name: 'Write sheet music' });
-  const name = editor.getByLabel('Sheet name');
-  await expect(editor).not.toHaveAttribute('data-morphing');
-  await name.tap();
-  const path = await name.evaluate(async (field) => {
-    const top = () => field.getBoundingClientRect().top;
-    const positions = [top()];
-    for (const height of [360, null]) {
-      if (height === null) field.blur();
-      (window as unknown as KeyboardWindow).testKeyboard(height);
-      const start = performance.now();
-      do {
-        await new Promise(requestAnimationFrame);
-        positions.push(top());
-      } while (performance.now() - start < 400);
-    }
-    return positions;
+for (const { width, height, keyboardTop } of [
+  { width: 390, height: 844, keyboardTop: 360 },
+  { width: 820, height: 1180, keyboardTop: 780 },
+]) {
+  test(`the score name stays still as the keyboard moves at ${width}×${height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await keyboardFixture(page);
+    await page.goto('/sheet-music');
+    await page.getByRole('button', { name: 'New score', exact: true }).first().tap();
+    const editor = page.getByRole('dialog', { name: 'Write sheet music' });
+    const name = editor.getByLabel('Sheet name');
+    await expect(editor).not.toHaveAttribute('data-morphing');
+    await name.tap();
+    const path = await name.evaluate(async (field, keyboardTop) => {
+      const top = () => field.getBoundingClientRect().top;
+      const positions = [top()];
+      for (const height of [keyboardTop, null]) {
+        if (height === null) field.blur();
+        (window as unknown as KeyboardWindow).testKeyboard(height);
+        const start = performance.now();
+        do {
+          await new Promise(requestAnimationFrame);
+          positions.push(top());
+        } while (performance.now() - start < 400);
+      }
+      return positions;
+    }, keyboardTop);
+    expect(Math.max(...path) - Math.min(...path)).toBeLessThanOrEqual(1);
   });
-  expect(Math.max(...path)).toBeLessThanOrEqual(path[0] + 1);
-});
+}
 
 test('a keyboard resize keeps the end of a tall lyrics field in view', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 560 });
