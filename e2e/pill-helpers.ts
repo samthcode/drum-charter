@@ -1,5 +1,12 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
+/** Mark first-visit onboarding as seen for tests that exercise the returning-user Home screen. */
+export async function skipOnboarding(page: Page) {
+  await page.addInitScript(() => {
+    window.localStorage.setItem('drumcharter:onboarding:v1', 'seen');
+  });
+}
+
 /**
  * Open Chart Sheet's two-page More PillSheet and click an action button inside it,
  * following "More options" when the action lives on the second page.

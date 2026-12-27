@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { newDrumSheet } from '../src/lib/drums';
 import { makeShareLink } from '../src/lib/share/link';
-import { moreAction } from './pill-helpers';
+import { moreAction, skipOnboarding } from './pill-helpers';
+
+test.beforeEach(({ page }) => skipOnboarding(page));
 import { setlistFixture } from './setlist-fixture';
 
 async function goOffline(page: Page) {

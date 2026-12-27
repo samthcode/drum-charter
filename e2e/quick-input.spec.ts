@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
 import { openChart } from './chart-fixture';
-import { openMoreOptions, seeWhatIsThere } from './pill-helpers';
+import { openMoreOptions, seeWhatIsThere, skipOnboarding } from './pill-helpers';
+
+test.beforeEach(({ page }) => skipOnboarding(page));
 
 test('quick input starts a chart, hands off scripted sections to the cut page, and edits metadata in the unified PillSheet', async ({
   page,

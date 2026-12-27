@@ -3,9 +3,12 @@ import {
   expectSheetView,
   moreAction,
   openMoreOptions,
+  skipOnboarding,
   switchSheetView,
   seeWhatIsThere,
 } from './pill-helpers';
+
+test.beforeEach(({ page }) => skipOnboarding(page));
 
 async function createBlank(page: Page) {
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();

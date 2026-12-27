@@ -2,7 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { duplicateChart, type Library } from '../src/lib/model';
-import { moreAction, pillAtRest, switchSheetView } from './pill-helpers';
+import { moreAction, pillAtRest, skipOnboarding, switchSheetView } from './pill-helpers';
+
+test.beforeEach(({ page }) => skipOnboarding(page));
 import { setlistFixture } from './setlist-fixture';
 
 async function saved(page: Page) {

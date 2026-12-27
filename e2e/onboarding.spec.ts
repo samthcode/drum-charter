@@ -1,0 +1,176 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page, type Route } from '@playwright/test';
+import { emptyLibrary, type Library } from '../src/lib/model-core';
+import { newDrumSheet } from '../src/lib/drums';
+
+async function importLibrary(page: Page, library: Library) {
+  await page.goto('/settings/backup');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'onboarding-v1.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: 'drumcharter-project',
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        library,
+      }),
+    ),
+  });
+  await page.getByRole('button', { name: 'Import safely', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+}
+
+const recordings = [
+  {
+    id: 'rec-1',
+    title: 'Superstition',
+    artist: 'Stevie Wonder',
+    album: 'Talking Book',
+    duration: 245,
+    provider: 'itunes',
+    providerId: '101',
+    sourceUrl: '',
+    version: '',
+    instrumental: false,
+    previewMatch: null,
+  },
+  {
+    id: 'rec-2',
+    title: 'Superstition (Live)',
+    artist: 'Stevie Ray Vaughan',
+    album: 'Live Alive',
+    duration: 278,
+    provider: 'itunes',
+    providerId: '102',
+    sourceUrl: '',
+    version: '',
+    instrumental: false,
+    previewMatch: null,
+  },
+];
+
+test('first visit shows CoverWash Bloom, animates loading skeletons into recording results, and routes cleanly', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  let pendingSearch: Route | null = null;
+  await page.route('**/api/music?**', async (route) => {
+    const action = new URL(route.request().url()).searchParams.get('action');
+    if (action === 'search') {
+      pendingSearch = route;
+      return;
+    }
+    await route.fulfill({ json: { data: [] } });
+  });
+
+  await page.goto('/');
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Start with a song title.', exact: true }),
+  ).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+  const input = page.getByRole('searchbox', { name: 'Song title', exact: true });
+  await input.fill('Superstition');
+
+  // Skeletons appear immediately while catalogue lookup is pending, alongside the other two options.
+  await expect(page.getByLabel('Searching recordings')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Input your notes/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Start from scratch/ })).toBeVisible();
+
+  await expect.poll(() => pendingSearch).not.toBeNull();
+  await pendingSearch!.fulfill({ json: { data: recordings } });
+
+  const matchesList = page.getByRole('list', { name: 'Recording matches', exact: true });
+  await expect(
+    matchesList.getByRole('button', { name: /Superstition.*Stevie Wonder/ }),
+  ).toBeVisible();
+  await expect(
+    matchesList.getByRole('button', { name: /Superstition \(Live\).*Stevie Ray Vaughan/ }),
+  ).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+  // Picking a recording opens the chart and marks onboarding seen.
+  await matchesList.getByRole('button', { name: /Superstition.*Stevie Wonder/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Superstition' })).toBeVisible();
+
+  await page.goto('/');
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'DrumCharter', exact: true }),
+  ).toBeVisible();
+});
+
+test('Input your notes, Start from scratch, Start blank, Explore demo, and Skip each route and persist', async ({
+  page,
+}) => {
+  await page.route('**/api/music?**', (route) => route.fulfill({ json: { data: [] } }));
+
+  // 1. Skip dismisses to empty Home without adding any song, and stays dismissed across reload.
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'DrumCharter', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText('No songs yet', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('No songs yet', { exact: true })).toBeVisible();
+
+  // 2. Input your notes carries the song title straight to Quick input.
+  await page.evaluate(() => localStorage.removeItem('drumcharter:onboarding:v1'));
+  await page.goto('/');
+  await page.getByRole('searchbox', { name: 'Song title', exact: true }).fill('Basement Groove');
+  await expect(page.getByText(/No recording match for/)).toBeVisible();
+  await page.getByRole('button', { name: /Input your notes/ }).click();
+  await expect(page).toHaveURL(/\/charts\/[\w-]+\/quick$/);
+  await expect(page.getByRole('heading', { name: 'Basement Groove', exact: true })).toBeVisible();
+});
+
+test('Start from scratch and Start blank without title work directly from onboarding', async ({
+  page,
+}) => {
+  await page.route('**/api/music?**', (route) => route.fulfill({ json: { data: [] } }));
+
+  // Start from scratch carries the entered song title to a blank chart.
+  await page.goto('/');
+  await page.getByRole('searchbox', { name: 'Song title', exact: true }).fill('Midnight Pocket');
+  await page.getByRole('button', { name: /Start from scratch/ }).click();
+  await expect(page).toHaveURL(/\/charts\/[\w-]+\/edit$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Midnight Pocket' })).toBeVisible();
+
+  // Start blank without entering a title (re-opening on a fresh onboarding state).
+  await page.evaluate(async () => {
+    localStorage.removeItem('drumcharter:onboarding:v1');
+    await new Promise<void>((resolve) => {
+      const req = indexedDB.deleteDatabase('drumcharter');
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Start blank/ }).click();
+  await expect(page).toHaveURL(/\/charts\/[\w-]+\/edit$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Untitled song' })).toBeVisible();
+});
+
+test('Explore demo opens Northbound and a user with standalone sheet music never sees onboarding', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Explore demo/ }).click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Northbound', exact: true }),
+  ).toBeVisible();
+
+  // Fresh storage with only a standalone drum score imported must bypass onboarding.
+  const scoreOnly = emptyLibrary();
+  scoreOnly.sheetMusic = [newDrumSheet('4/4')];
+  await page.evaluate(() => localStorage.removeItem('drumcharter:onboarding:v1'));
+  await importLibrary(page, scoreOnly);
+  await page.evaluate(() => localStorage.removeItem('drumcharter:onboarding:v1'));
+  await page.goto('/');
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'DrumCharter', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Start with a song title.' }),
+  ).toHaveCount(0);
+});

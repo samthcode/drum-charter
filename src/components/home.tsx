@@ -13,6 +13,12 @@ import {
 } from '@/lib/home';
 import type { Chart, Song } from '@/lib/model-core';
 import type { Rgb } from '@/lib/cover-colours';
+import {
+  hasSeenOnboarding,
+  isLibraryEmpty,
+  markOnboardingSeen,
+  shouldShowOnboarding,
+} from '@/lib/onboarding';
 import { useRecoveryFiles } from './recovery-files';
 import { downloadLibraryBackup } from '@/lib/backup';
 import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
@@ -22,6 +28,7 @@ import { useBackupHealth, usePreferences } from './preferences';
 import { useBackupCheck } from './use-backup-check';
 import { Busy, Button, EmptyState, SurfaceItem } from './ui';
 import { NewSetlistSheet } from './new-setlist-sheet';
+import { FirstVisitOnboarding } from './onboarding';
 import { PillDock, PillHeroButton } from './pill-dock';
 import { PillMenuButton } from './shell';
 import { CoverStack, SongArt } from './song-art';
@@ -68,11 +75,20 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
     homeRecentCount(columns, prefs.recentRows),
   );
   const [creatingSetlist, setCreatingSetlist] = useState(false);
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+  const onboardingSeen = onboardingDismissed || (ready ? hasSeenOnboarding() : true);
+  const showOnboarding = shouldShowOnboarding(ready, library, onboardingSeen);
   const sortedSetlists = [...library.setlists].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
   const pinnedSetlist = homePinnedSetlist(library.setlists, prefs);
   // The pinned card already shows its setlist. Three keep Recent Songs in reach on a phone;
   // All setlists has the rest.
   const setlists = sortedSetlists.filter((s) => s !== pinnedSetlist).slice(0, 3);
+
+  useEffect(() => {
+    if (ready && !isLibraryEmpty(library) && !hasSeenOnboarding()) {
+      markOnboardingSeen();
+    }
+  }, [ready, library]);
 
   useEffect(() => {
     const focus = () => focusInPlace(searchInputRef.current);
@@ -191,6 +207,26 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
   const setlistsFirst = homeSetlistsFirst(prefs.homeOrder, setlists.length);
   // When the pinned card is the only setlist, a second invitation below would send mixed signals.
   const setlistsShown = pinnedSetlist && setlists.length === 0 ? null : setlistsSection;
+
+  if (!ready) {
+    return (
+      <div className="home home-loading">
+        <h1 className="home-wordmark">DrumCharter</h1>
+      </div>
+    );
+  }
+
+  if (showOnboarding) {
+    return (
+      <>
+        {recovery.dialog}
+        <FirstVisitOnboarding
+          hasMusicProviders={hasMusicProviders}
+          onSkip={() => setOnboardingDismissed(true)}
+        />
+      </>
+    );
+  }
 
   return (
     <div className="home">

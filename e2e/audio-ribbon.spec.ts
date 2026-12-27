@@ -4,7 +4,9 @@ import { readFile } from 'node:fs/promises';
 import { newSong, type Library } from '../src/lib/model';
 import { setlistFixture } from './setlist-fixture';
 import { silentPreview } from './audio-fixture';
-import { moreAction } from './pill-helpers';
+import { moreAction, skipOnboarding } from './pill-helpers';
+
+test.beforeEach(({ page }) => skipOnboarding(page));
 
 const recording = (id = 42, title = 'Night Drive', artist = 'Example Artist') => ({
   id,
