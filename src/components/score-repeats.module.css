@@ -400,8 +400,9 @@
   .name {
     flex: 1 0 170px;
   }
-  /* A row of choices scrolls, so a reason can take the room it needs. */
-  .name:has(> p[data-notice]):has(+ .chips, + * > .chips) {
+  /* A row of choices scrolls, so there is always room beside it for the reason one is refused.
+     The row must not move under the finger when that shows. */
+  .name:has(+ .chips, + * > .chips) {
     flex-basis: 300px;
   }
   .name strong {

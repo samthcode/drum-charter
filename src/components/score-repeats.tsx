@@ -129,9 +129,16 @@ export function ScoreRepeats({
     // Other buttons are now under a finger that pressed one here. Undo, tapped fast, stays put.
     if (performance.now() - pressed.current < 100) ignoreDoubleTap();
     if (document.activeElement === document.body || !document.activeElement)
-      shelf.current?.querySelector('button')?.focus({ preventScroll: true });
+      (
+        shelf.current!.querySelector('button') ??
+        shelf.current!.closest('dialog')!.querySelector<HTMLElement>('[data-bar][tabindex="0"]')
+      )?.focus({ preventScroll: true });
   }, [shown]);
 
+  function undo(redo: boolean) {
+    pressed.current = -Infinity;
+    onUndo(redo);
+  }
   const run = (plan: RepeatPlan) => {
     setChosen(undefined);
     onApply(settleRepeat(sheet, plan));
@@ -289,7 +296,7 @@ export function ScoreRepeats({
               className={editor.tool}
               aria-label="Undo"
               disabled={!canUndo}
-              onClick={() => onUndo(false)}
+              onClick={() => undo(false)}
             >
               <Undo2 size={17} />
             </button>
@@ -299,7 +306,7 @@ export function ScoreRepeats({
               aria-label="Redo"
               data-redo
               disabled={!canRedo}
-              onClick={() => onUndo(true)}
+              onClick={() => undo(true)}
             >
               <Redo2 size={17} />
             </button>

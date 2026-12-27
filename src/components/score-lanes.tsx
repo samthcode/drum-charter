@@ -274,8 +274,19 @@ export function ScoreLanes({
   function held(kind: 'bars' | 'beats') {
     const end = fixed.current;
     if (end?.kind === kind && isChosen(kind, end.from)) return end.from;
-    return selection?.kind === kind ? selection.from : undefined;
+    const run = runOf(kind);
+    return run?.kind === kind ? run.from : undefined;
   }
+  /** The selection to add to. Beats or notes that fill their bars have become those bars, and are
+   * still a run of beats. */
+  const runOf = (kind: 'bars' | 'beats'): Selection | undefined =>
+    kind === 'beats' && selection?.kind === 'bars' && fixed.current && fixed.current.kind !== 'bars'
+      ? {
+          kind,
+          from: firstBeat[selection.from],
+          to: beats.findLastIndex((b) => b.bar === selection.to),
+        }
+      : selection;
   function tap(kind: 'bars' | 'beats', index: number, grow: boolean) {
     const unit = kind === 'bars' ? barsTogether(sheet, index, index) : ([index, index] as const);
     const from = grow ? held(kind) : undefined;
@@ -284,18 +295,7 @@ export function ScoreLanes({
       stretch(kind, from, index);
       return;
     }
-    // Beats that fill their bars have become those bars, and are still a run of beats to add to.
-    const run: Selection | undefined =
-      kind === 'beats' &&
-      selection?.kind === 'bars' &&
-      fixed.current &&
-      fixed.current.kind !== 'bars'
-        ? {
-            kind,
-            from: firstBeat[selection.from],
-            to: beats.findLastIndex((b) => b.bar === selection.to),
-          }
-        : selection;
+    const run = runOf(kind);
     const next = tapSelection(run, kind, [...unit], picking);
     fixed.current = next && { kind, from: run && unit[0] <= run.from ? next.to : next.from };
     onSelect(next);
