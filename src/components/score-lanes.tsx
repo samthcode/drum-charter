@@ -286,7 +286,10 @@ export function ScoreLanes({
     }
     // Beats that fill their bars have become those bars, and are still a run of beats to add to.
     const run: Selection | undefined =
-      kind === 'beats' && selection?.kind === 'bars' && fixed.current?.kind === kind
+      kind === 'beats' &&
+      selection?.kind === 'bars' &&
+      fixed.current &&
+      fixed.current.kind !== 'bars'
         ? {
             kind,
             from: firstBeat[selection.from],
@@ -294,7 +297,7 @@ export function ScoreLanes({
           }
         : selection;
     const next = tapSelection(run, kind, [...unit], picking);
-    fixed.current = next && { kind, from: run && unit[0] < run.from ? next.to : next.from };
+    fixed.current = next && { kind, from: run && unit[0] <= run.from ? next.to : next.from };
     onSelect(next);
   }
   function onClick(event: MouseEvent<HTMLDivElement>) {

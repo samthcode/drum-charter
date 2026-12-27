@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { linkAt } from './drum-clipboard';
 import { DrumSheetSchema } from './drum-schema';
-import { LOST_MARKS } from './lost-marks';
 import { newDrumSheet, playOrder, withPlays, type DrumSheet, type Passage } from './drums';
 import {
   addSign,
@@ -200,6 +199,8 @@ describe('endings', () => {
     expect(played(taken)).toBe('1 2 3 4 1 2 3 5 1 2');
     // It is the same for a % added at the close of the repeat.
     expect(played(done(before, addSign(before, [3, 3])).sheet)).toBe('1 2 3 4 5 1 2 3 4 5 1 2');
+    const plain = { ...before, passages: undefined };
+    expect(played(done(plain, addSign(plain, [3, 3])).sheet)).toBe('1 2 3 4 5 1 2');
     const third = done(copied.sheet, copyEnding(copied.sheet, copied.sheet.passages![0])).sheet;
     expect(played(third)).toBe('1 2 3 4 1 2 3 5 1 2 3 6 1 2');
   });
@@ -249,7 +250,9 @@ describe('signs that send the player back', () => {
   it('report a % that has to be written out for one', () => {
     const before = score(2);
     const { sheet } = done(before, addSign(before, [0, 0]));
-    expect(done(sheet, toggleJump(sheet, { kind: 'segno', bar: 1 })).notice).toBe(LOST_MARKS);
+    expect(done(sheet, toggleJump(sheet, { kind: 'segno', bar: 1 })).notice).toBe(
+      'A % there had to be written out.',
+    );
   });
 });
 

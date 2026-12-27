@@ -666,7 +666,7 @@ function Chips({
   useEffect(() => {
     row.current!.querySelector('[aria-pressed="true"]')?.scrollIntoView({
       block: 'nearest',
-      inline: 'center',
+      inline: 'nearest',
     });
   }, []);
   return (

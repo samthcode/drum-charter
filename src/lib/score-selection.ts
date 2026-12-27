@@ -476,8 +476,18 @@ function moved(sheet: DrumSheet, selection: Selection, by: number): Outcome {
  * ones. The copy is selected, so another repeat carries on from it. */
 export function repeatSelection(sheet: DrumSheet, selection: Selection): Outcome {
   const { kind, from, to, rhythm } = selection;
-  if (kind !== 'bars' && !hasSelectedHits(sheet, selection))
-    return { error: 'There are no notes here to repeat.' };
+  if (kind !== 'bars' && !hasSelectedHits(sheet, selection)) {
+    const stretch = stretchOf(sheet, selection);
+    const layered = sheet.polyrhythms?.some((p) => {
+      const times = stepTimes(sheet, p);
+      return p.hits.some((h) => within(times[h.tick] * FINE, stretch));
+    });
+    return {
+      error: layered
+        ? 'These notes are in a rhythm of their own. Repeat its bars instead.'
+        : 'There are no notes here to repeat.',
+    };
+  }
   if (rhythm !== undefined) {
     const p = sheet.polyrhythms![rhythm];
     const hits = pasteCounts(p, to + 1, copyCounts(p, from, to));

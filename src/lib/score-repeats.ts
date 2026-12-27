@@ -93,7 +93,10 @@ export function settleRepeat(before: DrumSheet, plan: RepeatPlan): Outcome {
     return { error: 'A rhythm runs across those barlines. Keep its bars together.' };
   const kept = { ...before };
   for (const key of plan.asked ?? []) delete kept[key];
-  const notice = [plan.notice, losesMarks(kept, sheet) && LOST_MARKS].filter(Boolean).join(' ');
+  const lost =
+    losesMarks(kept, sheet) &&
+    (losesMarks({ ...kept, signs: [] }, sheet) ? LOST_MARKS : 'A % there had to be written out.');
+  const notice = [plan.notice, lost].filter(Boolean).join(' ');
   return { sheet, selection: plan.selection, ...(notice && { notice }) };
 }
 
@@ -133,8 +136,11 @@ export function addSign(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
   if (!next) return { error: HELD };
   const end = 2 * to - from + 1;
   const plan = { sheet: next, selection: chosen(to + 1, end) };
-  // At the close of a repeat, the new bars are played in it.
-  return next.passages?.some((p) => p.end === end) ? carryJumps(plan, [to, to], [end, end]) : plan;
+  // At the close of a repeat the new bars are played in it, and after a D.C. they would not be.
+  return next.passages?.some((p) => p.end === end) ||
+    next.jumps?.some((jump) => isReturn(jump) && jump.bar === to)
+    ? carryJumps(plan, [to, to], [end, end])
+    : plan;
 }
 /** Write these bars as a sign that repeats the music before them. */
 export function makeSign(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
@@ -289,7 +295,13 @@ export function makeEnding(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
           : e,
     ),
   });
-  return close > end ? carryJumps(plan, [end, end], [close, close]) : plan;
+  if (close > end) return carryJumps(plan, [end, end], [close, close]);
+  // Bars that go to an earlier ending are not played last, so a way back cannot stay in them.
+  const back = sheet.jumps?.find(isReturn);
+  const now = 'error' in plan ? undefined : passageAt(plan.sheet, start)!.endings!;
+  return back && now && back.bar >= now[0].bar && back.bar < now.at(-1)!.bar
+    ? carryJumps(plan, [back.bar, back.bar], [close, close])
+    : plan;
 }
 /** Another ending at the close of a repeat, in new bars that start as a copy of the last ones. */
 export function copyEnding(

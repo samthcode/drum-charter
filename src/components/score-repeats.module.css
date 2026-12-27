@@ -307,7 +307,9 @@
   gap: 6px;
   min-width: 0;
   /* Room for the last one to clear the fade. */
-  padding-right: 24px;
+  padding: 0 24px 0 2px;
+  margin-left: -2px;
+  scroll-padding-inline: 32px;
   overflow-x: auto;
   scrollbar-width: none;
   mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
@@ -398,6 +400,10 @@
   .name {
     flex: 1 0 170px;
   }
+  /* A row of choices scrolls, so a reason can take the room it needs. */
+  .name:has(> p[data-notice]):has(+ .chips, + * > .chips) {
+    flex-basis: 300px;
+  }
   .name strong {
     white-space: normal;
   }
@@ -414,11 +420,11 @@
     flex: 1;
   }
   .actions.chips {
-    margin-inline: 0 -12px;
-    padding-left: 0;
+    margin-inline: -2px -12px;
+    padding-left: 2px;
   }
 }
-@media (min-width: 600px) and (max-width: 699px) {
+@media (max-width: 339px), (min-width: 600px) and (max-width: 699px) {
   .wide svg {
     display: none;
   }
