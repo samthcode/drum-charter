@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, Eraser, RefreshCw, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eraser, RefreshCw, Repeat2, Trash2 } from 'lucide-react';
 import {
   barMeter,
   beatLengths,
@@ -172,7 +172,11 @@ export function RangeTools({
       label: `Cymbal swell over ${name}`,
       icon: 'Swell',
     },
-    { action: 'repeat', label: `Repeat ${name}`, icon: <RefreshCw size={16} /> },
+    {
+      action: 'repeat',
+      label: `Repeat ${name}`,
+      icon: bars ? <RefreshCw size={16} /> : <Repeat2 size={17} />,
+    },
     {
       action: 'fill',
       label: `Fill ${name} · ${KIT[drum].name}`,
@@ -185,7 +189,7 @@ export function RangeTools({
     },
     { action: 'clear', label: `Clear ${name}`, icon: <Eraser size={16} /> },
   ];
-  if (bars) items.push({ action: 'remove', label: `Remove ${name}`, icon: <Trash2 size={15} /> });
+  if (bars) items.push({ action: 'remove', label: `Delete ${name}`, icon: <Trash2 size={15} /> });
   return (
     <div className={styles.range} role="group" aria-label={`Change ${name}`}>
       {items

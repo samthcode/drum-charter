@@ -128,26 +128,20 @@ test('steps selected on the stave are marked, moved and repeated', async ({ page
   const range = editor.getByRole('group', { name: /^Change / });
   await expect(range).toBeVisible();
   await button(editor, 'Accent').click();
-  // Repeats takes the selection over. The repeat stays selected there, so it can go on.
-  await range.getByRole('button', { name: 'Repeat beats 1–2' }).click();
-  const repeats = page.getByRole('dialog', { name: 'Repeats', exact: true });
-  await button(repeats, 'Repeat straight after').click();
-  await expect(repeats.getByText('Bar 1, beats 3–4')).toBeVisible();
-  await button(repeats, 'Repeat straight after').click();
-  await expect(repeats.getByText('Bar 2, beats 1–2')).toBeVisible();
-  await button(repeats, 'Back to the score').click();
-  await expect(range).toHaveCount(0);
-  await expect(editor.locator('.pill-sheet-swap-out')).toHaveCount(0);
-  await written(editor, 'Bar 2, beat 1, 1 of 2 accent Snare');
-  await button(editor, 'Bar 1').click();
-  await dragStave(page, editor, [1, 0.2], [2, 0.95]);
+  await range.getByRole('button', { name: /^Repeat / }).click();
+  // The repeat stays selected, so it can go on or be cleared.
+  await range.getByRole('button', { name: /^Repeat / }).click();
   await range.getByRole('button', { name: /^Clear / }).click();
   await page.keyboard.press('Escape');
   await expect(range).toHaveCount(0);
   await written(editor, /^(?!.*Snare)/);
-  for (const beat of [3, 4]) {
+  await button(editor, 'Bar 1').click();
+  for (const [beat, notes] of [
+    [1, '1 of 2 accent Snare'],
+    [2, '1 of 2 accent Snare'],
+  ] as const) {
     await button(editor, `Beat ${beat}`).click();
-    await written(editor, `Bar 1, beat ${beat}, 1 of 2 accent Snare`);
+    await written(editor, `Bar 1, beat ${beat}, ${notes}`);
   }
 });
 

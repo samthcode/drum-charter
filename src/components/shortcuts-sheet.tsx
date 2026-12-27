@@ -35,7 +35,7 @@ const GROUPS: { title: string; keys: [keys: string, does: string][] }[] = [
       ['A G M', 'Accent, ghost and marcato brush'],
       ['X', 'Put the brush down'],
       ['⌫', 'Clear the notes or selection'],
-      ['D', 'Repeat the beat, or open Repeats for a selection'],
+      ['D', 'Repeat the beat or selection, or open Repeats for bars'],
       ['N', 'New bar'],
       ['W', 'Sticking, then L and R'],
       ['E', 'Focus'],

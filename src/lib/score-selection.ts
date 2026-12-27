@@ -25,7 +25,6 @@ import {
 import { DrumSheetSchema } from './drum-schema';
 import { LOST_MARKS, losesMarks } from './lost-marks';
 import { spanBetween, stepTimes } from './polyrhythm-edit';
-import { polyrhythmName } from './polyrhythm-notation';
 import {
   barMeter,
   comparePoint,
@@ -99,14 +98,11 @@ export function wholeSelection(sheet: DrumSheet, selection: Selection): Selectio
     return { kind: 'bars', from: beats[from].bar, to: beats[to].bar };
   return { kind: 'beats', from, to };
 }
-/** A selection in words: "bars 1–2", "beats 2–4", "part of beat 3". `where` adds the bar or the
- * rhythm to those that leave it out. */
-export function nameSelection(sheet: DrumSheet, selection: Selection, where = false) {
-  const { rhythm } = selection;
-  if (rhythm !== undefined) {
+/** A selection in words: "bars 1–2", "beats 2–4", "part of beat 3". */
+export function nameSelection(sheet: DrumSheet, selection: Selection) {
+  if (selection.rhythm !== undefined) {
     const { from, to } = selection;
-    const notes = from === to ? `note ${from + 1}` : `notes ${from + 1}–${to + 1}`;
-    return where ? `${notes} of ${polyrhythmName(sheet, sheet.polyrhythms![rhythm])}` : notes;
+    return from === to ? `note ${from + 1}` : `notes ${from + 1}–${to + 1}`;
   }
   const { kind, from, to } = wholeSelection(sheet, selection);
   const bars = (a: number, b: number) => (a === b ? `bar ${a + 1}` : `bars ${a + 1}–${b + 1}`);
@@ -117,9 +113,7 @@ export function nameSelection(sheet: DrumSheet, selection: Selection, where = fa
   const { bar } = beats[first];
   const span = describeSpan(sheet, spanBetween(beats, first, last));
   if (steps && bar !== beats[last].bar) return `part of ${bars(bar, beats[last].bar)}`;
-  const name = steps ? `part of ${span}` : span;
-  if (!where) return name;
-  return span.startsWith('bar') ? name.replaceAll(' beat', ', beat') : `bar ${bar + 1}, ${name}`;
+  return steps ? `part of ${span}` : span;
 }
 const within = (at: number, [from, to]: Stretch) => at > from - 0.5 && at < to - 0.5;
 /** The steps of the score's own grids inside a selection. */

@@ -11,6 +11,7 @@ import {
   Redo2,
   Trash2,
   Undo2,
+  Unlink,
   X,
 } from 'lucide-react';
 import type { Range } from '@/lib/drum-clipboard';
@@ -30,6 +31,7 @@ import {
   addSign,
   changePassage,
   copyEnding,
+  deleteBars,
   dropEnding,
   heardBars,
   keepWritten,
@@ -42,13 +44,7 @@ import {
   writeOutBars,
   type RepeatPlan,
 } from '@/lib/score-repeats';
-import {
-  hasSelectedHits,
-  nameSelection,
-  repeatSelection,
-  type Outcome,
-  type Selection,
-} from '@/lib/score-selection';
+import { nameSelection, repeatSelection, type Outcome } from '@/lib/score-selection';
 import { symbols } from './music-symbols';
 import { PillHeroButton } from './pill-dock';
 import { EditorPlayButton, EditorTransport, type useEditorPlayer } from './score-editor-player';
@@ -68,7 +64,7 @@ type Level = 'tools' | 'repeat' | 'ending' | 'signs';
 export function ScoreRepeats({
   sheet,
   name,
-  selection,
+  bars,
   notice,
   player,
   canUndo,
@@ -83,13 +79,14 @@ export function ScoreRepeats({
 }: {
   sheet: DrumSheet;
   name: string;
-  selection: Selection | undefined;
+  /** The selected bars. */
+  bars: Range | undefined;
   /** What the last change cost, or why it could not be made. */
   notice: string;
   player: ReturnType<typeof useEditorPlayer>;
   canUndo: boolean;
   canRedo: boolean;
-  onSelect: (next: Selection | undefined) => void;
+  onSelect: (next: Range | undefined) => void;
   onClearNotice: () => void;
   onApply: (outcome: Outcome) => void;
   onUndo: (redo: boolean) => void;
@@ -100,8 +97,6 @@ export function ScoreRepeats({
   const [picking, setPicking] = useState(false);
   const [chosen, setChosen] = useState<{ at: string; level: Level }>();
   const shelf = useRef<HTMLDivElement>(null);
-  const bars: Range | undefined =
-    selection?.kind === 'bars' ? [selection.from, selection.to] : undefined;
   const within = bars && passageAt(sheet, bars[0]);
   const passage = within?.start === bars?.[0] && within?.end === bars?.[1] ? within : undefined;
   const ending =
@@ -111,7 +106,7 @@ export function ScoreRepeats({
       )) ??
     -1;
   // A repeat or an ending that is selected shows its own settings, until its bars are asked for.
-  const at = selection ? JSON.stringify(selection) : '';
+  const at = bars ? `${bars}` : '';
   const level =
     chosen && chosen.at === at
       ? chosen.level
@@ -145,18 +140,25 @@ export function ScoreRepeats({
     pressed.current = -Infinity;
     onUndo(redo);
   }
+  /** How many changes in a row have been refused, each of which flashes its reason. */
+  const [refused, setRefused] = useState(0);
+  function apply(outcome: Outcome) {
+    setRefused('error' in outcome ? refused + 1 : 0);
+    onApply(outcome);
+  }
   const run = (plan: RepeatPlan) => {
     setChosen(undefined);
-    onApply(settleRepeat(sheet, plan));
+    apply(settleRepeat(sheet, plan));
   };
+  const selection = bars && ({ kind: 'bars', from: bars[0], to: bars[1] } as const);
   /** Change the score and stay at the same settings, with the same bars. */
   const write = (plan: RepeatPlan) =>
-    onApply(settleRepeat(sheet, 'error' in plan ? plan : { ...plan, selection: selection! }));
-  const again = () => onApply(repeatSelection(sheet, selection!));
+    apply(settleRepeat(sheet, 'error' in plan ? plan : { ...plan, selection: selection! }));
 
   const plays =
     passage?.endings && passage.plays <= PASSES_MAX && `Plays ${heardBars(sheet, passage)}`;
-  const head = !selection ? '' : capitalise(nameSelection(sheet, selection, true));
+  const named = selection ? nameSelection(sheet, selection) : '';
+  const head = named && capitalise(named);
   const row = (title: ReactNode, note: ReactNode, end: ReactNode, back = true) => (
     <div className={styles.name}>
       {back && (
@@ -170,7 +172,11 @@ export function ScoreRepeats({
         </button>
       )}
       <p role="status" data-notice={!!notice || undefined}>
-        {notice || (
+        {notice ? (
+          <span key={refused} className={refused ? styles.refused : undefined}>
+            {notice}
+          </span>
+        ) : (
           <>
             <strong>{title}</strong>
             {note && <small>{note}</small>}
@@ -180,38 +186,34 @@ export function ScoreRepeats({
       {end}
     </div>
   );
-  const clear = (
-    <button
-      type="button"
-      className={styles.icon}
-      aria-label="Clear selection"
-      onClick={() => onSelect(undefined)}
-    >
-      <X size={17} />
-    </button>
+  const erase = bars && deleteBars(sheet, bars);
+  const tools = erase && (
+    <>
+      <button
+        type="button"
+        className={styles.icon}
+        aria-label={`Delete ${named}`}
+        title={`Delete ${named}`}
+        aria-disabled={'error' in erase || undefined}
+        onClick={() => run(erase)}
+      >
+        <Trash2 size={17} />
+      </button>
+      <button
+        type="button"
+        className={styles.icon}
+        aria-label="Clear selection"
+        onClick={() => onSelect(undefined)}
+      >
+        <X size={17} />
+      </button>
+    </>
   );
 
-  const content = !selection ? (
+  const content = !bars ? (
     <p className={styles.hint} role="status">
-      {notice ||
-        (picking
-          ? 'Tap the first bar or beat, then the last'
-          : 'Drag over bar numbers, beats or notes')}
+      {notice || (picking ? 'Tap the first bar, then the last' : 'Tap a bar, or drag over several')}
     </p>
-  ) : !bars ? (
-    <>
-      {row(head, '', clear, false)}
-      <div className={styles.actions}>
-        <button
-          type="button"
-          className={styles.main}
-          aria-disabled={!hasSelectedHits(sheet, selection)}
-          onClick={again}
-        >
-          <CopyPlus size={17} /> Repeat straight after
-        </button>
-      </div>
-    </>
   ) : level === 'repeat' && passage ? (
     <>
       {row(
@@ -238,7 +240,7 @@ export function ScoreRepeats({
           run={run}
         />
         <Wide
-          icon={<Trash2 size={16} />}
+          icon={<Unlink size={16} />}
           label="Remove repeat"
           plan={changePassage(sheet, passage)}
           run={run}
@@ -247,17 +249,17 @@ export function ScoreRepeats({
     </>
   ) : level === 'ending' && within?.endings && ending >= 0 ? (
     <>
-      {row(`Ending ${passesText(within.endings[ending].passes).slice(0, -1)}`, head, clear)}
+      {row(`Ending ${passesText(within.endings[ending].passes).slice(0, -1)}`, head, tools)}
       <EndingActions sheet={sheet} passage={within} index={ending} run={run} write={write} />
     </>
   ) : level === 'signs' ? (
     <>
-      {row(head, '', clear)}
+      {row(head, '', tools)}
       <Signs sheet={sheet} bars={bars} write={write} />
     </>
   ) : (
     <>
-      {row(head, '', clear, false)}
+      {row(head, '', tools, false)}
       <BarActions
         sheet={sheet}
         bars={bars}
@@ -268,7 +270,7 @@ export function ScoreRepeats({
         moves={!!sheet.passages?.some((p) => p.start <= bars[1] && p.end >= bars[0])}
         again={() => {
           setChosen(undefined);
-          again();
+          apply(repeatSelection(sheet, selection!));
         }}
       />
     </>
@@ -349,7 +351,7 @@ export function ScoreRepeats({
     >
       <ScoreLanes
         sheet={sheet}
-        selection={selection}
+        selected={bars}
         picking={picking}
         playing={player.active ? player.bar : undefined}
         player={player}
@@ -600,7 +602,7 @@ function EndingActions({
         </Chips>
       )}
       <Wide
-        icon={last ? <Trash2 size={16} /> : <Combine size={16} />}
+        icon={last ? <Unlink size={16} /> : <Combine size={16} />}
         label={last ? 'Remove ending' : 'Join to next'}
         plan={dropEnding(sheet, passage, index)}
         run={run}

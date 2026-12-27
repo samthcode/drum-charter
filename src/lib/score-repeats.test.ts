@@ -7,6 +7,7 @@ import {
   barsTogether,
   changePassage,
   copyEnding,
+  deleteBars,
   dropEnding,
   heardBars,
   makeEnding,
@@ -55,8 +56,8 @@ const twoEndings = passage(0, 3, {
 
 it('grows and cuts back one run of bars as they are tapped', () => {
   const tap = (from: number, to: number, a: number, b = a) => {
-    const next = tapSelection({ kind: 'bars', from, to }, 'bars', [a, b], true);
-    return next && [next.from, next.to];
+    const next = tapSelection([from, to], [a, b], true);
+    return next;
   };
   expect(tap(2, 2, 5)).toEqual([2, 5]);
   expect(tap(2, 5, 0)).toEqual([0, 5]);
@@ -65,10 +66,53 @@ it('grows and cuts back one run of bars as they are tapped', () => {
   expect(tap(2, 5, 3)).toEqual([2, 3]);
   expect(tap(2, 5, 4, 5)).toEqual([2, 3]);
   expect(tap(2, 2, 2)).toBeUndefined();
-  const one = { kind: 'bars', from: 1, to: 1 } as const;
-  expect(tapSelection({ kind: 'beats', from: 0, to: 1 }, 'bars', [1, 1], false)).toEqual(one);
-  expect(tapSelection({ ...one, to: 3 }, 'bars', [1, 1], false)).toEqual(one);
-  expect(tapSelection(one, 'bars', [1, 1], false)).toBeUndefined();
+  expect(tapSelection(undefined, [1, 1], true)).toEqual([1, 1]);
+  expect(tapSelection([1, 3], [1, 1], false)).toEqual([1, 1]);
+  expect(tapSelection([1, 1], [1, 1], false)).toBeUndefined();
+});
+
+describe('deleting bars', () => {
+  const gone = (sheet: DrumSheet, from: number, to = from) =>
+    done(sheet, deleteBars(sheet, [from, to]));
+  it('takes a new ending back to the repeat it was added to', () => {
+    const before = score(4, {
+      passages: [passage(0, 3)],
+      jumps: [{ kind: 'da-capo', bar: 3 }],
+    });
+    const added = done(before, copyEnding(before, before.passages![0])).sheet;
+    expect(added.jumps).toEqual([{ kind: 'da-capo', bar: 4 }]);
+    const { sheet, selection, notice } = gone(added, 4);
+    expect(sheet.passages).toEqual(before.passages);
+    expect(sheet.jumps).toEqual(before.jumps);
+    expect(sheet.bars).toEqual(before.bars);
+    expect(selection).toEqual({ kind: 'bars', from: 0, to: 3 });
+    expect(notice).toBe('Bar 5 deleted. D.C. moved to bar 4.');
+  });
+  it('takes the time through of a third ending, or of several, with it', () => {
+    const two = score(5, { passages: [{ ...twoEndings }] });
+    const three = done(two, copyEnding(two, two.passages![0])).sheet;
+    expect(gone(three, 4).sheet.passages).toEqual([twoEndings]);
+    expect(played(gone(three, 3, 4).sheet)).toBe('1 2 3 1 2 3 4');
+    expect(played(gone(three, 2).sheet)).toBe('1 2 3 1 2 3 1 2 4 5');
+  });
+  it('says so when a mark outside them goes too, and keeps one bar', () => {
+    const sheet = score(4, {
+      signs: [{ bar: 1, kind: 'one' }],
+      jumps: [
+        { kind: 'segno', bar: 2 },
+        { kind: 'dal-segno', bar: 3 },
+      ],
+    });
+    sheet.bars[1] = sheet.bars[0];
+    expect(gone(sheet, 1).notice).toBe('Bar 2 deleted.');
+    expect(gone(sheet, 0).notice).toBe('Bar 1 deleted. A % there had to be written out.');
+    expect(gone(sheet, 2).notice).toMatch(/no longer fitted/);
+    expect(gone(sheet, 2, 3)).toMatchObject({
+      notice: 'Bars 3–4 deleted.',
+      selection: { from: 1, to: 1 },
+    });
+    expect(deleteBars(sheet, [0, 3])).toHaveProperty('error');
+  });
 });
 
 describe('repeat barlines', () => {
@@ -284,6 +328,7 @@ it('always leaves a valid score, whatever is pressed in whatever order', () => {
       const plans = [
         () => repeatBars(sheet, range),
         () => addSign(sheet, range),
+        () => deleteBars(sheet, range),
         () => makeSign(sheet, range),
         () => makeEnding(sheet, range),
         () => writeOutBars(sheet, range),

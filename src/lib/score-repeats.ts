@@ -4,6 +4,7 @@ import {
   appendRepeatBar,
   linkAt,
   pasteClipboard,
+  removeBars,
   type Range,
 } from './drum-clipboard';
 import { DrumSheetSchema } from './drum-schema';
@@ -14,6 +15,7 @@ import {
   canLink,
   endingAt,
   endingEnd,
+  endOf,
   isReturn,
   joinedBars,
   passageAt,
@@ -39,6 +41,8 @@ export type RepeatPlan =
       notice?: string;
       /** The marks this was asked to take away, which are no loss to report. */
       asked?: readonly ('signs' | 'passages' | 'jumps')[];
+      /** The bars it was asked to delete, with the marks inside them. */
+      deleted?: Range;
     }
   | { error: string };
 
@@ -67,21 +71,20 @@ export function barsTogether(sheet: DrumSheet, a: number, b: number): Range {
   }
 }
 
-/** What a tap leaves selected. `unit` is the bar or beat under it, with any that go with it. While
- * picking, a tap past either end grows the run, and one inside it or on an end cuts it back.
- * Otherwise it selects just this, or puts it down. */
+/** What a tap leaves selected. `unit` is the bar under it, with any that go with it. While picking, a
+ * tap past either end grows the run, and one inside it or on an end cuts it back. Otherwise it
+ * selects just this, or puts it down. */
 export function tapSelection(
-  selection: Selection | undefined,
-  kind: 'bars' | 'beats',
+  selected: Range | undefined,
   [a, b]: Range,
   picking: boolean,
-): Selection | undefined {
-  const old = selection?.kind === kind ? selection : undefined;
-  if (old && a <= old.from && b >= old.to) return undefined;
-  if (!old || !picking) return { kind, from: a, to: b };
-  const { from, to } = old;
-  if (a < from || b > to) return { kind, from: Math.min(a, from), to: Math.max(b, to) };
-  return a === from ? { kind, from: b + 1, to } : { kind, from, to: b === to ? a - 1 : b };
+): Range | undefined {
+  if (!selected) return [a, b];
+  const [from, to] = selected;
+  if (a <= from && b >= to) return undefined;
+  if (!picking) return [a, b];
+  if (a < from || b > to) return [Math.min(a, from), Math.max(b, to)];
+  return a === from ? [b + 1, to] : [from, b === to ? a - 1 : b];
 }
 
 /** Check a plan and tidy what it leaves behind, saying so when a mark had to go. */
@@ -91,13 +94,55 @@ export function settleRepeat(before: DrumSheet, plan: RepeatPlan): Outcome {
   syncMusic(sheet);
   if (!DrumSheetSchema.safeParse(sheet).success)
     return { error: 'A rhythm runs across those barlines. Keep its bars together.' };
-  const kept = { ...before };
+  const kept = plan.deleted ? marksOutside(before, plan.deleted) : { ...before };
   for (const key of plan.asked ?? []) delete kept[key];
   const lost =
     losesMarks(kept, sheet) &&
     (losesMarks({ ...kept, signs: [] }, sheet) ? LOST_MARKS : 'A % there had to be written out.');
   const notice = [plan.notice, lost].filter(Boolean).join(' ');
   return { sheet, selection: plan.selection, ...(notice && { notice }) };
+}
+
+/** The marks of a score that are not wholly inside some of its bars. */
+function marksOutside(sheet: DrumSheet, [from, to]: Range) {
+  const outside = (start: number, end = start) => start < from || end > to;
+  return {
+    signs: sheet.signs?.filter((s) => outside(s.bar, s.bar + Math.max(1, signSize(s)) - 1)),
+    passages: sheet.passages?.filter((p) => outside(p.start, p.end)),
+    jumps: sheet.jumps?.filter((j) => outside(j.bar)),
+    expressions: sheet.expressions?.filter((e) => outside(e.at.bar, endOf(e).bar)),
+  };
+}
+/** The score without the bars. When the last ending goes with them so does its time through, and
+ * the signs that were played last stay with the bars that are now. */
+export function deleteBars(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
+  if (to - from + 1 >= sheet.bars.length) return { error: 'A score needs at least one bar.' };
+  const passage = sheet.passages?.find((p) => p.start < from && from <= p.end && p.end <= to);
+  let left: RepeatPlan = { sheet, selection: chosen(from, to) };
+  let now = passage;
+  while (now?.endings && now.endings.at(-1)!.bar >= from) {
+    left = dropEnding(left.sheet, now, now.endings.length - 1);
+    if ('error' in left) return left;
+    now = passageAt(left.sheet, now.start);
+  }
+  if (now !== passage)
+    left = carryJumps(
+      left,
+      across([passage!.endings!.at(-1)!.bar, passage!.end], [now!.start, from - 1]),
+    );
+  if ('error' in left) return left;
+  const next = removeBars(left.sheet, from, to);
+  // Without the ending, the repeat is there to end some other way.
+  const repeat = passage?.endings && passageAt(next, passage.start);
+  const at = Math.min(from, next.bars.length - 1);
+  return {
+    sheet: next,
+    selection: repeat ? chosen(repeat.start, repeat.end) : chosen(at, at),
+    notice: [`Bar${from === to ? '' : 's'} ${barsText(from, to)} deleted.`, left.notice]
+      .filter(Boolean)
+      .join(' '),
+    deleted: [from, to],
+  };
 }
 
 /** Repeat barlines around the bars. A repeat that is already in some of them moves to these. */

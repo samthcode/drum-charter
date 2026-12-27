@@ -151,10 +151,10 @@ export function insertBars(sheet: DrumSheet, index: number, copy: boolean) {
   }
   return { sheet: next, bar };
 }
-/** The score without this bar and any that share a polyrhythm with it. */
-export function removeBars(sheet: DrumSheet, index: number) {
+/** The score without these bars and any that share a polyrhythm with them. */
+export function removeBars(sheet: DrumSheet, first: number, last = first) {
   const next = draftOf(sheet);
-  const [from, to] = joinedBars(sheet, index, index);
+  const [from, to] = joinedBars(sheet, first, last);
   resizeBars(next, from, from - to - 1, sheet.meter);
   return next;
 }

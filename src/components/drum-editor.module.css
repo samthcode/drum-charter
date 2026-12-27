@@ -79,7 +79,7 @@
     color: var(--text);
     background: rgba(255, 255, 255, 0.025);
   }
-  .body :where(.railBtn, .fillChip, .lockTool):hover:not(:disabled, [aria-pressed='true']) {
+  .body :where(.railBtn, .lockTool):hover:not(:disabled, [aria-pressed='true']) {
     color: var(--text);
     background: rgba(255, 255, 255, 0.085);
   }
@@ -216,8 +216,9 @@
   display: flex;
   align-items: center;
 }
-.barOps > * {
-  flex: 1;
+.barOps > .barOp {
+  flex: 1 1 0;
+  min-width: 0;
 }
 .body .barTab {
   position: relative;
@@ -271,76 +272,61 @@
   border-top-right-radius: 10px;
   border-bottom-right-radius: 10px;
 }
-.barIcon {
-  min-width: 32px;
-  min-height: 32px;
-  color: var(--micro-label, var(--muted));
-}
-.barOps .repeats {
-  flex: 1.7;
-  gap: 6px;
-  font-size: 11.5px;
-  color: var(--text);
-}
-/* Copy and Paste name what they hold, as an icon alone cannot. */
-.barRow .clipBtn {
+/* One shape for everything that acts on bars. Each names itself, or what it holds, under its icon. */
+.barOp {
   flex: none;
-  min-width: 44px;
-  height: 100%;
   flex-direction: column;
   gap: 1px;
+  min-width: 44px;
+  height: 100%;
   color: var(--text);
 }
-.clipBtn small {
+.body .barOp {
+  min-height: 0;
+  padding: 0;
+}
+.barOp > :first-child {
+  flex: none;
+}
+.barOp small {
   font-size: 9.5px;
   font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
-.barRow .clipBtn[data-ranged] {
+.barOp[data-ranged] {
   color: var(--hl-ink);
   background: var(--hl-fill);
 }
-.barIcon:disabled {
+.barOp:disabled {
   opacity: 0.35;
 }
-.fillChip {
-  --fam-tone: var(--kit-shell);
-  flex: none;
-  min-height: 30px;
-  padding: 0 9px;
-  gap: 5px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.04);
-  white-space: nowrap;
-}
-.fillChip[data-fam='cymbal'],
+.barOp[data-fam='cymbal'],
 .marks .lockTool[data-fam='cymbal'],
 .kitDrum[data-fam='cymbal'],
 .sideDrum[data-fam='cymbal'] {
   --fam-tone: var(--kit-cymbal);
 }
-.fillChip[data-fam='snare'],
+.barOp[data-fam='snare'],
 .marks .lockTool[data-fam='snare'],
 .kitDrum[data-fam='snare'],
 .sideDrum[data-fam='snare'] {
   --fam-tone: var(--kit-snare);
 }
-.fillChip[data-fam='foot'],
+.barOp[data-fam='foot'],
 .marks .lockTool[data-fam='foot'],
 .kitDrum[data-fam='foot'],
 .sideDrum[data-fam='foot'] {
   --fam-tone: var(--kit-foot);
 }
 .famDot {
-  width: 6.5px;
-  height: 6.5px;
+  width: 9px;
+  height: 9px;
+  /* As tall as the icons beside it. */
+  margin: 3px;
   border-radius: 99px;
   background: var(--fam-tone);
-  flex: none;
 }
 
 /* Fixed-height bar preview band so adding tall stems/accents never shifts the sheet top edge */
@@ -586,13 +572,14 @@
   align-items: center;
   gap: 2px;
 }
+/* Each takes the same room around what it shows, so signs and words come out evenly spaced. */
 .marks button {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 31px;
   font-size: 12px;
   color: var(--micro-label, var(--muted));
 }
 .marks .word {
-  flex: 1.45;
   color: var(--text);
 }
 .marks .stickingTrigger {
@@ -608,8 +595,6 @@
   color: var(--kit-cymbal);
 }
 .marks .lockTool {
-  flex: 1.2;
-  padding: 0 4px;
   gap: 4px;
   color: var(--muted);
   background: rgba(255, 255, 255, 0.035);
@@ -1393,9 +1378,6 @@
 
 /* ---- Narrow phones */
 @media (max-width: 430px) {
-  .word svg {
-    display: none;
-  }
   .ribbon {
     margin-inline: -10px;
     padding-inline: 2px;
@@ -1602,15 +1584,21 @@
   .barStrip {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 2px;
+  }
+  .barRow .barOp {
+    width: 64px;
   }
   .barStrip > .barRow {
     flex: 1;
     min-width: 0;
   }
+  .barOps {
+    gap: 2px;
+  }
   .barStrip > .barOps,
   .barStrip > :last-child {
-    flex: 0 0 340px;
+    flex: 0 0 328px;
   }
   .toolbar {
     flex-direction: row;
