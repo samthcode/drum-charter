@@ -327,6 +327,19 @@ export function PlayStage({
       data-still={layout.still || undefined}
       role="group"
       aria-label="Score bars"
+      onFocus={(event) => {
+        // Going through the bars by keyboard brings each to where the music is read, and holds off
+        // following as a drag does. A page that keeps still shows them all.
+        const item = event.target.closest<HTMLElement>(`.${styles.item}`);
+        if (!item || layout.still || !event.target.matches(':focus-visible')) return;
+        const see = view.current;
+        const start = layout.mode === 'slide' ? item.offsetLeft : item.offsetTop;
+        see.free = true;
+        see.push = 0;
+        see.hand = performance.now();
+        see.offset = start + read.current.base * layout.total - layout.anchor;
+        redraw.current?.();
+      }}
       onPointerDown={(event) => {
         slid.current = false;
         if (fixed || (event.pointerType === 'mouse' && event.button)) return;

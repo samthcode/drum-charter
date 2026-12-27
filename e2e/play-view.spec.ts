@@ -311,6 +311,51 @@ test.describe('desktop', () => {
       expect(strayed).toBeLessThan(50);
     });
 
+  for (const follow of ['lines', 'slide'])
+    test(`tabbing to a bar moves the music and not the view: ${follow}`, async ({ page }) => {
+      const { small } = await library(page, { tempo: 60, loop: false, follow, size: 400 });
+      await page.goto(`/sheet-music/${small}/play`);
+      const view = fullScreen(page, 'Short');
+      await expect(button(view, 'Play')).toBeFocused();
+      const controls = (await view.locator('[data-play-controls]').boundingBox())!;
+      const bar = (n: number) => button(view, `Start from bar ${n}`);
+      const seen = async (n: number) => {
+        await expect(bar(n)).toBeFocused();
+        // Its start is on show, clear of the controls, and the view itself has not scrolled.
+        await expect(async () => {
+          const box = (await bar(n).boundingBox())!;
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          expect(box.x).toBeLessThan(1280 / 2);
+          expect(box.y).toBeGreaterThanOrEqual(0);
+          expect(box.y).toBeLessThan(controls.y / 2);
+        }).toPass();
+        expect(await view.evaluate((dialog) => [dialog.scrollTop, dialog.scrollLeft])).toEqual([
+          0, 0,
+        ]);
+      };
+      // The bars come before the controls, so back past Play is the last one drawn.
+      await expect(async () => {
+        await page.keyboard.press('Shift+Tab');
+        await expect(bar(1)).toBeFocused({ timeout: 50 });
+      }).toPass({ intervals: [50] });
+      await seen(1);
+      for (const n of [2, 3, 4]) {
+        await page.keyboard.press('Tab');
+        await seen(n);
+      }
+      await page.keyboard.press('Shift+Tab');
+      await seen(3);
+      // Playing goes back to where the music is.
+      await button(view, 'Play').click();
+      await expect(async () => {
+        const head = (await view.locator('[class*="playhead"]').boundingBox())!;
+        expect(head.x).toBeGreaterThanOrEqual(0);
+        expect(head.y).toBeGreaterThanOrEqual(0);
+        expect(head.y).toBeLessThan(controls.y);
+      }).toPass();
+      expect(await view.evaluate((dialog) => dialog.scrollTop)).toBe(0);
+    });
+
   test('Escape closes an open panel before the view or the preview', async ({ page }) => {
     await library(page);
     await page.goto('/sheet-music');
