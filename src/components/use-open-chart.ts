@@ -308,8 +308,11 @@ export function useOpenChart() {
     if (openingRef.current) return;
     openingRef.current = true;
     setOpening(true);
+    const controller = new AbortController();
+    requestRef.current = controller;
     try {
       const { createDemo } = await import('@/lib/demo');
+      if (controller.signal.aborted) return;
       const { song, chart } = createDemo();
       const current = getLibrary();
       if (current.looks?.defaultProfile)

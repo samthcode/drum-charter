@@ -9072,6 +9072,7 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
   }
   /* Concentric frosted card: 18px outer radius - 6px gutter = 12px inner row radius. */
   .onboarding-get-card {
+    min-width: 0;
     border-radius: 18px;
     padding: 6px;
     background: rgba(16, 16, 23, 0.76);
@@ -9295,6 +9296,7 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     white-space: nowrap;
   }
   .onboarding-split {
+    min-width: 0;
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 10px;
@@ -9378,15 +9380,11 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     text-align: center;
     padding: 0 14px;
   }
-  .onboarding-dock-cell:first-child {
-    border-radius: 999px 0 0 999px;
+  .pill-dock .onboarding-dock-cell:first-child:focus-visible {
+    border-radius: var(--pill-radius) 0 0 var(--pill-radius);
   }
-  .onboarding-dock-cell:last-child {
-    border-radius: 0 999px 999px 0;
-  }
-  .onboarding-dock-cell:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -3px;
+  .pill-dock .onboarding-dock-cell:last-child:focus-visible {
+    border-radius: 0 var(--pill-radius) var(--pill-radius) 0;
   }
   .onboarding-dock-demo strong {
     color: var(--role-chorus);
@@ -9405,7 +9403,7 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     }
     .onboarding-options {
       display: grid;
-      grid-template-columns: 1.25fr 0.75fr;
+      grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
       gap: 12px;
       align-items: stretch;
     }
@@ -9415,7 +9413,7 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
       height: 100%;
     }
     .onboarding-options .onboarding-tile {
-      min-height: 98px;
+      min-height: 114px;
     }
   }
   @media (prefers-reduced-motion: reduce) {

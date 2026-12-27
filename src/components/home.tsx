@@ -76,9 +76,9 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
     homeRecentCount(columns, prefs.recentRows),
   );
   const [creatingSetlist, setCreatingSetlist] = useState(false);
-  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+  // Read the seen flag once on mount so marking onboarding seen mid-open doesn't unmount it.
+  const [onboardingSeen, setOnboardingSeen] = useState(hasSeenOnboarding);
   const storageBlocked = status === 'error' || status === 'conflict' || Boolean(error);
-  const onboardingSeen = onboardingDismissed || hasSeenOnboarding();
   const showOnboarding = shouldShowOnboarding(ready, library, onboardingSeen, storageBlocked);
   const sortedSetlists = [...library.setlists].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
   const pinnedSetlist = homePinnedSetlist(library.setlists, prefs);
@@ -216,7 +216,7 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
         {recovery.dialog}
         <FirstVisitOnboarding
           hasMusicProviders={hasMusicProviders}
-          onSkip={() => setOnboardingDismissed(true)}
+          onSkip={() => setOnboardingSeen(true)}
         />
       </>
     );

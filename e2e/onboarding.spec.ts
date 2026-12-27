@@ -77,6 +77,7 @@ test('first visit shows CoverWash Bloom, animates loading skeletons into recordi
   await expect(page.getByLabel('Searching recordings')).toBeVisible();
   await expect(page.getByRole('button', { name: /Input your notes/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Start from scratch/ })).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
   await expect.poll(() => pendingSearch).not.toBeNull();
   await pendingSearch!.fulfill({ json: { data: recordings } });
@@ -127,6 +128,7 @@ test('Input your notes, Start from scratch, Start blank, Explore demo, and Skip 
 
 test('Start from scratch and Start blank without title work directly from onboarding', async ({
   page,
+  browser,
 }) => {
   await page.route('**/api/music?**', (route) => route.fulfill({ json: { data: [] } }));
 
@@ -137,18 +139,17 @@ test('Start from scratch and Start blank without title work directly from onboar
   await expect(page).toHaveURL(/\/charts\/[\w-]+\/edit$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Midnight Pocket' })).toBeVisible();
 
-  // Start blank without entering a title (re-opening on a fresh onboarding state).
-  await page.evaluate(async () => {
-    localStorage.removeItem('drumcharter:onboarding:v1');
-    await new Promise<void>((resolve) => {
-      const req = indexedDB.deleteDatabase('drumcharter');
-      req.onsuccess = req.onerror = req.onblocked = () => resolve();
-    });
-  });
-  await page.goto('/');
-  await page.getByRole('button', { name: /Start blank/ }).click();
-  await expect(page).toHaveURL(/\/charts\/[\w-]+\/edit$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Untitled song' })).toBeVisible();
+  // Start blank without entering a title in a clean browser context.
+  const fresh = await browser.newContext();
+  const blankPage = await fresh.newPage();
+  try {
+    await blankPage.goto('/');
+    await blankPage.getByRole('button', { name: /Start blank/ }).click();
+    await expect(blankPage).toHaveURL(/\/charts\/[\w-]+\/edit$/);
+    await expect(blankPage.getByRole('heading', { level: 1, name: 'Untitled song' })).toBeVisible();
+  } finally {
+    await fresh.close();
+  }
 });
 
 test('Enter waits visibly while searching, opens the first recording on arrival, and never creates an empty chart on no-match', async ({

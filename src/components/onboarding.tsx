@@ -273,6 +273,7 @@ export function FirstVisitOnboarding({
                 ) : catalogue.busy ? (
                   <div
                     className="onboarding-skel-list"
+                    role="group"
                     aria-busy="true"
                     aria-label="Searching recordings"
                   >
