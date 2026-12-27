@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { emptyLibrary, type Library } from '../src/lib/model-core';
 import { newDrumSheet } from '../src/lib/drums';
+import { pillAtRest } from './pill-helpers';
 
 async function importLibrary(page: Page, library: Library) {
   await page.goto('/settings/backup');
@@ -116,6 +117,7 @@ test('first visit shows CoverWash Bloom, animates loading skeletons into recordi
   await expect(page.getByLabel('Searching recordings')).toBeVisible();
   await expect(page.getByRole('button', { name: /Input your notes/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Start from scratch/ })).toBeVisible();
+  await pillAtRest(page);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
   await expect.poll(() => pendingSearch).not.toBeNull();
@@ -134,7 +136,8 @@ test('first visit shows CoverWash Bloom, animates loading skeletons into recordi
     name: /Superstition \(Extended Cut\).*Funk Collective/,
   });
   await fifth.scrollIntoViewIfNeeded();
-  await expect(fifth).toBeVisible();
+  await expect(fifth).toBeInViewport();
+  await pillAtRest(page);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
   // Picking a recording opens the chart and marks onboarding seen.

@@ -9073,6 +9073,7 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
   }
   /* Concentric frosted card: 18px outer radius - 6px gutter = 12px inner row radius. */
   .onboarding-get-card {
+    --onboarding-results-height: 178px;
     min-width: 0;
     border-radius: 18px;
     padding: 6px;
@@ -9111,7 +9112,7 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     color: var(--muted);
   }
   .onboarding-get-body {
-    min-height: 160px;
+    min-height: var(--onboarding-results-height);
     display: flex;
     flex-direction: column;
   }
@@ -9176,10 +9177,9 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     padding: 0;
   }
   .onboarding-results {
-    max-height: 178px;
+    max-height: var(--onboarding-results-height);
     overflow-y: auto;
     overflow-x: hidden;
-    overscroll-behavior: contain;
     scrollbar-width: thin;
     scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
   }
@@ -9254,6 +9254,9 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
   }
   .onboarding-result:hover:not(:disabled) {
     background: rgba(255, 255, 255, 0.08);
+  }
+  .onboarding-result:focus-visible {
+    outline-offset: -2px;
   }
   @keyframes onboarding-slide-in {
     from {
@@ -9426,29 +9429,21 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     .onboarding-options .onboarding-tile {
       min-height: 114px;
     }
-    .onboarding-results {
-      max-height: 194px;
+    .onboarding-get-card {
+      --onboarding-results-height: 194px;
     }
   }
   @media (prefers-reduced-motion: reduce) {
     .onboarding-get-card,
     .onboarding-result,
-    .onboarding-tile {
-      opacity: 1;
-      transform: none;
-      animation: none;
-    }
+    .onboarding-tile,
     .onboarding-skel-box {
       animation: none;
     }
   }
   html[data-motion='reduced'] .onboarding-get-card,
   html[data-motion='reduced'] .onboarding-result,
-  html[data-motion='reduced'] .onboarding-tile {
-    opacity: 1;
-    transform: none;
-    animation: none;
-  }
+  html[data-motion='reduced'] .onboarding-tile,
   html[data-motion='reduced'] .onboarding-skel-box {
     animation: none;
   }
