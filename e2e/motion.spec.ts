@@ -1,8 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
-import { keyboardFixture, showKeyboard } from './keyboard-fixture';
+import { newDrumSheet } from '../src/lib/drums';
+import { openChart } from './chart-fixture';
+import { keyboardFixture, showKeyboard, type KeyboardWindow } from './keyboard-fixture';
 import { skipOnboarding } from './pill-helpers';
 
 test.beforeEach(({ page }) => skipOnboarding(page));
+
 
 type Frame = { dockBottom: number; copyBottom: number | null; dockShown: boolean };
 type FrameWindow = Window & { dockFrames: Frame[]; stopFrames: () => void };
@@ -49,6 +52,81 @@ test('the dock stays on screen through page changes', async ({ page }) => {
   await page.waitForTimeout(400);
   const frames = await stop();
   expect(Math.max(...frames.map((frame) => frame.dockBottom))).toBeLessThanOrEqual(844);
+});
+
+test(
+  'opening section notes keeps the sheet on screen and reveals the field before landing',
+  { tag: '@safari' },
+  async ({ page }) => {
+    await keyboardFixture(page);
+    await openChart(page, false, (chart) => {
+      const section = chart.content.sections[0];
+      section.notes = 'Cross-stick';
+      section.sheets = [{ ...newDrumSheet('4/4'), name: 'Groove' }];
+    });
+    // Start observing before the tap. On a busy device a round trip through
+    // the test runner after focus can miss the entire opening spring.
+    const recording = page.evaluate(async () => {
+      const field = await new Promise<HTMLTextAreaElement>((resolve) => {
+        document.addEventListener('focusin', function onFocus(event) {
+          if (!(event.target instanceof HTMLTextAreaElement)) return;
+          document.removeEventListener('focusin', onFocus);
+          resolve(event.target);
+        });
+      });
+      await new Promise(requestAnimationFrame);
+      const dialog = field.closest('dialog')!;
+      const body = field.closest('.pill-sheet-body')!;
+      const group = field.closest('[data-field-group]')!;
+      // WebKit can scroll a focused field while the body is still only pill-sized,
+      // even with preventScroll. Then the keyboard contracts the visible area.
+      body.scrollTop += field.getBoundingClientRect().top - body.getBoundingClientRect().top;
+      (window as unknown as KeyboardWindow).testKeyboard(360);
+      const samples = [];
+      do {
+        await new Promise(requestAnimationFrame);
+        const box = body.getBoundingClientRect();
+        const input = group.getBoundingClientRect();
+        samples.push({
+          sheetTop: dialog.getBoundingClientRect().top,
+          fieldVisible: input.top >= box.top && input.bottom <= box.bottom,
+        });
+      } while (dialog.dataset.morphing || dialog.dataset.keyboard !== 'true');
+      return samples;
+    });
+    await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
+    const frames = await recording;
+    await expect(page.getByLabel('Section notes')).toBeFocused();
+    expect(Math.min(...frames.map((frame) => frame.sheetTop))).toBeGreaterThanOrEqual(0);
+    expect(frames.at(-2)?.fieldVisible).toBe(true);
+    expect(frames.at(-1)?.fieldVisible).toBe(true);
+  },
+);
+
+test('switching keyboard layouts while typing glides from the current position', async ({
+  page,
+}) => {
+  await keyboardFixture(page);
+  await page.goto('/setlists');
+  await page.getByRole('button', { name: 'New setlist', exact: true }).first().tap();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('textbox').first()).toBeFocused();
+  await showKeyboard(page, 480);
+  await expect(dialog).not.toHaveAttribute('data-morphing');
+  const path = await dialog.evaluate(async (sheet) => {
+    const bottom = () => sheet.getBoundingClientRect().bottom;
+    const positions = [bottom()];
+    (window as unknown as KeyboardWindow).testKeyboard(300);
+    const start = performance.now();
+    do {
+      await new Promise(requestAnimationFrame);
+      positions.push(bottom());
+    } while (performance.now() - start < 400);
+    return positions;
+  });
+  expect(path.some((y) => y < path[0] && y > path.at(-1)!)).toBe(true);
+  expect(path.at(-1)).toBeLessThanOrEqual(300);
+  expect(path).toEqual([...path].sort((a, b) => b - a));
 });
 
 test('a sheet closed with the keyboard up comes down to meet the dock', async ({ page }) => {

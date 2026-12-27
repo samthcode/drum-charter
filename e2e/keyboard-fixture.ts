@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test';
 
-type KeyboardWindow = Window & { testKeyboard: (height: number | null, top?: number) => void };
+export type KeyboardWindow = Window & {
+  testKeyboard: (height: number | null, top?: number) => void;
+};
 
 /** Safari shrinks/pans visualViewport without shrinking the layout viewport. */
 export async function keyboardFixture(page: Page) {

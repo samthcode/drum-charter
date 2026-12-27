@@ -549,6 +549,12 @@ function measureSheetHeightBounds(dialog: HTMLDialogElement): SheetHeightBounds 
   };
 }
 
+// The viewport and the spring can run in either order within a frame. Keep
+// the live CSS limit in charge whenever the keyboard moves the bottom edge.
+function springHeightLimit(bounds: SheetHeightBounds) {
+  return `var(--sheet-keyboard-height, ${bounds.overshootCeiling.toFixed(2)}px)`;
+}
+
 function sheetViewportKey(dialog: HTMLDialogElement): string {
   return `${dialog.style.getPropertyValue('--viewport-height')}|${dialog.style.getPropertyValue('--viewport-top')}|${dialog.style.getPropertyValue('--viewport-bottom')}|${dialog.style.bottom}|${dialog.dataset.keyboard ?? ''}|${window.innerHeight}`;
 }
@@ -1456,26 +1462,14 @@ function useDialogLifecycle({
       }
     }
 
-    // A sheet opens at its top. Safari can still scroll a focused control into view while the
-    // sheet is pill-sized, which opened a tall sheet part-way down; hold the top until it lands.
-    // A focused text field is left to the keyboard's own reveal (revealFocusedSheetField).
-    const holdTop = () => {
-      const typing =
-        document.activeElement instanceof HTMLInputElement ||
-        document.activeElement instanceof HTMLTextAreaElement;
-      if (body && d?.dataset.morphing && !typing) body.scrollTop = 0;
-    };
-    if (body) {
-      body.scrollTop = 0;
-      body.addEventListener('scroll', holdTop);
-    }
+    const releaseScroll = body && holdSheetOpening(body);
 
     let openFrame = 0;
     let fitObserver: ResizeObserver | undefined;
     let openFallbackTimer: ReturnType<typeof setTimeout> | null = null;
     let openNaturalHeight = 0;
     const stopOpenMorph = () => {
-      body?.removeEventListener('scroll', holdTop);
+      releaseScroll?.();
       fitObserver?.disconnect();
       if (openFrame) {
         cancelAnimationFrame(openFrame);
@@ -1582,15 +1576,16 @@ function useDialogLifecycle({
             body.style.alignSelf = 'center';
           }
           d.style.height = `${startHeight}px`;
-          d.style.maxHeight = `${bounds.overshootCeiling.toFixed(2)}px`;
+          d.style.maxHeight = springHeightLimit(bounds);
           if (animateWidth) {
             d.style.width = `${startWidth}px`;
             d.style.maxWidth = 'none';
           }
           d.style.borderRadius = `${startRadius}px ${startRadius}px var(--pill-radius) var(--pill-radius)`;
-          // Content rises into a sheet growing from the pill; a replacing sheet's
-          // content cross-fades in place instead.
-          if (body && !replacedRect) {
+          // Keep a focused field in layout coordinates as its window grows.
+          // A replacing sheet already cross-fades its content in place.
+          const liftBody = body && !replacedRect && !isTextEntryElement(document.activeElement);
+          if (liftBody) {
             body.style.transform = 'translateY(10px) scale(0.984)';
           }
 
@@ -1680,7 +1675,7 @@ function useDialogLifecycle({
             if (nextKey !== boundsKey) {
               bounds = measureSheetHeightBounds(d);
               boundsKey = nextKey;
-              d.style.maxHeight = `${bounds.overshootCeiling.toFixed(2)}px`;
+              d.style.maxHeight = springHeightLimit(bounds);
               if (h > bounds.overshootCeiling) {
                 h = bounds.overshootCeiling;
                 vh = Math.min(0, vh);
@@ -1716,7 +1711,7 @@ function useDialogLifecycle({
             if (animateWidth) d.style.width = `${Math.max(54, w).toFixed(2)}px`;
             d.style.borderRadius = `${Math.max(20, Math.min(27, r)).toFixed(2)}px ${Math.max(20, Math.min(27, r)).toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
 
-            if (body && !replacedRect) {
+            if (liftBody) {
               const span = Math.max(1, liveTargetH - startHeight);
               const progress = Math.max(0, Math.min(1.06, (clampedH - startHeight) / span));
               const ty = (1 - progress) * 10;
@@ -1963,7 +1958,7 @@ function useDialogLifecycle({
         const span = Math.max(1, dragStartHeight - 54);
         const bounds = measureSheetHeightBounds(d);
         snapTargetHeight = dragStartHeight;
-        d.style.maxHeight = `${bounds.overshootCeiling.toFixed(2)}px`;
+        d.style.maxHeight = springHeightLimit(bounds);
         activeSnap = runSpring({
           from: fromHeight,
           to: dragStartHeight,
@@ -2090,10 +2085,20 @@ function revealLandedFocus(container: HTMLElement, target: HTMLElement) {
   container.scrollTop += rect.top + rect.height / 2 - (box.top + box.height / 2);
 }
 
-function revealFocusedSheetField(container: HTMLElement) {
-  // Wait for the opening spring to reach its real height before scrolling; otherwise a tall
-  // sheet scrolls its title off the top while still pill-sized and later snaps back on blur.
-  if (container.closest('dialog')?.dataset.morphing === 'true') return;
+// Safari can scroll to the caret while a sheet is still pill-sized, even
+// with preventScroll. A new sheet or page starts at the top, scrolled only
+// as far as needed for its field. A returning sheet keeps its own position.
+function holdSheetOpening(body: HTMLElement) {
+  body.scrollTop = 0;
+  const hold = () => {
+    if (isTextEntryElement(document.activeElement)) revealFocusedSheetField(body, true);
+    else body.scrollTop = 0;
+  };
+  body.addEventListener('scroll', hold);
+  return () => body.removeEventListener('scroll', hold);
+}
+
+function revealFocusedSheetField(container: HTMLElement, opening = false) {
   const active = document.activeElement;
   if (
     !(active instanceof HTMLElement) ||
@@ -2103,16 +2108,27 @@ function revealFocusedSheetField(container: HTMLElement) {
     return;
   const box = container.getBoundingClientRect();
   const target = active.getBoundingClientRect();
-  const pad = 12;
-  const space = box.height - 2 * pad;
-  // During the opening morph even the input may be taller than the body.
-  // Never alternate between aligning its top and bottom on consecutive resizes.
+  const dialog = container.closest('dialog')!;
+  // Use the space the field will have at rest, never the sliver exposed by
+  // the spring. As the keyboard rises, scroll only what it would cover.
+  const growing = dialog.style.maxHeight !== '' && !dialog.dataset.dragging;
+  const height = growing
+    ? box.height +
+      parseFloat(getComputedStyle(dialog).maxHeight) -
+      dialog.getBoundingClientRect().height
+    : box.height;
+  const pad = Math.min(12, Math.max(0, (height - target.height) / 2));
+  const space = height - 2 * pad;
   if (space <= 0 || !target.height) return;
   const group = active.closest('.field, [data-field-group]')?.getBoundingClientRect();
   const top = group && target.bottom - group.top <= space ? group.top : target.top;
-  if (top < box.top + pad) container.scrollTop += top - box.top - pad;
-  else if (target.height <= space && target.bottom > box.bottom - pad)
-    container.scrollTop += target.bottom - box.bottom + pad;
+  const offset = container.scrollTop - box.top;
+  const start = offset + top - pad;
+  const end = offset + target.bottom - height + pad;
+  const scroll = opening ? 0 : container.scrollTop;
+  // A field taller than the visible area can only align at one edge.
+  const next = target.height <= space ? Math.min(start, Math.max(scroll, end)) : start;
+  if (Math.abs(container.scrollTop - next) >= 0.5) container.scrollTop = next;
 }
 
 /**
@@ -2232,22 +2248,8 @@ export function PillSheet({
     const body = bodyRef.current;
     if (!d || !d.open || d.dataset.closing) return;
 
-    // The new page starts at its top, whichever page the user scrolled on before, and stays
-    // there while its spring runs: iOS Safari scrolls the page's newly focused control into
-    // view, which jolted the sheet as it moved. A focused text field keeps its own reveal.
     releasePageHoldRef.current?.();
-    releasePageHoldRef.current = null;
-    if (body && pageChanged) {
-      body.scrollTop = 0;
-      const holdTop = () => {
-        const typing =
-          document.activeElement instanceof HTMLInputElement ||
-          document.activeElement instanceof HTMLTextAreaElement;
-        if (!typing) body.scrollTop = 0;
-      };
-      body.addEventListener('scroll', holdTop);
-      releasePageHoldRef.current = () => body.removeEventListener('scroll', holdTop);
-    }
+    releasePageHoldRef.current = body && pageChanged ? holdSheetOpening(body) : null;
     const releaseHold = () => {
       releasePageHoldRef.current?.();
       releasePageHoldRef.current = null;
@@ -2292,7 +2294,7 @@ export function PillSheet({
     }
 
     d.style.height = `${fromHeight}px`;
-    d.style.maxHeight = `${bounds.overshootCeiling.toFixed(2)}px`;
+    d.style.maxHeight = springHeightLimit(bounds);
     d.style.overflow = 'hidden';
     if (pageChanged)
       body?.animate([{ opacity: 0.25 }, { opacity: 1 }], {

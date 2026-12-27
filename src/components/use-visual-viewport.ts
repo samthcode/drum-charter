@@ -3,6 +3,8 @@
 import { useEffect, useRef, type RefObject, type MouseEvent, type TouchEvent } from 'react';
 import { DUR_MED, prefersReducedMotion } from '@/lib/motion';
 
+const KEYBOARD_THRESHOLD = 80;
+
 const TEXT_INPUT_TYPES = new Set([
   '',
   'text',
@@ -62,7 +64,7 @@ export function readViewportFrame({
   zoomed: boolean;
   textFocused: boolean;
 }) {
-  const shrunk = layoutHeight - viewportHeight > 80;
+  const shrunk = layoutHeight - viewportHeight > KEYBOARD_THRESHOLD;
   const keyboardOpen = !zoomed && textFocused && shrunk;
   return {
     height: keyboardOpen ? viewportHeight : layoutHeight,
@@ -258,7 +260,7 @@ export function heldDismissViewport({
   viewportTop: number;
   originHeight: number;
 }): Viewport | null {
-  if (layoutHeight - fixedBottom <= 80) return null;
+  if (layoutHeight - fixedBottom <= KEYBOARD_THRESHOLD) return null;
   const height = Math.max(120, fixedBottom - viewportTop);
   const span = Math.max(1, layoutHeight - originHeight);
   const progress = Math.max(0, Math.min(1, (layoutHeight - height) / span));
@@ -276,6 +278,7 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
     let trackUntil = 0;
     let current: Viewport | null = null;
     let keyboard = false;
+    let lastHeight = 0;
     let glide: { from: Viewport; start: number; holdUntil: number; originHeight: number } | null =
       null;
 
@@ -302,11 +305,14 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
         textFocused,
       });
 
-      // Follow continuous viewport frames directly. Ease a one-step keyboard
-      // resize from the live position, including a reversal partway through.
-      if (keyboardOpen !== keyboard) {
+      // A keyboard can change size in one step even while open (e.g. an emoji
+      // panel). Compare consecutive reports, not the distance left to glide,
+      // or the animation restarts every frame. Follow small native steps directly.
+      const switched = keyboardOpen !== keyboard;
+      const jumped = keyboardOpen && Math.abs(height - lastHeight) > KEYBOARD_THRESHOLD;
+      if (switched || jumped) {
         glide =
-          current && Math.abs(height - current.height) > 120
+          current && (glide || Math.abs(height - current.height) > KEYBOARD_THRESHOLD)
             ? {
                 from: current,
                 start: now,
@@ -316,6 +322,7 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
             : null;
         keyboard = keyboardOpen;
       }
+      lastHeight = height;
       if (glide && (zoomed || prefersReducedMotion() || now - glide.start >= DUR_MED)) glide = null;
       const target = { height, top, progress: keyboardOpen ? 1 : 0 };
       const raised = keyboardOpen || !!glide;
