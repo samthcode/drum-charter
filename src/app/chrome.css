@@ -6483,7 +6483,11 @@ html[data-scroll-locked='true'] .sheet-head {
     margin: 0 auto;
     width: var(--pill-width);
     max-width: calc(100% - var(--page-inset-left) - var(--page-inset-right));
-    max-height: calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px);
+    --sheet-height-limit: calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px);
+    /* The relaxed spring may borrow all but 4px of the 20px top clearance. */
+    --sheet-spring-room: 16px;
+    --sheet-spring-height: calc(var(--sheet-height-limit) + var(--sheet-spring-room));
+    max-height: var(--sheet-height-limit);
     padding: 0;
     border: 1px solid var(--border-control);
     border-radius: 24px 24px var(--pill-radius) var(--pill-radius);
@@ -6600,25 +6604,19 @@ html[data-scroll-locked='true'] .sheet-head {
     );
     /* Keep an already open sheet still while there is room for the heading,
        two fields and the action bar. Short forms travel with the keyboard. */
-    --sheet-keyboard-height: min(
+    --sheet-height-limit: min(
       var(--sheet-ceiling),
       max(340px, var(--viewport-height) - var(--keyboard-gap) - var(--sheet-rest-top, 20px))
     );
-    --sheet-spring-height: var(--sheet-keyboard-height);
-    max-height: var(--sheet-keyboard-height);
+    --sheet-spring-room: 0px;
     transition: none;
   }
-  /* Only the opening spring retargets as the keyboard moves. Keep its
-     bounce within the smallest (8px) top gap. */
+  /* Keep the opening bounce within the smallest (8px) top gap. */
   .modal.pill-sheet[data-keyboard='true'][data-morphing='true'] {
     --sheet-spring-room: 6px;
-    --sheet-spring-height: calc(var(--sheet-keyboard-height) + var(--sheet-spring-room));
   }
   .modal.pill-sheet.pill-sheet-tall {
-    height: min(680px, calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px));
-  }
-  .modal.pill-sheet.pill-sheet-tall[data-keyboard='true'] {
-    height: min(680px, var(--sheet-keyboard-height));
+    height: 680px;
   }
   .modal.pill-sheet::backdrop {
     background: rgba(4, 4, 8, calc(0.72 * var(--sheet-backdrop, 1)));

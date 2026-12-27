@@ -106,6 +106,57 @@ test(
   },
 );
 
+// A keyboard-sized target left the new page far below its destination,
+// then snapped it upwards when the spring released the inline height.
+for (const scenario of ['Section notes', 'Phrase text']) {
+  test(`${scenario} switches pages without dipping as the keyboard closes`, async ({ page }) => {
+    await keyboardFixture(page);
+    const section = scenario === 'Section notes';
+    const keyboardTop = section ? 560 : 508;
+    if (section) {
+      await page.setViewportSize({ width: 430, height: 932 });
+      await openChart(page, false, (chart) => {
+        chart.content.sections[0].sheets = [{ ...newDrumSheet('4/4'), name: 'Groove' }];
+      });
+      await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
+      await expect(page.getByRole('dialog')).not.toHaveAttribute('data-morphing');
+      const notes = page.getByLabel('Section notes');
+      await notes.evaluate((el) => el.blur());
+      await notes.tap();
+    } else {
+      await page.goto('/sheet-music');
+      await page.getByRole('button', { name: 'New score', exact: true }).first().tap();
+      await page.getByRole('button', { name: 'Phrase', exact: true }).tap();
+      const phrase = page.getByRole('dialog', { name: 'Phrase', exact: true });
+      await phrase.getByRole('button', { name: 'Text', exact: true }).tap();
+      await phrase.getByLabel('Your own text').tap();
+    }
+    const dialog = page.getByRole('dialog').last();
+    await showKeyboard(page, keyboardTop);
+    await expect
+      .poll(() => dialog.evaluate((d) => d.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(keyboardTop);
+    const button = dialog.getByRole('button', { name: section ? /^Timing/ : /^Tempo$/ });
+    const path = await button.evaluate(async (tab: HTMLButtonElement) => {
+      const sheet = tab.closest('dialog')!;
+      const top = () => sheet.getBoundingClientRect().top;
+      const positions = [top()];
+      tab.click();
+      await new Promise(requestAnimationFrame);
+      (window as unknown as KeyboardWindow).testKeyboard(null);
+      do {
+        await new Promise(requestAnimationFrame);
+        positions.push(top());
+      } while (sheet.style.height || sheet.dataset.keyboard === 'true');
+      return positions;
+    });
+    await expect(
+      dialog.getByRole('button', { name: section ? 'Done' : 'Write tempo', exact: true }),
+    ).toBeVisible();
+    expect(Math.max(...path)).toBeLessThanOrEqual(Math.max(path[0], path.at(-1)!) + 1);
+  });
+}
+
 test('switching keyboard layouts while typing glides from the current position', async ({
   page,
 }) => {

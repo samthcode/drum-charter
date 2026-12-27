@@ -1,17 +1,13 @@
 .editor:global(.modal.pill-sheet) {
   --pill-width: 780px;
-  --editor-max-height: 900px;
-  height: min(
-    var(--editor-max-height),
-    var(--sheet-keyboard-height, calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px))
-  );
+  height: 900px;
   max-width: calc(
     100% - max(10px, env(safe-area-inset-left)) - max(10px, env(safe-area-inset-right))
   );
 }
 @media (min-width: 520px) {
   .editor:global(.modal.pill-sheet) {
-    --editor-max-height: 780px;
+    height: 780px;
   }
 }
 .editor :global(.pill-sheet-body) {
@@ -1586,7 +1582,7 @@
 @media (min-width: 740px) and (min-height: 521px) {
   .editor:global(.modal.pill-sheet) {
     --pill-width: 1180px;
-    --editor-max-height: 900px;
+    height: 900px;
   }
   .body {
     --stave-h: clamp(76px, 16dvh, 150px);

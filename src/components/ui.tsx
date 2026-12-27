@@ -549,10 +549,21 @@ function measureSheetHeightBounds(dialog: HTMLDialogElement): SheetHeightBounds 
   };
 }
 
-// The viewport and the spring can run in either order within a frame. Keep
-// the live CSS limit in charge whenever the keyboard moves the bottom edge.
-function springHeightLimit(bounds: SheetHeightBounds) {
-  return `var(--sheet-spring-height, ${bounds.overshootCeiling.toFixed(2)}px)`;
+// Read the full destination even if the keyboard is still covering part of it.
+function naturalSheetHeight(dialog: HTMLDialogElement) {
+  const { height, maxHeight } = dialog.style;
+  dialog.style.height = '';
+  dialog.style.maxHeight = 'none';
+  const natural = dialog.getBoundingClientRect().height;
+  dialog.style.height = height;
+  dialog.style.maxHeight = maxHeight;
+  return natural;
+}
+
+// Spring the remaining distance from rest. CSS moves the destination and the
+// bottom edge together even if the viewport changes after this frame's tick.
+function springSheetHeight(natural: number, offset: number) {
+  return `max(54px, min(var(--sheet-height-limit), ${natural.toFixed(2)}px) + ${offset.toFixed(2)}px)`;
 }
 
 function sheetViewportKey(dialog: HTMLDialogElement): string {
@@ -651,7 +662,6 @@ function observeSheetFit(
   if (!body || !responsive.length) return;
   const observer = new ResizeObserver(() => {
     if (!dialog.open || dialog.dataset.closing) return;
-    const { height, maxHeight } = dialog.style;
     const { flex } = body.style;
     const { scrollTop } = body;
     const opening = dialog.dataset.morphing === 'true';
@@ -659,12 +669,8 @@ function observeSheetFit(
     // WebKit can reuse the flex body's pre-layout height after a score wraps.
     // Measure its intrinsic size and let the live viewport bound the spring.
     body.style.flex = 'none';
-    dialog.style.height = '';
-    dialog.style.maxHeight = 'none';
-    onFit(dialog.getBoundingClientRect().height);
+    onFit(naturalSheetHeight(dialog));
     if (opening) lockMorphSections(body);
-    dialog.style.height = height;
-    dialog.style.maxHeight = maxHeight;
     body.style.flex = flex;
     body.scrollTop = scrollTop;
   });
@@ -1332,6 +1338,15 @@ function swapSheetContent(
   };
 }
 
+// Decide once, before the keyboard glide. Anchor an already open sheet
+// only if the heading, two fields and action bar will still have room.
+function anchorSheetForKeyboard(sheet: HTMLElement, height: number) {
+  sheet.style.removeProperty('--sheet-rest-top');
+  if (sheet.dataset.dragging || sheet.style.height) return;
+  const top = sheet.getBoundingClientRect().top;
+  if (height - 8 - top >= 340) sheet.style.setProperty('--sheet-rest-top', `${top}px`);
+}
+
 function useDialogLifecycle({
   open,
   onBeforeDismiss,
@@ -1361,7 +1376,7 @@ function useDialogLifecycle({
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
-  const keyboardInteractions = useVisualViewport(ref);
+  const keyboardInteractions = useVisualViewport(ref, anchorSheetForKeyboard);
 
   const requestClose = useCallback((options?: PillSheetCloseOptions) => {
     if (closingRef.current) return;
@@ -1606,7 +1621,7 @@ function useDialogLifecycle({
             body.style.alignSelf = 'center';
           }
           d.style.height = `${startHeight}px`;
-          d.style.maxHeight = springHeightLimit(bounds);
+          d.style.maxHeight = 'var(--sheet-spring-height)';
           if (animateWidth) {
             d.style.width = `${startWidth}px`;
             d.style.maxWidth = 'none';
@@ -1682,7 +1697,6 @@ function useDialogLifecycle({
             if (nextKey !== boundsKey) {
               bounds = measureSheetHeightBounds(d);
               boundsKey = nextKey;
-              d.style.maxHeight = springHeightLimit(bounds);
               if (h > bounds.overshootCeiling) {
                 h = bounds.overshootCeiling;
                 vh = Math.min(0, vh);
@@ -1961,21 +1975,20 @@ function useDialogLifecycle({
       }
 
       if (pulledHeight < dragStartHeight) {
-        const fromHeight = Math.max(54, pulledHeight);
-        const span = Math.max(1, dragStartHeight - 54);
-        const bounds = measureSheetHeightBounds(d);
-        snapTargetHeight = dragStartHeight;
-        d.style.maxHeight = springHeightLimit(bounds);
+        const fromHeight = d.getBoundingClientRect().height;
+        const natural = naturalSheetHeight(d);
+        snapTargetHeight = Math.min(natural, measureSheetHeightBounds(d).restingMax);
+        const span = Math.max(1, snapTargetHeight - 54);
+        d.style.maxHeight = 'var(--sheet-spring-height)';
         activeSnap = runSpring({
           from: fromHeight,
-          to: dragStartHeight,
+          to: snapTargetHeight,
           velocity: -releaseVelocityY * 1000,
           config: B2_SPRINGS.snap,
           precision: 0.3,
           onUpdate: (value) => {
-            const clamped = Math.max(54, Math.min(bounds.overshootCeiling, value));
-            const progress = Math.max(0, Math.min(1, (dragStartHeight - clamped) / span));
-            d.style.height = `${clamped.toFixed(2)}px`;
+            const progress = Math.max(0, Math.min(1, (snapTargetHeight - value) / span));
+            d.style.height = springSheetHeight(natural, value - snapTargetHeight);
             d.style.borderRadius = `${(24 + progress * 3).toFixed(2)}px ${(24 + progress * 3).toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
             d.style.setProperty('--sheet-backdrop', (1 - progress).toFixed(3));
             if (body) body.style.opacity = `${Math.max(0.25, 1 - progress * 0.75).toFixed(3)}`;
@@ -2258,7 +2271,6 @@ export function PillSheet({
     const body = bodyRef.current;
     if (!d || !d.open || d.dataset.closing) return;
 
-    if (pageChanged) d.style.removeProperty('--sheet-rest-top');
     releasePageHoldRef.current?.();
     releasePageHoldRef.current = body && pageChanged ? holdSheetOpening(body) : null;
     const releaseHold = () => {
@@ -2293,19 +2305,19 @@ export function PillSheet({
     d.style.height = '';
     d.style.maxHeight = '';
     d.style.overflow = '';
-    // Spring to the height the page will keep, to the fraction of a pixel, so nothing
-    // snaps when the spring lets go of it. Allow headroom above resting max-height so
-    // growing to a max-height page keeps its bounce without going offscreen.
-    const bounds = measureSheetHeightBounds(d);
-    let toHeight = Math.min(bounds.restingMax, d.getBoundingClientRect().height);
-    if (fromHeight === null || Math.abs(fromHeight - toHeight) < 2) {
-      stableHeightRef.current = toHeight;
+    // Keep the spring in the starting viewport's coordinates. Only the
+    // distance left to travel is applied to the live CSS height limit.
+    const { restingMax } = measureSheetHeightBounds(d);
+    let natural = naturalSheetHeight(d);
+    const target = () => Math.min(restingMax, natural);
+    if (fromHeight === null || Math.abs(fromHeight - target()) < 2) {
+      stableHeightRef.current = d.getBoundingClientRect().height;
       releaseHold();
       return;
     }
 
-    d.style.height = `${fromHeight}px`;
-    d.style.maxHeight = springHeightLimit(bounds);
+    d.style.height = springSheetHeight(natural, fromHeight - target());
+    d.style.maxHeight = 'var(--sheet-spring-height)';
     d.style.overflow = 'hidden';
     if (pageChanged)
       body?.animate([{ opacity: 0.25 }, { opacity: 1 }], {
@@ -2314,11 +2326,11 @@ export function PillSheet({
       });
 
     const fitObserver = observeSheetFit(d, body, (height) => {
-      toHeight = Math.min(bounds.restingMax, height);
+      natural = height;
     });
     morphSpringRef.current = runSpring({
       from: fromHeight,
-      to: () => toHeight,
+      to: target,
       velocity,
       config: B2_SPRINGS.open,
       precision: 0.1,
@@ -2331,8 +2343,7 @@ export function PillSheet({
           releaseHold();
           return;
         }
-        const clamped = Math.max(54, Math.min(bounds.overshootCeiling, value));
-        d.style.height = `${clamped.toFixed(2)}px`;
+        d.style.height = springSheetHeight(natural, value - target());
       },
       onComplete: () => {
         fitObserver?.disconnect();
@@ -2342,7 +2353,7 @@ export function PillSheet({
         d.style.height = '';
         d.style.maxHeight = '';
         d.style.overflow = '';
-        stableHeightRef.current = toHeight;
+        stableHeightRef.current = d.getBoundingClientRect().height;
       },
     });
     return () => fitObserver?.disconnect();
@@ -2365,30 +2376,21 @@ export function PillSheet({
     const container = bodyRef.current;
     if (!container) return;
     // Pulling a sheet down and letting it spring back resizes its body too.
-    // Preserve the user's scroll until focus or the viewport actually changes.
+    // A receding keyboard gives the field more room. Preserve a deliberate
+    // scroll until focus changes or a smaller viewport needs a new reveal.
     const dialog = container.closest('dialog')!;
-    let dragViewport: string | null = null;
+    const viewportHeight = () =>
+      parseFloat(dialog.style.getPropertyValue('--viewport-height')) || innerHeight;
+    let dragHeight = 0;
     const holdDrag = () => {
-      dragViewport = sheetViewportKey(dialog);
+      dragHeight = viewportHeight();
     };
-    const reveal = (event?: FocusEvent) => {
-      // Only anchor a settled sheet on first focus. A spring or swipe owns
-      // the inline height, and a field switch must keep the original anchor.
-      if (
-        event &&
-        isTextEntryElement(document.activeElement) &&
-        dialog.dataset.keyboard !== 'true' &&
-        !dialog.dataset.dragging &&
-        !dialog.style.height
-      ) {
-        dialog.style.setProperty('--sheet-rest-top', `${dialog.getBoundingClientRect().top}px`);
-      }
-      dragViewport = null;
+    const reveal = () => {
+      dragHeight = 0;
       revealFocusedSheetField(container);
     };
     const observer = new ResizeObserver(() => {
-      if (dialog.dataset.dragging || (dragViewport && dragViewport === sheetViewportKey(dialog)))
-        return;
+      if (dialog.dataset.dragging || (dragHeight && viewportHeight() >= dragHeight)) return;
       reveal();
     });
     dialog.addEventListener(SHEET_DRAG, holdDrag);
