@@ -71,6 +71,17 @@ test('Select builds one run of bars by tapping', async ({ page }) => {
   await selected(repeats, 'Bars 1–4');
   await expect(bar(4)).toHaveAttribute('aria-pressed', 'true');
   await expect(bar(5)).toHaveAttribute('aria-pressed', 'false');
+  // A run of beats goes on, and comes back, past the end of a bar.
+  const beat = (n: number, of: number) => button(repeats, `Bar ${n}, beat ${of}`);
+  await button(repeats, 'Clear selection').click();
+  await beat(2, 1).click();
+  await beat(2, 4).click();
+  await selected(repeats, 'Bar 2');
+  await beat(3, 2).click();
+  await selected(repeats, 'Bar 2, beat 1 to bar 3, beat 2');
+  await beat(2, 4).click();
+  await beat(2, 4).click();
+  await selected(repeats, 'Bar 2, beats 1–3');
   // Back to one bar a tap.
   await button(repeats, 'Select').click();
   await bar(6).click();

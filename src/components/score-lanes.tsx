@@ -166,9 +166,11 @@ export function ScoreLanes({
   }>(undefined);
   /** The end of the selection that stays put as the other one moves. */
   const fixed = useRef<{ kind: Kind; from: number }>(undefined);
-  // An edit or Undo selects something else, which the next Shift extends from its start.
+  // An edit or Undo selects something else, which the next Shift extends from its start. It also
+  // ends a drag, whose bars may be gone.
   useEffect(() => {
     fixed.current = undefined;
+    drag.current = undefined;
   }, [sheet]);
   function choose(next: Selection) {
     fixed.current = undefined;
@@ -282,8 +284,18 @@ export function ScoreLanes({
       stretch(kind, from, index);
       return;
     }
-    fixed.current = { kind, from: unit[0] };
-    onSelect(tapSelection(selection, kind, [...unit], picking));
+    // Beats that fill their bars have become those bars, and are still a run of beats to add to.
+    const run: Selection | undefined =
+      kind === 'beats' && selection?.kind === 'bars' && fixed.current?.kind === kind
+        ? {
+            kind,
+            from: firstBeat[selection.from],
+            to: beats.findLastIndex((b) => b.bar === selection.to),
+          }
+        : selection;
+    const next = tapSelection(run, kind, [...unit], picking);
+    fixed.current = next && { kind, from: run && unit[0] < run.from ? next.to : next.from };
+    onSelect(next);
   }
   function onClick(event: MouseEvent<HTMLDivElement>) {
     // The click that ends a drag must not choose anything. Keyboard clicks have no detail.
@@ -380,8 +392,9 @@ export function ScoreLanes({
       // The sheet cannot scroll until it has opened.
       if (root.current!.closest('[data-morphing="true"]')) frame = requestAnimationFrame(show);
       else {
-        // The page opens with bars on both sides of its own.
-        reveal(selectedLine, seen.current ? 'nearest' : 'center');
+        // The page opens with bars on both sides of its own, or at its top.
+        if (seen.current) reveal(selectedLine, 'nearest');
+        else if (selectedLine) reveal(selectedLine, 'center');
         seen.current = sheet;
       }
     };
@@ -544,7 +557,7 @@ function Chip({
         onClick();
       }}
     >
-      {children}
+      <span>{children}</span>
     </button>
   );
 }

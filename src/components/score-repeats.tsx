@@ -205,11 +205,10 @@ export function ScoreRepeats({
         head,
         plays &&
           plays.length <= NOTE_MAX &&
-          // A line never breaks inside 1–4.
-          plays.split(' ').map((word, i) => (
+          plays.split(/ (?=then )/).map((time, i) => (
             <Fragment key={i}>
               {!!i && ' '}
-              <span>{word}</span>
+              <span>{time}</span>
             </Fragment>
           )),
         <Plays

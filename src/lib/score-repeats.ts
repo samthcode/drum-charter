@@ -16,6 +16,7 @@ import {
   endingEnd,
   isReturn,
   joinedBars,
+  passageAt,
   jumpText,
   keptJumps,
   playOrder,
@@ -107,7 +108,7 @@ export function repeatBars(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
     };
   const { endings, ...plain } = { ...old, start: from, end: to };
   const fits = endings && endings[0].bar > from && endings.at(-1)!.bar <= to;
-  return {
+  const plan: RepeatPlan = {
     sheet: swapPassage(sheet, old, fits ? { ...plain, endings } : plain),
     selection: chosen(from, to),
     notice:
@@ -115,6 +116,7 @@ export function repeatBars(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
         ? 'Repeat moved, without its endings.'
         : `Repeat moved from bar${old.start === old.end ? '' : 's'} ${barsText(old.start, old.end)}.`,
   };
+  return to > old.end ? carryJumps(plan, [old.end, old.end], [to, to]) : plan;
 }
 export const changePassage = (sheet: DrumSheet, old: Passage, next?: Passage): RepeatPlan => ({
   sheet: swapPassage(sheet, old, next),
@@ -129,7 +131,10 @@ export function addSign(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
   if (to - from > 1) return { error: ONE_OR_TWO };
   const next = appendRepeatBar(sheet, from, to);
   if (!next) return { error: HELD };
-  return { sheet: next, selection: chosen(to + 1, 2 * to - from + 1) };
+  const end = 2 * to - from + 1;
+  const plan = { sheet: next, selection: chosen(to + 1, end) };
+  // At the close of a repeat, the new bars are played in it.
+  return next.passages?.some((p) => p.end === end) ? carryJumps(plan, [to, to], [end, end]) : plan;
 }
 /** Write these bars as a sign that repeats the music before them. */
 export function makeSign(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
@@ -205,9 +210,10 @@ function carryJumps(plan: RepeatPlan, old: Range, now: Range): RepeatPlan {
   });
   if (!moved.length) return plan;
   const kept = keptJumps({ bars: plan.sheet.bars, jumps });
-  const notes = moved
-    .filter((jump) => kept?.includes(jump))
-    .map((jump) => `${jumpText(jump)} moved to bar ${jump.bar + 1}.`);
+  const notes = [...new Set(moved.map((jump) => jump.bar))].flatMap((bar) => {
+    const names = moved.filter((jump) => jump.bar === bar && kept?.includes(jump)).map(jumpText);
+    return names.length ? `${names.join(' and ')} moved to bar ${bar + 1}.` : [];
+  });
   return {
     ...plan,
     sheet: { ...plan.sheet, jumps: kept },
@@ -383,6 +389,10 @@ export function toggleJump(sheet: DrumSheet, jump: Jump): RepeatPlan {
   const others = jumps.filter((j) => (isReturn(jump) ? !isReturn(j) : j.kind !== jump.kind));
   const after = { ...sheet, jumps: same ? others : [...others, jump] };
   const back = jumps.find(isReturn);
+  const passage = passageAt(sheet, jump.bar);
+  const ending = passage ? endingAt(passage, jump.bar) : -1;
+  if (isReturn(jump) && !same && ending >= 0 && ending < passage!.endings!.length - 1)
+    return { error: `Write ${jumpText(jump)} in the last ending, which is played last.` };
   if (isReturn(jump) && !same && !validJumps(after)) return { error: whatIsMissing(sheet, jump) };
   const next = keptJumps(after);
   return {

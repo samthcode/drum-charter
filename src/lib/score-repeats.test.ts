@@ -198,6 +198,8 @@ describe('endings', () => {
     expect(copied.notice).toBe('D.C. al Fine moved to bar 5.');
     const taken = done(before, makeEnding(before, [4, 4])).sheet;
     expect(played(taken)).toBe('1 2 3 4 1 2 3 5 1 2');
+    // It is the same for a % added at the close of the repeat.
+    expect(played(done(before, addSign(before, [3, 3])).sheet)).toBe('1 2 3 4 5 1 2 3 4 5 1 2');
     const third = done(copied.sheet, copyEnding(copied.sheet, copied.sheet.passages![0])).sheet;
     expect(played(third)).toBe('1 2 3 4 1 2 3 5 1 2 3 6 1 2');
   });
