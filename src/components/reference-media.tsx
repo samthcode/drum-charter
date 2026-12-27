@@ -1139,10 +1139,16 @@ function Video({
     if (!dialog) return;
     // Keep the same iframe and position, but never play under a sheet or behind the keyboard.
     const cramped = matchMedia('(height < 300px), (width < 520px) and (height < 420px)');
+    const body = dialog.querySelector<HTMLElement>(':scope > .pill-sheet-body');
+    let scrollTop = 0;
     const update = () => {
       const hidden = cramped.matches || dialog.dataset.keyboard === 'true';
       if ((hidden || dialog.hasAttribute('data-covered')) && player.running()) player.pause();
+      if (hidden === dialog.hasAttribute('data-video-hidden')) return;
+      // Removing the video can leave no overflow and clamp the pad's scroll position to zero.
+      if (hidden && body) scrollTop = body.scrollTop;
       dialog.toggleAttribute('data-video-hidden', hidden);
+      if (!hidden && body) body.scrollTop = scrollTop;
     };
     const observer = new MutationObserver(update);
     observer.observe(dialog, { attributeFilter: ['data-covered', 'data-keyboard'] });

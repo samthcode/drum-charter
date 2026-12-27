@@ -2198,10 +2198,13 @@ test('video stays visible in the score editor and returns to the chart at the sa
   await button('Play the recording').click();
   await expect(button('Pause the recording')).toBeVisible();
   for (const [size, height] of [
+    [PHONE, 440],
     [{ width: 375, height: 553 }, 290],
     [LANDSCAPE, 190],
   ] as const) {
     await page.setViewportSize(size);
+    await button('Kick').scrollIntoViewIfNeeded();
+    const beforeKeyboard = await pad.boundingBox();
     await button('Score details, 4/4').click();
     const name = editor.getByLabel('Sheet name');
     await expect(name).toBeFocused();
@@ -2209,10 +2212,12 @@ test('video stays visible in the score editor and returns to the chart at the sa
     await expect(frame).toBeHidden();
     await name.click({ trial: true });
     await button('Insert + Save to Sheet Music').click({ trial: true });
+    await name.press('Enter');
     await showKeyboard(page, null);
     await expect(frame).toBeVisible();
     await button('Close score details').click();
     await expect(button('Play the recording')).toBeVisible();
+    await expect.poll(() => pad.boundingBox()).toEqual(beforeKeyboard);
   }
   for (const size of [PHONE, LANDSCAPE, DESKTOP]) {
     await page.setViewportSize(size);

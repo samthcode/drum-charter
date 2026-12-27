@@ -1802,11 +1802,19 @@ export function DrumEditor({
   useLayoutEffect(() => {
     if (fullScreen) referencePlayer?.pause();
   }, [fullScreen, referencePlayer]);
-  const stopScore = useEffectEvent(() => player.stop());
+  const onReferenceStart = useEffectEvent(() => {
+    // The iframe can report a new start even after the editor has been covered.
+    if (
+      fullScreen ||
+      (video && controls.current?.closest('dialog[data-covered], dialog[data-video-hidden]'))
+    )
+      referencePlayer?.pause();
+    else player.stop();
+  });
   useEffect(() => {
     if (!referencePlayer) return;
     const off = referencePlayer.subscribe((event) => {
-      if (event === 'start') stopScore();
+      if (event === 'start') onReferenceStart();
     });
     return () => {
       off();
