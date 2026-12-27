@@ -195,19 +195,23 @@ const LAST_BARS = 'Select the last bars of a repeat, or bars straight after one.
  * played last go to the bars that are now. */
 function carryJumps(plan: RepeatPlan, old: Range, now: Range): RepeatPlan {
   if ('error' in plan || !plan.sheet.jumps) return plan;
-  const moved: string[] = [];
+  const moved: Jump[] = [];
   const jumps = plan.sheet.jumps.map((jump) => {
     if (jump.kind === 'segno' || jump.kind === 'coda' || jump.bar < old[0] || jump.bar > old[1])
       return jump;
-    const bar = Math.max(now[0], jump.bar + now[1] - old[1]);
-    moved.push(`${jumpText(jump)} moved to bar ${bar + 1}.`);
-    return { ...jump, bar };
+    const next = { ...jump, bar: Math.max(now[0], jump.bar + now[1] - old[1]) };
+    moved.push(next);
+    return next;
   });
   if (!moved.length) return plan;
+  const kept = keptJumps({ bars: plan.sheet.bars, jumps });
+  const notes = moved
+    .filter((jump) => kept?.includes(jump))
+    .map((jump) => `${jumpText(jump)} moved to bar ${jump.bar + 1}.`);
   return {
     ...plan,
-    sheet: { ...plan.sheet, jumps: keptJumps({ bars: plan.sheet.bars, jumps }) },
-    notice: [plan.notice, ...moved].filter(Boolean).join(' '),
+    sheet: { ...plan.sheet, jumps: kept },
+    notice: [plan.notice, ...notes].filter(Boolean).join(' '),
   };
 }
 /** Make the bars an ending of the repeat they are in, or come straight after. Without endings yet,

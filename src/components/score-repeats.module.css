@@ -83,7 +83,16 @@
 .lanes .number[data-playing] {
   color: var(--accent);
 }
+/* A short bar has its tick, its number and its repeat to hold. */
+[data-picking] .numbers > span {
+  gap: 0;
+}
+[data-picking] .number {
+  gap: 4px;
+  padding: 0 4px 0 5px;
+}
 .tick {
+  flex: none;
   display: grid;
   place-items: center;
   width: 18px;
@@ -98,6 +107,8 @@
 }
 .lanes .chip {
   position: relative;
+  flex: none;
+  white-space: nowrap;
   height: 24px;
   padding: 0 8px;
   border-radius: 99px;
@@ -290,6 +301,9 @@
   scrollbar-width: none;
   mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
+.chips[data-scrolled] {
+  mask-image: linear-gradient(to right, transparent, #000 24px calc(100% - 24px), transparent);
+}
 .chips button {
   flex: none;
   min-width: 46px;
@@ -316,7 +330,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 34px;
+  padding: 0 8px;
   height: 44px;
   font-size: 15px;
   font-weight: 620;
@@ -334,6 +348,15 @@
   font-size: 16px;
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+.shelf .plays input[type='text']:focus {
+  outline: 0;
+  box-shadow: none;
+}
+.plays label:focus-within {
+  border-radius: 12px;
+  outline: 2px solid var(--accent);
+  outline-offset: -4px;
 }
 .history {
   display: flex;

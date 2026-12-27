@@ -161,9 +161,19 @@ export function ScoreLanes({
     y: number;
     start: { x: number; y: number };
     active: boolean;
+    /** Where it last reached. Scrolling carries it on without the page being drawn again. */
+    last?: number;
   }>(undefined);
   /** The end of the selection that stays put as the other one moves. */
   const fixed = useRef<{ kind: Kind; from: number }>(undefined);
+  // An edit or Undo selects something else, which the next Shift extends from its start.
+  useEffect(() => {
+    fixed.current = undefined;
+  }, [sheet]);
+  function choose(next: Selection) {
+    fixed.current = undefined;
+    onSelect(next);
+  }
   const frame = useRef(0);
   const swallow = useRef(false);
   const touched = useRef(-Infinity);
@@ -185,12 +195,14 @@ export function ScoreLanes({
   function stretch(kind: Kind, a: number, b: number) {
     const [from, to] =
       kind === 'bars' ? barsTogether(sheet, a, b) : [Math.min(a, b), Math.max(a, b)];
-    if (selection?.kind !== kind || selection.from !== from || selection.to !== to)
-      onSelect({ kind, from, to });
+    onSelect({ kind, from, to });
   }
   function follow() {
-    const { kind, anchor, room, x, y } = drag.current!;
-    stretch(kind, anchor, Math.max(room[0], Math.min(room[1], under(x, y, kind).index)));
+    const { kind, anchor, room, x, y, last } = drag.current!;
+    const to = Math.max(room[0], Math.min(room[1], under(x, y, kind).index));
+    if (to === last) return;
+    drag.current!.last = to;
+    stretch(kind, anchor, to);
   }
   const scroller = () => root.current!.closest<HTMLElement>('.pill-sheet-body')!;
   function carry() {
@@ -256,7 +268,7 @@ export function ScoreLanes({
     const start = beats[kind === 'bars' ? firstBeat[index] : index]?.start;
     return !!lit && start >= lit.from - 0.01 && start < lit.to - 0.01;
   }
-  /** Where Shift extends from: the fixed end, unless the selection has changed since. */
+  /** Where Shift extends from: the fixed end, unless the selection has gone from it. */
   function held(kind: 'bars' | 'beats') {
     const end = fixed.current;
     if (end?.kind === kind && isChosen(kind, end.from)) return end.from;
@@ -381,6 +393,7 @@ export function ScoreLanes({
     <div
       ref={root}
       className={styles.lanes}
+      data-picking={picking || undefined}
       role="group"
       aria-label="Score"
       onPointerDown={onPointerDown}
@@ -437,7 +450,7 @@ export function ScoreLanes({
                       <Chip
                         label={`Repeat of bars ${passage.start + 1}–${passage.end + 1}, plays ${passage.plays} times`}
                         onClick={() =>
-                          onSelect({ kind: 'bars', from: passage.start, to: passage.end })
+                          choose({ kind: 'bars', from: passage.start, to: passage.end })
                         }
                       >
                         {passage.plays}×
@@ -447,7 +460,7 @@ export function ScoreLanes({
                       <Chip
                         label={`Ending ${passesText(passage!.endings![ending].passes)}`}
                         onClick={() =>
-                          onSelect({ kind: 'bars', from: bar, to: endingEnd(passage!, ending) })
+                          choose({ kind: 'bars', from: bar, to: endingEnd(passage!, ending) })
                         }
                       >
                         {passesText(passage!.endings![ending].passes)}

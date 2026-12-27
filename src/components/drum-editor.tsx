@@ -1438,6 +1438,11 @@ function wholeBars(sheet: DrumSheet, a: number, b: number): Selection {
   const [from, to] = barsTogether(sheet, a, b);
   return { kind: 'bars', from, to };
 }
+/** A selection as the Repeats page has it: beats or notes that fill their bars are those bars. */
+function onPage(sheet: DrumSheet, selection: Selection) {
+  const whole = wholeSelection(sheet, selection);
+  return whole.kind === 'bars' ? wholeBars(sheet, whole.from, whole.to) : whole;
+}
 
 /** Bars side by side where the stave has the room, always split at the same places, so moving
  * between the bars on show never shifts them. */
@@ -1794,12 +1799,13 @@ export function DrumEditor({
       ? (([from, to]) => ({ kind: 'bars', from, to }))(joinedBars(sheet, ...range))
       : place;
   const copyName = nameSelection(sheet, copied);
+  const { kind: copyKind, from: copyFrom, to: copyTo } = wholeSelection(sheet, copied);
   const copySize =
-    copied.kind === 'steps'
+    copyKind === 'steps'
       ? 'Notes'
-      : copied.from !== copied.to
-        ? pluralize(copied.to - copied.from + 1, copied.kind.slice(0, -1))
-        : capitalise(copied.kind.slice(0, -1));
+      : copyFrom !== copyTo
+        ? pluralize(copyTo - copyFrom + 1, copyKind.slice(0, -1))
+        : capitalise(copyKind.slice(0, -1));
   const scopeFilled =
     scopeKind === 'bars' ? barFilled(copied.from, copied.to) : hasSelectedHits(sheet, place);
   const canCopy = !focused && (!!selection || scopeFilled);
@@ -2286,15 +2292,11 @@ export function DrumEditor({
   /** Open the Repeats page on what is selected, or on this bar. */
   function openRepeats() {
     setCovering(false);
-    selectWhole(
-      selection && selection.kind !== 'bars'
-        ? selection
-        : wholeBars(sheet, selection?.from ?? barIndex, selection?.to ?? barIndex),
-    );
+    selectWhole(selection ?? { kind: 'bars', from: barIndex, to: barIndex });
     setRepeating(true);
   }
   function selectWhole(next: Selection) {
-    const whole = wholeSelection(sheet, next);
+    const whole = onPage(sheet, next);
     extend(startOf(sheet, whole), { kind: whole.kind, to: whole.to });
   }
   /** Put down any selection, and stay where the editor is. */
@@ -2307,10 +2309,11 @@ export function DrumEditor({
       setNotice(outcome.error);
       return;
     }
-    const { kind, to } = outcome.selection;
+    const selected = repeating ? onPage(outcome.sheet, outcome.selection) : outcome.selection;
+    const { kind, to } = selected;
     const kept = edit((next) => {
       next.sheet = outcome.sheet;
-      Object.assign(next, startOf(next.sheet, outcome.selection));
+      Object.assign(next, startOf(next.sheet, selected));
     });
     if (!kept) return;
     setScope({ kind, to });
@@ -2535,7 +2538,7 @@ export function DrumEditor({
     setFuture(redo ? future.slice(0, -1) : [...future, left]);
     if (repeating) {
       const { sheet, bar } = previous;
-      const again = chosen ?? wholeBars(sheet, bar, bar);
+      const again = onPage(sheet, chosen ?? { kind: 'bars', from: bar, to: bar });
       extend({ ...previous, ...startOf(sheet, again) }, { kind: again.kind, to: again.to });
     } else select(previous);
     if (moveFocus && willEmpty) {

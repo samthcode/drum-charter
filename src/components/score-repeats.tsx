@@ -552,16 +552,10 @@ function EndingActions({
 }) {
   const endings = passage.endings!;
   const last = index === endings.length - 1;
-  const times = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    times.current
-      ?.querySelector('[aria-pressed="true"]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'center' });
-  }, [index]);
   return (
     <div className={styles.actions}>
       {passage.plays > endings.length && passage.plays <= PASSES_MAX && (
-        <div ref={times} className={styles.chips} role="group" aria-label="Played on">
+        <Chips key={index} label="Played on">
           {Array.from({ length: passage.plays }, (_, i) => {
             const own = endings[index].passes.includes(i + 1);
             const moved = movePass(passage, i + 1, index);
@@ -590,7 +584,7 @@ function EndingActions({
               </button>
             );
           })}
-        </div>
+        </Chips>
       )}
       <Wide
         icon={last ? <Trash2 size={16} /> : <Combine size={16} />}
@@ -625,7 +619,7 @@ function Signs({
   ];
   const written = sheet.signs?.some((s) => s.bar === from && s.kind === 'written');
   return (
-    <div className={`${styles.actions} ${styles.chips}`} role="group" aria-label="Signs">
+    <Chips key={`${from} ${to}`} label="Signs" className={styles.actions}>
       {signs.map((jump) => {
         const text = jumpText(jump);
         const same = sheet.jumps?.find((j) => jumpText(j) === text);
@@ -655,6 +649,37 @@ function Signs({
           Keep written in print
         </button>
       )}
+    </Chips>
+  );
+}
+/** A row of choices that scrolls when it is too long, open where the first one chosen shows. */
+function Chips({
+  label,
+  className = '',
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    row.current!.querySelector('[aria-pressed="true"]')?.scrollIntoView({
+      block: 'nearest',
+      inline: 'center',
+    });
+  }, []);
+  return (
+    <div
+      ref={row}
+      className={`${className} ${styles.chips}`}
+      role="group"
+      aria-label={label}
+      data-scrolled={scrolled || undefined}
+      onScroll={(e) => setScrolled(e.currentTarget.scrollLeft > 2)}
+    >
+      {children}
     </div>
   );
 }
