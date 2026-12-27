@@ -49,6 +49,8 @@ Plays drum scores with recorded kits and a drum machine: the player in the score
 ## Non-obvious gotchas
 
 - **MP3 timing:** decoders start a file a few milliseconds apart. Each file has a click at 0.1 seconds, which `bank.ts` finds and measures from. Rebuild with the script rather than cutting files by hand.
+- **Recordings that start late:** DrumGizmo's begin once the drum is already moving, so a soft stroke jumps from silence and clicks. `lead_in` in the build script mends the start. Compare the first few milliseconds of every take, soft ones above all, after adding a library.
+- **Human feel also chooses the recording:** above 0, strokes take turns among recordings of nearly the same strength. At **Exact**, equal strokes always use the same one, except inside a roll. A drum needs recordings at even steps of strength, or taking turns jumps between dull and bright.
 - **Changing a sound file** needs its new version and size in `recorded.json`, which the build script writes. Files are cached for a year under that version.
 - **Which score a bar plays:** `scoresByBar` (`src/lib/score-placement.ts`) decides, for Play and for the map in the section form alike. Only scores with `playsFrom` count. The latest start wins; from the same bar, a score played once goes before a loop, and then the later in the list. A loop under a fill keeps counting, so it comes back where it would have been. A score's bar is cut to fit a shorter bar with the same beat (4/4 over 2/4), and leaves any other metre to a score that fits, or silent.
 - **The limiter looks ahead 6 ms**, so drums leave it later than they enter. The click goes round it through `mixer.side`, and chart grooves are handed over 6 ms early.

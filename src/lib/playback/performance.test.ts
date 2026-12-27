@@ -296,7 +296,7 @@ describe('realise', () => {
   it('is exact without humanising, and repeatable and close with it', () => {
     const hat = stroke({ tick: 0, drum: 'hat' });
     expect(realise(hat)).toEqual([
-      { offset: 0, voice: 'hat', sound: 'hit', velocity: hat.velocity },
+      { offset: 0, voice: 'hat', sound: 'hit', velocity: hat.velocity, exact: true },
     ]);
     const loose = (seed: number) => realise(hat, { humanise: 1, random: randomFrom(seed) })[0];
     expect(loose(3)).toEqual(loose(3));

@@ -29,6 +29,8 @@ MANIFEST = Path(__file__).resolve().parent.parent / 'src' / 'lib' / 'playback' /
 # so the player finds the click and measures from it.
 SYNC = 0.1
 GAP = 0.07
+# How long the start of a recording that was cut off takes to rise.
+LEAD_IN = 0.002
 START = 0.3
 
 
@@ -71,6 +73,15 @@ def loudness(x, window=0.2):
     n = int(window * RATE)
     total = np.cumsum(np.concatenate([[0], energy, np.zeros(n)]))
     return 10 * np.log10(np.max(total[n:] - total[:-n]) / n + 1e-12)
+
+
+def lead_in(x):
+    """Draw the start a recording lacks. DrumGizmo's begin once the drum passes a set level, so a soft
+    stroke starts partway up its first wave. That jump from silence would be a loud click. `trim`
+    takes this off again where there was nothing to mend."""
+    rise = 0.5 - 0.5 * np.cos(np.linspace(0, np.pi, int(LEAD_IN * RATE), endpoint=False))
+    # The first two samples are the edge of the cut.
+    return np.concatenate([rise[:, None] * x[2], x[2:]])
 
 
 def trim(x, seconds, attack_db=-26):
@@ -180,6 +191,7 @@ class Sound:
         for group, x in self.groups(key).items():
             gain, late, sign = self.setup[group]
             out = add(out, x[late:] * db(gain) * sign)
+        out = lead_in(out)
         if self.mono:
             out = out.mean(axis=1, keepdims=True)
         out = signal.sosfilt(signal.butter(2, self.low, 'hp', fs=RATE, output='sos'), out, axis=0)
@@ -353,13 +365,13 @@ def heavy(source):
     snare_mix = {'under': -8, 'over': -8, 'room': -8}
     tom = lambda inst, pan, pitch=1.0: Sound(kit(inst, [inst], pan=pan, room=True), 1.9, TOM, 2, low=45,
                                              pitch=pitch, mix={'over': -8, 'room': -8})
-    kick = lambda inst, tail: Sound(kit(inst, [inst], over=False, room=True), 0.6, tail, 2, low=28, mono=True,
-                                    mix={'room': -10})
+    kick = lambda inst: Sound(kit(inst, [inst], over=False, room=True), 0.6, DRUM, 2, low=28, mono=True,
+                              mix={'room': -10})
     ride = lambda inst, mic, strengths, takes, seconds: Sound(
         kit(inst, [mic], pan=0.35), seconds, strengths, takes, low=170, shape=26, mix={'over': -1})
     return {
-        ('kick', 'kick:hit'): kick('KdrumR', DRUM),
-        ('kick', 'kick2:hit'): kick('KdrumL', [0.4, 0.7, 1]),
+        ('kick', 'kick:hit'): kick('KdrumR'),
+        ('kick', 'kick2:hit'): kick('KdrumL'),
         ('snare', 'snare:hit'): Sound(snare(), 0.8, DRUM, 3, low=70, mix=snare_mix),
         ('snare', 'snare:rimshot'): Sound(snare(), 0.8, [0.75, 1], 3, low=90, mix=snare_mix, tilt=(900, 3), layer=(
             Sound(drs('Snare_rim', ['Snare_top', 'Snare_bottom']), 0.35, [1], 6, low=300), -5)),
