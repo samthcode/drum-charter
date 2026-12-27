@@ -19,7 +19,7 @@ import {
   type Ref,
   type RefObject,
 } from 'react';
-import { LoaderCircle, X } from 'lucide-react';
+import { ChevronLeft, LoaderCircle, X } from 'lucide-react';
 import { durationLabel } from '@/lib/format';
 import {
   B2_SPRINGS,
@@ -841,7 +841,7 @@ const DOUBLE_TAP = { ms: 300, px: 16 };
  * Save can be where Done was. Only a tap is ever a repeat: a key, a screen reader or the app
  * pressing something here means it, and Safari puts a key's click in the middle of the button.
  */
-function ignoreDoubleTap() {
+export function ignoreDoubleTap() {
   if (lastInputWasKeyboard || !lastPointer) return;
   // Timed from the tap itself: a sheet that flashes before it closes, or a busy page, must not
   // stretch this over a tap that was meant.
@@ -2127,6 +2127,7 @@ export function PillSheet({
   initialFocus,
   className = '',
   closeLabel = 'Close dialog',
+  back = false,
   ariaLabel,
   hideTitle = false,
   headAction,
@@ -2147,6 +2148,8 @@ export function PillSheet({
   initialFocus?: string;
   className?: string;
   closeLabel?: string;
+  /** Whether closing goes back to the sheet under this one, with everything here already kept. */
+  back?: boolean;
   ariaLabel?: string;
   hideTitle?: boolean;
   /** One quiet control at the end of the title's line, for the content as a whole. */
@@ -2414,7 +2417,11 @@ export function PillSheet({
             title={closeLabel}
             onClick={dismiss}
           >
-            <X size={18} aria-hidden="true" />
+            {back ? (
+              <ChevronLeft size={19} aria-hidden="true" />
+            ) : (
+              <X size={18} aria-hidden="true" />
+            )}
           </button>
           <div className="pill-sheet-actions">
             {actions ?? (

@@ -91,8 +91,6 @@ import {
   type Point,
 } from '@/lib/drums';
 import {
-  appendRepeatBar,
-  canAppendRepeatBar,
   copyBars,
   copyBeats,
   copySteps,
@@ -118,10 +116,12 @@ import {
   hairpinSelection,
   hasSelectedHits,
   moveSelection,
+  nameSelection,
   repeatSelection,
   selectedSteps,
   stepIndexOf,
   swellSelection,
+  wholeSelection,
   type Lift,
   type Outcome,
   type Selection,
@@ -187,7 +187,7 @@ import {
   type LayerAction,
 } from './polyrhythm-controls';
 import { GraceGroup, graceSlur } from './drum-curves';
-import { RepeatTools, PhraseTools } from './drum-directions';
+import { PhraseTools } from './drum-directions';
 import { HitTools } from './drum-hit-tools';
 import { BrushTools, HandButtons, MarkButtons } from './brush-tools';
 import { BarTab, drumFamily, RangeTools, type RangeAction } from './score-bars';
@@ -201,6 +201,7 @@ import {
   useEditorPlayer,
 } from './score-editor-player';
 import { PlayFullScreen } from './play-full-screen';
+import { ScoreRepeats } from './score-repeats';
 import { StavePlayhead } from './score-stage';
 import { useAudition } from './use-score-player';
 import { GroupingSelect } from './meter-grouping';
@@ -1379,8 +1380,6 @@ function useRangeDrag({
  * `to` they are selected on purpose, up to that one. Beats and steps count through the whole
  * score, or the steps through their polyrhythm. */
 type Scope = { kind: Selection['kind']; to?: number };
-const rangeText = ([from, to]: readonly [number, number]) =>
-  from === to ? `${from + 1}` : `${from + 1}–${to + 1}`;
 /** Marks a handle inside the selected run, rounding the run's two outer ends. */
 function rangeProps(range: readonly [number, number] | undefined, i: number, held?: number) {
   const [from, to] = range ?? [held, held];
@@ -1423,6 +1422,16 @@ function pointPlace(sheet: DrumSheet, { bar, beat, tick }: Point) {
   const part = cells.findLastIndex((c) => c.start <= tick);
   const { start, length, division } = cells[part];
   return beatPlace(bar, beat, part, gridStep(tick - start, length, division));
+}
+
+/** Where a selection starts. */
+function startOf(sheet: DrumSheet, { kind, from, rhythm }: Selection) {
+  if (rhythm !== undefined) return stepPlace(sheet, rhythm, from);
+  if (kind === 'bars') return beatPlace(from, 0);
+  return pointPlace(
+    sheet,
+    kind === 'beats' ? { ...scoreBeats(sheet)[from], tick: 0 } : scoreSteps(sheet)[from],
+  );
 }
 
 /** Bars side by side where the stave has the room, always split at the same places, so moving
@@ -1515,7 +1524,9 @@ export function DrumEditor({
   const [editing, setEditing] = useState<Drum>();
   const [dragGrace, setDragGrace] = useState<DrumHit>();
   const [picking, setPicking] = useState(false);
-  const [panel, setPanel] = useState<'repeat' | 'phrase' | 'keys' | 'play'>();
+  const [panel, setPanel] = useState<'phrase' | 'keys' | 'play'>();
+  /** Whether the Repeats page is open over the editor. It works on the same draft and selection. */
+  const [repeating, setRepeating] = useState(false);
   /** A metre picked for this bar, until it is clear what it covers and keeps. */
   const [metre, setMetre] = useState<DrumMeter>();
   const [locked, setLocked] = useState(false);
@@ -1551,6 +1562,7 @@ export function DrumEditor({
   const splitBtnRef = useRef<HTMLButtonElement>(null);
   const graceChoice = useRef<HTMLButtonElement>(null);
   const kitToggleBtn = useRef<HTMLButtonElement>(null);
+  const repeatsBtn = useRef<HTMLButtonElement>(null);
   const lastRail = useRef<HTMLElement | null>(null);
   const barTabs = useRef<(HTMLButtonElement | null)[]>([]);
   const beatBtns = useRef<(HTMLButtonElement | null)[]>([]);
@@ -1727,7 +1739,6 @@ export function DrumEditor({
   const layer = slimMode ? slimPage : extra ? 1 : 0;
   const layers = slimMode ? SLIM_PAGES.length : 2;
   const selecting = !!(focused && hasGrace(focused) && picking);
-  const canRepeatBar = useMemo(() => canAppendRepeatBar(sheet, barIndex), [sheet, barIndex]);
 
   // ---- What is selected
   const steps = useMemo(() => scoreSteps(sheet), [sheet]);
@@ -1766,19 +1777,7 @@ export function DrumEditor({
     scopeEnd === undefined || scopeKind === 'bars' || rhythm
       ? barIndex
       : (scopeKind === 'beats' ? beatsOf : steps)[scopeEnd].bar;
-  const nameOf = ({ kind, from, to, rhythm }: Selection) => {
-    const noun = from === to ? kind.slice(0, -1) : kind;
-    if (kind === 'bars' || rhythm !== undefined) return `${noun} ${rangeText([from, to])}`;
-    // Beats and steps count from one in each bar, as the stave does.
-    const all = kind === 'beats' ? beatsOf : steps;
-    const [a, b] = [all[from], all[to]];
-    const count = ({ bar, beat }: Point | (typeof beatsOf)[number], i: number) =>
-      kind === 'beats' ? beat + 1 : i - steps.findIndex((s) => s.bar === bar) + 1;
-    return a.bar === b.bar
-      ? `${noun} ${rangeText([count(a, from) - 1, count(b, to) - 1])}`
-      : `bar ${a.bar + 1} ${noun.slice(0, 4)} ${count(a, from)} to bar ${b.bar + 1} ${noun.slice(0, 4)} ${count(b, to)}`;
-  };
-  const scopeName = nameOf(place);
+  const scopeName = nameSelection(sheet, place);
   const barFilled = (from: number, to: number) =>
     hasSelectedHits({ ...sheet, signs: undefined }, { kind: 'bars', from, to });
   // Bars that share a polyrhythm go together.
@@ -1788,7 +1787,13 @@ export function DrumEditor({
     scopeKind === 'bars'
       ? (([from, to]) => ({ kind: 'bars', from, to }))(joinedBars(sheet, ...range))
       : place;
-  const copyName = nameOf(copied);
+  const copyName = nameSelection(sheet, copied);
+  const copySize =
+    copied.kind === 'steps'
+      ? 'Notes'
+      : copied.from !== copied.to
+        ? pluralize(copied.to - copied.from + 1, copied.kind.slice(0, -1))
+        : capitalise(copied.kind.slice(0, -1));
   const scopeFilled =
     scopeKind === 'bars' ? barFilled(copied.from, copied.to) : hasSelectedHits(sheet, place);
   const canCopy = !focused && (!!selection || scopeFilled);
@@ -2196,7 +2201,7 @@ export function DrumEditor({
       next.step = Math.min(step, n - 1);
     });
     const lost = all.length - hits.length;
-    if (lost) setNotice(`${lost} ${lost === 1 ? 'note' : 'notes'} past step ${n} left out.`);
+    if (lost) setNotice(`${lost} ${lost === 1 ? 'note' : 'notes'} past the end left out.`);
   }
   function coverBeats(from: number, to: number) {
     const next = spanBetween(beatsOf, from + windowStart, to + windowStart);
@@ -2272,6 +2277,16 @@ export function DrumEditor({
     kind === 'steps'
       ? [from, to]
       : [steps.findIndex((s) => s.index === from), steps.findLastIndex((s) => s.index === to)];
+  /** Open the Repeats page on what is selected, or on this bar. */
+  function openRepeats() {
+    setCovering(false);
+    selectWhole(selection ?? { kind: 'bars', from: joined[0], to: joined[1] });
+    setRepeating(true);
+  }
+  function selectWhole(next: Selection) {
+    const whole = wholeSelection(sheet, next);
+    extend(startOf(sheet, whole), { kind: whole.kind, to: whole.to });
+  }
   /** Put down any selection, and stay where the editor is. */
   function deselect() {
     select({}, undefined, { kind: rhythm ? 'steps' : scopeKind === 'bars' ? 'bars' : 'beats' });
@@ -2282,22 +2297,10 @@ export function DrumEditor({
       setNotice(outcome.error);
       return;
     }
-    const { kind, from, to } = outcome.selection;
+    const { kind, to } = outcome.selection;
     const kept = edit((next) => {
       next.sheet = outcome.sheet;
-      Object.assign(
-        next,
-        outcome.selection.rhythm !== undefined
-          ? stepPlace(next.sheet, outcome.selection.rhythm, from)
-          : kind === 'bars'
-            ? beatPlace(from, 0)
-            : pointPlace(
-                next.sheet,
-                kind === 'beats'
-                  ? { ...scoreBeats(next.sheet)[from], tick: 0 }
-                  : scoreSteps(next.sheet)[from],
-              ),
-      );
+      Object.assign(next, startOf(next.sheet, outcome.selection));
     });
     if (!kept) return;
     setScope({ kind, to });
@@ -2323,7 +2326,7 @@ export function DrumEditor({
       const swell = swellSelection(sheet, selection, drum);
       if ('error' in swell) setNotice(swell.error);
       else keep(swell.sheet);
-    } else if (action === 'repeat') apply(repeatSelection(sheet, selection));
+    } else if (action === 'repeat') openRepeats();
     else if (action === 'fill') keep(fillSelection(sheet, selection, drum, brush));
     else if (action === 'clear') keep(clearSelection(sheet, selection));
     else removeSelected();
@@ -2425,7 +2428,7 @@ export function DrumEditor({
     if (!clipboard) return;
     if (rhythm && !barRange && (clipboard.kind === 'counts' || clipboard.kind === 'steps')) {
       const hits = pasteCounts(rhythm, selection ? range[0] : step, clipboard);
-      if (!hits) setNotice('Those steps don’t fit from here.');
+      if (!hits) setNotice('Those notes don’t fit from here.');
       else if (JSON.stringify(hits) === JSON.stringify(rhythm.hits))
         setNotice('Already here. Choose where to paste it.');
       else {
@@ -2642,11 +2645,6 @@ export function DrumEditor({
       Object.assign(next, { sheet: grown }, beatPlace(bar, 0));
     });
   }
-  function addRepeatBar() {
-    const repeated = appendRepeatBar(sheet, barIndex);
-    if (!repeated) return;
-    edit((next) => Object.assign(next, { sheet: repeated }, beatPlace(joined[1] + 1, 0)));
-  }
   const barsLeft = sheet.bars.length - (joined[1] - joined[0] + 1);
   function removeBar() {
     edit((next) =>
@@ -2824,6 +2822,12 @@ export function DrumEditor({
     } else return false;
     return true;
   }
+  /** The one writing key that means something on the Repeats page. */
+  function repeatKey({ key, ctrlKey, metaKey, altKey, repeat }: KeyboardEvent) {
+    if (key.toLowerCase() !== 'd' || ctrlKey || metaKey || altKey) return false;
+    if (selection && !repeat) apply(repeatSelection(sheet, selection));
+    return true;
+  }
   // Repeat and the bar actions can disable themselves, returning focus to the
   // document. Keep shortcuts here so they cannot undo a surrounding chart edit.
   const handleKeys = useEffectEvent((event: KeyboardEvent) => {
@@ -2844,7 +2848,7 @@ export function DrumEditor({
         target.closest('[aria-label="Bars"]'))
     )
       return;
-    if (!type(event)) return;
+    if (!(repeating ? repeatKey(event) : type(event))) return;
     event.preventDefault();
     event.stopPropagation();
   });
@@ -2859,7 +2863,7 @@ export function DrumEditor({
       !(
         event.metaKey ||
         event.ctrlKey ||
-        (event.key === 'Escape' && (covering || selection || (sticking && !focused)))
+        (event.key === 'Escape' && !repeating && (covering || selection || (sticking && !focused)))
       )
     )
       return;
@@ -2882,7 +2886,7 @@ export function DrumEditor({
     )
       return;
     const key = event.key.toLowerCase();
-    if ((key === 'c' || key === 'v') && !event.shiftKey) {
+    if ((key === 'c' || key === 'v') && !event.shiftKey && !repeating) {
       // Leave text that someone has highlighted to the browser.
       if (key === 'c' ? !canCopy || getSelection()?.toString() : !canPaste) return;
       event.preventDefault();
@@ -2954,11 +2958,10 @@ export function DrumEditor({
   const rangeOff = new Set<RangeAction>();
   if (selection) {
     if (!hasSelectedHits(sheet, selection))
-      for (const action of ['earlier', 'later', 'repeat', 'clear'] as const) rangeOff.add(action);
+      for (const action of ['earlier', 'later', 'clear'] as const) rangeOff.add(action);
     if (selection.rhythm !== undefined || selectedSteps(sheet, selection).length < 2)
       for (const action of ['crescendo', 'diminuendo', 'swell'] as const) rangeOff.add(action);
     if (selection.kind === 'bars') {
-      rangeOff.delete('repeat');
       if (range[0] === range[1] && linked) rangeOff.add('fill');
       if (copied.to - copied.from + 1 === sheet.bars.length) rangeOff.add('remove');
     }
@@ -3164,7 +3167,6 @@ export function DrumEditor({
     change: (fn: (s: DrumSheet) => void) =>
       edit((next) => {
         fn(next.sheet);
-        if (panel === 'repeat' && !rhythm) next.step = next.part = 0;
       }),
   };
   return (
@@ -3404,11 +3406,7 @@ export function DrumEditor({
                   onClick={copy}
                 >
                   {done?.action === 'copy' ? <Check size={15} /> : <Copy size={15} />}
-                  <small aria-hidden="true">
-                    {copied.from !== copied.to
-                      ? pluralize(copied.to - copied.from + 1, scopeKind.slice(0, -1))
-                      : capitalise(scopeKind.slice(0, -1))}
-                  </small>
+                  <small aria-hidden="true">{copySize}</small>
                 </button>
                 <button
                   type="button"
@@ -3417,7 +3415,7 @@ export function DrumEditor({
                   title={
                     clipboard
                       ? `Paste ${describeClipboard(clipboard)}`
-                      : 'Copy steps, beats or bars to paste them'
+                      : 'Copy notes, beats or bars to paste them'
                   }
                   disabled={!canPaste}
                   onClick={paste}
@@ -3439,31 +3437,15 @@ export function DrumEditor({
               ) : (
                 <div className={styles.barOps} role="group" aria-label="Bar actions">
                   <button
+                    ref={repeatsBtn}
                     type="button"
-                    className={styles.barIcon}
-                    aria-label="Add repeat bar"
-                    title="Add repeat bar"
-                    disabled={!canRepeatBar}
-                    onClick={addRepeatBar}
+                    className={`${styles.barIcon} ${styles.repeats}`}
+                    aria-haspopup="dialog"
+                    title="See and change every repeat"
+                    onClick={openRepeats}
                   >
-                    <svg
-                      width={16}
-                      height={16}
-                      viewBox="-16 -16 32 32"
-                      fill="currentColor"
-                      aria-hidden="true"
-                    >
-                      <path d={symbols.repeat1Bar} />
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.barIcon}
-                    aria-label="Other repeats"
-                    title="Other repeats"
-                    onClick={() => setPanel('repeat')}
-                  >
-                    <RefreshCw size={15} />
+                    <RefreshCw size={14} />
+                    <span>Repeats</span>
                   </button>
                   <button
                     type="button"
@@ -3987,7 +3969,27 @@ export function DrumEditor({
           close={() => setMetre(undefined)}
         />
       )}
-      {panel === 'repeat' && <RepeatTools {...panelProps} bar={barIndex} />}
+      {repeating && (
+        <ScoreRepeats
+          sheet={sheet}
+          name={name.trim() || fallback}
+          selection={selection}
+          notice={notice}
+          player={player}
+          canUndo={!!past.length}
+          canRedo={!!future.length}
+          onSelect={(next) => (next ? selectWhole(next) : deselect())}
+          onApply={apply}
+          onUndo={undo}
+          onPlay={togglePlay}
+          onOptions={() => setPanel('play')}
+          close={() => {
+            setRepeating(false);
+            deselect();
+            focusSoon(() => repeatsBtn.current);
+          }}
+        />
+      )}
       {panel === 'play' && (
         <PlaybackSheet player={player} sheet={sheet} close={() => setPanel(undefined)} />
       )}

@@ -24,7 +24,9 @@ import {
   repeatSelection,
   selectedSteps,
   stepIndexOf,
+  nameSelection,
   swellSelection,
+  wholeSelection,
   type Lift,
   type Outcome,
   type Selection,
@@ -83,6 +85,24 @@ describe('a selection', () => {
     ]);
   });
 
+  it('is named as the bars or beats it fills, and never by its steps', () => {
+    const sheet = blank('4/4', '4/4');
+    const all = scoreSteps(sheet);
+    const per = all.length / 8;
+    const names = (s: Selection) => [nameSelection(sheet, s), nameSelection(sheet, s, true)];
+    expect(wholeSelection(sheet, steps(0, 4 * per - 1))).toEqual(bars(0, 0));
+    expect(wholeSelection(sheet, beats(0, 7))).toEqual(bars(0, 1));
+    expect(names(steps(4 * per, 8 * per - 1))).toEqual(['bar 2', 'bar 2']);
+    expect(names(steps(per, 2 * per - 1))).toEqual(['beat 2', 'bar 1, beat 2']);
+    expect(names(beats(5, 7))).toEqual(['beats 2–4', 'bar 2, beats 2–4']);
+    expect(names(beats(2, 5))).toEqual(Array(2).fill('bar 1 beat 3 to bar 2 beat 2'));
+    expect(names(steps(per + 1, 2 * per))).toEqual([
+      'part of beats 2–3',
+      'bar 1, part of beats 2–3',
+    ]);
+    expect(names(steps(1, 4 * per - 1))).toEqual(['part of bar 1', 'part of bar 1']);
+    expect(names(steps(3 * per + 1, 5 * per - 1))).toEqual(Array(2).fill('part of bars 1–2'));
+  });
   it('clears only the notes inside it, across a barline', () => {
     const sheet = put(
       blank('4/4', '4/4'),

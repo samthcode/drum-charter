@@ -1,0 +1,346 @@
+import {
+  copyBars,
+  draftOf,
+  appendRepeatBar,
+  linkAt,
+  pasteClipboard,
+  type Range,
+} from './drum-clipboard';
+import { DrumSheetSchema } from './drum-schema';
+import { LOST_MARKS, losesMarks } from './lost-marks';
+import { hasSelectedHits, type Outcome, type Selection } from './score-selection';
+import {
+  barsKey,
+  canLink,
+  endingAt,
+  endingEnd,
+  isReturn,
+  joinedBars,
+  jumpText,
+  keptJumps,
+  playOrder,
+  signSize,
+  syncMusic,
+  validJumps,
+  writeOut,
+  type BarSign,
+  type DrumSheet,
+  type Jump,
+  type Passage,
+} from './drums';
+
+/** A change to the repeats of a score and what it leaves selected, or why it cannot be made. It is
+ * cheap to ask for, and `settleRepeat` finishes it. */
+export type RepeatPlan =
+  | {
+      sheet: DrumSheet;
+      selection: Selection;
+      notice?: string;
+      /** The marks this was asked to take away, which are no loss to report. */
+      asked?: readonly ('signs' | 'passages' | 'jumps')[];
+    }
+  | { error: string };
+
+const chosen = (from: number, to: number): Selection => ({ kind: 'bars', from, to });
+const overlapping = (sheet: DrumSheet, [from, to]: Range) =>
+  (sheet.passages ?? []).filter((p) => p.start <= to && p.end >= from);
+const swapPassage = (sheet: DrumSheet, old?: Passage, next?: Passage): DrumSheet => ({
+  ...draftOf(sheet),
+  passages: [...(sheet.passages ?? []).filter((p) => p !== old), ...(next ? [next] : [])].sort(
+    (a, b) => a.start - b.start,
+  ),
+});
+
+/** The bars that go with these: a rhythm joins some, and a two-bar % is one sign. */
+export function barsTogether(sheet: DrumSheet, a: number, b: number): Range {
+  let range: Range = [Math.min(a, b), Math.max(a, b)];
+  for (;;) {
+    const [from, to] = joinedBars(sheet, ...range);
+    const [first, last] = [linkAt(sheet, from), linkAt(sheet, to)];
+    const next: Range = [
+      Math.min(from, first?.bar ?? from),
+      last ? Math.max(to, last.bar + signSize(last) - 1) : to,
+    ];
+    if (next[0] === range[0] && next[1] === range[1]) return range;
+    range = next;
+  }
+}
+
+/** What a tap leaves selected. `unit` is the bar or beat under it, with any that go with it. While
+ * picking, a tap past either end grows the run, and one inside it or on an end cuts it back.
+ * Otherwise it selects just this, or puts it down. */
+export function tapSelection(
+  selection: Selection | undefined,
+  kind: 'bars' | 'beats',
+  [a, b]: Range,
+  picking: boolean,
+): Selection | undefined {
+  const old = selection?.kind === kind ? selection : undefined;
+  if (old && a <= old.from && b >= old.to) return undefined;
+  if (!old || !picking) return { kind, from: a, to: b };
+  const { from, to } = old;
+  if (a < from || b > to) return { kind, from: Math.min(a, from), to: Math.max(b, to) };
+  return a === from ? { kind, from: b + 1, to } : { kind, from, to: b === to ? a - 1 : b };
+}
+
+/** Check a plan and tidy what it leaves behind, saying so when a mark had to go. */
+export function settleRepeat(before: DrumSheet, plan: RepeatPlan): Outcome {
+  if ('error' in plan) return plan;
+  const sheet = draftOf(plan.sheet);
+  syncMusic(sheet);
+  if (!DrumSheetSchema.safeParse(sheet).success)
+    return { error: 'A rhythm runs across those barlines. Keep its bars together.' };
+  const kept = { ...before };
+  for (const key of plan.asked ?? []) delete kept[key];
+  const notice = plan.notice ?? (losesMarks(kept, sheet) ? LOST_MARKS : undefined);
+  return { sheet, selection: plan.selection, ...(notice && { notice }) };
+}
+
+/** Repeat barlines around the bars. A repeat that is already in some of them moves to these. */
+export function repeatBars(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
+  const [old, another] = overlapping(sheet, [from, to]);
+  if (another) return { error: 'There are two repeats in these bars. Remove one first.' };
+  if (!old)
+    return {
+      sheet: swapPassage(sheet, undefined, { start: from, end: to, plays: 2 }),
+      selection: chosen(from, to),
+    };
+  const { endings, ...plain } = { ...old, start: from, end: to };
+  const fits = endings && endings[0].bar > from && endings.at(-1)!.bar <= to;
+  return {
+    sheet: swapPassage(sheet, old, fits ? { ...plain, endings } : plain),
+    selection: chosen(from, to),
+    notice:
+      endings && !fits
+        ? 'Its endings no longer fitted.'
+        : `Moved the repeat from bar${old.start === old.end ? '' : 's'} ${barsText(old.start, old.end)}.`,
+  };
+}
+export const changePassage = (sheet: DrumSheet, old: Passage, next?: Passage): RepeatPlan => ({
+  sheet: swapPassage(sheet, old, next),
+  selection: chosen(next?.start ?? old.start, next?.end ?? old.end),
+  asked: ['passages'],
+});
+
+const ONE_OR_TWO = 'A % stands for one bar or two.';
+const HELD = 'A mark, sign, ending or new metre here keeps the bar written out.';
+/** One or two new bars after these, written as a sign that repeats them. */
+export function addSign(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
+  if (to - from > 1) return { error: ONE_OR_TWO };
+  const next = appendRepeatBar(sheet, from, to);
+  if (!next) return { error: HELD };
+  return { sheet: next, selection: chosen(to + 1, 2 * to - from + 1) };
+}
+/** Write these bars as a sign that repeats the music before them. */
+export function makeSign(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
+  const size = to - from + 1;
+  if (size > 2) return { error: ONE_OR_TWO };
+  if (from < size)
+    return {
+      error: size > 1 ? 'A two-bar % needs two bars before it.' : 'There’s no bar before this one.',
+    };
+  if (!canLink(sheet, from, size)) return { error: HELD };
+  const replaces =
+    barsKey(sheet, from, size) !== barsKey(sheet, from - size, size) &&
+    hasSelectedHits(sheet, chosen(from, to));
+  const signs = (sheet.signs ?? []).filter(
+    (s) => s.bar > to || s.bar + Math.max(1, signSize(s)) <= from,
+  );
+  return {
+    sheet: {
+      ...draftOf(sheet),
+      signs: [...signs, { bar: from, kind: size > 1 ? 'two' : 'one' }],
+    },
+    selection: chosen(from, to),
+    asked: ['signs'],
+    ...(replaces && {
+      notice: 'The notes there were replaced. Undo brings them back.',
+    }),
+  };
+}
+/** The signs that stand in for any of these bars. */
+export const linksIn = (sheet: DrumSheet, [from, to]: Range) => {
+  const links = new Set<BarSign>();
+  for (let bar = from; bar <= to; bar++) {
+    const link = linkAt(sheet, bar);
+    if (link) links.add(link);
+  }
+  return [...links];
+};
+export function writeOutBars(sheet: DrumSheet, range: Range): RepeatPlan {
+  const next = draftOf(sheet);
+  for (const link of linksIn(sheet, range)) writeOut(next, link);
+  return { sheet: next, selection: chosen(...range), asked: ['signs'] };
+}
+/** Whether print may shorten a bar that is the same as the one before it. */
+export function keepWritten(sheet: DrumSheet, bar: number): RepeatPlan {
+  const kept = sheet.signs?.find((s) => s.bar === bar && s.kind === 'written');
+  return {
+    sheet: {
+      ...draftOf(sheet),
+      signs: kept
+        ? sheet.signs!.filter((s) => s !== kept)
+        : [...(sheet.signs ?? []), { bar, kind: 'written' }],
+    },
+    selection: chosen(bar, bar),
+  };
+}
+
+// ---- Endings
+
+const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+const ONE_ENDING = 'Select only the bars of one ending.';
+/** Make the bars an ending of the repeat they are in, or come straight after. Without endings yet,
+ * the last bars of a repeat become its first and a copy of them the second, while bars after it
+ * become its second and leave as many of its own as the first. With endings, bars after it are one
+ * more, and any others move where an ending starts and stops. */
+export function makeEnding(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
+  const within = sheet.passages?.find((p) => p.start <= from && from <= p.end);
+  const passage = within ?? sheet.passages?.find((p) => p.end + 1 === from);
+  if (!passage) return { error: 'Select the last bars of a repeat, or bars straight after one.' };
+  if (overlapping(sheet, [from, to]).some((p) => p !== passage))
+    return { error: 'Some of these bars are in another repeat.' };
+  const { start, end, plays, endings } = passage;
+  const write = (next: Passage): RepeatPlan => ({
+    sheet: swapPassage(sheet, passage, next),
+    selection: chosen(from, Math.max(from, Math.min(to, next.end))),
+  });
+  if (!within) {
+    if (endings)
+      return write({
+        ...passage,
+        end: to,
+        plays: plays + 1,
+        endings: [...endings, { bar: from, passes: [plays + 1] }],
+      });
+    if (start === end) return { error: 'The repeat needs two bars or more to end differently.' };
+    return write({
+      start,
+      end: to,
+      plays,
+      endings: [
+        { bar: Math.max(start + 1, 2 * from - to - 1), passes: upTo(plays - 1) },
+        { bar: from, passes: [plays] },
+      ],
+    });
+  }
+  if (from === start) return { error: 'Leave a bar before it that is played every time.' };
+  if (!endings) return to > end ? { error: ONE_ENDING } : copyEnding(sheet, passage, from);
+  const [first, last] = [
+    endingAt(passage, from),
+    Math.max(0, endingAt(passage, Math.min(to, end))),
+  ];
+  // From the start of an ending, its end moves. From anywhere else, its start does.
+  const at = endings[first]?.bar === from ? first : last;
+  if (from <= (endings[at - 1]?.bar ?? start) || (at < last && to >= endingEnd(passage, at + 1)))
+    return { error: ONE_ENDING };
+  const inBody = to < endings[0].bar;
+  return write({
+    ...passage,
+    end: at === endings.length - 1 && !inBody ? to : end,
+    endings: endings.map((e, i) =>
+      i === at
+        ? { ...e, bar: from }
+        : i === at + 1 && !inBody
+          ? { ...e, bar: Math.min(to, end) + 1 }
+          : e,
+    ),
+  });
+}
+/** Another ending at the close of a repeat, in new bars that start as a copy of the last ones. */
+export function copyEnding(
+  sheet: DrumSheet,
+  passage: Passage,
+  from = passage.endings?.at(-1)!.bar ?? passage.end,
+): RepeatPlan {
+  const { start, end, endings } = passage;
+  if (from <= start) return { error: 'The repeat needs two bars or more to end differently.' };
+  const [first, last] = joinedBars(sheet, from, end);
+  if (first < from || last > end)
+    return { error: 'A rhythm joins these bars. Keep them in one ending.' };
+  const pasted = pasteClipboard(sheet, copyBars(sheet, from, end), {
+    mode: 'new-bar',
+    barIndex: end,
+    beatIndex: 0,
+  });
+  if ('error' in pasted) return pasted;
+  const plays = endings ? passage.plays + 1 : passage.plays;
+  const old = pasted.sheet.passages!.find((p) => p.start === start);
+  return {
+    sheet: swapPassage(pasted.sheet, old, {
+      start,
+      end: pasted.bar,
+      plays,
+      endings: [
+        ...(endings ?? [{ bar: from, passes: upTo(plays - 1) }]),
+        { bar: end + 1, passes: [plays] },
+      ],
+    }),
+    selection: chosen(end + 1, pasted.bar),
+    ...(pasted.notice && { notice: pasted.notice }),
+  };
+}
+/** Take an ending away. The last one leaves its bars after the repeat. Any other joins the next. */
+export function dropEnding(sheet: DrumSheet, passage: Passage, index: number): RepeatPlan {
+  const { endings, ...plain } = passage;
+  const last = index === endings!.length - 1;
+  const at = last ? index - 1 : index;
+  const passes = [...endings![at].passes, ...endings![at + 1].passes].sort((a, b) => a - b);
+  const left = [
+    ...endings!.slice(0, at),
+    { bar: endings![at].bar, passes },
+    ...endings!.slice(at + 2),
+  ];
+  const end = last ? endings![index].bar - 1 : passage.end;
+  const next: Passage = { ...plain, end, ...(left.length > 1 && { endings: left }) };
+  const plan = changePassage(sheet, passage, next);
+  if ('error' in plan || !next.endings) return plan;
+  return { ...plan, selection: chosen(left[at].bar, endingEnd(next, at)) };
+}
+
+const barsText = (from: number, to: number) =>
+  from === to ? `${from + 1}` : `${from + 1}–${to + 1}`;
+/** The bars heard on each time through, such as `1–4, then 1–3, 5`. */
+export function heardBars(sheet: DrumSheet, passage: Passage) {
+  const passes: Range[][] = [];
+  for (const { bar, pass } of playOrder(
+    { bars: sheet.bars.slice(0, passage.end + 1), passages: [passage] },
+    passage.start,
+  )) {
+    const runs = (passes[pass - 1] ??= []);
+    const run = runs.at(-1);
+    if (run && run[1] === bar - 1) run[1] = bar;
+    else runs.push([bar, bar]);
+  }
+  return passes.map((runs) => runs.map((run) => barsText(...run)).join(', ')).join(', then ');
+}
+
+// ---- Segno, Coda and the ways back
+
+/** Write a sign, or take it away if it is there already. A score has one of each, and one way
+ * back. */
+export function toggleJump(sheet: DrumSheet, jump: Jump): RepeatPlan {
+  const jumps = sheet.jumps ?? [];
+  const same = jumps.some((j) => j.bar === jump.bar && jumpText(j) === jumpText(jump));
+  const others = jumps.filter((j) => (isReturn(jump) ? !isReturn(j) : j.kind !== jump.kind));
+  const after = { ...sheet, jumps: same ? others : [...others, jump] };
+  const back = jumps.find(isReturn);
+  if (isReturn(jump) && !same && !validJumps(after)) return { error: whatIsMissing(sheet, jump) };
+  const next = keptJumps(after);
+  return {
+    sheet: { ...draftOf(sheet), jumps: next },
+    selection: chosen(jump.bar, jump.bar),
+    asked: ['jumps'],
+    ...(back &&
+      !isReturn(jump) &&
+      !next?.includes(back) && { notice: `${jumpText(back)} needed that sign, so it went too.` }),
+  };
+}
+function whatIsMissing({ jumps = [] }: DrumSheet, jump: Extract<Jump, { until?: unknown }>) {
+  const segno = jumps.find((j) => j.kind === 'segno');
+  if (jump.kind === 'dal-segno' && !(segno && segno.bar <= jump.bar))
+    return 'D.S. needs a Segno in this bar or before it.';
+  return jump.until === 'fine'
+    ? 'Write Fine first, in the bars that are played again.'
+    : 'Write To Coda first, in this bar or before it, and Coda after it.';
+}

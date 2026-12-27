@@ -1,0 +1,670 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  ChevronLeft,
+  Combine,
+  CopyPlus,
+  Minus,
+  PenLine,
+  Plus,
+  Redo2,
+  Trash2,
+  Undo2,
+  X,
+} from 'lucide-react';
+import type { Range } from '@/lib/drum-clipboard';
+import {
+  capitalise,
+  endingEnd,
+  jumpText,
+  movePass,
+  passageAt,
+  passesText,
+  withPlays,
+  type DrumSheet,
+  type Jump,
+  type Passage,
+} from '@/lib/drums';
+import {
+  addSign,
+  changePassage,
+  copyEnding,
+  dropEnding,
+  heardBars,
+  keepWritten,
+  linksIn,
+  makeEnding,
+  makeSign,
+  repeatBars,
+  settleRepeat,
+  toggleJump,
+  writeOutBars,
+  type RepeatPlan,
+} from '@/lib/score-repeats';
+import {
+  hasSelectedHits,
+  nameSelection,
+  repeatSelection,
+  type Outcome,
+  type Selection,
+} from '@/lib/score-selection';
+import { symbols } from './music-symbols';
+import { PillHeroButton } from './pill-dock';
+import { EditorPlayButton, EditorTransport, type useEditorPlayer } from './score-editor-player';
+import { ScoreLanes } from './score-lanes';
+import { ignoreDoubleTap, PillSheet } from './ui';
+import editor from './drum-editor.module.css';
+import styles from './score-repeats.module.css';
+
+/** More times through than this would not fit as buttons, or be worth reading out. */
+const PASSES_MAX = 8;
+type Level = 'tools' | 'repeat' | 'ending' | 'signs';
+
+/** Every kind of repeat in a score, on the score itself. It works on the editor's own draft and
+ * selection, so its changes are undone there too. */
+export function ScoreRepeats({
+  sheet,
+  name,
+  selection,
+  notice,
+  player,
+  canUndo,
+  canRedo,
+  onSelect,
+  onApply,
+  onUndo,
+  onPlay,
+  onOptions,
+  close,
+}: {
+  sheet: DrumSheet;
+  name: string;
+  selection: Selection | undefined;
+  /** What the last change cost, or why it could not be made. */
+  notice: string;
+  player: ReturnType<typeof useEditorPlayer>;
+  canUndo: boolean;
+  canRedo: boolean;
+  onSelect: (next: Selection | undefined) => void;
+  onApply: (outcome: Outcome) => void;
+  onUndo: (redo: boolean) => void;
+  onPlay: () => void;
+  onOptions: () => void;
+  close: () => void;
+}) {
+  const [picking, setPicking] = useState(false);
+  const [chosen, setChosen] = useState<{ at: string; level: Level }>();
+  const shelf = useRef<HTMLDivElement>(null);
+  const bars: Range | undefined =
+    selection?.kind === 'bars' ? [selection.from, selection.to] : undefined;
+  const within = bars && passageAt(sheet, bars[0]);
+  const passage = within?.start === bars?.[0] && within?.end === bars?.[1] ? within : undefined;
+  const ending =
+    (bars &&
+      within?.endings?.findIndex(
+        (e, i) => e.bar === bars[0] && endingEnd(within, i) === bars[1],
+      )) ??
+    -1;
+  // A repeat or an ending that is selected shows its own settings, until its bars are asked for.
+  const at = selection ? JSON.stringify(selection) : '';
+  const level =
+    chosen && chosen.at === at
+      ? chosen.level
+      : passage
+        ? 'repeat'
+        : ending >= 0
+          ? 'ending'
+          : 'tools';
+  const setLevel = (level: Level) => setChosen({ at, level });
+  const shown = `${level}${at ? '' : ' none'}`;
+  const was = useRef(shown);
+  /** When something in the shelf was last pressed. */
+  const pressed = useRef(-Infinity);
+  useEffect(() => {
+    if (was.current === shown) return;
+    was.current = shown;
+    // Other buttons are now under a finger that pressed one here. Undo, tapped fast, stays put.
+    if (performance.now() - pressed.current < 100) ignoreDoubleTap();
+    if (document.activeElement === document.body || !document.activeElement)
+      shelf.current?.querySelector('button')?.focus({ preventScroll: true });
+  }, [shown]);
+
+  const run = (plan: RepeatPlan) => {
+    setChosen(undefined);
+    onApply(settleRepeat(sheet, plan));
+  };
+  /** Change the score and stay at the same settings, with the same bars. */
+  const write = (plan: RepeatPlan) =>
+    onApply(settleRepeat(sheet, 'error' in plan ? plan : { ...plan, selection: selection! }));
+  const again = () => onApply(repeatSelection(sheet, selection!));
+
+  const head = !selection ? '' : capitalise(nameSelection(sheet, selection, true));
+  const row = (title: ReactNode, note: ReactNode, end: ReactNode, back = true) => (
+    <div className={styles.name}>
+      {back && (
+        <button
+          type="button"
+          className={styles.icon}
+          aria-label="All actions for these bars"
+          onClick={() => setLevel('tools')}
+        >
+          <ChevronLeft size={18} />
+        </button>
+      )}
+      <p role="status" data-notice={!!notice || undefined}>
+        {notice || (
+          <>
+            <strong>{title}</strong>
+            {note && <small>{note}</small>}
+          </>
+        )}
+      </p>
+      {end}
+    </div>
+  );
+  const clear = (
+    <button
+      type="button"
+      className={styles.icon}
+      aria-label="Clear selection"
+      onClick={() => onSelect(undefined)}
+    >
+      <X size={17} />
+    </button>
+  );
+
+  const content = !selection ? (
+    <p className={styles.hint} role="status">
+      {notice ||
+        (picking ? 'Tap the first bar, then the last' : 'Drag over bar numbers, beats or notes')}
+    </p>
+  ) : !bars ? (
+    <>
+      {row(head, '', clear, false)}
+      <div className={styles.actions}>
+        <button
+          type="button"
+          className={styles.main}
+          aria-disabled={!hasSelectedHits(sheet, selection)}
+          onClick={() =>
+            hasSelectedHits(sheet, selection)
+              ? again()
+              : onApply({ error: 'There are no notes here to repeat.' })
+          }
+        >
+          <CopyPlus size={17} /> Repeat straight after
+        </button>
+      </div>
+    </>
+  ) : level === 'repeat' && passage ? (
+    <>
+      {row(
+        head,
+        passage.endings && passage.plays <= PASSES_MAX && `Plays ${heardBars(sheet, passage)}`,
+        <Plays
+          key={`${passage.start} ${passage.plays}`}
+          passage={passage}
+          onChange={(plays) => run(changePassage(sheet, passage, withPlays(passage, plays)))}
+        />,
+      )}
+      <div className={styles.actions}>
+        <Wide
+          icon={<EndingIcon />}
+          label={passage.endings ? 'Add ending' : 'Different ending'}
+          plan={copyEnding(sheet, passage)}
+          run={run}
+        />
+        <Wide
+          icon={<Trash2 size={16} />}
+          label="Remove repeat"
+          plan={changePassage(sheet, passage)}
+          run={run}
+        />
+      </div>
+    </>
+  ) : level === 'ending' && within?.endings && ending >= 0 ? (
+    <>
+      {row(`Ending ${passesText(within.endings[ending].passes).slice(0, -1)}`, head, clear)}
+      <EndingActions sheet={sheet} passage={within} index={ending} run={run} write={write} />
+    </>
+  ) : level === 'signs' ? (
+    <>
+      {row(head, '', clear)}
+      <Signs sheet={sheet} bars={bars} write={write} />
+    </>
+  ) : (
+    <>
+      {row(head, '', clear, false)}
+      <BarActions
+        sheet={sheet}
+        bars={bars}
+        run={run}
+        open={(to) => setLevel(to)}
+        passage={passage}
+        ending={ending >= 0}
+        moves={!!sheet.passages?.some((p) => p.start <= bars[1] && p.end >= bars[0])}
+        again={() => {
+          setChosen(undefined);
+          again();
+        }}
+      />
+    </>
+  );
+
+  return (
+    <PillSheet
+      title="Repeats"
+      subtitle={name}
+      className={`${editor.editor} ${styles.page}`}
+      back
+      closeLabel="Back to the score"
+      initialFocus=".pill-sheet-dismiss"
+      onClose={close}
+      footer={
+        <div
+          ref={shelf}
+          className={styles.shelf}
+          role="group"
+          aria-label="Repeat what is selected"
+          onClickCapture={() => (pressed.current = performance.now())}
+        >
+          {content}
+        </div>
+      }
+      actions={
+        <>
+          <span className={styles.history} data-playing={player.active || undefined}>
+            <button
+              type="button"
+              className={editor.tool}
+              aria-label="Undo"
+              disabled={!canUndo}
+              onClick={() => onUndo(false)}
+            >
+              <Undo2 size={17} />
+            </button>
+            <button
+              type="button"
+              className={editor.tool}
+              aria-label="Redo"
+              disabled={!canRedo}
+              onClick={() => onUndo(true)}
+            >
+              <Redo2 size={17} />
+            </button>
+          </span>
+          {player.active && (
+            <EditorTransport
+              player={player}
+              sheet={sheet}
+              className={editor.tool}
+              onOptions={onOptions}
+            />
+          )}
+          <span className={editor.space} />
+          <EditorPlayButton
+            player={player}
+            className={editor.tool}
+            disabled={false}
+            onToggle={onPlay}
+          />
+          <PillHeroButton
+            kind={picking ? 'primary' : 'secondary'}
+            aria-pressed={picking}
+            onClick={() => {
+              // One bar is where the page starts, not a choice to build on.
+              if (!picking && (!bars || bars[0] === bars[1])) onSelect(undefined);
+              setPicking(!picking);
+            }}
+          >
+            Select
+          </PillHeroButton>
+        </>
+      }
+    >
+      <ScoreLanes
+        sheet={sheet}
+        selection={selection}
+        picking={picking}
+        playing={player.active ? player.bar : undefined}
+        player={player}
+        onSelect={onSelect}
+      />
+    </PillSheet>
+  );
+}
+
+/** What can be done with any run of bars. One that cannot be done says why when it is tapped. */
+function BarActions({
+  sheet,
+  bars,
+  passage,
+  ending,
+  moves,
+  run,
+  open,
+  again,
+}: {
+  sheet: DrumSheet;
+  bars: Range;
+  /** The repeat around exactly these bars. */
+  passage: Passage | undefined;
+  /** Whether these bars are an ending already. */
+  ending: boolean;
+  /** Whether some of them are in a repeat, which barlines here would take along. */
+  moves: boolean;
+  run: (plan: RepeatPlan) => void;
+  open: (level: Level) => void;
+  again: () => void;
+}) {
+  const [from, to] = bars;
+  const plans = useMemo(() => {
+    const range: Range = [from, to];
+    return {
+      repeat: repeatBars(sheet, range),
+      add: addSign(sheet, range),
+      sign: linksIn(sheet, range).length ? undefined : makeSign(sheet, range),
+      ending: makeEnding(sheet, range),
+    };
+  }, [sheet, from, to]);
+  return (
+    <div className={styles.actions}>
+      <Act
+        icon={<RepeatIcon />}
+        label={moves && !passage ? 'Move' : 'Repeat'}
+        title={moves && !passage ? 'Move the repeat to these bars' : 'Put repeat barlines around'}
+        off={!passage && 'error' in plans.repeat}
+        onClick={() => (passage ? open('repeat') : run(plans.repeat))}
+      />
+      <Act
+        icon={<Glyph name="repeat1Bar" box="-16 -16 32 32" />}
+        label="Add %"
+        title="Add a % after, to repeat these bars"
+        off={'error' in plans.add}
+        onClick={() => run(plans.add)}
+      />
+      {plans.sign ? (
+        <Act
+          icon={
+            <span className={styles.made}>
+              <Glyph name="repeat1Bar" box="-16 -16 32 32" />
+            </span>
+          }
+          label="Make %"
+          title="Make these bars a %, to repeat what comes before"
+          off={'error' in plans.sign}
+          onClick={() => run(plans.sign!)}
+        />
+      ) : (
+        <Act
+          icon={<PenLine size={18} />}
+          label="Write out"
+          title="Write out the repeated music"
+          onClick={() => run(writeOutBars(sheet, bars))}
+        />
+      )}
+      <Act
+        icon={<CopyPlus size={18} />}
+        label="Duplicate"
+        title="Duplicate straight after"
+        onClick={again}
+      />
+      <Act
+        icon={<EndingIcon />}
+        label="Ending"
+        title="Make this an ending"
+        off={!ending && 'error' in plans.ending}
+        onClick={() => (ending ? open('ending') : run(plans.ending))}
+      />
+      <Act
+        icon={<Glyph name="segno" box="-20 -38 40 46" />}
+        label="Signs"
+        title="Segno, Coda, D.C. and D.S."
+        onClick={() => open('signs')}
+      />
+    </div>
+  );
+}
+
+function Act({
+  icon,
+  label,
+  title,
+  off = false,
+  onClick,
+}: {
+  icon: ReactNode;
+  label: string;
+  title: string;
+  off?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={styles.act}
+      title={title}
+      aria-disabled={off || undefined}
+      onClick={onClick}
+    >
+      <span>{icon}</span>
+      {label}
+    </button>
+  );
+}
+function Wide({
+  icon,
+  label,
+  plan,
+  run,
+}: {
+  icon: ReactNode;
+  label: string;
+  plan: RepeatPlan;
+  run: (plan: RepeatPlan) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={styles.wide}
+      aria-disabled={'error' in plan || undefined}
+      onClick={() => run(plan)}
+    >
+      {icon} {label}
+    </button>
+  );
+}
+
+/** How many times a passage is played in all. */
+function Plays({ passage, onChange }: { passage: Passage; onChange: (plays: number) => void }) {
+  const { plays } = passage;
+  const [typed, setTyped] = useState(`${plays}`);
+  function commit() {
+    const next = Math.round(+typed);
+    if (next >= 2 && next <= 999 && next !== plays) onChange(next);
+    else setTyped(`${plays}`);
+  }
+  return (
+    <div className={styles.plays} role="group" aria-label="Times played">
+      <button
+        type="button"
+        className={styles.icon}
+        aria-label="One fewer play"
+        disabled={plays <= 2}
+        onClick={() => onChange(plays - 1)}
+      >
+        <Minus size={16} />
+      </button>
+      <label>
+        <input
+          type="text"
+          inputMode="numeric"
+          aria-label="Total plays"
+          value={typed}
+          style={{ width: `${Math.max(1, typed.length) + 0.5}ch` }}
+          maxLength={3}
+          onChange={(e) => setTyped(e.target.value.replace(/\D/g, ''))}
+          onFocus={(e) => e.target.select()}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
+        />
+        ×
+      </label>
+      <button
+        type="button"
+        className={styles.icon}
+        aria-label="One more play"
+        disabled={plays >= 999}
+        onClick={() => onChange(plays + 1)}
+      >
+        <Plus size={16} />
+      </button>
+    </div>
+  );
+}
+
+function EndingActions({
+  sheet,
+  passage,
+  index,
+  run,
+  write,
+}: {
+  sheet: DrumSheet;
+  passage: Passage;
+  index: number;
+  run: (plan: RepeatPlan) => void;
+  write: (plan: RepeatPlan) => void;
+}) {
+  const endings = passage.endings!;
+  const last = index === endings.length - 1;
+  return (
+    <div className={styles.actions}>
+      {passage.plays > endings.length && passage.plays <= PASSES_MAX && (
+        <div className={styles.chips} role="group" aria-label="Played on">
+          {Array.from({ length: passage.plays }, (_, i) => {
+            const own = endings[index].passes.includes(i + 1);
+            const moved = movePass(passage, i + 1, index);
+            return (
+              <button
+                key={i}
+                type="button"
+                aria-label={`Time ${i + 1}`}
+                aria-pressed={own}
+                aria-disabled={(!own && !moved) || undefined}
+                onClick={() => {
+                  if (own) return;
+                  write(
+                    moved
+                      ? changePassage(sheet, passage, moved)
+                      : {
+                          error:
+                            i + 1 === passage.plays
+                              ? 'The last time through always takes the last ending.'
+                              : 'Each ending needs a time of its own.',
+                        },
+                  );
+                }}
+              >
+                {i + 1}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <Wide
+        icon={last ? <Trash2 size={16} /> : <Combine size={16} />}
+        label={last ? 'Remove ending' : 'Join to next'}
+        plan={dropEnding(sheet, passage, index)}
+        run={run}
+      />
+    </div>
+  );
+}
+
+const RETURNS = (['da-capo', 'dal-segno'] as const).flatMap((kind) =>
+  ([undefined, 'fine', 'coda'] as const).map((until) => ({ kind, ...(until && { until }) })),
+);
+/** The signs that send the player back, on and out. Segno and Coda open the first of these bars,
+ * and the others close the last. A score has one of each, so one written elsewhere moves here. */
+function Signs({
+  sheet,
+  bars: [from, to],
+  write,
+}: {
+  sheet: DrumSheet;
+  bars: Range;
+  write: (plan: RepeatPlan) => void;
+}) {
+  const signs: Jump[] = [
+    { kind: 'segno', bar: from },
+    { kind: 'coda', bar: from },
+    { kind: 'to-coda', bar: to },
+    { kind: 'fine', bar: to },
+    ...RETURNS.map((back) => ({ ...back, bar: to })),
+  ];
+  const written = sheet.signs?.some((s) => s.bar === from && s.kind === 'written');
+  return (
+    <div className={`${styles.actions} ${styles.chips}`} role="group" aria-label="Signs">
+      {signs.map((jump) => {
+        const text = jumpText(jump);
+        const same = sheet.jumps?.find((j) => jumpText(j) === text);
+        const plan = toggleJump(sheet, jump);
+        return (
+          <button
+            key={text}
+            type="button"
+            aria-pressed={same?.bar === jump.bar}
+            aria-disabled={'error' in plan || undefined}
+            onClick={() => write(plan)}
+          >
+            {(jump.kind === 'segno' || jump.kind === 'coda') && (
+              <Glyph name={jump.kind} box="-20 -38 40 46" />
+            )}
+            {text}
+            {same && same.bar !== jump.bar && <small>bar {same.bar + 1}</small>}
+          </button>
+        );
+      })}
+      {from === to && !linksIn(sheet, [from, to]).length && (
+        <button
+          type="button"
+          aria-pressed={!!written}
+          onClick={() => write(keepWritten(sheet, from))}
+        >
+          Keep written in print
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Glyph({ name, box }: { name: 'repeat1Bar' | 'segno' | 'coda'; box: string }) {
+  return (
+    <svg width="20" height="20" viewBox={box} fill="currentColor" aria-hidden="true">
+      <path d={symbols[name]} />
+    </svg>
+  );
+}
+function RepeatIcon() {
+  return (
+    <svg width="25" height="20" viewBox="-19 -4 60 48" fill="currentColor" aria-hidden="true">
+      <path d="M-17 0h5v40h-5zM-9 0h2v40h-2zM29 0h2v40h-2zM34 0h5v40h-5z" />
+      <path transform="translate(-2 20)" d={symbols.repeatDots} />
+      <path transform="translate(22 20)" d={symbols.repeatDots} />
+    </svg>
+  );
+}
+function EndingIcon() {
+  return (
+    <svg width="22" height="18" viewBox="0 0 22 18" fill="none" aria-hidden="true">
+      <path d="M2 16V3h19" stroke="currentColor" strokeWidth="1.7" />
+      <text x="6" y="15" fontSize="11" fontWeight="700" fill="currentColor">
+        1.
+      </text>
+    </svg>
+  );
+}

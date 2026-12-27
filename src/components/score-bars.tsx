@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, CopyPlus, Eraser, Repeat2, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eraser, RefreshCw, Trash2 } from 'lucide-react';
 import {
   barMeter,
   beatLengths,
@@ -163,8 +163,8 @@ export function RangeTools({
   onAction: (action: RangeAction) => void;
 }) {
   const items: { action: RangeAction; label: string; icon: ReactNode }[] = [
-    { action: 'earlier', label: 'Move a step earlier', icon: <ChevronLeft size={18} /> },
-    { action: 'later', label: 'Move a step later', icon: <ChevronRight size={18} /> },
+    { action: 'earlier', label: 'Move earlier', icon: <ChevronLeft size={18} /> },
+    { action: 'later', label: 'Move later', icon: <ChevronRight size={18} /> },
     { action: 'crescendo', label: `Crescendo over ${name}`, icon: <Hairpin opens /> },
     { action: 'diminuendo', label: `Diminuendo over ${name}`, icon: <Hairpin opens={false} /> },
     {
@@ -172,11 +172,7 @@ export function RangeTools({
       label: `Cymbal swell over ${name}`,
       icon: 'Swell',
     },
-    {
-      action: 'repeat',
-      label: `Repeat ${name}`,
-      icon: bars ? <CopyPlus size={16} /> : <Repeat2 size={17} />,
-    },
+    { action: 'repeat', label: `Repeat ${name}`, icon: <RefreshCw size={16} /> },
     {
       action: 'fill',
       label: `Fill ${name} · ${KIT[drum].name}`,
