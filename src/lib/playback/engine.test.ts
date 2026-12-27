@@ -3,7 +3,7 @@ import type { DrumSheet } from '../drums';
 import { writeBars } from './demos';
 import { createMixer } from './mixer';
 import { createPlayer, type PlaySettings, type SoundSettings } from './player';
-import { randomFrom, type Hit } from './realise';
+import { randomFrom, realise, type Hit } from './realise';
 import { fakeBrowser, FakeContext, fakeTakes } from './test-audio';
 
 let browser: ReturnType<typeof fakeBrowser>;
@@ -89,6 +89,32 @@ describe('a choke', () => {
     mixer.cancelFrom(0.6);
     expect(context.heard()).toHaveLength(1);
     expect(context.heard()[0].ends).toBeGreaterThan(4);
+  });
+});
+
+describe('human feel', () => {
+  const takesHeard = (humanise: number) => {
+    const context = new FakeContext();
+    const mixer = createMixer(context as unknown as BaseAudioContext, {
+      takes: (source) =>
+        [0.4, 0.55, 0.65, 0.7].map((strength) => ({
+          ...fakeTakes(context)(source)[0],
+          buffer: context.createBuffer(1, 5000, 1000, `${strength}`) as unknown as AudioBuffer,
+          strength,
+        })),
+      load: async () => {},
+      keep() {},
+    });
+    const random = randomFrom(1);
+    for (let i = 0; i < 24; i++) {
+      const stroke = { time: i, voice: 'kick', sound: 'hit', velocity: 0.64, weight: 0 } as const;
+      for (const hit of realise(stroke, { humanise, random })) mixer.strike(hit, i + 1, random);
+    }
+    return new Set(context.heard().map((d) => d.buffer.name));
+  };
+  it('plays equal strokes with the same recording when exact, and varies them otherwise', () => {
+    expect([...takesHeard(0)]).toEqual(['0.65']);
+    expect(takesHeard(0.4).size).toBeGreaterThan(2);
   });
 });
 

@@ -6,6 +6,8 @@ export type Hit = {
   voice: Voice;
   sound: Sound | 'mallet';
   velocity: number;
+  /** Always play the recording nearest in strength, so that equal strokes sound the same. */
+  exact?: boolean;
   /** Stop the sound this long after it starts, for a stroke that is grabbed or closed. */
   damp?: number;
   hand?: 'L' | 'R';
@@ -71,6 +73,8 @@ export function realise(
 
   if (sound === 'swell') return swell(stroke, length, humanise, random, has);
 
+  // The quick strokes of a roll still vary, as one recording over and over would sound like a machine.
+  const exact = !humanise;
   const hits: Hit[] = [];
   if (grace) {
     const soft = stroke.velocity * (grace.count === 1 ? 0.42 : 0.36);
@@ -81,11 +85,12 @@ export function realise(
         voice: grace.voice,
         sound: 'hit',
         velocity: strength(soft * (grace.count === 2 && i === 1 ? 1.15 : 1), 0.02),
+        exact,
         hand: hand === 'R' ? 'L' : hand === 'L' ? 'R' : undefined,
       });
   }
   if (sound === 'buzz' && !has(voice, 'buzz')) return [...hits, ...buzz(stroke, length, drift)];
-  const hit: Hit = { offset: drift, voice, sound, velocity };
+  const hit: Hit = { offset: drift, voice, sound, velocity, exact };
   if (hand) hit.hand = hand;
   // A buzz is pressed into the head until the next stroke.
   if (sound === 'buzz' && length) hit.damp = Math.max(0.09, length * 0.96);

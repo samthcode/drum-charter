@@ -177,7 +177,8 @@ export function createMixer(context: BaseAudioContext, bank: Bank) {
 
   let choice: KitChoice = BUILT_IN;
   let playing: Playing[] = [];
-  /** Which strokes were last used for each sound, so the same recording never plays twice running. */
+  /** Which strokes were last used for each sound, so the same recording never plays twice running
+   * unless it is asked for. */
   const recent = new Map<string, number[]>();
 
   const sourceFor = (voice: Voice, sound: KitSound): Source | undefined =>
@@ -195,11 +196,18 @@ export function createMixer(context: BaseAudioContext, bank: Bank) {
     voice.source.stop(voice.end);
   };
 
-  const pick = (id: string, takes: Take[], velocity: number, random: () => number) => {
-    const used = recent.get(id) ?? [];
+  const pick = (
+    id: string,
+    takes: Take[],
+    velocity: number,
+    random: () => number,
+    exact?: boolean,
+  ) => {
     const near = takes
       .map((take) => ({ take, miss: Math.abs(take.strength - velocity) }))
       .sort((a, b) => a.miss - b.miss);
+    if (exact) return near[0].take;
+    const used = recent.get(id) ?? [];
     const reach = near[0].miss + 0.13;
     const close = near.filter((n) => n.miss <= reach).slice(0, 5);
     // Take the next nearest when only the last one played is close enough.
@@ -269,12 +277,12 @@ export function createMixer(context: BaseAudioContext, bank: Bank) {
     has: (voice: Voice, sound: KitSound) => hasOwn(choice, voice, sound),
     /** Start one sound. Returns whether anything was ready to play. */
     strike(hit: Hit, time: number, random: () => number = Math.random): boolean {
-      const { voice, sound, velocity, damp } = hit;
+      const { voice, sound, velocity, exact, damp } = hit;
       const source = sourceFor(voice, sound);
       const takes = source && bank.takes(source);
       if (!source || !takes?.length) return false;
       const start = Math.max(time, context.currentTime);
-      const take = pick(source.id, takes, velocity, random);
+      const take = pick(source.id, takes, velocity, random, exact);
       const part = partOf(voice);
 
       playing = playing.filter((p) => p.end > context.currentTime);
