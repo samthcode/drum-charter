@@ -271,7 +271,7 @@ export function heldDismissViewport({
 
 export function useVisualViewport(
   ref: RefObject<HTMLElement | null>,
-  onKeyboardOpen?: (element: HTMLElement, height: number) => void,
+  onKeyboardOpen?: (element: HTMLElement, height: number) => (() => void) | undefined,
 ) {
   const fitsRef = useRef<Fits>({ count: 0, pending: false });
   useEffect(() => {
@@ -283,6 +283,7 @@ export function useVisualViewport(
     let trackUntil = 0;
     let current: Viewport | null = null;
     let keyboard = false;
+    let onKeyboardClose: (() => void) | undefined;
     let lastHeight = 0;
     let glide: { from: Viewport; start: number; holdUntil: number; originHeight: number } | null =
       null;
@@ -317,7 +318,8 @@ export function useVisualViewport(
       const step = Math.abs(height - lastHeight);
       const jumped =
         keyboardOpen && (step > KEYBOARD_THRESHOLD || (!glide && step > KEYBOARD_STEP));
-      if (switched && keyboardOpen && !glide) onKeyboardOpen?.(element, height);
+      if (switched && keyboardOpen && !glide) onKeyboardClose = onKeyboardOpen?.(element, height);
+      if (switched && !keyboardOpen) onKeyboardClose?.();
       if (switched || jumped) {
         glide =
           current && (jumped || glide || Math.abs(height - current.height) > KEYBOARD_THRESHOLD)

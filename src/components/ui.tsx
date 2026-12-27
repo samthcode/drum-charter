@@ -550,7 +550,7 @@ function measureSheetHeightBounds(dialog: HTMLDialogElement): SheetHeightBounds 
 }
 
 // Read the full destination even if the keyboard is still covering part of it.
-function naturalSheetHeight(dialog: HTMLDialogElement) {
+function naturalSheetHeight(dialog: HTMLElement) {
   const { height, maxHeight } = dialog.style;
   dialog.style.height = '';
   dialog.style.maxHeight = 'none';
@@ -562,8 +562,8 @@ function naturalSheetHeight(dialog: HTMLDialogElement) {
 
 // Spring the remaining distance from rest. CSS moves the destination and the
 // bottom edge together even if the viewport changes after this frame's tick.
-function springSheetHeight(natural: number, offset: number) {
-  return `max(54px, min(var(--sheet-height-limit), ${natural.toFixed(2)}px) + ${offset.toFixed(2)}px)`;
+function springSheetHeight(natural: number, offset: number, minimum = 54) {
+  return `max(${minimum.toFixed(2)}px, min(var(--sheet-height-limit), ${natural.toFixed(2)}px) + ${offset.toFixed(2)}px)`;
 }
 
 function sheetViewportKey(dialog: HTMLDialogElement): string {
@@ -1343,8 +1343,22 @@ function swapSheetContent(
 function anchorSheetForKeyboard(sheet: HTMLElement, height: number) {
   sheet.style.removeProperty('--sheet-rest-top');
   if (sheet.dataset.dragging || sheet.style.height) return;
-  const top = sheet.getBoundingClientRect().top;
-  if (height - 8 - top >= 340) sheet.style.setProperty('--sheet-rest-top', `${top}px`);
+  const { top, height: original } = sheet.getBoundingClientRect();
+  if (top <= 20 || height - 8 - top < 340) return;
+  sheet.style.setProperty('--sheet-rest-top', `${top}px`);
+
+  // The page may have grown while anchored (e.g. leaving Timing). Release
+  // that extra height with the keyboard instead of all on its last frame.
+  return () => {
+    const body = sheet.querySelector<HTMLElement>('.pill-sheet-body');
+    const scroll = body?.scrollTop;
+    const growth = Math.min(top - 20, Math.max(0, naturalSheetHeight(sheet) - original));
+    if (body && scroll !== undefined) body.scrollTop = scroll;
+    sheet.style.setProperty(
+      '--sheet-rest-top',
+      `calc(${top}px - ${growth}px * (1 - var(--keyboard-progress)))`,
+    );
+  };
 }
 
 function useDialogLifecycle({
@@ -1695,7 +1709,11 @@ function useDialogLifecycle({
             // so a rising keyboard animates with the spring without extra layout reads.
             const nextKey = sheetViewportKey(d);
             if (nextKey !== boundsKey) {
+              // If the keyboard retreats mid-open, keep the spring's remaining
+              // distance from rest instead of chasing the receding bottom edge.
+              const previousTarget = Math.min(naturalHeight, bounds.restingMax);
               bounds = measureSheetHeightBounds(d);
+              h += Math.max(0, Math.min(naturalHeight, bounds.restingMax) - previousTarget);
               boundsKey = nextKey;
               if (h > bounds.overshootCeiling) {
                 h = bounds.overshootCeiling;
@@ -1728,7 +1746,8 @@ function useDialogLifecycle({
             }
 
             const clampedH = Math.max(54, Math.min(bounds.overshootCeiling, h));
-            d.style.height = `${clampedH.toFixed(2)}px`;
+            // A later viewport callback can still add room in this frame.
+            d.style.height = springSheetHeight(naturalHeight, clampedH - liveTargetH, clampedH);
             if (animateWidth) d.style.width = `${Math.max(54, w).toFixed(2)}px`;
             d.style.borderRadius = `${Math.max(20, Math.min(27, r)).toFixed(2)}px ${Math.max(20, Math.min(27, r)).toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
 
@@ -1778,7 +1797,6 @@ function useDialogLifecycle({
     let dragState: 'idle' | 'dragging' | 'blocked' = 'idle';
     let dragStartHeight = 0;
     let dragOriginHeight = 0;
-    let snapTargetHeight = 0;
     let activeSnap: { cancel: () => void } | null = null;
 
     const cancelSnap = () => {
@@ -1865,8 +1883,9 @@ function useDialogLifecycle({
         cancelSnap();
         stopOpenMorph();
         const liveHeight = d.getBoundingClientRect().height;
-        if (wasSnapping && snapTargetHeight > 54) {
-          dragStartHeight = snapTargetHeight;
+        if (wasSnapping && d.style.height) {
+          // The keyboard may have moved since the previous release.
+          dragStartHeight = Math.min(naturalSheetHeight(d), measureSheetHeightBounds(d).restingMax);
           dragOriginHeight = liveHeight;
         } else if (wasMorphing) {
           const bounds = measureSheetHeightBounds(d);
@@ -1977,7 +1996,7 @@ function useDialogLifecycle({
       if (pulledHeight < dragStartHeight) {
         const fromHeight = d.getBoundingClientRect().height;
         const natural = naturalSheetHeight(d);
-        snapTargetHeight = Math.min(natural, measureSheetHeightBounds(d).restingMax);
+        const snapTargetHeight = Math.min(natural, measureSheetHeightBounds(d).restingMax);
         const span = Math.max(1, snapTargetHeight - 54);
         d.style.maxHeight = 'var(--sheet-spring-height)';
         activeSnap = runSpring({
@@ -1995,7 +2014,6 @@ function useDialogLifecycle({
           },
           onComplete: () => {
             activeSnap = null;
-            snapTargetHeight = 0;
             unlockMorphSections(body);
             d.style.transition = '';
             d.style.height = '';

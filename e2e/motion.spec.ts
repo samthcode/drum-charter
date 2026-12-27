@@ -157,6 +157,44 @@ for (const scenario of ['Section notes', 'Phrase text']) {
   });
 }
 
+for (const action of ['Cancel timing', 'Expand all types']) {
+  test(`${action} releases the sheet anchor during keyboard dismissal`, async ({ page }) => {
+    await page.setViewportSize({ width: 430, height: 932 });
+    await keyboardFixture(page);
+    await openChart(page, false, (chart) => {
+      chart.content.sections[0].sheets = [{ ...newDrumSheet('4/4'), name: 'Groove' }];
+    });
+    await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet).not.toHaveAttribute('data-morphing');
+    const timing = action === 'Cancel timing';
+    if (timing) {
+      await sheet.getByRole('button', { name: /^Timing/ }).tap();
+      await expect.poll(() => sheet.evaluate((d) => !d.style.height)).toBe(true);
+    } else await sheet.getByLabel('Section notes').evaluate((el) => el.blur());
+    await sheet.getByLabel(timing ? 'Section BPM' : 'Section notes').tap();
+    await showKeyboard(page, 560);
+    await expect
+      .poll(() => sheet.evaluate((d) => d.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(560);
+    if (!timing) await sheet.getByRole('button', { name: /All types/ }).tap();
+    const path = await sheet.evaluate(async (d, timing) => {
+      const top = () => d.getBoundingClientRect().top;
+      const positions = [top()];
+      if (timing) d.querySelector<HTMLButtonElement>('.pill-sheet-dismiss')!.click();
+      else (document.activeElement as HTMLElement).blur();
+      (window as unknown as KeyboardWindow).testKeyboard(null);
+      do {
+        await new Promise(requestAnimationFrame);
+        positions.push(top());
+      } while (d.dataset.keyboard === 'true');
+      return positions;
+    }, timing);
+    // The extra height must be revealed during the glide, not all at once at the end.
+    expect(path.some((y) => y < path[0] && y > path.at(-1)!)).toBe(true);
+  });
+}
+
 test('switching keyboard layouts while typing glides from the current position', async ({
   page,
 }) => {
