@@ -273,8 +273,6 @@ test.describe('desktop', () => {
       const view = fullScreen(page, 'Short');
       await expect(view.locator('[data-still]')).toHaveCount(0);
       await button(view, 'Play').click();
-      // Once round and a little more.
-      await page.waitForTimeout(4600);
       const strayed = await view.evaluate(async (dialog) => {
         const head = dialog.querySelector('[class*="playhead"]')!;
         const place = () => {
@@ -282,6 +280,22 @@ test.describe('desktop', () => {
           return [left, top];
         };
         const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+        const reach = async (bar: number) => {
+          while (
+            !dialog
+              .querySelector('[aria-label="Show controls"]')
+              ?.textContent.includes(`Bar ${bar}`)
+          )
+            await frame();
+        };
+        // Once round, and then until the glide to the next line is over, however slow the start.
+        for (const bar of [4, 1, 2]) await reach(bar);
+        for (let still = 0, top = place()[1]; still < 3;) {
+          await frame();
+          const now = place()[1];
+          still = Math.abs(now - top) < 1 ? still + 1 : 0;
+          top = now;
+        }
         dialog.querySelector<HTMLElement>('[data-play]')!.click();
         await frame();
         const [x, y] = place();
@@ -294,8 +308,7 @@ test.describe('desktop', () => {
         return most;
       });
       await expect(button(view, 'Play')).toBeVisible();
-      // A glide to the next line may have been under way.
-      expect(strayed).toBeLessThan(200);
+      expect(strayed).toBeLessThan(50);
     });
 
   test('Escape closes an open panel before the view or the preview', async ({ page }) => {
