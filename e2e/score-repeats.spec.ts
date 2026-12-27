@@ -61,7 +61,7 @@ test('Select builds one run of bars by tapping', async ({ page }) => {
   const { repeats } = await openRepeats(page, 6);
   const bar = (n: number) => button(repeats, `Bar ${n}`);
   await button(repeats, 'Select').click();
-  await expect(repeats.getByText('Tap the first bar, then the last')).toBeVisible();
+  await expect(repeats.getByText('Tap the first bar or beat, then the last')).toBeVisible();
   await bar(2).click();
   await bar(5).click();
   await selected(repeats, 'Bars 2–5');
@@ -75,6 +75,12 @@ test('Select builds one run of bars by tapping', async ({ page }) => {
   await button(repeats, 'Select').click();
   await bar(6).click();
   await selected(repeats, 'Bar 6');
+  await bar(4).click({ modifiers: ['Shift'] });
+  await selected(repeats, 'Bars 4–6');
+  // Nothing is left to extend from.
+  await button(repeats, 'Clear selection').click();
+  await bar(2).click({ modifiers: ['Shift'] });
+  await selected(repeats, 'Bar 2');
 });
 
 test('a repeat gets endings, loses them again, and every change can be undone', async ({
@@ -90,12 +96,14 @@ test('a repeat gets endings, loses them again, and every change can be undone', 
   await repeats.getByRole('button', { name: /^Repeat of bars 1–4/ }).click();
   await repeats.getByLabel('Total plays').fill('4');
   await repeats.getByLabel('Total plays').press('Enter');
-  await selected(repeats, 'Plays 1–3, then 1–3, then 1–3, then 1–2, 4');
+  await selected(repeats, 'Plays 1–3 (3×), then 1–2, 4');
   await button(repeats, 'Ending 1–3.').click();
   await button(repeats, 'Join to next').click();
   // With one ending left there is nothing to tell apart.
   await expect(repeats.getByRole('button', { name: /^Ending \d/ })).toHaveCount(0);
   for (let i = 0; i < 4; i++) await button(repeats, 'Undo').click();
+  // Ready to try something else on the same bars.
+  await selected(repeats, 'Bars 1–3');
   await expect(button(repeats, 'Bar 5')).toHaveCount(0);
   await expect(repeats.getByRole('button', { name: /^Repeat of/ })).toHaveCount(0);
   await button(repeats, 'Redo').click();
@@ -151,6 +159,29 @@ test('the page works from the keyboard, and plays from the selection', async ({ 
 
 test.describe('touch', () => {
   test.use({ viewport: { width: 360, height: 780 }, hasTouch: true });
+  test('a drag along a line at the edge of the page takes nothing past it', async ({ page }) => {
+    const { repeats } = await openRepeats(page, 16);
+    const body = repeats.locator('.pill-sheet-body');
+    const beat = (n: number) => button(repeats, `Bar 9, beat ${n}`);
+    await body.evaluate((el) => {
+      const count = el.querySelector('[aria-label="Bar 9, beat 1"]')!;
+      const [a, b] = [count, el].map((e) => e.getBoundingClientRect().bottom);
+      el.scrollTop += a - b + 6;
+    });
+    const [a, b] = await Promise.all(
+      [1, 3].map(async (n) => {
+        const box = (await beat(n).boundingBox())!;
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      }),
+    );
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 8 });
+    // Long enough for the page to have scrolled a line away.
+    await page.waitForTimeout(400);
+    await page.mouse.up();
+    await selected(repeats, 'Bar 9, beats 1–3');
+  });
   test('a finger takes bars over several lines, and scrolls when it sets off upwards', async ({
     page,
   }) => {

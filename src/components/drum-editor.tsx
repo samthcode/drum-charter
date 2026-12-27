@@ -201,6 +201,7 @@ import {
   useEditorPlayer,
 } from './score-editor-player';
 import { PlayFullScreen } from './play-full-screen';
+import { barsTogether } from '@/lib/score-repeats';
 import { ScoreRepeats } from './score-repeats';
 import { StavePlayhead } from './score-stage';
 import { useAudition } from './use-score-player';
@@ -1433,6 +1434,10 @@ function startOf(sheet: DrumSheet, { kind, from, rhythm }: Selection) {
     kind === 'beats' ? { ...scoreBeats(sheet)[from], tick: 0 } : scoreSteps(sheet)[from],
   );
 }
+function wholeBars(sheet: DrumSheet, a: number, b: number): Selection {
+  const [from, to] = barsTogether(sheet, a, b);
+  return { kind: 'bars', from, to };
+}
 
 /** Bars side by side where the stave has the room, always split at the same places, so moving
  * between the bars on show never shifts them. */
@@ -1516,8 +1521,9 @@ export function DrumEditor({
   /** The beats under a grip while it is dragged. */
   const [reach, setReach] = useState<BeatSpan>();
   const [motion, setMotion] = useState<Motion>();
-  const [past, setPast] = useState<Draft[]>([]);
-  const [future, setFuture] = useState<Draft[]>([]);
+  // With what was selected in each, for the Repeats page to select again.
+  const [past, setPast] = useState<(Draft & { chosen?: Selection })[]>([]);
+  const [future, setFuture] = useState<typeof past>([]);
   const [name, setName] = useState(initial.name ?? '');
   const [drum, setDrum] = useState<Drum>('hat');
   const [extra, setExtra] = useState(false);
@@ -2280,7 +2286,11 @@ export function DrumEditor({
   /** Open the Repeats page on what is selected, or on this bar. */
   function openRepeats() {
     setCovering(false);
-    selectWhole(selection ?? { kind: 'bars', from: joined[0], to: joined[1] });
+    selectWhole(
+      selection && selection.kind !== 'bars'
+        ? selection
+        : wholeBars(sheet, selection?.from ?? barIndex, selection?.to ?? barIndex),
+    );
     setRepeating(true);
   }
   function selectWhole(next: Selection) {
@@ -2506,7 +2516,7 @@ export function DrumEditor({
       Object.assign(next, stepPlace(next.sheet, at, Math.min(next.step, chosen!.steps - 1)));
     else if (next.rhythm !== undefined) Object.assign(next, beatPlace(next.bar, 0));
     if (JSON.stringify(next.sheet) !== JSON.stringify(draft.sheet)) {
-      setPast([...past.slice(-79), draft]);
+      setPast([...past.slice(-79), { ...draft, chosen: selection }]);
       setFuture([]);
     }
     select(next, move);
@@ -2517,12 +2527,17 @@ export function DrumEditor({
   }
   function undo(redo = false, moveFocus = false) {
     const source = redo ? future : past;
-    const previous = source.at(-1);
-    if (!previous) return;
+    if (!source.length) return;
+    const { chosen, ...previous } = source.at(-1)!;
+    const left = { ...draft, chosen: selection };
     const willEmpty = source.length === 1;
-    setPast(redo ? [...past, draft] : past.slice(0, -1));
-    setFuture(redo ? future.slice(0, -1) : [...future, draft]);
-    select(previous);
+    setPast(redo ? [...past, left] : past.slice(0, -1));
+    setFuture(redo ? future.slice(0, -1) : [...future, left]);
+    if (repeating) {
+      const { sheet, bar } = previous;
+      const again = chosen ?? wholeBars(sheet, bar, bar);
+      extend({ ...previous, ...startOf(sheet, again) }, { kind: again.kind, to: again.to });
+    } else select(previous);
     if (moveFocus && willEmpty) {
       focusSoon(() => (redo ? undoBtn.current : redoBtn.current));
     }

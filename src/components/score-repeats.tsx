@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ChevronLeft,
   Combine,
@@ -59,6 +59,8 @@ import styles from './score-repeats.module.css';
 
 /** More times through than this would not fit as buttons, or be worth reading out. */
 const PASSES_MAX = 8;
+/** As many letters as two lines have room for beside the number of plays on a phone. */
+const NOTE_MAX = 54;
 type Level = 'tools' | 'repeat' | 'ending' | 'signs';
 
 /** Every kind of repeat in a score, on the score itself. It works on the editor's own draft and
@@ -139,6 +141,8 @@ export function ScoreRepeats({
     onApply(settleRepeat(sheet, 'error' in plan ? plan : { ...plan, selection: selection! }));
   const again = () => onApply(repeatSelection(sheet, selection!));
 
+  const plays =
+    passage?.endings && passage.plays <= PASSES_MAX && `Plays ${heardBars(sheet, passage)}`;
   const head = !selection ? '' : capitalise(nameSelection(sheet, selection, true));
   const row = (title: ReactNode, note: ReactNode, end: ReactNode, back = true) => (
     <div className={styles.name}>
@@ -177,7 +181,9 @@ export function ScoreRepeats({
   const content = !selection ? (
     <p className={styles.hint} role="status">
       {notice ||
-        (picking ? 'Tap the first bar, then the last' : 'Drag over bar numbers, beats or notes')}
+        (picking
+          ? 'Tap the first bar or beat, then the last'
+          : 'Drag over bar numbers, beats or notes')}
     </p>
   ) : !bars ? (
     <>
@@ -187,11 +193,7 @@ export function ScoreRepeats({
           type="button"
           className={styles.main}
           aria-disabled={!hasSelectedHits(sheet, selection)}
-          onClick={() =>
-            hasSelectedHits(sheet, selection)
-              ? again()
-              : onApply({ error: 'There are no notes here to repeat.' })
-          }
+          onClick={again}
         >
           <CopyPlus size={17} /> Repeat straight after
         </button>
@@ -201,9 +203,17 @@ export function ScoreRepeats({
     <>
       {row(
         head,
-        passage.endings && passage.plays <= PASSES_MAX && `Plays ${heardBars(sheet, passage)}`,
+        plays &&
+          plays.length <= NOTE_MAX &&
+          // A line never breaks inside 1–4.
+          plays.split(' ').map((word, i) => (
+            <Fragment key={i}>
+              {!!i && ' '}
+              <span>{word}</span>
+            </Fragment>
+          )),
         <Plays
-          key={`${passage.start} ${passage.plays}`}
+          key={passage.start}
           passage={passage}
           onChange={(plays) => run(changePassage(sheet, passage, withPlays(passage, plays)))}
         />,
@@ -288,6 +298,7 @@ export function ScoreRepeats({
               type="button"
               className={editor.tool}
               aria-label="Redo"
+              data-redo
               disabled={!canRedo}
               onClick={() => onUndo(true)}
             >
@@ -479,11 +490,11 @@ function Wide({
 /** How many times a passage is played in all. */
 function Plays({ passage, onChange }: { passage: Passage; onChange: (plays: number) => void }) {
   const { plays } = passage;
-  const [typed, setTyped] = useState(`${plays}`);
+  const [typed, setTyped] = useState<string>();
+  const shown = typed ?? `${plays}`;
   function commit() {
-    const next = Math.round(+typed);
-    if (next >= 2 && next <= 999 && next !== plays) onChange(next);
-    else setTyped(`${plays}`);
+    setTyped(undefined);
+    if (+shown >= 2 && +shown !== plays) onChange(+shown);
   }
   return (
     <div className={styles.plays} role="group" aria-label="Times played">
@@ -491,8 +502,8 @@ function Plays({ passage, onChange }: { passage: Passage; onChange: (plays: numb
         type="button"
         className={styles.icon}
         aria-label="One fewer play"
-        disabled={plays <= 2}
-        onClick={() => onChange(plays - 1)}
+        aria-disabled={plays <= 2 || undefined}
+        onClick={() => plays > 2 && onChange(plays - 1)}
       >
         <Minus size={16} />
       </button>
@@ -501,14 +512,14 @@ function Plays({ passage, onChange }: { passage: Passage; onChange: (plays: numb
           type="text"
           inputMode="numeric"
           aria-label="Total plays"
-          value={typed}
-          style={{ width: `${Math.max(1, typed.length) + 0.5}ch` }}
+          value={shown}
+          style={{ width: `${Math.max(1, shown.length) + 0.5}ch` }}
           maxLength={3}
           onChange={(e) => setTyped(e.target.value.replace(/\D/g, ''))}
           onFocus={(e) => e.target.select()}
           onBlur={commit}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur();
+            if (e.key === 'Enter') commit();
           }}
         />
         ×
@@ -517,8 +528,8 @@ function Plays({ passage, onChange }: { passage: Passage; onChange: (plays: numb
         type="button"
         className={styles.icon}
         aria-label="One more play"
-        disabled={plays >= 999}
-        onClick={() => onChange(plays + 1)}
+        aria-disabled={plays >= 999 || undefined}
+        onClick={() => plays < 999 && onChange(plays + 1)}
       >
         <Plus size={16} />
       </button>
@@ -541,10 +552,16 @@ function EndingActions({
 }) {
   const endings = passage.endings!;
   const last = index === endings.length - 1;
+  const times = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    times.current
+      ?.querySelector('[aria-pressed="true"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [index]);
   return (
     <div className={styles.actions}>
       {passage.plays > endings.length && passage.plays <= PASSES_MAX && (
-        <div className={styles.chips} role="group" aria-label="Played on">
+        <div ref={times} className={styles.chips} role="group" aria-label="Played on">
           {Array.from({ length: passage.plays }, (_, i) => {
             const own = endings[index].passes.includes(i + 1);
             const moved = movePass(passage, i + 1, index);

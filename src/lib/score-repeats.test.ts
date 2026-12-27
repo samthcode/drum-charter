@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { linkAt } from './drum-clipboard';
 import { DrumSheetSchema } from './drum-schema';
 import { LOST_MARKS } from './lost-marks';
-import { newDrumSheet, playOrder, type DrumSheet, type Passage } from './drums';
+import { newDrumSheet, playOrder, withPlays, type DrumSheet, type Passage } from './drums';
 import {
   addSign,
   barsTogether,
@@ -184,10 +184,29 @@ describe('endings', () => {
     expect(done(before, makeEnding(before, [2, 3])).sheet.passages![0].endings![1].bar).toBe(4);
     expect(done(before, makeEnding(before, [3, 5])).sheet.passages![0].end).toBe(5);
   });
+  it('take the way back at the close of the repeat with them, so it is still played', () => {
+    const before = score(5, {
+      passages: [passage(0, 3)],
+      jumps: [
+        { kind: 'fine', bar: 1 },
+        { kind: 'da-capo', bar: 3, until: 'fine' },
+      ],
+    });
+    expect(played(before)).toBe('1 2 3 4 1 2 3 4 1 2');
+    const copied = done(before, copyEnding(before, before.passages![0]));
+    expect(played(copied.sheet)).toBe('1 2 3 4 1 2 3 5 1 2');
+    expect(copied.notice).toBe('D.C. al Fine moved to bar 5.');
+    const taken = done(before, makeEnding(before, [4, 4])).sheet;
+    expect(played(taken)).toBe('1 2 3 4 1 2 3 5 1 2');
+    const third = done(copied.sheet, copyEnding(copied.sheet, copied.sheet.passages![0])).sheet;
+    expect(played(third)).toBe('1 2 3 4 1 2 3 5 1 2 3 6 1 2');
+  });
   it('need a bar that is played every time, and stay out of other repeats', () => {
     const before = score(6, { passages: [passage(0, 1), passage(3, 4)] });
     expect(makeEnding(before, [0, 1])).toHaveProperty('error');
     expect(makeEnding(before, [2, 3])).toHaveProperty('error');
+    const longer = score(4, { passages: [passage(0, 3)] });
+    expect(makeEnding(longer, [1, 2])).toHaveProperty('error');
     const lone = score(3, { passages: [passage(0, 0)] });
     expect(makeEnding(lone, [1, 1])).toHaveProperty('error');
     expect(makeEnding(lone, [2, 2])).toHaveProperty('error');
@@ -199,9 +218,14 @@ describe('endings', () => {
     expect(played(last)).toBe('1 2 3 1 2 3 4 5');
     const first = done(before, dropEnding(before, twoEndings, 0)).sheet;
     expect(played(first)).toBe('1 2 3 4 1 2 3 4 5');
+    // The time through that came with a third ending goes with it.
+    const third = done(before, copyEnding(before, twoEndings)).sheet;
+    const back = done(third, dropEnding(third, third.passages![0], 2)).sheet;
+    expect(back.passages).toEqual(before.passages);
   });
   it('say which bars are heard', () => {
     expect(heardBars(score(5), twoEndings)).toBe('1–3, then 1–2, 4');
+    expect(heardBars(score(5), withPlays(twoEndings, 4))).toBe('1–3 (3×), then 1–2, 4');
   });
 });
 

@@ -92,7 +92,7 @@ export function settleRepeat(before: DrumSheet, plan: RepeatPlan): Outcome {
     return { error: 'A rhythm runs across those barlines. Keep its bars together.' };
   const kept = { ...before };
   for (const key of plan.asked ?? []) delete kept[key];
-  const notice = plan.notice ?? (losesMarks(kept, sheet) ? LOST_MARKS : undefined);
+  const notice = [plan.notice, losesMarks(kept, sheet) && LOST_MARKS].filter(Boolean).join(' ');
   return { sheet, selection: plan.selection, ...(notice && { notice }) };
 }
 
@@ -112,8 +112,8 @@ export function repeatBars(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
     selection: chosen(from, to),
     notice:
       endings && !fits
-        ? 'Its endings no longer fitted.'
-        : `Moved the repeat from bar${old.start === old.end ? '' : 's'} ${barsText(old.start, old.end)}.`,
+        ? 'Repeat moved, without its endings.'
+        : `Repeat moved from bar${old.start === old.end ? '' : 's'} ${barsText(old.start, old.end)}.`,
   };
 }
 export const changePassage = (sheet: DrumSheet, old: Passage, next?: Passage): RepeatPlan => ({
@@ -190,6 +190,26 @@ export function keepWritten(sheet: DrumSheet, bar: number): RepeatPlan {
 
 const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 const ONE_ENDING = 'Select only the bars of one ending.';
+const LAST_BARS = 'Select the last bars of a repeat, or bars straight after one.';
+/** A D.C., D.S., Fine or To Coda acts on the last time through, so those in the bars that were
+ * played last go to the bars that are now. */
+function carryJumps(plan: RepeatPlan, old: Range, now: Range): RepeatPlan {
+  if ('error' in plan || !plan.sheet.jumps) return plan;
+  const moved: string[] = [];
+  const jumps = plan.sheet.jumps.map((jump) => {
+    if (jump.kind === 'segno' || jump.kind === 'coda' || jump.bar < old[0] || jump.bar > old[1])
+      return jump;
+    const bar = Math.max(now[0], jump.bar + now[1] - old[1]);
+    moved.push(`${jumpText(jump)} moved to bar ${bar + 1}.`);
+    return { ...jump, bar };
+  });
+  if (!moved.length) return plan;
+  return {
+    ...plan,
+    sheet: { ...plan.sheet, jumps: keptJumps({ bars: plan.sheet.bars, jumps }) },
+    notice: [plan.notice, ...moved].filter(Boolean).join(' '),
+  };
+}
 /** Make the bars an ending of the repeat they are in, or come straight after. Without endings yet,
  * the last bars of a repeat become its first and a copy of them the second, while bars after it
  * become its second and leave as many of its own as the first. With endings, bars after it are one
@@ -197,7 +217,7 @@ const ONE_ENDING = 'Select only the bars of one ending.';
 export function makeEnding(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
   const within = sheet.passages?.find((p) => p.start <= from && from <= p.end);
   const passage = within ?? sheet.passages?.find((p) => p.end + 1 === from);
-  if (!passage) return { error: 'Select the last bars of a repeat, or bars straight after one.' };
+  if (!passage) return { error: LAST_BARS };
   if (overlapping(sheet, [from, to]).some((p) => p !== passage))
     return { error: 'Some of these bars are in another repeat.' };
   const { start, end, plays, endings } = passage;
@@ -207,25 +227,37 @@ export function makeEnding(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
   });
   if (!within) {
     if (endings)
-      return write({
-        ...passage,
-        end: to,
-        plays: plays + 1,
-        endings: [...endings, { bar: from, passes: [plays + 1] }],
-      });
+      return carryJumps(
+        write({
+          ...passage,
+          end: to,
+          plays: plays + 1,
+          endings: [...endings, { bar: from, passes: [plays + 1] }],
+        }),
+        [endings.at(-1)!.bar, end],
+        [from, to],
+      );
     if (start === end) return { error: 'The repeat needs two bars or more to end differently.' };
-    return write({
-      start,
-      end: to,
-      plays,
-      endings: [
-        { bar: Math.max(start + 1, 2 * from - to - 1), passes: upTo(plays - 1) },
-        { bar: from, passes: [plays] },
-      ],
-    });
+    const first = Math.max(start + 1, 2 * from - to - 1);
+    return carryJumps(
+      write({
+        start,
+        end: to,
+        plays,
+        endings: [
+          { bar: first, passes: upTo(plays - 1) },
+          { bar: from, passes: [plays] },
+        ],
+      }),
+      [first, end],
+      [from, to],
+    );
   }
   if (from === start) return { error: 'Leave a bar before it that is played every time.' };
-  if (!endings) return to > end ? { error: ONE_ENDING } : copyEnding(sheet, passage, from);
+  if (!endings)
+    return to === end
+      ? copyEnding(sheet, passage, from)
+      : { error: to > end ? ONE_ENDING : LAST_BARS };
   const [first, last] = [
     endingAt(passage, from),
     Math.max(0, endingAt(passage, Math.min(to, end))),
@@ -235,9 +267,10 @@ export function makeEnding(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
   if (from <= (endings[at - 1]?.bar ?? start) || (at < last && to >= endingEnd(passage, at + 1)))
     return { error: ONE_ENDING };
   const inBody = to < endings[0].bar;
-  return write({
+  const close = at === endings.length - 1 && !inBody ? to : end;
+  const plan = write({
     ...passage,
-    end: at === endings.length - 1 && !inBody ? to : end,
+    end: close,
     endings: endings.map((e, i) =>
       i === at
         ? { ...e, bar: from }
@@ -246,6 +279,7 @@ export function makeEnding(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
           : e,
     ),
   });
+  return close > end ? carryJumps(plan, [end, end], [close, close]) : plan;
 }
 /** Another ending at the close of a repeat, in new bars that start as a copy of the last ones. */
 export function copyEnding(
@@ -266,7 +300,7 @@ export function copyEnding(
   if ('error' in pasted) return pasted;
   const plays = endings ? passage.plays + 1 : passage.plays;
   const old = pasted.sheet.passages!.find((p) => p.start === start);
-  return {
+  const plan: RepeatPlan = {
     sheet: swapPassage(pasted.sheet, old, {
       start,
       end: pasted.bar,
@@ -279,20 +313,33 @@ export function copyEnding(
     selection: chosen(end + 1, pasted.bar),
     ...(pasted.notice && { notice: pasted.notice }),
   };
+  return carryJumps(plan, [from, end], [end + 1, pasted.bar]);
 }
-/** Take an ending away. The last one leaves its bars after the repeat. Any other joins the next. */
+/** Take an ending away. The last one leaves its bars after the repeat, and takes its time through
+ * with it if there are others. Any other joins the next. */
 export function dropEnding(sheet: DrumSheet, passage: Passage, index: number): RepeatPlan {
   const { endings, ...plain } = passage;
   const last = index === endings!.length - 1;
   const at = last ? index - 1 : index;
-  const passes = [...endings![at].passes, ...endings![at + 1].passes].sort((a, b) => a - b);
+  const gone = endings![at + 1].passes;
+  // Adding an ending added a time through, so taking it away takes that back.
+  const fewer =
+    last && at > 0 && gone.length === 1 && endings![at].passes.includes(passage.plays - 1);
+  const passes = fewer
+    ? endings![at].passes
+    : [...endings![at].passes, ...gone].sort((a, b) => a - b);
   const left = [
     ...endings!.slice(0, at),
     { bar: endings![at].bar, passes },
     ...endings!.slice(at + 2),
   ];
   const end = last ? endings![index].bar - 1 : passage.end;
-  const next: Passage = { ...plain, end, ...(left.length > 1 && { endings: left }) };
+  const next: Passage = {
+    ...plain,
+    end,
+    plays: passage.plays - +fewer,
+    ...(left.length > 1 && { endings: left }),
+  };
   const plan = changePassage(sheet, passage, next);
   if ('error' in plan || !next.endings) return plan;
   return { ...plan, selection: chosen(left[at].bar, endingEnd(next, at)) };
@@ -300,7 +347,7 @@ export function dropEnding(sheet: DrumSheet, passage: Passage, index: number): R
 
 const barsText = (from: number, to: number) =>
   from === to ? `${from + 1}` : `${from + 1}–${to + 1}`;
-/** The bars heard on each time through, such as `1–4, then 1–3, 5`. */
+/** The bars heard on each time through, such as `1–4 (2×), then 1–3, 5`. */
 export function heardBars(sheet: DrumSheet, passage: Passage) {
   const passes: Range[][] = [];
   for (const { bar, pass } of playOrder(
@@ -312,7 +359,14 @@ export function heardBars(sheet: DrumSheet, passage: Passage) {
     if (run && run[1] === bar - 1) run[1] = bar;
     else runs.push([bar, bar]);
   }
-  return passes.map((runs) => runs.map((run) => barsText(...run)).join(', ')).join(', then ');
+  const heard: { bars: string; times: number }[] = [];
+  for (const runs of passes) {
+    const bars = runs.map((run) => barsText(...run)).join(', ');
+    const last = heard.at(-1);
+    if (last?.bars === bars) last.times++;
+    else heard.push({ bars, times: 1 });
+  }
+  return heard.map(({ bars, times }) => bars + (times > 1 ? ` (${times}×)` : '')).join(', then ');
 }
 
 // ---- Segno, Coda and the ways back

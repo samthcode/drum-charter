@@ -118,7 +118,8 @@ export function nameSelection(sheet: DrumSheet, selection: Selection, where = fa
   const span = describeSpan(sheet, spanBetween(beats, first, last));
   if (steps && bar !== beats[last].bar) return `part of ${bars(bar, beats[last].bar)}`;
   const name = steps ? `part of ${span}` : span;
-  return where && !span.startsWith('bar') ? `bar ${bar + 1}, ${name}` : name;
+  if (!where) return name;
+  return span.startsWith('bar') ? name.replaceAll(' beat', ', beat') : `bar ${bar + 1}, ${name}`;
 }
 const within = (at: number, [from, to]: Stretch) => at > from - 0.5 && at < to - 0.5;
 /** The steps of the score's own grids inside a selection. */
@@ -475,6 +476,8 @@ function moved(sheet: DrumSheet, selection: Selection, by: number): Outcome {
  * ones. The copy is selected, so another repeat carries on from it. */
 export function repeatSelection(sheet: DrumSheet, selection: Selection): Outcome {
   const { kind, from, to, rhythm } = selection;
+  if (kind !== 'bars' && !hasSelectedHits(sheet, selection))
+    return { error: 'There are no notes here to repeat.' };
   if (rhythm !== undefined) {
     const p = sheet.polyrhythms![rhythm];
     const hits = pasteCounts(p, to + 1, copyCounts(p, from, to));

@@ -163,7 +163,7 @@ export function ScoreLanes({
     active: boolean;
   }>(undefined);
   /** The end of the selection that stays put as the other one moves. */
-  const fixed = useRef<{ kind: Kind; from: number; to: number }>(undefined);
+  const fixed = useRef<{ kind: Kind; from: number }>(undefined);
   const frame = useRef(0);
   const swallow = useRef(false);
   const touched = useRef(-Infinity);
@@ -196,8 +196,11 @@ export function ScoreLanes({
   function carry() {
     if (!drag.current?.active) return;
     const { top, bottom } = scroller().getBoundingClientRect();
-    const { y } = drag.current;
-    const past = Math.max(0, y - (bottom - EDGE)) - Math.max(0, top + EDGE - y);
+    const { y, start } = drag.current;
+    // A drag that began near an edge and goes sideways is not asking for more of the score.
+    const past =
+      Math.max(0, y - Math.max(bottom - EDGE, start.y + EDGE / 2)) -
+      Math.max(0, Math.min(top + EDGE, start.y - EDGE / 2) - y);
     if (past) {
       scroller().scrollTop += Math.max(-9, Math.min(9, past / 4));
       follow();
@@ -238,7 +241,7 @@ export function ScoreLanes({
       current.active = true;
       swallow.current = true;
       event.currentTarget.setPointerCapture(event.pointerId);
-      fixed.current = { kind: current.kind, from: current.anchor, to: current.anchor };
+      fixed.current = { kind: current.kind, from: current.anchor };
       frame.current = requestAnimationFrame(carry);
     }
     follow();
@@ -249,13 +252,25 @@ export function ScoreLanes({
   }
 
   // ---- Tapping and the keyboard
+  function isChosen(kind: Kind, index: number) {
+    const start = beats[kind === 'bars' ? firstBeat[index] : index]?.start;
+    return !!lit && start >= lit.from - 0.01 && start < lit.to - 0.01;
+  }
+  /** Where Shift extends from: the fixed end, unless the selection has changed since. */
+  function held(kind: 'bars' | 'beats') {
+    const end = fixed.current;
+    if (end?.kind === kind && isChosen(kind, end.from)) return end.from;
+    return selection?.kind === kind ? selection.from : undefined;
+  }
   function tap(kind: 'bars' | 'beats', index: number, grow: boolean) {
     const unit = kind === 'bars' ? barsTogether(sheet, index, index) : ([index, index] as const);
-    if (grow && fixed.current?.kind === kind) {
-      stretch(kind, fixed.current.from, index);
+    const from = grow ? held(kind) : undefined;
+    if (from !== undefined) {
+      fixed.current = { kind, from };
+      stretch(kind, from, index);
       return;
     }
-    fixed.current = { kind, from: unit[0], to: unit[1] };
+    fixed.current = { kind, from: unit[0] };
     onSelect(tapSelection(selection, kind, [...unit], picking));
   }
   function onClick(event: MouseEvent<HTMLDivElement>) {
@@ -290,9 +305,9 @@ export function ScoreLanes({
       const reach = event.shiftKey && beat ? roomFor(kind, beats[at].bar) : [0, count - 1];
       if (to >= reach[0] && to <= reach[1]) {
         if (event.shiftKey) {
-          if (fixed.current?.kind !== kind || !selection)
-            fixed.current = { kind, from: at, to: at };
-          stretch(kind, fixed.current.from, to);
+          const from = (isChosen(kind, at) ? held(kind) : undefined) ?? at;
+          fixed.current = { kind, from };
+          stretch(kind, from, to);
         }
         focusOn(beat ? 'beat' : 'bar', to);
       }
@@ -353,7 +368,8 @@ export function ScoreLanes({
       // The sheet cannot scroll until it has opened.
       if (root.current!.closest('[data-morphing="true"]')) frame = requestAnimationFrame(show);
       else {
-        reveal(selectedLine, 'nearest');
+        // The page opens with bars on both sides of its own.
+        reveal(selectedLine, seen.current ? 'nearest' : 'center');
         seen.current = sheet;
       }
     };
@@ -468,11 +484,7 @@ export function ScoreLanes({
                       data-beat={index}
                       tabIndex={-1}
                       aria-label={`Bar ${bar + 1}, beat ${from + i + 1}`}
-                      aria-pressed={
-                        !!lit &&
-                        beats[index].start >= lit.from - 0.01 &&
-                        beats[index].start < lit.to - 0.01
-                      }
+                      aria-pressed={isChosen('beats', index)}
                       style={place(start, end)}
                     >
                       <span style={{ left: `${(NOTE / (end - start)) * 100}%` }}>

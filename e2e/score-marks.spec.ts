@@ -100,7 +100,7 @@ test('a repeat gets endings, and D.C. al Coda needs its signs', async ({ page })
   await button(repeats, 'Ending').tap();
   await expect(repeats.getByText('Ending 3', { exact: true })).toBeVisible();
   await repeats.getByRole('button', { name: /^Repeat of bars 1–4, plays 3 times/ }).tap();
-  await expect(repeats.getByText('Plays 1–3, then 1–3, then 1–2, 4')).toBeVisible();
+  await expect(repeats.getByText('Plays 1–3 (2×), then 1–2, 4')).toBeVisible();
 
   await bar(5).tap();
   await button(repeats, 'Signs').tap();

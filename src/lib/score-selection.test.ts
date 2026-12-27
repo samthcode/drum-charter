@@ -95,7 +95,10 @@ describe('a selection', () => {
     expect(names(steps(4 * per, 8 * per - 1))).toEqual(['bar 2', 'bar 2']);
     expect(names(steps(per, 2 * per - 1))).toEqual(['beat 2', 'bar 1, beat 2']);
     expect(names(beats(5, 7))).toEqual(['beats 2–4', 'bar 2, beats 2–4']);
-    expect(names(beats(2, 5))).toEqual(Array(2).fill('bar 1 beat 3 to bar 2 beat 2'));
+    expect(names(beats(2, 5))).toEqual([
+      'bar 1 beat 3 to bar 2 beat 2',
+      'bar 1, beat 3 to bar 2, beat 2',
+    ]);
     expect(names(steps(per + 1, 2 * per))).toEqual([
       'part of beats 2–3',
       'bar 1, part of beats 2–3',
@@ -286,11 +289,13 @@ describe('marks that an edit costs the score', () => {
     expect(moved.notice).toBe(LOST_MARKS);
   });
   it('reports what repeating a selection takes away, and nothing else', () => {
-    const swell = put(blank('4/4', '4/4'), [144, 'crash'], [192, 'crash']);
+    const swell = put(blank('4/4', '4/4'), [96, 'kick'], [144, 'crash'], [192, 'crash']);
     swell.expressions = [{ kind: 'swell', drum: 'crash', at: at(0, 3), end: at(1) }];
     expect(done(repeatSelection(swell, bars(0, 0))).notice).toBe(LOST_MARKS);
     expect(done(repeatSelection(swell, beats(2, 2))).notice).toBe(LOST_MARKS);
     expect(done(repeatSelection(swell, beats(4, 4))).notice).toBeUndefined();
+    // Silence is not repeated over the notes after it.
+    expect(repeatSelection(swell, beats(1, 1))).toHaveProperty('error');
   });
   it('says nothing when only the copy goes without a mark, and speaks up when the score does', () => {
     const under = put(blank('4/4', '4/4'), [0, 'kick']);

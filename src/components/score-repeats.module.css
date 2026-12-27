@@ -11,7 +11,8 @@
 }
 .line {
   position: relative;
-  scroll-margin: 12px 0;
+  /* Clear of the edges where a drag scrolls. */
+  scroll-margin: 48px 0;
 }
 .numbers,
 .ink,
@@ -169,7 +170,7 @@
   min-width: 0;
   margin: 0;
   padding-left: 4px;
-  line-height: 1.25;
+  line-height: 1.2;
 }
 .name strong {
   display: block;
@@ -182,10 +183,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.name small > span {
+  white-space: nowrap;
+}
 .name small {
-  display: block;
-  margin-top: 1px;
-  font-size: 12px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 11.5px;
+  line-height: 1.15;
+  white-space: normal;
   color: var(--muted);
 }
 .icon {
@@ -277,13 +284,16 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+  /* Room for the last one to clear the fade. */
+  padding-right: 24px;
   overflow-x: auto;
   scrollbar-width: none;
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
 .chips button {
   flex: none;
   min-width: 46px;
-  padding: 0 14px;
+  padding: 0 11px;
 }
 .chips button > svg {
   margin-inline: -4px -2px;
@@ -295,7 +305,7 @@
 }
 .actions.chips {
   margin-inline: -12px;
-  padding-inline: 12px;
+  padding-inline: 12px 24px;
 }
 .plays {
   display: flex;
@@ -330,10 +340,16 @@
   gap: inherit;
 }
 
-/* The transport takes the place of the history on a phone. */
+/* The transport takes the place of Redo on a phone. */
 @media (max-width: 599px) {
-  .history[data-playing] {
+  .history[data-playing] > [data-redo] {
     display: none;
+  }
+  .page :global(.pill-sheet-actions):has(> .history[data-playing]) {
+    gap: 0;
+  }
+  .page .history[data-playing] ~ :global(.pill-hero) {
+    padding-inline: 10px;
   }
 }
 /* Beside each other, the name and its actions leave the score more height. */
@@ -346,16 +362,26 @@
     padding-block: 4px;
   }
   .name {
-    flex: 0 1 270px;
+    flex: 1 0 170px;
   }
   .actions {
-    flex: 1;
+    flex: 0 1 auto;
+  }
+  .actions:has(> .act) {
+    flex: 0 1 620px;
   }
   .hint {
     flex: 1;
   }
   .actions.chips {
     margin-inline: 0 -12px;
+    padding-left: 0;
+  }
+}
+@media (min-width: 900px) {
+  .wide,
+  .main {
+    min-width: 160px;
   }
 }
 @media (hover: hover) {
