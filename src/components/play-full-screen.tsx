@@ -16,7 +16,6 @@ export function PlayFullScreen({
   bar = 0,
   className,
   disabled,
-  onOpen,
   children = <Maximize2 size={17} aria-hidden="true" />,
 }: {
   sheet: DrumSheet;
@@ -27,7 +26,6 @@ export function PlayFullScreen({
   bar?: number;
   className?: string;
   disabled?: boolean;
-  onOpen?: () => void;
   children?: ReactNode;
 }) {
   const { id } = sheet;
@@ -44,7 +42,6 @@ export function PlayFullScreen({
       title="Play full screen"
       disabled={disabled}
       onClick={() => {
-        onOpen?.();
         const at = player.position();
         const start = { bar: at?.bar ?? bar, index: at?.index, playing: player.running };
         player.stop();

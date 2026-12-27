@@ -12,6 +12,7 @@ import {
 } from '../src/lib/model';
 import { addChartsToSetlist } from '../src/lib/setlists';
 import { silentPreview } from './audio-fixture';
+import { keyboardFixture, showKeyboard } from './keyboard-fixture';
 import { moreAction, pillAtRest, seeWhatIsThere } from './pill-helpers';
 import { audioState, watchAudio, drumWav, mockYouTube, youTubeCalls } from './reference-fixture';
 
@@ -2151,7 +2152,8 @@ test('the score editor shares the recording, switches scrubbers and keeps score 
   await button('Score details, 4/4').click();
   expect(await heightOf(pad)).toBe(before);
   await editor.getByLabel('Sheet name').fill('Quiet verse');
-  await button('Close score details').click();
+  await page.keyboard.press('Escape');
+  await expect(button('Score details, 4/4')).toBeFocused();
   await expect(button('Waveform')).toHaveAttribute('aria-pressed', 'true');
   expect(await heightOf(pad)).toBe(before);
   await button('Play the recording').click();
@@ -2173,6 +2175,7 @@ test('the score editor shares the recording, switches scrubbers and keeps score 
 test('video stays visible in the score editor and returns to the chart at the same place', async ({
   page,
 }) => {
+  await keyboardFixture(page);
   await page.setViewportSize(PHONE);
   await mockYouTube(page);
   const { library, chart } = chartLibrary({ youtubeId: VIDEO });
@@ -2192,6 +2195,25 @@ test('video stays visible in the score editor and returns to the chart at the sa
   await expect(editor.getByLabel('Sheet name')).toBeFocused();
   await button('Close score details').click();
   expect(await pad.boundingBox()).toEqual(position);
+  await button('Play the recording').click();
+  await expect(button('Pause the recording')).toBeVisible();
+  for (const [size, height] of [
+    [{ width: 375, height: 553 }, 290],
+    [LANDSCAPE, 190],
+  ] as const) {
+    await page.setViewportSize(size);
+    await button('Score details, 4/4').click();
+    const name = editor.getByLabel('Sheet name');
+    await expect(name).toBeFocused();
+    await showKeyboard(page, height);
+    await expect(frame).toBeHidden();
+    await name.click({ trial: true });
+    await button('Insert + Save to Sheet Music').click({ trial: true });
+    await showKeyboard(page, null);
+    await expect(frame).toBeVisible();
+    await button('Close score details').click();
+    await expect(button('Play the recording')).toBeVisible();
+  }
   for (const size of [PHONE, LANDSCAPE, DESKTOP]) {
     await page.setViewportSize(size);
     await pillAtRest(page);

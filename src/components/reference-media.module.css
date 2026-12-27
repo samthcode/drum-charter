@@ -1876,12 +1876,19 @@ html:has(.stage[data-aligning]) {
 .scoreTransport .scoreSwitch[aria-pressed='true'] {
   background-color: var(--accent-soft);
 }
-@container (max-width: 295px) {
+.scoreTransport [role='alert'] {
+  margin-left: 4px;
+}
+@container (max-width: 310px) {
   .scoreTransport {
     gap: 0;
   }
   .scoreSeek {
     margin-inline: 0;
+  }
+  .scoreLabel {
+    font-size: 10px;
+    letter-spacing: -0.02em;
   }
 }
 @container (min-width: 600px) {
@@ -1905,15 +1912,18 @@ html:has(.stage[data-aligning]) {
   max-width: 356px;
   margin: auto;
 }
-@media (min-width: 1024px), (min-width: 540px) and (max-height: 520px) {
+@media (min-width: 1024px), (min-width: 520px) and (max-height: 520px) {
   .scoreVideo {
     inset: 0 auto 0 8px;
     width: calc(var(--editor-video) - 10px);
     height: 200px;
   }
 }
-@media (min-width: 540px) and (max-height: 520px) {
+@media (min-width: 520px) and (max-height: 520px) {
   .scoreVideo {
     bottom: var(--pill-height);
   }
+}
+[data-video-hidden] .scoreVideo {
+  display: none;
 }

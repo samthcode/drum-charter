@@ -163,7 +163,7 @@ import { NON_PAD_DRUMS, PAD_DRUMS, slimPages } from '@/lib/drum-editor-layout';
 import { pluralize } from '@/lib/format';
 import { LOST_MARKS, losesMarks } from '@/lib/lost-marks';
 import { changeMetre, plainChange, type MetreChange } from '@/lib/metre-change';
-import { guardDraftNavigation, playingPath } from '@/lib/navigation';
+import { guardDraftNavigation, usePlayingPath } from '@/lib/navigation';
 import { uid } from '@/lib/uid';
 import { KeepScore } from './keep-score';
 import { PillHeroButton } from './pill-dock';
@@ -1519,6 +1519,7 @@ export function DrumEditor({
   draftId?: string;
 }) {
   const { player: referencePlayer, mount } = useContext(ScoreRecording) ?? {};
+  const fullScreen = usePlayingPath();
   const video = referencePlayer?.source === 'youtube';
   const [details, setDetails] = useState(false);
   const detailsButton = useRef<HTMLButtonElement>(null);
@@ -1797,6 +1798,10 @@ export function DrumEditor({
     selected: barRange,
     onBar: followMusic,
   });
+  // Browser Forward can also bring back the full-screen player over this editor.
+  useLayoutEffect(() => {
+    if (fullScreen) referencePlayer?.pause();
+  }, [fullScreen, referencePlayer]);
   const stopScore = useEffectEvent(() => player.stop());
   useEffect(() => {
     if (!referencePlayer) return;
@@ -2903,6 +2908,10 @@ export function DrumEditor({
     event.preventDefault();
     event.stopPropagation();
   });
+  function closeDetails() {
+    setDetails(false);
+    focusSoon(() => detailsButton.current);
+  }
   const handleHistory = useEffectEvent((event: KeyboardEvent) => {
     if (
       confirmDiscard ||
@@ -2914,7 +2923,10 @@ export function DrumEditor({
       !(
         event.metaKey ||
         event.ctrlKey ||
-        (event.key === 'Escape' && !repeating && (covering || selection || (sticking && !focused)))
+        (event.key === 'Escape' &&
+          !repeating &&
+          !event.isComposing &&
+          (details || covering || selection || (sticking && !focused)))
       )
     )
       return;
@@ -2922,6 +2934,7 @@ export function DrumEditor({
       // Back to the bar, not out of the sheet.
       event.preventDefault();
       event.stopPropagation();
+      if (details) return closeDetails();
       if (selection) return deselect();
       if (!covering) return setSticking(false);
       setCovering(false);
@@ -2951,15 +2964,14 @@ export function DrumEditor({
     undo(event.shiftKey || key === 'y');
   });
   useEffect(() => {
+    if (fullScreen) return;
     const onKey = (event: KeyboardEvent) => {
-      // Playing full screen, the keys belong to the player over this one.
-      if (playingPath()) return;
       handleHistory(event);
       handleKeys(event);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
+  }, [fullScreen]);
 
   const fallback = standInName(sheet);
   /** The draft as it would be saved, to play. */
@@ -3411,7 +3423,6 @@ export function DrumEditor({
             <GroupingSelect meter={activeMeter} bar={barIndex} onPick={pickMetre} />
             <PlayFullScreen
               sheet={named}
-              onOpen={referencePlayer?.pause}
               tempo={tempo}
               chartId={chartId}
               player={player}
@@ -3424,10 +3435,7 @@ export function DrumEditor({
                 type="button"
                 aria-label="Close score details"
                 className={styles.detailsButton}
-                onClick={() => {
-                  setDetails(false);
-                  focusSoon(() => detailsButton.current);
-                }}
+                onClick={closeDetails}
               >
                 <Check size={18} />
               </button>

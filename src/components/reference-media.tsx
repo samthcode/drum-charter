@@ -16,9 +16,9 @@ import {
   type PointerEvent,
 } from 'react';
 import {
+  AudioLines,
   Check,
   ChevronLeft,
-  AudioLines,
   ExternalLink,
   Gauge,
   Lock,
@@ -1084,6 +1084,7 @@ function ScoreTransport({
             {!waveform && time}
             <span
               className={styles.block}
+              title={hint ?? here?.label}
               data-role={sections.find((s) => s.id === here?.id)?.role}
             >
               {hint ?? here?.label ?? durationLabel(length)}
@@ -1133,14 +1134,25 @@ function Video({
   const [attempt, setAttempt] = useState(0);
   const { failure } = usePlayerState(player);
   const first = useRef(title);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = host.current?.closest('dialog');
     if (!dialog) return;
-    const covered = new MutationObserver(() => {
-      if (dialog.hasAttribute('data-covered')) player.pause();
-    });
-    covered.observe(dialog, { attributes: true, attributeFilter: ['data-covered'] });
-    return () => covered.disconnect();
+    // Keep the same iframe and position, but never play under a sheet or behind the keyboard.
+    const cramped = matchMedia('(height < 300px), (width < 520px) and (height < 420px)');
+    const update = () => {
+      const hidden = cramped.matches || dialog.dataset.keyboard === 'true';
+      if ((hidden || dialog.hasAttribute('data-covered')) && player.running()) player.pause();
+      dialog.toggleAttribute('data-video-hidden', hidden);
+    };
+    const observer = new MutationObserver(update);
+    observer.observe(dialog, { attributeFilter: ['data-covered', 'data-keyboard'] });
+    cramped.addEventListener('change', update);
+    update();
+    return () => {
+      observer.disconnect();
+      cramped.removeEventListener('change', update);
+      dialog.removeAttribute('data-video-hidden');
+    };
   }, [player]);
   useEffect(() => {
     const events = player.events();
