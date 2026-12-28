@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { moreAction, switchSheetView } from './pill-helpers';
+import { moreAction, skipOnboarding, switchSheetView } from './pill-helpers';
+
+test.beforeEach(({ page }) => skipOnboarding(page));
 
 const song = {
   id: 'catalog-test',

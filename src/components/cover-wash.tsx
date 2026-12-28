@@ -86,12 +86,21 @@ function fallbackTone(song: Song): Rgb[] {
 export function CoverWash({
   songs,
   beside = [],
+  preload = [],
   fallback,
+  fixedPools = false,
+  keepPrevious = false,
   className = 'cover-wash',
 }: {
   songs: readonly Song[];
   beside?: readonly Song[];
-  fallback?: Rgb;
+  /** Extra songs whose covers should be sampled ahead of time (e.g. hoverable matches). */
+  preload?: readonly Song[];
+  fallback?: Rgb | readonly [Rgb, Rgb, Rgb];
+  /** Keep ellipse coordinates stationary so colour changes cross-fade instead of snapping. */
+  fixedPools?: boolean;
+  /** Hold the last ready palette while a new cover is still being sampled. */
+  keepPrevious?: boolean;
   className?: string;
 }) {
   useSyncExternalStore(
@@ -100,8 +109,9 @@ export function CoverWash({
     () => 0,
   );
   const urls = [...songs, ...beside].map(sampleUrl);
+  const preloadUrls = preload.map(sampleUrl);
   useEffect(() => {
-    for (const url of urls) {
+    for (const url of [...urls, ...preloadUrls]) {
       if (url && !requested.has(url)) {
         requested.add(url);
         sample(url);
@@ -110,21 +120,32 @@ export function CoverWash({
   });
   const ready = urls.every((url) => !url || palettes.has(url));
   const [instant] = useState(ready);
-  if (songs.length === 0 && !fallback) return null;
+  const [held, setHeld] = useState<{ key: string; colours: Rgb[] } | null>(null);
+  const fallbackPalette = fallback
+    ? typeof fallback[0] === 'number'
+      ? ([[fallback as Rgb]] as Rgb[][])
+      : ((fallback as readonly [Rgb, Rgb, Rgb]).map((tone) => [tone]) as Rgb[][])
+    : null;
   const paletteOf = (song: Song) => palettes.get(sampleUrl(song) ?? '') ?? fallbackTone(song);
   let colours: Rgb[] = [];
-  if (ready) {
+  if (ready && (songs.length > 0 || fallbackPalette)) {
     const suit = beside.length ? washColours(beside.map(paletteOf))[0] : undefined;
-    colours = washColours(songs.length ? songs.map(paletteOf) : [[fallback!]], suit);
+    colours = washColours(songs.length ? songs.map(paletteOf) : fallbackPalette!, suit);
   }
-  const pools = washPools(washSeed(songs.map((song) => song.id).join()));
+  const colourKey = colours.map((tone) => tone.join(',')).join('|');
+  if (keepPrevious && colours.length === 3 && held?.key !== colourKey) {
+    setHeld({ key: colourKey, colours });
+  }
+  if (songs.length === 0 && !fallback) return null;
+  const shown = colours.length === 3 ? colours : keepPrevious && held ? held.colours : [];
+  const pools = washPools(fixedPools ? 0 : washSeed(songs.map((song) => song.id).join()));
   return (
     <div className={className} data-instant={instant || undefined} aria-hidden="true">
-      {ready && (
+      {shown.length === 3 && (
         <svg className="cover-wash-pools" viewBox="0 0 100 100" preserveAspectRatio="none">
-          <rect width="100" height="100" fill={cssColour(colours[0])} opacity="0.55" />
+          <rect width="100" height="100" fill={cssColour(shown[0])} opacity="0.55" />
           {pools.map((pool, index) => (
-            <ellipse key={index} {...pool} fill={cssColour(colours[index])} />
+            <ellipse key={index} {...pool} fill={cssColour(shown[index])} />
           ))}
         </svg>
       )}

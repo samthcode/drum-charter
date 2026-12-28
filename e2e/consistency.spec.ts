@@ -2,8 +2,10 @@ import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { duplicateChart, type Library } from '../src/lib/model';
-import { moreAction, pillAtRest, switchSheetView } from './pill-helpers';
+import { moreAction, pillAtRest, skipOnboarding, switchSheetView } from './pill-helpers';
 import { setlistFixture } from './setlist-fixture';
+
+test.beforeEach(({ page }) => skipOnboarding(page));
 
 async function saved(page: Page) {
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();

@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { setlistFixture } from './setlist-fixture';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
-import { moreAction, openPillSearch } from './pill-helpers';
+import { moreAction, openPillSearch, skipOnboarding } from './pill-helpers';
+
+test.beforeEach(({ page }) => skipOnboarding(page));
 
 async function setup(page: Page, viewport = { width: 390, height: 844 }) {
   await keyboardFixture(page);

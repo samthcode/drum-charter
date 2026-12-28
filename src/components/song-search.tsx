@@ -28,7 +28,7 @@ type Group = keyof typeof SHOWN;
 const recordingKey = (song: Song) => `${song.provider}:${song.providerId}`;
 
 /** Online recordings for a query, looked up after a pause in typing. */
-function useCatalogue(query: string) {
+export function useCatalogue(query: string) {
   const { prefs } = usePreferences();
   const provider = prefs.searchProvider;
   const [attempt, setAttempt] = useState(0);

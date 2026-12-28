@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import { moreAction } from './pill-helpers';
+import { moreAction, skipOnboarding } from './pill-helpers';
+
+test.beforeEach(({ page }) => skipOnboarding(page));
 
 async function createBlank(page: Page, title: string) {
   await page.goto('/');

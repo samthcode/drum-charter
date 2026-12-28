@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { skipOnboarding } from './pill-helpers';
 import { createDemo, DEMO_LYRICS } from '../src/lib/demo';
 import { buildLocalBackup } from '../src/lib/library-store';
 import { emptyLibrary, type Chart } from '../src/lib/model-core';
@@ -477,6 +478,7 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
 test('browser Back keeps an unfinished score until the drummer chooses to discard', async ({
   page,
 }) => {
+  await skipOnboarding(page);
   await page.goto('/');
   await button(page, 'Open menu').tap();
   await expect(page.getByRole('link', { name: 'Songs', exact: true })).toHaveAccessibleDescription(

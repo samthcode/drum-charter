@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
+import { skipOnboarding } from './pill-helpers';
+
+test.beforeEach(({ page }) => skipOnboarding(page));
 
 type Frame = { dockBottom: number; copyBottom: number | null; dockShown: boolean };
 type FrameWindow = Window & { dockFrames: Frame[]; stopFrames: () => void };
