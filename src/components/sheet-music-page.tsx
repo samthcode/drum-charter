@@ -325,7 +325,12 @@ export function SheetMusicView() {
   }
 
   function saveShadowCopy(next: DrumSheet) {
-    const copyId = shadowRef.current?.copyId ?? uid();
+    const existing = shadowRef.current;
+    const liveCopy = existing && getLibrary().sheetMusic?.find((s) => s.id === existing.copyId);
+    const copyId =
+      existing && (!liveCopy || sameScore(liveCopy, existing.lastWritten))
+        ? existing.copyId
+        : uid();
     mutate((lib) => {
       saveScore(lib, next, copyId);
     });
@@ -356,6 +361,8 @@ export function SheetMusicView() {
           });
     if (sameScore(next, session.lastWritten)) return;
     if (session.conflictCopyId) {
+      const liveCopy = getLibrary().sheetMusic?.find((s) => s.id === session.conflictCopyId);
+      if (liveCopy && !sameScore(liveCopy, session.lastWritten)) session.conflictCopyId = uid();
       mutate((lib) => {
         saveScore(lib, next, session.conflictCopyId);
       });
@@ -398,17 +405,7 @@ export function SheetMusicView() {
         copyLabel: 'Make a copy',
         updateLabel: targets.places.length === 1 ? 'Update linked' : 'Update all',
         onCopy: (edited) => {
-          const shadow = shadowRef.current;
-          shadowRef.current = null;
-          if (shadow) {
-            revealSaved.current = true;
-            mutate((lib) => {
-              saveScore(lib, edited, shadow.copyId);
-            });
-            keepInView(edited);
-            showToast('Copy saved');
-            return;
-          }
+          clearShadowCopy();
           saveCopy(edited);
         },
         onUpdate: (edited) => {

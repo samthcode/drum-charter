@@ -1821,6 +1821,7 @@ export function DrumEditor({
     initial,
     onAutosave,
     onPageLeaveSave,
+    onDiscard,
     onSave,
     onCancel,
   });
@@ -1833,6 +1834,7 @@ export function DrumEditor({
       initial,
       onAutosave,
       onPageLeaveSave,
+      onDiscard,
       onSave,
       onCancel,
     };
@@ -1864,14 +1866,30 @@ export function DrumEditor({
   }, [prepared, hasNotes, dirty, mode, onAutosave, cancelAutosave, flushAutosave]);
   useEffect(() => {
     const stop = onPageLeave(
-      () => {
+      (gone) => {
         if (closedRef.current) return;
-        const { mode, dirty, hasNotes, prepared, initial, onAutosave, onPageLeaveSave, onCancel } =
-          latestSaveRef.current;
+        const {
+          mode,
+          dirty,
+          hasNotes,
+          prepared,
+          initial,
+          onAutosave,
+          onPageLeaveSave,
+          onDiscard,
+          onCancel,
+        } = latestSaveRef.current;
         if (mode === 'linked') {
           if (dirty && hasNotes) onPageLeaveSave?.(prepared);
           else onCancel?.();
+        } else if (mode === 'new' && !hasNotes && didAutosaveRef.current) {
+          if (gone) {
+            didAutosaveRef.current = false;
+            lastAutosavedRef.current = null;
+            onDiscard?.(true);
+          }
         } else if (mode === 'edit' && !hasNotes && didAutosaveRef.current) {
+          lastAutosavedRef.current = JSON.stringify(prepareSheet(initial, initial.name ?? ''));
           onAutosave?.(initial);
         } else {
           flushAutosave();
@@ -1882,9 +1900,16 @@ export function DrumEditor({
     return () => {
       stop();
       cancelAutosave();
-      if (!closedRef.current && latestSaveRef.current.mode === 'edit') {
-        if (!latestSaveRef.current.hasNotes && didAutosaveRef.current) {
-          latestSaveRef.current.onAutosave?.(latestSaveRef.current.initial);
+      if (closedRef.current) return;
+      const { mode, hasNotes, initial, onAutosave, onDiscard } = latestSaveRef.current;
+      if (mode === 'new' && !hasNotes && didAutosaveRef.current) {
+        didAutosaveRef.current = false;
+        lastAutosavedRef.current = null;
+        onDiscard?.(true);
+      } else if (mode === 'edit') {
+        if (!hasNotes && didAutosaveRef.current) {
+          lastAutosavedRef.current = JSON.stringify(prepareSheet(initial, initial.name ?? ''));
+          onAutosave?.(initial);
         } else {
           flushAutosave();
         }
@@ -4418,7 +4443,7 @@ export function DrumEditor({
         <PillSheet
           sheetRef={warning}
           title="Score has no notes"
-          subtitle="An empty score can’t be saved. Closing keeps the previous notes."
+          subtitle="An empty score can’t be saved. Keep editing, or restore the previous notes."
           initialFocus=".pill-sheet-dismiss"
           closeLabel="Keep editing"
           onClose={() => setConfirmKind(null)}
@@ -4443,7 +4468,7 @@ export function DrumEditor({
                   });
                 }}
               >
-                Keep previous
+                Restore notes
               </PillHeroButton>
             </>
           }

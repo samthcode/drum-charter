@@ -287,9 +287,16 @@ test('a linked score never prompts to discard, prompts about linked places on cl
   await expect(page.getByRole('button', { name: /^Preview Pocket/ })).toHaveCount(1);
   await expect.poll(async () => (await libraryOnDisk(page)).scores.length).toBe(2);
   // The detached copy must not still carry the original score's sourceId.
-  const placements = await chartPlacementsOnDisk(page);
-  expect(placements.find((p) => p.name === 'Solo take')?.sourceId).toBeUndefined();
-  expect(placements.find((p) => p.name === 'Pocket')?.sourceId).toBeTruthy();
+  await expect
+    .poll(
+      async () => (await chartPlacementsOnDisk(page)).find((p) => p.name === 'Solo take')?.sourceId,
+    )
+    .toBeUndefined();
+  await expect
+    .poll(async () =>
+      Boolean((await chartPlacementsOnDisk(page)).find((p) => p.name === 'Pocket')?.sourceId),
+    )
+    .toBe(true);
 });
 
 test('reverting a backgrounded linked edit cleans up the shadow copy and preserves the link', async ({
@@ -312,8 +319,9 @@ test('reverting a backgrounded linked edit cleans up the shadow copy and preserv
   await expect
     .poll(() => libraryOnDisk(page))
     .toEqual({ scores: [{ name: 'Pocket', hits: 1 }], deleted: 0 });
-  const placements = await chartPlacementsOnDisk(page);
-  expect(placements.every((p) => Boolean(p.sourceId))).toBe(true);
+  await expect
+    .poll(async () => (await chartPlacementsOnDisk(page)).every((p) => Boolean(p.sourceId)))
+    .toBe(true);
 });
 
 test('adding a score to a new lyric cue keeps a later caption and recalculates default placement as a score grows', async ({
@@ -349,8 +357,79 @@ test('adding a score to a new lyric cue keeps a later caption and recalculates d
   await editorOf(page).getByLabel('Sheet name').fill('Fill');
   await button(editorOf(page), 'Snare').click();
   await button(editorOf(page), 'Insert + Save to Sheet Music').click();
+  await expect(editorOf(page)).toHaveCount(0);
+  await seeWhatIsThere(page);
   await cue.getByLabel('Cue note').fill('Rim click');
   await button(cue, 'Add cue').click();
   await expect(page.getByText('Rim click', { exact: true })).toBeVisible();
   await expect(page.getByText('Kept the cue caption from another tab')).toHaveCount(0);
+});
+
+test('emptying, undoing and backgrounding edge cases never lose edits or leave stray copies', async ({
+  page,
+}) => {
+  // N1: clearing an existing score, backgrounding, undoing back to an edit, and reloading keeps the edit.
+  const id = await importLibrary(page, { withLinked: true, secondPlacement: false });
+  await page.goto(`/charts/${id}/edit`);
+  await page.getByRole('button', { name: /^Preview Pocket/ }).click();
+  await button(sheet(page, 'Pocket'), 'Edit').click();
+  await button(editorOf(page), 'Snare').click();
+  await expect.poll(async () => (await libraryOnDisk(page)).scores[0]?.hits).toBe(2);
+  await button(editorOf(page), 'Kick').click();
+  await button(editorOf(page), 'Snare').click();
+  await hideTab(page);
+  await expect.poll(async () => (await libraryOnDisk(page)).scores[0]?.hits).toBe(1);
+  await showTab(page);
+  await button(editorOf(page), 'Undo hit or change').click();
+  await button(editorOf(page), 'Undo hit or change').click();
+  await page.reload();
+  await expect.poll(async () => (await libraryOnDisk(page)).scores[0]?.hits).toBe(2);
+
+  // N4: editing an unlinked chart score and undoing back to original leaves no duplicate in Sheet Music.
+  await page.getByRole('button', { name: /^Preview Pocket/ }).click();
+  await sheet(page, 'Pocket').getByRole('button', { name: 'Make a copy · Pocket' }).click();
+  await page.getByRole('button', { name: /^Preview Pocket/ }).click();
+  await button(sheet(page, 'Pocket'), 'Edit').click();
+  await button(editorOf(page), 'Hi-hat').click();
+  await expect.poll(async () => (await libraryOnDisk(page)).scores.length).toBe(2);
+  await button(editorOf(page), 'Undo hit or change').click();
+  await button(editorOf(page), 'Close sheet music').click();
+  await expect.poll(async () => (await libraryOnDisk(page)).scores.length).toBe(1);
+
+  // N5: pressing Back on an emptied new score deletes the empty autosaved score.
+  await page.goto('/sheet-music');
+  await button(page, 'New score').first().click();
+  await button(editorOf(page), 'Snare').click();
+  await expect.poll(async () => (await libraryOnDisk(page)).scores.length).toBe(2);
+  await button(editorOf(page), 'Undo hit or change').click();
+  await page.goBack();
+  await expect.poll(async () => (await libraryOnDisk(page)).scores.length).toBe(1);
+});
+
+test('backgrounding a linked edit before choosing Make a copy still supports Ctrl+Z Undo', async ({
+  page,
+}) => {
+  const linkedId = await importLibrary(page, { withLinked: true, secondPlacement: true });
+  await page.goto(`/charts/${linkedId}/edit`);
+  await page
+    .getByRole('button', { name: /^Preview Pocket/ })
+    .first()
+    .click();
+  await button(sheet(page, 'Pocket'), 'Edit').click();
+  await editorOf(page).getByLabel('Sheet name').fill('Detached');
+  await button(editorOf(page), 'Snare').click();
+  await hideTab(page);
+  await expect.poll(async () => (await libraryOnDisk(page)).scores.length).toBe(2);
+  await showTab(page);
+  await button(editorOf(page), 'Done').click();
+  const linkedPrompt = sheet(page, 'Update linked score?');
+  await expect(linkedPrompt).toBeVisible();
+  await seeWhatIsThere(page);
+  await button(linkedPrompt, 'Make a copy').click();
+  await expect(page.getByRole('button', { name: /^Preview Detached/ })).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect(page.getByRole('button', { name: /^Preview Pocket/ })).toHaveCount(2);
+  await expect
+    .poll(async () => (await chartPlacementsOnDisk(page)).every((p) => Boolean(p.sourceId)))
+    .toBe(true);
 });
