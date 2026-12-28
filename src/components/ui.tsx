@@ -486,6 +486,17 @@ function settleStack() {
   });
 }
 
+function centreX(rect: DOMRect) {
+  return rect.left + rect.width / 2;
+}
+
+// Auto margins stop centring a sheet while it is wider than the column it is
+// returning to. Carry its centre and width on the same spring across columns.
+function centreSheet(el: HTMLElement, centre: number, width: number) {
+  el.style.left = `${(centre - width / 2).toFixed(2)}px`;
+  el.style.right = 'auto';
+}
+
 /** Where a sheet opens from and closes into: the dock, or the search results above it. */
 function measurePillOrigin(fromSearch: boolean) {
   const searchStackHeight = fromSearch ? measureSearchStackHeight() : null;
@@ -495,6 +506,7 @@ function measurePillOrigin(fromSearch: boolean) {
   return {
     height: searchStackHeight ?? 54,
     width,
+    centre: dockRect && width ? centreX(dockRect) : null,
     fromSearch: searchStackHeight !== null,
   };
 }
@@ -776,6 +788,10 @@ function runPillCloseMorph(
   let vr = velocity < 0 ? ((targetRadiusOf() - startRadius) / initialSpan) * -velocity : 0;
   let w = startWidth;
   let vw = 0;
+  let x = centreX(rect);
+  let vx = 0;
+  // An interrupted open may have left the copy positioned by its left edge.
+  const slide = !!el.style.left || (origin.centre !== null && Math.abs(x - origin.centre) > 1);
   let up = raised > 1 ? raised : 0;
   let vUp = 0;
   const restBottom = parseFloat(getComputedStyle(el).bottom) || 0;
@@ -847,12 +863,20 @@ function runPillCloseMorph(
       vr = nextR.velocity;
     }
 
-    let widthDone = true;
+    let horizontalDone = true;
     if (animateWidth) {
       const nextW = stepSpring(w, targetWidthOf(), vw, B2_SPRINGS.close, dt, 0.35);
       w = nextW.value;
       vw = nextW.velocity;
-      widthDone = nextW.done;
+      horizontalDone = nextW.done;
+    }
+
+    if (slide) {
+      const next = stepSpring(x, origin.centre ?? x, vx, B2_SPRINGS.close, dt, 0.35);
+      x = next.value;
+      vx = next.velocity;
+      centreSheet(el, x, w);
+      horizontalDone &&= next.done;
     }
 
     if (up) {
@@ -862,7 +886,7 @@ function runPillCloseMorph(
       place();
     }
 
-    if (heightDone && widthDone && Math.abs(r - targetRadius) <= 0.5) {
+    if (heightDone && horizontalDone && Math.abs(r - targetRadius) <= 0.5) {
       r = targetRadius;
       radiusDone = true;
     }
@@ -875,14 +899,18 @@ function runPillCloseMorph(
 
     if (
       !landing &&
-      Math.max(h - targetHeight, up, animateWidth ? Math.abs(w - targetWidthOf()) : 0) <=
-        SHEET_LANDING.gap
+      Math.max(
+        h - targetHeight,
+        up,
+        slide ? Math.abs(x - (origin.centre ?? x)) : 0,
+        animateWidth ? Math.abs(w - targetWidthOf()) : 0,
+      ) <= SHEET_LANDING.gap
     ) {
       landing = true;
       onLanding?.();
     }
 
-    if (heightDone && radiusDone && widthDone && !up) {
+    if (heightDone && radiusDone && horizontalDone && !up) {
       finish();
       return;
     }
@@ -1587,6 +1615,8 @@ function useDialogLifecycle({
         d.style.maxHeight = '';
         d.style.width = '';
         d.style.maxWidth = '';
+        d.style.left = '';
+        d.style.right = '';
         d.style.bottom = '';
         d.style.borderRadius = '';
       }
@@ -1651,6 +1681,10 @@ function useDialogLifecycle({
             ? origin.width
             : targetWidth;
         const animateWidth = Math.abs(targetWidth - startWidth) > 1;
+        const targetX = centreX(targetRect);
+        let x = replacedRect ? centreX(replacedRect) : (origin.centre ?? targetX);
+        let vx = 0;
+        const slide = Math.abs(x - targetX) > 1;
         const heightChanged = Math.abs(naturalHeight - startHeight) > 4;
         // A sheet replaced while a keyboard still held it up starts from there too.
         const restBottom = parseFloat(getComputedStyle(d).bottom) || 0;
@@ -1658,7 +1692,7 @@ function useDialogLifecycle({
         if (Math.abs(raised) < 1) raised = 0;
 
         // A replacing sheet always springs, however little its height changes.
-        if (replacedRect || heightChanged || origin.fromSearch || animateWidth) {
+        if (replacedRect || heightChanged || origin.fromSearch || animateWidth || slide) {
           const startRadius = replacedRect ? 24 : origin.fromSearch ? 22 : 27;
           const targetRadius = 24;
           lockMorphSections(body);
@@ -1675,6 +1709,7 @@ function useDialogLifecycle({
             d.style.width = `${startWidth}px`;
             d.style.maxWidth = 'none';
           }
+          if (slide) centreSheet(d, x, startWidth);
           d.style.borderRadius = `${startRadius}px ${startRadius}px var(--pill-radius) var(--pill-radius)`;
           // Keep a focused field in layout coordinates as its window grows.
           // A replacing sheet already cross-fades its content in place.
@@ -1772,14 +1807,21 @@ function useDialogLifecycle({
             r = nextR.value;
             vr = nextR.velocity;
 
-            let widthDone = true;
+            let horizontalDone = true;
             if (animateWidth) {
               const nextW = stepSpring(w, targetWidth, vw, B2_SPRINGS.open, dt, 0.1);
               w = nextW.value;
               vw = nextW.velocity;
-              widthDone = nextW.done;
+              horizontalDone = nextW.done;
             }
 
+            if (slide) {
+              const next = stepSpring(x, targetX, vx, B2_SPRINGS.open, dt, 0.1);
+              x = next.value;
+              vx = next.velocity;
+              centreSheet(d, x, w);
+              horizontalDone &&= next.done;
+            }
             const clampedH = Math.max(54, Math.min(bounds.overshootCeiling, h));
             // A later viewport callback can still add room in this frame.
             d.style.height = springSheetHeight(naturalHeight, clampedH - liveTargetH, clampedH);
@@ -1794,7 +1836,7 @@ function useDialogLifecycle({
               body.style.transform = `translateY(${ty.toFixed(2)}px) scale(${scale.toFixed(4)})`;
             }
 
-            if (nextH.done && nextR.done && widthDone && liftDone && !raised) {
+            if (nextH.done && nextR.done && horizontalDone && liftDone && !raised) {
               land();
               return;
             }

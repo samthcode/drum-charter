@@ -214,6 +214,7 @@ import {
 import { ScoreRepeats } from './score-repeats';
 import { StavePlayhead } from './score-stage';
 import { ScoreRecording } from './use-reference-media';
+import reference from './reference-media.module.css';
 import { useAudition } from './use-score-player';
 import { GroupingSelect } from './meter-grouping';
 import { symbols } from './music-symbols';
@@ -3346,7 +3347,9 @@ export function DrumEditor({
         }}
         hideTitle
         closeLabel="Cancel sheet music"
-        className={video ? `${styles.editor} ${styles.withVideo}` : styles.editor}
+        className={
+          video ? `${styles.editor} ${styles.withVideo} ${reference.overVideo}` : styles.editor
+        }
         sheetRef={modal}
         initialFocus=".pill-sheet-dismiss"
         onClose={onClose}
@@ -4199,6 +4202,7 @@ export function DrumEditor({
       {confirmDiscard && (
         <PillSheet
           sheetRef={warning}
+          className={video ? reference.overVideo : undefined}
           title="Discard changes?"
           subtitle="Your unsaved edits to this score will be lost."
           initialFocus=".pill-sheet-dismiss"
