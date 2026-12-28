@@ -1933,3 +1933,23 @@ html:has(.stage[data-aligning]) {
 [data-video-hidden] .scoreVideo {
   display: none;
 }
+
+:global(dialog):has([data-video-view='score']) .scoreVideo {
+  display: none;
+}
+:global(dialog):has([data-video-view='video']) .scoreVideo {
+  inset: 48px auto auto 10px;
+  width: var(--player-width);
+}
+[data-video-view='video'] [data-recording='details'] .scoreTransport > :is(.play, .skip) {
+  display: none;
+}
+[data-video-view='video'] .scoreTransport [role='alert'],
+[data-video-view='video'] .scoreSeek {
+  position: absolute;
+  inset: 248px 0 auto;
+  margin: 0;
+}
+[data-video-view='video'] .scoreLabel {
+  font-size: 12px;
+}

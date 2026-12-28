@@ -2134,7 +2134,7 @@ test('the score editor shares the recording, switches scrubbers and keeps score 
   await expect(slider).toHaveAttribute('aria-valuenow', '8');
   await button('Skip forward 2 seconds').click();
   await expect(slider).toHaveAttribute('aria-valuenow', '10');
-  const pad = editor.locator('[data-sheet-gesture]');
+  const pad = editor.locator('[data-sheet-gesture="pad"]');
   const before = await heightOf(pad);
   await button('Waveform').click();
   await expect(editor.locator('[data-reference-tape] canvas')).toBeVisible();
@@ -2189,7 +2189,7 @@ test('video stays visible in the score editor and returns to the chart at the sa
   await expect(frame).toBeVisible();
   const button = (name: string) => editor.getByRole('button', { name, exact: true });
   await button('Kick').click();
-  const pad = editor.locator('[data-sheet-gesture]');
+  const pad = editor.locator('[data-sheet-gesture="pad"]');
   const position = await pad.boundingBox();
   await button('Score details, 4/4').click();
   await expect(editor.getByLabel('Sheet name')).toBeFocused();
@@ -2250,4 +2250,62 @@ test('video stays visible in the score editor and returns to the chart at the sa
   await button('Insert + Save to Sheet Music').click();
   await expect(stageOf(page).locator('iframe')).toBeVisible();
   await expect(railOf(page)).toHaveAttribute('aria-valuenow', '10');
+});
+
+test.describe('video in the phone score editor', () => {
+  // WebKit's service worker can bypass the YouTube API fixture after navigation.
+  test.use({ serviceWorkers: 'block' });
+
+  test('the phone score editor can scrub and change bars beside the playing video @safari', async ({
+    page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    await mockYouTube(page);
+    const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+    await importLibrary(page, library);
+    await page.goto(`/charts/${chart.id}/edit`);
+    await page.getByRole('button', { name: 'Show YouTube video' }).click();
+    const editor = await writeScore(page);
+    const button = (name: string) => editor.getByRole('button', { name, exact: true });
+    const frame = editor.locator('iframe');
+    const slider = editor.getByRole('slider');
+    const pad = editor.locator('[data-sheet-gesture="pad"]');
+    await expect(frame).toBeInViewport({ ratio: 0.99 });
+    // Compare the two views once the opening spring has settled.
+    await expect(editor).not.toHaveAttribute('data-morphing', 'true');
+    const player = (await frame.boundingBox())!;
+    const bars = (await editor.getByRole('group', { name: 'Bars', exact: true }).boundingBox())!;
+    const seek = (await slider.boundingBox())!;
+    const skip = (await button('Skip forward 2 seconds').boundingBox())!;
+    // The scrubber spans both columns. No control overlaps the playing video.
+    expect(skip.y + skip.height).toBeLessThanOrEqual(player.y);
+    expect(bars.x).toBeGreaterThanOrEqual(player.x + player.width);
+    expect(seek.y).toBeGreaterThanOrEqual(player.y + player.height);
+    expect(seek.width).toBeGreaterThanOrEqual(player.width + bars.width);
+    expect((await button('Add bar').boundingBox())!.y).toBeGreaterThanOrEqual(seek.y + seek.height);
+    await drag(page, slider, { x: seek.width / 2 }, 0.1);
+    await expect
+      .poll(async () => Number(await slider.getAttribute('aria-valuenow')))
+      .toBeGreaterThan(0);
+    const before = await pad.boundingBox();
+    await button('Kick').click();
+    await button('Play the recording').click();
+    await expect(button('Pause the recording')).toBeVisible();
+    await button('Duplicate bar').click();
+    await button('Add bar').click();
+    await button('Bar 1').click();
+    await button('Bar 1').press('ArrowDown');
+    await expect(button('Bar 2')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button('Pause the recording')).toBeVisible();
+    await button('Show score and pause video').click();
+    await expect(frame).toBeHidden();
+    await expect.poll(async () => (await youTubeCalls(page)).at(-1)).toBe('pause');
+    await expect(editor.getByText(/^Bar 2, beat 1,/)).toContainText('Kick');
+    expect(await pad.boundingBox()).toEqual(before);
+    await button('Play the recording').click();
+    await expect(frame).toBeVisible();
+    await expect(button('Pause the recording')).toBeVisible();
+    await expect(button('Bar 2')).toHaveAttribute('aria-pressed', 'true');
+    expect(await pad.boundingBox()).toEqual(before);
+  });
 });
