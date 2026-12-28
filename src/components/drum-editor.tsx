@@ -1901,8 +1901,21 @@ export function DrumEditor({
       stop();
       cancelAutosave();
       if (closedRef.current) return;
-      const { mode, hasNotes, initial, onAutosave, onDiscard } = latestSaveRef.current;
-      if (mode === 'new' && !hasNotes && didAutosaveRef.current) {
+      const {
+        mode,
+        dirty,
+        hasNotes,
+        prepared,
+        initial,
+        onAutosave,
+        onPageLeaveSave,
+        onDiscard,
+        onCancel,
+      } = latestSaveRef.current;
+      if (mode === 'linked') {
+        if (dirty && hasNotes) onPageLeaveSave?.(prepared);
+        else onCancel?.();
+      } else if (mode === 'new' && !hasNotes && didAutosaveRef.current) {
         didAutosaveRef.current = false;
         lastAutosavedRef.current = null;
         onDiscard?.(true);

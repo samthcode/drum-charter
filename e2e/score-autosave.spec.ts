@@ -322,6 +322,25 @@ test('reverting a backgrounded linked edit cleans up the shadow copy and preserv
   await expect
     .poll(async () => (await chartPlacementsOnDisk(page)).every((p) => Boolean(p.sourceId)))
     .toBe(true);
+
+  // R1: navigating Back on a reverted backgrounded linked edit also cleans up the shadow copy.
+  await page
+    .getByRole('button', { name: /^Preview Pocket/ })
+    .first()
+    .click();
+  await button(sheet(page, 'Pocket'), 'Edit').click();
+  await button(editorOf(page), 'Snare').click();
+  await hideTab(page);
+  await expect.poll(async () => (await libraryOnDisk(page)).scores.length).toBe(2);
+  await showTab(page);
+  await button(editorOf(page), 'Undo hit or change').click();
+  await page.goBack();
+  await expect
+    .poll(() => libraryOnDisk(page))
+    .toEqual({ scores: [{ name: 'Pocket', hits: 1 }], deleted: 0 });
+  await expect
+    .poll(async () => (await chartPlacementsOnDisk(page)).every((p) => Boolean(p.sourceId)))
+    .toBe(true);
 });
 
 test('adding a score to a new lyric cue keeps a later caption and recalculates default placement as a score grows', async ({
@@ -432,4 +451,53 @@ test('backgrounding a linked edit before choosing Make a copy still supports Ctr
   await expect
     .poll(async () => (await chartPlacementsOnDisk(page)).every((p) => Boolean(p.sourceId)))
     .toBe(true);
+});
+
+test('undoing an unlinked edit never overwrites another tab and discard Undo pauses on Timing', async ({
+  context,
+  page,
+}) => {
+  // R2: reverting an unlinked score edit in the section form leaves another tab's newer edit intact.
+  const id = await importLibrary(page, { withLinked: true, secondPlacement: false });
+  await page.goto(`/charts/${id}/edit`);
+  await page.getByRole('button', { name: /^Preview Pocket/ }).click();
+  await sheet(page, 'Pocket').getByRole('button', { name: 'Make a copy · Pocket' }).click();
+  await saved(page);
+
+  await page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
+  const section = page.getByRole('dialog').filter({ has: page.getByLabel('Section notes') });
+  await section.getByRole('button', { name: /^Edit Pocket/ }).click();
+  await button(editorOf(page), 'Snare').click();
+  await expect.poll(async () => (await libraryOnDisk(page)).scores.length).toBe(2);
+
+  const tabB = await context.newPage();
+  await tabB.goto(`/charts/${id}/edit`);
+  await tabB.getByRole('button', { name: /^Preview Pocket/ }).click();
+  await button(sheet(tabB, 'Pocket'), 'Edit').click();
+  await editorOf(tabB).getByLabel('Sheet name').fill('Other tab');
+  await button(editorOf(tabB), 'Hi-hat').click();
+  await button(editorOf(tabB), 'Done').click();
+  await saved(tabB);
+  await tabB.close();
+
+  await button(editorOf(page), 'Undo hit or change').click();
+  await button(editorOf(page), 'Done').click();
+  await expect.poll(async () => (await chartPlacementsOnDisk(page))[0]?.name).toBe('Other tab');
+
+  // UI-9: Discard Undo timer stays paused while viewing Timing in the section sheet.
+  await button(section, 'Cancel').click();
+  await page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
+  await button(section, 'Add sheet music').click();
+  await editorOf(page).getByLabel('Sheet name').fill('Paused discard');
+  await button(editorOf(page), 'Snare').click();
+  await button(editorOf(page), 'Close sheet music').click();
+  await button(sheet(page, 'Keep this score?'), 'Discard').click();
+  await expect(section.getByRole('status').filter({ hasText: 'Score discarded' })).toBeVisible();
+  await section.getByRole('button', { name: /^Timing/ }).click();
+  await expect(sheet(page, 'Verse 1 · Timing')).toBeVisible();
+  await page.waitForTimeout(8500);
+  await button(sheet(page, 'Verse 1 · Timing'), 'Done').click();
+  await expect(section.getByRole('status').filter({ hasText: 'Score discarded' })).toBeVisible();
+  await button(section, 'Undo').click();
+  await expect(section.getByRole('button', { name: /^Edit Paused discard/ })).toBeVisible();
 });

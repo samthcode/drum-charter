@@ -195,7 +195,8 @@ export function SectionEditSheet({
 }) {
   // Hold the same draft across both the section fields and the Timing page.
   useHoldChart();
-  const pendingDiscard = usePendingDiscard();
+  const [page, setPage] = useState<'section' | 'timing' | 'arrange'>('section');
+  const pendingDiscard = usePendingDiscard(page !== 'section');
   const { prefs } = usePreferences();
   const formId = useId();
   const sheetRef = useRef<PillSheetHandle>(null);
@@ -206,7 +207,6 @@ export function SectionEditSheet({
   const customInputRef = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [savedFlash, setSavedFlash] = useState(false);
-  const [page, setPage] = useState<'section' | 'timing' | 'arrange'>('section');
   const timingLink = useRef<HTMLButtonElement>(null);
   const arrangeLink = useRef<HTMLButtonElement>(null);
   function backToSection() {

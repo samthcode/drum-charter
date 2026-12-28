@@ -1484,6 +1484,7 @@ export type PendingDiscardController = {
     onRestored?: (
       placement: DrumSheet,
       target: ChartScoreTarget,
+      inserted: boolean,
       cueText?: string,
       defaulted?: boolean,
       label?: string,
@@ -1513,9 +1514,10 @@ const RESTORED_NOTICE_MS = 2800;
  * host sheet hands any remaining undo time off to the global toast, and permanent deletion
  * (`forgetDeleted`) runs only on expiry.
  */
-export function usePendingDiscard(): PendingDiscardController {
+export function usePendingDiscard(hidden = false): PendingDiscardController {
   const { mutate, getLibrary } = useWorkspaceActions();
   const { showToast } = useToast();
+  const chartMusic = useContext(ChartMusic);
   const [pending, setPending] = useState<PendingDiscard | null>(null);
   const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
   const pendingRef = useRef<PendingDiscard | null>(null);
@@ -1525,8 +1527,10 @@ export function usePendingDiscard(): PendingDiscardController {
   const remainingRef = useRef(ACTION_TOAST_DURATION);
   const hoverPausedRef = useRef(false);
   const coveredRef = useRef(false);
+  const hiddenRef = useRef(hidden);
+  const recordUndoRef = useRef(chartMusic?.recordUndo);
 
-  const isPaused = () => hoverPausedRef.current || coveredRef.current;
+  const isPaused = () => hoverPausedRef.current || coveredRef.current || hiddenRef.current;
 
   const clearTimer = () => {
     if (timerRef.current) {
@@ -1573,9 +1577,10 @@ export function usePendingDiscard(): PendingDiscardController {
   const start = (item: PendingDiscard) => {
     clearNoticeTimer();
     setRestoredNotice(null);
-    // If an earlier discard was covered while another sheet was open, leave it safely in Recently
+    // If an earlier discard was covered or hidden on another page, leave it safely in Recently
     // deleted instead of permanently deleting it unseen.
-    if (coveredRef.current) {
+    const obscured = coveredRef.current || hiddenRef.current;
+    if (obscured) {
       clearTimer();
       pendingRef.current = null;
     } else {
@@ -1584,7 +1589,7 @@ export function usePendingDiscard(): PendingDiscardController {
     hoverPausedRef.current = false;
     pendingRef.current = item;
     setPending(item);
-    if (coveredRef.current) remainingRef.current = ACTION_TOAST_DURATION;
+    if (obscured) remainingRef.current = ACTION_TOAST_DURATION;
     else schedule(ACTION_TOAST_DURATION);
   };
 
@@ -1592,6 +1597,7 @@ export function usePendingDiscard(): PendingDiscardController {
     onRestored?: (
       placement: DrumSheet,
       target: ChartScoreTarget,
+      inserted: boolean,
       cueText?: string,
       defaulted?: boolean,
       label?: string,
@@ -1605,16 +1611,19 @@ export function usePendingDiscard(): PendingDiscardController {
     pendingRef.current = null;
     setPending(null);
     const beforeChart = getLibrary().charts.find((c) => c.id === current.target.chartId);
+    let inserted = false;
     let createdCueText: string | undefined;
     mutate((lib) => {
       restoreDeleted(lib, current.deletedId);
       const res = insertChartScore(lib, current.target, current.placement);
+      inserted = res.inserted;
       if (res.createdCue) createdCueText = res.cueText;
     });
-    if (beforeChart) recordUndo?.(beforeChart);
+    if (inserted && beforeChart) (recordUndo ?? recordUndoRef.current)?.(beforeChart);
     onRestored?.(
       current.placement,
       current.target,
+      inserted,
       createdCueText,
       current.defaulted,
       current.label,
@@ -1640,6 +1649,19 @@ export function usePendingDiscard(): PendingDiscardController {
     else resumeIfReady();
   };
 
+  const pauseControlRef = useRef({ pauseNow, resumeIfReady });
+  useEffect(() => {
+    recordUndoRef.current = chartMusic?.recordUndo;
+    pauseControlRef.current = { pauseNow, resumeIfReady };
+  });
+
+  useEffect(() => {
+    if (hiddenRef.current === hidden) return;
+    hiddenRef.current = hidden;
+    if (hidden) pauseControlRef.current.pauseNow();
+    else pauseControlRef.current.resumeIfReady();
+  }, [hidden]);
+
   const showRestored = (message: string) => {
     clearNoticeTimer();
     setRestoredNotice(message);
@@ -1663,10 +1685,14 @@ export function usePendingDiscard(): PendingDiscardController {
         action: {
           label: 'Undo',
           onClick: () => {
+            const beforeChart = getLibrary().charts.find((c) => c.id === current.target.chartId);
+            let inserted = false;
             mutate((lib) => {
               restoreDeleted(lib, current.deletedId);
-              insertChartScore(lib, current.target, current.placement);
+              const res = insertChartScore(lib, current.target, current.placement);
+              inserted = res.inserted;
             });
+            if (inserted && beforeChart) recordUndoRef.current?.(beforeChart);
           },
         },
         onExpire: () => {
@@ -1674,7 +1700,7 @@ export function usePendingDiscard(): PendingDiscardController {
         },
       });
     };
-  }, [mutate, showToast]);
+  }, [getLibrary, mutate, showToast]);
 
   return {
     pending,
@@ -1805,6 +1831,7 @@ export function SheetAttachments({
     original: DrumSheet;
     lastWritten: DrumSheet;
     storedInChart: boolean;
+    storedSourceId?: string;
     undoBefore?: Chart;
     unlinkedCopyId?: string;
     conflict?: boolean;
@@ -2078,13 +2105,15 @@ export function SheetAttachments({
     });
   }
   function autosaveExisting(next: DrumSheet, originalSheet: DrumSheet) {
+    const storedBefore = latestOriginalRef.current.find((s) => s.id === originalSheet.id);
     const session =
       editSessionRef.current?.original.id === originalSheet.id
         ? editSessionRef.current
         : (editSessionRef.current = {
             original: originalSheet,
             lastWritten: originalSheet,
-            storedInChart: latestOriginalRef.current.some((s) => s.id === originalSheet.id),
+            storedInChart: Boolean(storedBefore),
+            storedSourceId: storedBefore?.sourceId,
           });
     if (sameScore(next, session.lastWritten)) return;
     const { sourceId } = originalSheet;
@@ -2108,18 +2137,49 @@ export function SheetAttachments({
       return;
     }
     if (!sourceId) {
+      const livePlacement = session.storedInChart
+        ? chartSheets().find((s) => s.id === originalSheet.id)
+        : undefined;
+      const placementConflict =
+        session.storedInChart && (!livePlacement || !sameScore(livePlacement, session.lastWritten));
       if (sameScore(next, originalSheet)) {
         const prevCopyId = session.unlinkedCopyId;
         const prevWritten = session.lastWritten;
         session.unlinkedCopyId = undefined;
         mutate((lib) => {
-          if (session.storedInChart)
-            updateChartPlacement(lib, chartId, originalSheet.id, originalSheet, null);
+          if (session.storedInChart && !placementConflict) {
+            updateChartPlacement(
+              lib,
+              chartId,
+              originalSheet.id,
+              originalSheet,
+              session.storedSourceId ?? null,
+            );
+          }
           if (prevCopyId) removeLibraryScoreIfUnchanged(lib, prevCopyId, prevWritten);
         });
-        if (session.storedInChart) replaceBoth(originalSheet.id, originalSheet, null);
-        else replace(placeMusic(originalSheet, unlinkedMusic(originalSheet), undefined));
-        if (session.undoBefore) {
+        if (session.storedInChart && !placementConflict) {
+          if (session.storedSourceId) {
+            onChange((current) => ({
+              ...current,
+              sheets: current.sheets.map((s) =>
+                s.id === originalSheet.id
+                  ? placeMusic(s, unlinkedMusic(originalSheet), undefined)
+                  : s,
+              ),
+              original: current.original.map((s) =>
+                s.id === originalSheet.id
+                  ? placeMusic(s, originalSheet, session.storedSourceId)
+                  : s,
+              ),
+            }));
+          } else {
+            replaceBoth(originalSheet.id, originalSheet, null);
+          }
+        } else if (!session.storedInChart) {
+          replace(placeMusic(originalSheet, unlinkedMusic(originalSheet), undefined));
+        }
+        if (!placementConflict && session.undoBefore) {
           dropUndo(session.undoBefore);
           session.undoBefore = undefined;
         }
@@ -2128,8 +2188,7 @@ export function SheetAttachments({
       }
       const copyId = nextUnlinkedCopyId();
       if (session.storedInChart) {
-        const livePlacement = chartSheets().find((s) => s.id === originalSheet.id);
-        if (!livePlacement || !sameScore(livePlacement, session.lastWritten)) {
+        if (placementConflict) {
           session.conflict = true;
           saveDetached(next);
           setConflict(originalSheet.id);
@@ -2339,28 +2398,36 @@ export function SheetAttachments({
               onClick={() => {
                 const restoringHere = sameTarget(discard.pending!.target, fullTargetRef.current);
                 discardHadFocusRef.current = !restoringHere;
-                discard.undo((restored, restoredTarget, cueText, wasDefaulted, restoredLabel) => {
-                  if (!sameTarget(restoredTarget, fullTargetRef.current)) {
-                    discard.showRestored(
-                      restoredLabel ? `Score restored to ${restoredLabel}` : 'Score restored',
-                    );
-                    return;
-                  }
-                  if (cueText !== undefined) onAutoCreatedCue?.(cueText);
-                  reveal.current = restored.id;
-                  setOpened(restored.id);
-                  onChange((current) => {
-                    if (current.sheets.some((s) => s.id === restored.id)) return current;
-                    return {
-                      ...current,
-                      sheets: [...current.sheets, restored],
-                      original: [...current.original, restored],
-                      ...(wasDefaulted && {
-                        defaulted: [...(current.defaulted ?? []), restored.id],
-                      }),
-                    };
-                  });
-                }, recordUndo);
+                discard.undo(
+                  (restored, restoredTarget, inserted, cueText, wasDefaulted, restoredLabel) => {
+                    if (!inserted) {
+                      discardHadFocusRef.current = true;
+                      discard.showRestored('Score restored to Sheet Music');
+                      return;
+                    }
+                    if (!sameTarget(restoredTarget, fullTargetRef.current)) {
+                      discard.showRestored(
+                        restoredLabel ? `Score restored to ${restoredLabel}` : 'Score restored',
+                      );
+                      return;
+                    }
+                    if (cueText !== undefined) onAutoCreatedCue?.(cueText);
+                    reveal.current = restored.id;
+                    setOpened(restored.id);
+                    onChange((current) => {
+                      if (current.sheets.some((s) => s.id === restored.id)) return current;
+                      return {
+                        ...current,
+                        sheets: [...current.sheets, restored],
+                        original: [...current.original, restored],
+                        ...(wasDefaulted && {
+                          defaulted: [...(current.defaulted ?? []), restored.id],
+                        }),
+                      };
+                    });
+                  },
+                  recordUndo,
+                );
               }}
             >
               Undo
