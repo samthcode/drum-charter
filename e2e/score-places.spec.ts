@@ -840,8 +840,8 @@ test('Both view glides smoothly when tall lyrics and even taller stacked scores 
   expect(beforeChange.smoothScrolls).toBe(0);
   expect(beforeChange.lastLineBottom).toBeLessThanOrEqual(beforeChange.bandBottom - 48);
 
-  // Also test read-ahead + transition into a placed next section (28-line verse without 4 giant
-  // silent scores) — already verified here that Verse 2 activates cleanly on transition.
+  // Confirm the next section's score activates on transition (read-ahead and no-jump across the
+  // change are asserted in the 28-line test below).
   await page.clock.runFor(3_000);
   const nextActive = await page.evaluate(
     (id) =>
