@@ -363,6 +363,7 @@ export function useVisualViewport(
       // If WebKit has already lifted fixed elements, the usable height can
       // contract ahead of the glide. Keep the heading inside that visible area.
       const available = Math.min(current.height, Math.max(120, fixedBottom - current.top));
+      if (onKeyboardOpen) element.style.setProperty('--layout-height', `${layoutHeight}px`);
       element.style.setProperty('--viewport-height', `${available}px`);
       element.style.setProperty('--viewport-top', `${current.top}px`);
       element.style.setProperty('--viewport-bottom', `${bottom}px`);

@@ -551,12 +551,16 @@ function measureSheetHeightBounds(dialog: HTMLDialogElement): SheetHeightBounds 
 
 // Read the full destination even if the keyboard is still covering part of it.
 function naturalSheetHeight(dialog: HTMLElement) {
+  // Uncapping the body briefly removes its scroll range, even on a read.
+  const body = dialog.querySelector<HTMLElement>('.pill-sheet-body');
+  const scroll = body?.scrollTop ?? 0;
   const { height, maxHeight } = dialog.style;
   dialog.style.height = '';
   dialog.style.maxHeight = 'none';
   const natural = dialog.getBoundingClientRect().height;
   dialog.style.height = height;
   dialog.style.maxHeight = maxHeight;
+  if (body && scroll) body.scrollTop = scroll;
   return natural;
 }
 
@@ -1342,22 +1346,18 @@ function swapSheetContent(
 // only if the heading, two fields and action bar will still have room.
 function anchorSheetForKeyboard(sheet: HTMLElement, height: number) {
   sheet.style.removeProperty('--sheet-rest-top');
+  sheet.style.removeProperty('--sheet-release-height');
   if (sheet.dataset.dragging || sheet.style.height) return;
-  const { top, height: original } = sheet.getBoundingClientRect();
+  const { top } = sheet.getBoundingClientRect();
   if (top <= 20 || height - 8 - top < 340) return;
   sheet.style.setProperty('--sheet-rest-top', `${top}px`);
 
-  // The page may have grown while anchored (e.g. leaving Timing). Release
-  // that extra height with the keyboard instead of all on its last frame.
   return () => {
-    const body = sheet.querySelector<HTMLElement>('.pill-sheet-body');
-    const scroll = body?.scrollTop;
-    const growth = Math.min(top - 20, Math.max(0, naturalSheetHeight(sheet) - original));
-    if (body && scroll !== undefined) body.scrollTop = scroll;
-    sheet.style.setProperty(
-      '--sheet-rest-top',
-      `calc(${top}px - ${growth}px * (1 - var(--keyboard-progress)))`,
-    );
+    // A rotation or taller keyboard may have already pushed the sheet
+    // above its anchor. Start the release from the visible position.
+    const visibleTop = Math.max(20, sheet.getBoundingClientRect().top);
+    sheet.style.setProperty('--sheet-rest-top', `${Math.min(top, visibleTop)}px`);
+    sheet.style.setProperty('--sheet-release-height', `${naturalSheetHeight(sheet)}px`);
   };
 }
 
@@ -2323,10 +2323,16 @@ export function PillSheet({
     d.style.height = '';
     d.style.maxHeight = '';
     d.style.overflow = '';
-    // Keep the spring in the starting viewport's coordinates. Only the
-    // distance left to travel is applied to the live CSS height limit.
-    const { restingMax } = measureSheetHeightBounds(d);
+    // A second tap can change the destination after the keyboard has
+    // started to fall. Retarget the cap before measuring the new spring.
     let natural = naturalSheetHeight(d);
+    const syncRelease = () => {
+      if (d.dataset.keyboard === 'true' && d.style.getPropertyValue('--sheet-release-height'))
+        d.style.setProperty('--sheet-release-height', `${natural}px`);
+    };
+    syncRelease();
+    // Apply only the distance left to travel to the live CSS height limit.
+    const { restingMax } = measureSheetHeightBounds(d);
     const target = () => Math.min(restingMax, natural);
     if (fromHeight === null || Math.abs(fromHeight - target()) < 2) {
       stableHeightRef.current = d.getBoundingClientRect().height;
@@ -2361,6 +2367,8 @@ export function PillSheet({
           releaseHold();
           return;
         }
+        // Apply attachment reflow here, outside the ResizeObserver delivery.
+        syncRelease();
         d.style.height = springSheetHeight(natural, value - target());
       },
       onComplete: () => {
@@ -2417,6 +2425,7 @@ export function PillSheet({
     return () => {
       observer.disconnect();
       dialog.style.removeProperty('--sheet-rest-top');
+      dialog.style.removeProperty('--sheet-release-height');
       dialog.removeEventListener(SHEET_DRAG, holdDrag);
       container.removeEventListener('focusin', reveal);
     };

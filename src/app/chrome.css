@@ -6602,11 +6602,23 @@ html[data-scroll-locked='true'] .sheet-head {
       240px,
       var(--sheet-available) + 12px * var(--keyboard-progress)
     );
-    /* Keep an already open sheet still while there is room for the heading,
-       two fields and the action bar. Short forms travel with the keyboard. */
+    /* Release only the extra height needed at rest. Both the content and
+       the layout viewport can change during dismissal (e.g. rotation). */
+    --sheet-anchor: var(--sheet-rest-top, 20px);
+    --sheet-growth: clamp(
+      0px,
+      var(--sheet-release-height, 0px) + var(--sheet-anchor) + var(--dock-bottom) -
+        var(--layout-height, 100dvh),
+      var(--sheet-anchor) - 20px
+    );
+    /* Keep the heading still while two fields and the action bar fit. */
     --sheet-height-limit: min(
       var(--sheet-ceiling),
-      max(340px, var(--viewport-height) - var(--keyboard-gap) - var(--sheet-rest-top, 20px))
+      max(
+        340px,
+        var(--viewport-height) - var(--keyboard-gap) - var(--sheet-anchor) + var(--sheet-growth) *
+          (1 - var(--keyboard-progress))
+      )
     );
     --sheet-spring-room: 0px;
     transition: none;

@@ -91,6 +91,7 @@ test(
         const input = group.getBoundingClientRect();
         samples.push({
           sheetTop: dialog.getBoundingClientRect().top,
+          bodyHeight: box.height,
           fieldVisible: input.top >= box.top && input.bottom <= box.bottom,
         });
       } while (dialog.dataset.morphing || dialog.getBoundingClientRect().bottom > 360);
@@ -100,9 +101,12 @@ test(
     const frames = await recording;
     await expect(page.getByLabel('Section notes')).toBeFocused();
     expect(Math.min(...frames.map((frame) => frame.sheetTop))).toBeGreaterThanOrEqual(0);
-    // Include the frame before landing whenever it was painted. A stalled
-    // WebKit tab can finish via the sheet's fallback in a single frame.
-    for (const frame of frames.slice(-2)) expect(frame.fieldVisible).toBe(true);
+    const landed = frames.at(-1)!;
+    expect(landed.fieldVisible).toBe(true);
+    // A stalled tab can skip straight from a pill-sized body to landing.
+    const previous = frames.at(-2);
+    if (previous && previous.bodyHeight >= landed.bodyHeight)
+      expect(previous.fieldVisible).toBe(true);
   },
 );
 
@@ -157,7 +161,7 @@ for (const scenario of ['Section notes', 'Phrase text']) {
   });
 }
 
-for (const action of ['Cancel timing', 'Expand all types']) {
+for (const action of ['Cancel timing', 'Expand all types', 'Expand while closing']) {
   test(`${action} releases the sheet anchor during keyboard dismissal`, async ({ page }) => {
     await page.setViewportSize({ width: 430, height: 932 });
     await keyboardFixture(page);
@@ -177,23 +181,53 @@ for (const action of ['Cancel timing', 'Expand all types']) {
     await expect
       .poll(() => sheet.evaluate((d) => d.getBoundingClientRect().bottom))
       .toBeLessThanOrEqual(560);
-    if (!timing) await sheet.getByRole('button', { name: /All types/ }).tap();
-    const path = await sheet.evaluate(async (d, timing) => {
+    const expand = sheet.getByRole('button', { name: /All types/ });
+    if (action === 'Expand all types') await expand.tap();
+    const path = await sheet.evaluate(async (d, action) => {
       const top = () => d.getBoundingClientRect().top;
       const positions = [top()];
-      if (timing) d.querySelector<HTMLButtonElement>('.pill-sheet-dismiss')!.click();
+      if (action === 'Cancel timing')
+        d.querySelector<HTMLButtonElement>('.pill-sheet-dismiss')!.click();
       else (document.activeElement as HTMLElement).blur();
       (window as unknown as KeyboardWindow).testKeyboard(null);
+      if (action === 'Expand while closing') {
+        // Act after the bottom edge starts moving, before the keyboard has gone.
+        const bottom = d.getBoundingClientRect().bottom;
+        while (d.getBoundingClientRect().bottom === bottom)
+          await new Promise(requestAnimationFrame);
+        Array.from(d.querySelectorAll('button'))
+          .find((b) => b.textContent?.includes('All types'))!
+          .click();
+      }
       do {
         await new Promise(requestAnimationFrame);
         positions.push(top());
-      } while (d.dataset.keyboard === 'true');
+      } while (d.dataset.keyboard === 'true' || d.style.height);
       return positions;
-    }, timing);
+    }, action);
     // The extra height must be revealed during the glide, not all at once at the end.
     expect(path.some((y) => y < path[0] && y > path.at(-1)!)).toBe(true);
   });
 }
+
+test('moving to the next section keeps scrolled notes above the keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await keyboardFixture(page);
+  await openChart(page, false, (chart) => {
+    for (const section of chart.content.sections)
+      section.sheets = ['Groove', 'Fill'].map((name) => ({ ...newDrumSheet('4/4'), name }));
+  });
+  await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
+  await showKeyboard(page, 340);
+  const sheet = page.getByRole('dialog');
+  const notes = sheet.getByLabel('Section notes');
+  await expect(sheet).not.toHaveAttribute('data-morphing');
+  await expect(notes).toBeInViewport({ ratio: 1 });
+  await sheet.getByRole('button', { name: 'Save and next section' }).tap();
+  await expect(sheet.getByText(/2 of 3/)).toBeVisible();
+  await expect(notes).toBeFocused();
+  await expect(notes).toBeInViewport({ ratio: 1 });
+});
 
 test('switching keyboard layouts while typing glides from the current position', async ({
   page,
