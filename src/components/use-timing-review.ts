@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { recordingId } from '@/lib/bpm-metadata';
+import { DISMISSED_TIMING } from '@/lib/kept';
 import type { Chart, Song } from '@/lib/model-core';
 import { api } from '@/lib/music-api';
 import { lookedUpBpm } from '@/lib/song-tempo';
@@ -21,6 +22,11 @@ import { usePreferences } from './preferences';
 /** A failed beat-map request (MusicBrainz often answers 429 or 503) is retried after these
  * waits before it counts as a failure. */
 const BEAT_RETRY_MS = [2_000, 5_000, 10_000];
+
+// A note edit or a different lookup ID isn't a new suggestion.
+function suggestedTempos({ bpm, sections }: TimingReview) {
+  return JSON.stringify([bpm, sections.map((row) => [row.id, row.bpm])]);
+}
 
 /** A newly created chart, or one with no timing of its own yet, takes a prediction
  * automatically through `onAutoApply` (which offers Undo). The raw beat positions stay in
@@ -45,7 +51,7 @@ export function useTimingReview(
     beats: BeatRecording | null;
     failed?: boolean;
   }>();
-  const dismissalKey = chart && `drumcharter:timing-dismissed:v1:${chart.id}`;
+  const dismissalKey = chart && DISMISSED_TIMING + chart.id;
   const stored = useMemo(() => {
     try {
       return dismissalKey && localStorage.getItem(dismissalKey);
@@ -182,14 +188,16 @@ export function useTimingReview(
     editChart,
   ]);
 
-  // A notes edit changes the stale-review guard, but should not re-prompt for the same tempos.
-  // Match the recording that answered, even when a cached lookup supplied its ID on one visit only.
-  const offer = review && JSON.stringify([review.recording?.mbid, review.bpm, review.sections]);
   const kept = dismissed && dismissed.key === dismissalKey ? dismissed.offer : stored;
   return {
-    review: offer === kept ? null : review,
+    review: review && suggestedTempos(review) === kept ? null : review,
     dismiss: () => {
-      if (!offer || !dismissalKey) return;
+      if (!review || !dismissalKey) return;
+      // After the initial lookup a small difference from a typed BPM is tolerated.
+      // Dismiss the section suggestions that would otherwise immediately reappear.
+      const settled =
+        initial && chart && duration && beats ? proposeTiming(chart, duration, beats) : null;
+      const offer = suggestedTempos(settled ?? review);
       setDismissed({ key: dismissalKey, offer });
       try {
         localStorage.setItem(dismissalKey, offer);

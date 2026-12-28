@@ -161,6 +161,20 @@ test('keeping current timing leaves the chart unchanged and sticks on Cut', asyn
   await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
 });
 
+test('keeping a nearby typed tempo dismisses the section suggestions too', async ({ page }) => {
+  await openChart(page, true, (chart) => {
+    chart.initialTimingPending = true;
+    chart.content.bpm = 154;
+    chart.content.bpmAuto = false;
+  });
+  await page.getByRole('button', { name: /Review timing.*154 → 156 BPM/ }).click();
+  await expect(page.getByRole('dialog')).toContainText('96 BPM');
+  await page.getByRole('button', { name: 'Keep current' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
+  await expect(page.getByText('154 BPM · 4/4', { exact: true })).toBeVisible();
+});
+
 test('an artistless song skips recording beats even with a MusicBrainz ID', async ({ page }) => {
   const beats: string[] = [];
   page.on('request', (request) => {
