@@ -492,9 +492,9 @@ export function usePlayFollow({
             : -Infinity;
           const rawFloor =
             lyricPoint !== null ? lyricPoint - (bandTop + bandHeight * 0.65) : -Infinity;
-          // Only let paired lyrics push past the groove when they actually extend past the band,
-          // and stop once the last lyric line is in view.
-          const floor = Math.min(rawFloor, lyricsEnd);
+          // Only let paired lyrics push past the groove when they actually extend past the band;
+          // once they do, keep following them down so the last lines and next section stay clear.
+          const floor = lyricsEnd > high ? rawFloor : -Infinity;
           const ceiling = Math.max(high, floor);
           const clamped = Math.max(
             0,
@@ -506,7 +506,7 @@ export function usePlayFollow({
           if (clamped !== target) {
             target = clamped;
             pace =
-              lyrics && floor > high && rawFloor < lyricsEnd && status === 'playing' && duration > 0
+              lyrics && floor > high && status === 'playing' && duration > 0
                 ? (lyrics.height / duration) * (media?.rate() ?? 1)
                 : 0;
           }
@@ -519,8 +519,8 @@ export function usePlayFollow({
             // before the lyrics catch up — but never block an explicit Follow/Resume/seek or hold
             // past where the lyrics are heading.
             const soonFloor =
-              lyrics && lyrics.height > room
-                ? Math.min(rawFloor + lyrics.height * 0.15, lyricsEnd)
+              lyrics && lyrics.height > room && lyricsEnd > high
+                ? rawFloor + lyrics.height * 0.15
                 : -Infinity;
             const lyricsSoon = !reposition.current && soonFloor > high && s.pos <= soonFloor;
             const clippedTop = !lyricsSoon && keep.top < bandTop - 1;

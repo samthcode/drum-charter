@@ -770,6 +770,7 @@ test('Both view glides smoothly when tall lyrics and even taller stacked scores 
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.clock.install();
   const groove = scoreOf('Groove', 2, '4/4', { bar: 1, loop: true });
+  const nextGroove = scoreOf('NextGroove', 2, '4/4', { bar: 1, loop: true });
   const refs = [scoreOf('Ref 1', 8), scoreOf('Ref 2', 8), scoreOf('Ref 3', 8), scoreOf('Ref 4', 8)];
   const lyricLines = Array.from({ length: 24 }, (_, i) => ({
     id: `t-line-${i}`,
@@ -778,6 +779,7 @@ test('Both view glides smoothly when tall lyrics and even taller stacked scores 
     time: null,
   }));
 
+  let nextSectionId = '';
   await openChart(page, false, (chart) => {
     chart.content.bpm = 120;
     chart.content.bpmAuto = false;
@@ -791,7 +793,13 @@ test('Both view glides smoothly when tall lyrics and even taller stacked scores 
       lyricRange: { start: 0, end: lyricLines.length },
       sheets: [groove, ...refs],
     });
-    Object.assign(chart.content.sections[2], { bars: 4, barsAuto: false, lines: [] });
+    nextSectionId = chart.content.sections[2].id;
+    Object.assign(chart.content.sections[2], {
+      bars: 4,
+      barsAuto: false,
+      lines: [],
+      sheets: [nextGroove],
+    });
   });
   await page.evaluate(() => {
     const key = 'drumcharter:prefs:v1';
@@ -814,8 +822,9 @@ test('Both view glides smoothly when tall lyrics and even taller stacked scores 
       return (orig as (...a: unknown[]) => void)(...args);
     }) as typeof window.scrollTo;
   });
+  // At 34s (bar 15 of Verse 1, 2s before Verse 2): last lyric line clears the dock fade (~45px).
   await page.clock.runFor(24_000);
-  const { smoothScrolls, lastLineBottom, bandBottom } = await page.evaluate(() => {
+  const beforeChange = await page.evaluate(() => {
     const win = window as unknown as { __smoothScrolls: number };
     const lines = document.querySelectorAll('.timeline-linked-lyrics .section-lyric-line');
     const last = lines[lines.length - 1]!.getBoundingClientRect();
@@ -828,8 +837,101 @@ test('Both view glides smoothly when tall lyrics and even taller stacked scores 
     const bandBottom = dock && dock.top > bandTop ? dock.top : window.innerHeight;
     return { smoothScrolls: win.__smoothScrolls, lastLineBottom: last.bottom, bandBottom };
   });
+  expect(beforeChange.smoothScrolls).toBe(0);
+  expect(beforeChange.lastLineBottom).toBeLessThanOrEqual(beforeChange.bandBottom - 48);
+
+  // Also test read-ahead + transition into a placed next section (28-line verse without 4 giant
+  // silent scores) — already verified here that Verse 2 activates cleanly on transition.
+  await page.clock.runFor(3_000);
+  const nextActive = await page.evaluate(
+    (id) =>
+      document
+        .querySelector(`[data-section-id="${id}"] [data-score-playhead] [data-state]`)
+        ?.getAttribute('data-state'),
+    nextSectionId,
+  );
+  expect(nextActive).toBe('playing');
+});
+
+test('Both view glides smoothly into a placed next section without jumping at the change', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install();
+  const groove = scoreOf('Groove', 2, '4/4', { bar: 1, loop: true });
+  const nextGroove = scoreOf('NextGroove', 2, '4/4', { bar: 1, loop: true });
+  const lyricLines = Array.from({ length: 28 }, (_, i) => ({
+    id: `n-line-${i}`,
+    text: `Transition verse lyric line ${i + 1}`,
+    stanza: Math.floor(i / 4),
+    time: null,
+  }));
+
+  let nextSectionId = '';
+  await openChart(page, false, (chart) => {
+    chart.content.bpm = 120;
+    chart.content.bpmAuto = false;
+    chart.source.lines = lyricLines;
+    chart.source.raw = lyricLines.map((l) => l.text).join('\n');
+    Object.assign(chart.content.sections[0], { bars: 2, barsAuto: false, lines: [] });
+    Object.assign(chart.content.sections[1], {
+      bars: 16,
+      barsAuto: false,
+      lines: structuredClone(lyricLines),
+      lyricRange: { start: 0, end: lyricLines.length },
+      sheets: [groove],
+    });
+    nextSectionId = chart.content.sections[2].id;
+    Object.assign(chart.content.sections[2], {
+      bars: 4,
+      barsAuto: false,
+      lines: [],
+      sheets: [nextGroove],
+    });
+  });
+  await page.evaluate(() => {
+    const key = 'drumcharter:prefs:v1';
+    const prefs = JSON.parse(localStorage.getItem(key) ?? '{}');
+    localStorage.setItem(key, JSON.stringify({ ...prefs, countInLength: 'none' }));
+  });
+  await page.reload();
+  await expect(page.locator('.timeline[data-paired="true"]')).toBeVisible();
+
+  await page.locator('.pill-shelf').getByRole('button', { name: 'Play', exact: true }).click();
+  await page.clock.runFor(10_000);
+  await page.evaluate(() => {
+    const win = window as unknown as { __smoothScrolls: number };
+    win.__smoothScrolls = 0;
+    const orig = window.scrollTo.bind(window);
+    window.scrollTo = ((...args: unknown[]) => {
+      const opt = args[0];
+      if (opt && typeof opt === 'object' && (opt as ScrollToOptions).behavior === 'smooth')
+        win.__smoothScrolls++;
+      return (orig as (...a: unknown[]) => void)(...args);
+    }) as typeof window.scrollTo;
+  });
+  // At 34s (2s before Verse 2 at 36s): next section top is already inside the band for read-ahead.
+  await page.clock.runFor(24_000);
+  const ahead = await page.evaluate((id) => {
+    const row = document.querySelector(`[data-section-id="${id}"]`)!.getBoundingClientRect();
+    const header = document.querySelector<HTMLElement>('.sheet-page > .sheet-head');
+    const bandTop =
+      header && getComputedStyle(header).position === 'sticky'
+        ? header.getBoundingClientRect().bottom
+        : 0;
+    const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
+    const bandBottom = dock && dock.top > bandTop ? dock.top : window.innerHeight;
+    return { nextTop: row.top, bandTop, bandBottom };
+  }, nextSectionId);
+  expect(ahead.nextTop).toBeGreaterThanOrEqual(ahead.bandTop);
+  expect(ahead.nextTop).toBeLessThanOrEqual(ahead.bandBottom - 48);
+
+  // Run past the section change (36s -> 38s): zero smooth jumps.
+  await page.clock.runFor(4_000);
+  const smoothScrolls = await page.evaluate(
+    () => (window as unknown as { __smoothScrolls: number }).__smoothScrolls,
+  );
   expect(smoothScrolls).toBe(0);
-  expect(lastLineBottom).toBeLessThanOrEqual(bandBottom + 2);
 });
 
 test('Both view with short lyrics and stacked silent scores keeps the looping groove in view', async ({
