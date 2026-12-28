@@ -12,6 +12,7 @@ import {
   isUntimed,
   proposeTiming,
   reviewKey,
+  tempoTolerance,
   type BeatRecording,
   type TimingReview,
 } from '@/lib/timing-review';
@@ -23,14 +24,18 @@ import { usePreferences } from './preferences';
  * waits before it counts as a failure. */
 const BEAT_RETRY_MS = [2_000, 5_000, 10_000];
 
-type DeclinedTempos = { bpm: number; sections: Record<string, number> };
+type DeclinedTempos = { bpm: number; sections: number[] };
 
-// An edit can take a section out of a suggestion. Only ask again for something new.
+// A cut can give the same passage a new ID or a slightly different estimate.
+// Compare the tempos the drummer declined, regardless of how many rows they span.
 function wasDeclined(review: TimingReview, current: number | null, kept?: DeclinedTempos | null) {
   return (
     !!kept &&
-    (review.bpm === current || review.bpm === kept.bpm) &&
-    review.sections.every(({ id, bpm }) => kept.sections?.[id] === bpm)
+    Array.isArray(kept.sections) &&
+    (review.bpm === current || Math.abs(review.bpm - kept.bpm) <= tempoTolerance(kept.bpm)) &&
+    review.sections.every(({ bpm }) =>
+      kept.sections.some((tempo) => Math.abs(bpm - tempo) <= tempoTolerance(tempo)),
+    )
   );
 }
 
@@ -202,7 +207,7 @@ export function useTimingReview(
       if (!review || !dismissalKey) return;
       const offer = {
         bpm: review.bpm,
-        sections: Object.fromEntries(review.sections.map(({ id, bpm }) => [id, bpm])),
+        sections: [...new Set(review.sections.map(({ bpm }) => bpm))],
       };
       setDismissed({ key: dismissalKey, offer });
       try {

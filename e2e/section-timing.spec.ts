@@ -144,7 +144,11 @@ test('tap, inherit and explicit zero work without recording beats', async ({ pag
 });
 
 test('keeping current timing leaves the chart unchanged and sticks on Cut', async ({ page }) => {
-  const id = await openChart(page);
+  const id = await openChart(page, true, (chart) => {
+    const middle = { ...chart.source.lines[0], id: 'mid-intro', time: 10, text: 'Still here' };
+    chart.source.lines.splice(1, 0, middle);
+    chart.content.sections[0].lines.push(middle);
+  });
   await moreAction(page, /^Tempo & preview/);
   await page
     .getByRole('dialog', { name: 'Preview & tempo' })
@@ -158,6 +162,10 @@ test('keeping current timing leaves the chart unchanged and sticks on Cut', asyn
   await page.goto('/charts/' + id + '/cut');
   await (await beats).finished();
   await expect(page.getByText('100 BPM · 4/4', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
+  // Splitting the slow passage creates a new section ID with the same suggested tempo.
+  await page.getByRole('button', { name: 'Cut after line 1', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Edit .* details/ })).toHaveCount(4);
   await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Edit Intro details' }).click();
   const dialog = page.getByRole('dialog');
