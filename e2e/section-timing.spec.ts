@@ -156,8 +156,17 @@ test('keeping current timing leaves the chart unchanged and sticks on Cut', asyn
   await expect(page.locator('.timeline-bpm')).toHaveCount(0);
   const beats = page.waitForResponse(/action=beats/);
   await page.goto('/charts/' + id + '/cut');
-  await beats;
+  await (await beats).finished();
   await expect(page.getByText('100 BPM · 4/4', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit Intro details' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /^Timing/ }).click();
+  await page.getByLabel('Section BPM').fill('96');
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await seeWhatIsThere(page);
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/96 BPM/).first()).toBeVisible();
   await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
 });
 

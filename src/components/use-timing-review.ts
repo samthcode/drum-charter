@@ -23,9 +23,15 @@ import { usePreferences } from './preferences';
  * waits before it counts as a failure. */
 const BEAT_RETRY_MS = [2_000, 5_000, 10_000];
 
-// A note edit or a different lookup ID isn't a new suggestion.
-function suggestedTempos({ bpm, sections }: TimingReview) {
-  return JSON.stringify([bpm, sections.map((row) => [row.id, row.bpm])]);
+type DeclinedTempos = { bpm: number; sections: Record<string, number> };
+
+// An edit can take a section out of a suggestion. Only ask again for something new.
+function wasDeclined(review: TimingReview, current: number | null, kept?: DeclinedTempos | null) {
+  return (
+    !!kept &&
+    (review.bpm === current || review.bpm === kept.bpm) &&
+    review.sections.every(({ id, bpm }) => kept.sections?.[id] === bpm)
+  );
 }
 
 /** A newly created chart, or one with no timing of its own yet, takes a prediction
@@ -52,14 +58,15 @@ export function useTimingReview(
     failed?: boolean;
   }>();
   const dismissalKey = chart && DISMISSED_TIMING + chart.id;
-  const stored = useMemo(() => {
+  const stored = useMemo<DeclinedTempos | null>(() => {
     try {
-      return dismissalKey && localStorage.getItem(dismissalKey);
+      const text = dismissalKey && localStorage.getItem(dismissalKey);
+      return text ? JSON.parse(text) : null;
     } catch {
       return null;
     }
   }, [dismissalKey]);
-  const [dismissed, setDismissed] = useState<{ key: string; offer: string }>();
+  const [dismissed, setDismissed] = useState<{ key: string; offer: DeclinedTempos }>();
   const { title, artist, album, version, duration, provider, providerId } = song ?? {};
   const mbid = provider === 'musicbrainz' ? recordingId(providerId) : lookup.mbid;
   const enabled =
@@ -190,17 +197,16 @@ export function useTimingReview(
 
   const kept = dismissed && dismissed.key === dismissalKey ? dismissed.offer : stored;
   return {
-    review: review && suggestedTempos(review) === kept ? null : review,
+    review: review && chart && wasDeclined(review, chart.content.bpm, kept) ? null : review,
     dismiss: () => {
       if (!review || !dismissalKey) return;
-      // After the initial lookup a small difference from a typed BPM is tolerated.
-      // Dismiss the section suggestions that would otherwise immediately reappear.
-      const settled =
-        initial && chart && duration && beats ? proposeTiming(chart, duration, beats) : null;
-      const offer = suggestedTempos(settled ?? review);
+      const offer = {
+        bpm: review.bpm,
+        sections: Object.fromEntries(review.sections.map(({ id, bpm }) => [id, bpm])),
+      };
       setDismissed({ key: dismissalKey, offer });
       try {
-        localStorage.setItem(dismissalKey, offer);
+        localStorage.setItem(dismissalKey, JSON.stringify(offer));
       } catch {
         // Keep the choice for this visit when storage is blocked.
       }

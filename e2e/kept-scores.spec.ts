@@ -439,6 +439,7 @@ test('deleting the library deletes what was kept with it, and says so', async ({
   await button(page, 'New score').first().click();
   await button(editorOf(page), 'Snare').click();
   await page.goto('/settings/backup');
+  await page.evaluate(() => localStorage.setItem('drumcharter:timing-dismissed:v1:x', '{}'));
   await page.evaluate(() => localStorage.setItem('drumcharter:unsaved:v1:torn', '{"library":'));
   await expect(noticeOf(page)).toBeVisible();
   await open.click();
@@ -447,6 +448,6 @@ test('deleting the library deletes what was kept with it, and says so', async ({
   await button(confirm, 'Delete local library').click();
   await expect(noticeOf(page)).toHaveCount(0);
   expect(await page.evaluate(() => Object.keys(localStorage).join())).not.toMatch(
-    /score-draft|unsaved/,
+    /score-draft|unsaved|timing-dismissed/,
   );
 });
