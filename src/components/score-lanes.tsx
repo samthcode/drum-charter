@@ -34,6 +34,8 @@ const WIDE = 560;
 const SLOP = 5;
 /** Dragging this close to the top or bottom of what shows scrolls the score. */
 const EDGE = 44;
+/** Scrolled this recently, the score is still gliding. */
+const GLIDING = 100;
 /** How long scrolling by hand holds the music back from scrolling itself. */
 const HANDS_OFF = 4000;
 
@@ -123,6 +125,8 @@ export function ScoreLanes({
     start: { x: number; y: number };
     /** Whether a touch has rested long enough to select in any direction. */
     held: boolean;
+    /** Whether it stopped the score as that was still gliding, which asks for nothing else. */
+    caught: boolean;
     active: boolean;
     /** Where it last reached. Scrolling carries it on without the page being drawn again. */
     last?: number;
@@ -145,6 +149,13 @@ export function ScoreLanes({
   const frame = useRef(0);
   const swallow = useRef(false);
   const touched = useRef(-Infinity);
+  const scrolled = useRef(-Infinity);
+  useEffect(() => {
+    const element = root.current!.closest('.pill-sheet-body')!;
+    const onScroll = () => (scrolled.current = performance.now());
+    element.addEventListener('scroll', onScroll, { passive: true });
+    return () => element.removeEventListener('scroll', onScroll);
+  }, []);
   useClaimTouch(root, () => !!drag.current?.active || !!drag.current?.held);
 
   function follow() {
@@ -191,6 +202,7 @@ export function ScoreLanes({
       y: event.clientY,
       start: { x: event.clientX, y: event.clientY },
       held: false,
+      caught: performance.now() - scrolled.current < GLIDING,
       active: false,
     };
     // The buttons for a whole repeat or an ending are only for tapping.
@@ -216,6 +228,8 @@ export function ScoreLanes({
         if (distance > HOLD_SLOP) clearTimeout(holdTimer.current);
         return;
       }
+      // A finger that rests wanders a little, which must not turn its tap into a drag.
+      if (current.held && under(current.x, current.y) === current.anchor) return;
       clearTimeout(holdTimer.current);
       setPressed(undefined);
       current.active = true;
@@ -232,13 +246,14 @@ export function ScoreLanes({
     setPressed(undefined);
     drag.current = undefined;
   }
-  function onPointerUp() {
-    const { held, active, anchor } = drag.current ?? {};
+  function onPointerEnd(event: PointerEvent<HTMLDivElement>) {
+    const current = drag.current;
+    if (current && current.pointer !== event.pointerId) return;
     end();
-    if (!held || active) return;
+    if (event.type !== 'pointerup' || !current?.held || current.active) return;
     // Lifted where it was held, which not every browser follows with a click.
     swallow.current = true;
-    tap(anchor!, false);
+    if (!current.caught) tap(current.anchor, false);
   }
 
   // ---- Tapping and the keyboard
@@ -339,8 +354,8 @@ export function ScoreLanes({
       aria-label="Score"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={end}
+      onPointerUp={onPointerEnd}
+      onPointerCancel={onPointerEnd}
       onContextMenu={(event) => {
         if (drag.current) event.preventDefault();
       }}

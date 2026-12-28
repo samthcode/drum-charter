@@ -304,7 +304,8 @@ test.describe('touch', () => {
     expect(await top()).toBe(0);
     // Let go without moving, it is a tap: here on the end of the run, which cuts it back.
     await button(repeats, 'Select').click();
-    await swipe([await middle(button(repeats, 'Bar 3'))], 400);
+    const three = await middle(button(repeats, 'Bar 3'));
+    await swipe([three, { x: three.x + 3, y: three.y + 7 }], 400);
     await selected(repeats, 'Bars 1–2');
   });
 });
