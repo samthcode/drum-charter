@@ -32,6 +32,13 @@
   border-radius: 10px;
   background: var(--selection-fill);
 }
+/* Ready to drag any way, whether or not the bar was selected. */
+.held {
+  position: absolute;
+  inset-block: 0;
+  border: 1.5px solid var(--accent);
+  border-radius: 10px;
+}
 .numbers > span {
   position: absolute;
   inset-block: 0;

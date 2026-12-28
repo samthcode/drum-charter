@@ -214,6 +214,7 @@ import { useAudition } from './use-score-player';
 import { GroupingSelect } from './meter-grouping';
 import { symbols } from './music-symbols';
 import { ActionMenu } from './action-menu';
+import { HOLD_MS, HOLD_SLOP } from './use-claim-touch';
 import styles from './drum-editor.module.css';
 
 /** Names for each grid, by the span it divides: a simple beat, a compound beat or an eighth. */
@@ -1210,9 +1211,6 @@ function SideKit({
   );
 }
 
-/** How long a touch rests on a scrolling row before a drag selects, and how far it may stray. */
-const HOLD_MS = 220;
-const HOLD_SLOP = 8;
 /** Dragging this close to the end of a scrolling row carries it along. */
 const SCROLL_EDGE = 40;
 type RangeDrag = {

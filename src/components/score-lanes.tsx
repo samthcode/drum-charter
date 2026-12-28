@@ -20,7 +20,7 @@ import { scoreLines, type StaveLine } from '@/lib/score-lines';
 import { barsTogether, tapSelection } from '@/lib/score-repeats';
 import { computeSystem, DrumSystem, type BarLayout } from './drum-stave';
 import { StavePlayhead } from './score-stage';
-import { useClaimTouch } from './use-claim-touch';
+import { HOLD_MS, HOLD_SLOP, useClaimTouch } from './use-claim-touch';
 import { useCrossStick } from './use-cross-stick';
 import styles from './score-repeats.module.css';
 
@@ -121,10 +121,15 @@ export function ScoreLanes({
     x: number;
     y: number;
     start: { x: number; y: number };
+    /** Whether a touch has rested long enough to select in any direction. */
+    held: boolean;
     active: boolean;
     /** Where it last reached. Scrolling carries it on without the page being drawn again. */
     last?: number;
   }>(undefined);
+  /** What a finger is holding, until it moves or lifts. */
+  const [pressed, setPressed] = useState<Range>();
+  const holdTimer = useRef(0);
   /** The end of the selection that stays put as the other one moves. */
   const fixed = useRef<number>(undefined);
   // An edit or Undo selects something else, which the next Shift extends from its start. It also
@@ -140,7 +145,7 @@ export function ScoreLanes({
   const frame = useRef(0);
   const swallow = useRef(false);
   const touched = useRef(-Infinity);
-  useClaimTouch(root, () => !!drag.current?.active);
+  useClaimTouch(root, () => !!drag.current?.active || !!drag.current?.held);
 
   function follow() {
     const { anchor, x, y, last } = drag.current!;
@@ -164,21 +169,37 @@ export function ScoreLanes({
     }
     frame.current = requestAnimationFrame(carry);
   }
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(frame.current);
+      clearTimeout(holdTimer.current);
+    },
+    [],
+  );
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     swallow.current = false;
     touched.current = performance.now();
     if (!event.isPrimary || event.button || event.shiftKey || !(event.target instanceof Element))
       return;
     if (!event.target.closest('[data-lane]')) return;
+    end();
+    const anchor = under(event.clientX, event.clientY);
     drag.current = {
       pointer: event.pointerId,
-      anchor: under(event.clientX, event.clientY),
+      anchor,
       x: event.clientX,
       y: event.clientY,
       start: { x: event.clientX, y: event.clientY },
+      held: false,
       active: false,
     };
+    // The buttons for a whole repeat or an ending are only for tapping.
+    if (event.pointerType === 'touch' && !event.target.closest('button:not([data-bar])'))
+      holdTimer.current = window.setTimeout(() => {
+        if (!drag.current) return;
+        drag.current.held = true;
+        setPressed(barsTogether(sheet, anchor, anchor));
+      }, HOLD_MS);
   }
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
     const current = drag.current;
@@ -188,8 +209,15 @@ export function ScoreLanes({
     current.y = event.clientY;
     if (!current.active) {
       const [dx, dy] = [current.x - current.start.x, current.y - current.start.y].map(Math.abs);
-      // A touch that sets off up or down scrolls the score.
-      if (Math.hypot(dx, dy) < SLOP || (event.pointerType === 'touch' && dy > dx)) return;
+      const distance = Math.hypot(dx, dy);
+      if (distance < SLOP) return;
+      // A touch that sets off up or down without holding first scrolls the score.
+      if (event.pointerType === 'touch' && !current.held && dy > dx) {
+        if (distance > HOLD_SLOP) clearTimeout(holdTimer.current);
+        return;
+      }
+      clearTimeout(holdTimer.current);
+      setPressed(undefined);
       current.active = true;
       swallow.current = true;
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -200,7 +228,17 @@ export function ScoreLanes({
   }
   function end() {
     cancelAnimationFrame(frame.current);
+    clearTimeout(holdTimer.current);
+    setPressed(undefined);
     drag.current = undefined;
+  }
+  function onPointerUp() {
+    const { held, active, anchor } = drag.current ?? {};
+    end();
+    if (!held || active) return;
+    // Lifted where it was held, which not every browser follows with a click.
+    swallow.current = true;
+    tap(anchor!, false);
   }
 
   // ---- Tapping and the keyboard
@@ -248,8 +286,8 @@ export function ScoreLanes({
   }
 
   // ---- What is lit
-  function litOn({ bars }: Line) {
-    const inside = bars.filter(({ bar }) => on(bar));
+  function boxOver({ bars }: Line, lit: (bar: number) => boolean) {
+    const inside = bars.filter(({ bar }) => lit(bar));
     return inside.length ? { left: inside[0].left, right: inside.at(-1)!.right } : undefined;
   }
   /** The one number that Tab comes to, which stays where the selection was once it is cleared. */
@@ -301,8 +339,11 @@ export function ScoreLanes({
       aria-label="Score"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={end}
+      onPointerUp={onPointerUp}
       onPointerCancel={end}
+      onContextMenu={(event) => {
+        if (drag.current) event.preventDefault();
+      }}
       onWheel={() => (touched.current = performance.now())}
       onClick={onClick}
       onKeyDown={onKeyDown}
@@ -314,7 +355,8 @@ export function ScoreLanes({
           left: `${(left / across) * 100}%`,
           width: `${((right - left) / across) * 100}%`,
         });
-        const box = litOn(line);
+        const box = boxOver(line, on);
+        const hold = pressed && boxOver(line, (bar) => bar >= pressed[0] && bar <= pressed[1]);
         return (
           <div
             key={n}
@@ -324,6 +366,7 @@ export function ScoreLanes({
             className={styles.line}
           >
             {box && <i className={styles.lit} style={place(box.left, box.right)} />}
+            {hold && <i className={styles.held} style={place(hold.left, hold.right)} />}
             <div className={styles.numbers} data-lane>
               {bars.map(({ bar, from, left, right }) => {
                 if (from) return null;

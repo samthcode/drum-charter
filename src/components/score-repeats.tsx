@@ -250,7 +250,8 @@ export function ScoreRepeats({
 
   const content = !bars ? (
     <p className={styles.hint} role="status">
-      {notice || (picking ? 'Tap the first bar, then the last' : 'Tap a bar, or drag over several')}
+      {notice ||
+        (picking ? 'Tap the first bar, then the last' : 'Tap a bar, or hold and drag over several')}
     </p>
   ) : level === 'repeat' && passage ? (
     <>

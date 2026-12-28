@@ -50,7 +50,7 @@ test('dragging over the numbers or the music takes whole bars', async ({ page })
   await page.mouse.click(b.x + 20, b.y + 50);
   await selected(repeats, 'Bar 2');
   await button(repeats, 'Clear selection').click();
-  await expect(repeats.getByText('Tap a bar, or drag over several')).toBeVisible();
+  await expect(repeats.getByText('Tap a bar, or hold and drag over several')).toBeVisible();
 });
 
 test('bars can be deleted, and a new ending goes with its bar', async ({ page }) => {
@@ -260,8 +260,9 @@ test.describe('touch', () => {
   }) => {
     const { repeats } = await openRepeats(page, 12);
     const cdp = await page.context().newCDPSession(page);
-    async function swipe(path: { x: number; y: number }[]) {
+    async function swipe(path: { x: number; y: number }[], hold = 0) {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [path[0]] });
+      if (hold) await page.waitForTimeout(hold);
       for (const [i, to] of path.entries()) {
         const from = path[i - 1];
         for (let n = 1; from && n <= 6; n++)
@@ -296,5 +297,14 @@ test.describe('touch', () => {
     await page.waitForTimeout(400);
     await expect(repeats).toBeVisible();
     await selected(repeats, 'Bars 1–6');
+    // Held first, the same drag selects instead of scrolling.
+    const top = () => body.evaluate((el) => el.scrollTop);
+    await swipe([first, { x: first.x, y: (await middle(button(repeats, 'Bar 3'))).y }], 400);
+    await selected(repeats, 'Bars 1–3');
+    expect(await top()).toBe(0);
+    // Let go without moving, it is a tap: here on the end of the run, which cuts it back.
+    await button(repeats, 'Select').click();
+    await swipe([await middle(button(repeats, 'Bar 3'))], 400);
+    await selected(repeats, 'Bars 1–2');
   });
 });
