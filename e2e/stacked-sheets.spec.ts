@@ -113,7 +113,7 @@ for (const { name, width, height, reducedMotion } of [
       // A sheet over the score editor closes alone.
       await button(section, 'Add sheet music').click();
       const editor = sheet(page, 'Write sheet music');
-      await button(editor, 'Other repeats').click();
+      await button(editor, 'Repeats').click();
       const repeats = sheet(page, 'Repeats');
       await atRest(repeats);
       await twice(page, repeats.locator('.pill-sheet-dismiss'));
@@ -163,19 +163,18 @@ for (const { name, width, height, reducedMotion } of [
         await inForm();
       }
 
-      // Nor does choosing to repeat a bar answer the question that follows.
+      // Nor does repeating a bar press what then stands in the same place.
       await button(section, 'Add sheet music').click();
       const editor = sheet(page, 'Write sheet music');
       await button(editor, 'Snare').click();
       await button(editor, 'Duplicate bar').click();
-      await button(editor, 'Hi-hat').click();
-      await button(editor, 'Other repeats').click();
+      await button(editor, 'Repeats').click();
       const repeats = sheet(page, 'Repeats');
       await atRest(repeats);
-      await twice(page, repeats.getByRole('button', { name: /^Repeat previous bar/ }));
-      await expect(button(repeats, 'Replace and link')).toBeVisible();
+      await twice(page, button(repeats, 'Repeat'));
+      await expect(button(repeats, 'Remove repeat')).toBeVisible();
       await seeWhatIsThere(page);
-      await expect(button(repeats, 'Replace and link')).toBeVisible();
+      await expect(button(repeats, 'Remove repeat')).toBeVisible();
     });
 
     test(
@@ -240,7 +239,7 @@ for (const { name, width, height, reducedMotion } of [
         await button(editor, 'Hi-hat').click();
 
         for (const [opener, title] of [
-          ['Other repeats', 'Repeats'],
+          ['Repeats', 'Repeats'],
           ['Phrase', 'Phrase'],
         ]) {
           await button(editor, opener).click();

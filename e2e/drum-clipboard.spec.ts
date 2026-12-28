@@ -56,9 +56,11 @@ test('dragging over beats and bars selects them to copy and paste', async ({ pag
   await expect(selected(editor, 'Select beat')).toHaveCount(0);
   await expect(button(editor, 'Hi-hat')).toHaveAttribute('aria-pressed', 'true');
 
-  // One tap makes a linked repeat, which can be chained.
-  await button(editor, 'Add repeat bar').click();
-  await button(editor, 'Add repeat bar').click();
+  // A linked repeat can be chained.
+  await button(editor, 'Repeats').click();
+  await button(page, 'Add %').click();
+  await button(page, 'Add %').click();
+  await button(page, 'Back to the score').click();
   await expect(editor.getByText('Repeats bar 3')).toBeVisible();
   await drag(page, button(editor, 'Bar 2'), button(editor, 'Bar 4'));
   await expect(selected(editor, 'Bars')).toHaveCount(3);
@@ -141,17 +143,17 @@ test('steps on the pad select like beats do, to copy and paste', async ({ page }
   const editor = await newScore(page);
   await button(editor, '1/16').click();
   await count(editor, 1, 'e').click();
-  await expect(button(editor, 'Copy step 2')).toBeDisabled();
+  await expect(button(editor, 'Copy part of beat 1')).toBeDisabled();
   await button(editor, 'Snare').click();
   await count(editor, 1, 'a').click();
   await button(editor, 'Kick').click();
 
   // One step.
   await count(editor, 1, 'e').click();
-  await button(editor, 'Copy step 2').click();
+  await button(editor, 'Copy part of beat 1').click();
   await button(editor, 'Beat 3').click();
   await count(editor, 3, '&').click();
-  await button(editor, 'Paste 1 step').click();
+  await button(editor, 'Paste notes').click();
   await expect(count(editor, 3, '&')).toHaveAttribute('aria-pressed', 'true');
   await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'true');
   await expect(button(editor, 'Copy beat 3')).toBeEnabled();
@@ -161,14 +163,14 @@ test('steps on the pad select like beats do, to copy and paste', async ({ page }
   await editor.getByRole('button', { name: /^Lock instrument/ }).click();
   await drag(page, count(editor, 1, 'e'), count(editor, 1, 'a'), -40);
   await expect(selected(editor, 'Count')).toHaveCount(3);
-  await expect(editor.getByText('Steps 2–4 selected')).toBeVisible();
+  await expect(editor.getByText('Part of beat 1 selected')).toBeVisible();
   await expect(editor.getByText(/1 of 4 Hi-hat, 2 of 4 Snare, 4 of 4 Kick$/)).toBeAttached();
   await editor.getByRole('button', { name: /^Lock instrument/ }).click();
-  await button(editor, 'Copy steps 2–4').click();
+  await button(editor, 'Copy part of beat 1').click();
   await button(editor, 'Beat 2').click();
   await expect(selected(editor, 'Count')).toHaveCount(0);
   await count(editor, 2, '&').click();
-  await button(editor, 'Paste 3 steps').click();
+  await button(editor, 'Paste notes').click();
   await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'true');
   await expect(button(editor, 'Kick')).toHaveAttribute('aria-pressed', 'false');
   await button(editor, 'Beat 3').click();
@@ -178,13 +180,13 @@ test('steps on the pad select like beats do, to copy and paste', async ({ page }
   await button(editor, 'Beat 1').click();
   await count(editor, 1, '&').click();
   await count(editor, 1, 'a').click({ modifiers: ['Shift'] });
-  await expect(button(editor, 'Copy steps 3–4')).toBeVisible();
+  await expect(button(editor, 'Copy part of beat 1')).toBeVisible();
   await count(editor, 1, '&').press('Shift+ArrowLeft');
   await expect(selected(editor, 'Count')).toHaveCount(0);
   await count(editor, 1, '&').press('Shift+ArrowLeft');
   await count(editor, 1, '&').press('Shift+ArrowLeft');
   await count(editor, 1, '&').press('Shift+ArrowLeft');
-  await expect(button(editor, 'Copy steps 1–3')).toBeVisible();
+  await expect(button(editor, 'Copy part of beat 1')).toBeVisible();
 
   // A new grid covers the whole beat and keeps it selected. Escape and Focus put it down.
   await button(editor, '1/32').click();
@@ -203,10 +205,9 @@ test('steps on the pad select like beats do, to copy and paste', async ({ page }
   await button(editor, 'Beat 1, second quaver').click();
   await drag(page, count(editor, 1, '&'), count(editor, 1, 'a'));
   await expect(selected(editor, 'Count')).toHaveCount(3);
-  // Steps count through the bar, so the second eighth starts at the fifth.
-  await button(editor, 'Copy steps 5–7').click();
+  await button(editor, 'Copy part of beat 1').click();
   await button(editor, 'Beat 4').click();
-  await button(editor, 'Paste 3 steps').click();
+  await button(editor, 'Paste notes').click();
   await count(editor, 4, 'e').click();
   await expect(button(editor, 'Kick')).toHaveAttribute('aria-pressed', 'true');
 });
@@ -338,11 +339,11 @@ test.describe('touch', () => {
     await touch('touchMove', to.x);
     await touch('touchEnd');
     await expect(selected(editor, 'Count')).toHaveCount(3);
-    await button(editor, 'Copy steps 2–4').tap();
+    await button(editor, 'Copy part of beat 1').tap();
     await button(editor, 'Beat 2').tap();
     await editor.getByRole('button', { name: /^Lock instrument/ }).tap();
     await count(editor, 2, '&').tap();
-    await button(editor, 'Paste 3 steps').tap();
+    await button(editor, 'Paste notes').tap();
     await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'true');
     await expect(count(editor, 2, '&')).toHaveAttribute('aria-pressed', 'true');
   });

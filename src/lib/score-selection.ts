@@ -24,11 +24,12 @@ import {
 } from './drum-brush';
 import { DrumSheetSchema } from './drum-schema';
 import { LOST_MARKS, losesMarks } from './lost-marks';
-import { stepTimes } from './polyrhythm-edit';
+import { spanBetween, stepTimes } from './polyrhythm-edit';
 import {
   barMeter,
   comparePoint,
   conflicts,
+  describeSpan,
   divisions,
   fitsGrid,
   isCymbal,
@@ -67,7 +68,8 @@ export const stepIndexOf = (steps: ScoreStep[], at: Point) =>
   steps.findLastIndex((s) => comparePoint(s, at) <= 0);
 
 const endOfScore = (beats: BeatPlace[]) => (beats.at(-1)!.start + beats.at(-1)!.length) * FINE;
-function stretchOf(sheet: DrumSheet, { kind, from, to, rhythm }: Selection): Stretch {
+/** The time a selection takes, from its start to the start of what comes after it. */
+export function stretchOf(sheet: DrumSheet, { kind, from, to, rhythm }: Selection): Stretch {
   if (rhythm !== undefined) {
     const times = stepTimes(sheet, sheet.polyrhythms![rhythm]);
     return [times[from] * FINE, times[to + 1] * FINE];
@@ -83,6 +85,35 @@ function stretchOf(sheet: DrumSheet, { kind, from, to, rhythm }: Selection): Str
       : beats.filter((b) => b.bar >= from && b.bar <= to);
   const last = inside.at(-1)!;
   return [inside[0].start * FINE, (last.start + last.length) * FINE];
+}
+/** The same music as whole bars, or else whole beats, when that is what a selection takes in. */
+export function wholeSelection(sheet: DrumSheet, selection: Selection): Selection {
+  if (selection.kind === 'bars' || selection.rhythm !== undefined) return selection;
+  const beats = scoreBeats(sheet);
+  const [start, end] = stretchOf(sheet, selection);
+  const from = beats.findIndex((b) => Math.abs(b.start * FINE - start) < 0.5);
+  const to = beats.findIndex((b) => Math.abs((b.start + b.length) * FINE - end) < 0.5);
+  if (from < 0 || to < 0) return selection;
+  if (!beats[from].beat && (beats[to + 1]?.beat ?? 0) === 0)
+    return { kind: 'bars', from: beats[from].bar, to: beats[to].bar };
+  return { kind: 'beats', from, to };
+}
+/** A selection in words: "bars 1–2", "beats 2–4", "part of beat 3". */
+export function nameSelection(sheet: DrumSheet, selection: Selection) {
+  if (selection.rhythm !== undefined) {
+    const { from, to } = selection;
+    return from === to ? `note ${from + 1}` : `notes ${from + 1}–${to + 1}`;
+  }
+  const { kind, from, to } = wholeSelection(sheet, selection);
+  const bars = (a: number, b: number) => (a === b ? `bar ${a + 1}` : `bars ${a + 1}–${b + 1}`);
+  if (kind === 'bars') return bars(from, to);
+  const steps = kind === 'steps' ? scoreSteps(sheet) : undefined;
+  const beats = scoreBeats(sheet);
+  const [first, last] = steps ? [steps[from].index, steps[to].index] : [from, to];
+  const { bar } = beats[first];
+  const span = describeSpan(sheet, spanBetween(beats, first, last));
+  if (steps && bar !== beats[last].bar) return `part of ${bars(bar, beats[last].bar)}`;
+  return steps ? `part of ${span}` : span;
 }
 const within = (at: number, [from, to]: Stretch) => at > from - 0.5 && at < to - 0.5;
 /** The steps of the score's own grids inside a selection. */
@@ -275,7 +306,7 @@ export function swellSelection(
   drum: Drum,
 ): { sheet: DrumSheet } | { error: string } {
   const steps = selectedSteps(sheet, selection);
-  if (steps.length < 2) return { error: 'Select two steps or more for a swell.' };
+  if (steps.length < 2) return { error: 'Select a longer run for a swell.' };
   const hits = steps.flatMap(({ bar, beat, tick }) =>
     sheet.bars[bar][beat].hits
       .filter((h) => h.tick === tick && isCymbal(h.drum) && h.technique !== 'choke')
@@ -439,10 +470,22 @@ function moved(sheet: DrumSheet, selection: Selection, by: number): Outcome {
  * ones. The copy is selected, so another repeat carries on from it. */
 export function repeatSelection(sheet: DrumSheet, selection: Selection): Outcome {
   const { kind, from, to, rhythm } = selection;
+  if (kind !== 'bars' && !hasSelectedHits(sheet, selection)) {
+    const stretch = stretchOf(sheet, selection);
+    const layered = sheet.polyrhythms?.some((p) => {
+      const times = stepTimes(sheet, p);
+      return p.hits.some((h) => within(times[h.tick] * FINE, stretch));
+    });
+    return {
+      error: layered
+        ? 'These notes are in a rhythm of their own. Repeat its bars instead.'
+        : 'There are no notes here to repeat.',
+    };
+  }
   if (rhythm !== undefined) {
     const p = sheet.polyrhythms![rhythm];
     const hits = pasteCounts(p, to + 1, copyCounts(p, from, to));
-    if (!hits) return { error: 'Those steps don’t fit after themselves.' };
+    if (!hits) return { error: 'Those notes don’t fit after themselves.' };
     return settled(
       {
         ...draftOf(sheet),

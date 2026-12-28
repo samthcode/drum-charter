@@ -151,22 +151,22 @@ export function insertBars(sheet: DrumSheet, index: number, copy: boolean) {
   }
   return { sheet: next, bar };
 }
-/** The score without this bar and any that share a polyrhythm with it. */
-export function removeBars(sheet: DrumSheet, index: number) {
+/** The score without these bars and any that share a polyrhythm with them. */
+export function removeBars(sheet: DrumSheet, first: number, last = first) {
   const next = draftOf(sheet);
-  const [from, to] = joinedBars(sheet, index, index);
+  const [from, to] = joinedBars(sheet, first, last);
   resizeBars(next, from, from - to - 1, sheet.meter);
   return next;
 }
 
-/** The score with a linked repeat of a bar inserted after it, or nothing when the
- * two could not stay linked. Two bars that share a polyrhythm repeat as one. */
-export function appendRepeatBar(sheet: DrumSheet, index: number): DrumSheet | undefined {
-  if (!sheet.bars[index]) return;
-  const [first, barIndex] = joinedBars(sheet, index, index);
+/** The score with a linked repeat of a bar, or of two, inserted after it. Nothing when the music
+ * could not stay linked. Two bars that share a polyrhythm repeat as one. */
+export function appendRepeatBar(sheet: DrumSheet, from: number, to = from): DrumSheet | undefined {
+  if (!sheet.bars[to]) return;
+  const [first, barIndex] = joinedBars(sheet, from, to);
   const size = barIndex - first + 1;
   const sign = linkAt(sheet, barIndex);
-  if (size > 2 || (size === 1 && sign?.kind === 'two' && sign.bar === barIndex)) return;
+  if (size > 2 || (sign?.kind === 'two' && sign.bar === barIndex)) return;
   const at = barIndex + 1;
   const following = linkAt(sheet, at);
   const next = draftOf(sheet);
@@ -186,8 +186,6 @@ export function appendRepeatBar(sheet: DrumSheet, index: number): DrumSheet | un
   syncMusic(next);
   return linkAt(next, at)?.bar === at ? next : undefined;
 }
-export const canAppendRepeatBar = (sheet: DrumSheet, barIndex: number) =>
-  !!appendRepeatBar(sheet, barIndex);
 
 /** Copy a run of beats, counted through the whole score. */
 export function copyBeats(sheet: DrumSheet, from: number, to: number): BeatClipboard {
@@ -243,12 +241,11 @@ export function copyBars(sheet: DrumSheet, from: number, to: number): BarClipboa
   return clip;
 }
 
-/** What the clipboard holds, for the Paste button: "2 bars", "1 beat", "3 steps". */
+/** What the clipboard holds, for the Paste button: "2 bars", "1 beat", "notes". */
 export function describeClipboard(clip: DrumClipboard) {
   if (clip.kind === 'bars') return pluralize(clip.bars.length, 'bar');
   if (clip.kind === 'beats') return pluralize(clip.beats.length, 'beat');
-  if (clip.kind === 'counts') return pluralize(clip.count, 'step');
-  return pluralize(stepsIn(clip).length, 'step');
+  return 'notes';
 }
 
 /** Quintuplet and septuplet steps fall between ticks. Pasting works in 35ths of a tick, where
@@ -669,7 +666,7 @@ export function pasteClipboard(
     if (hits) {
       next.bars[bar] = next.bars[bar].slice();
       next.bars[bar][beat] = { ...target, hits };
-    } else problem = 'Those steps don’t fit in this beat.';
+    } else problem = 'Those notes don’t fit in this beat.';
   } else {
     const sources = sourcesOf(clip);
     if (!intoRun && (selectedBars || mode === 'new-bar')) {

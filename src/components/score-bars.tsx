@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, CopyPlus, Eraser, Repeat2, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eraser, RefreshCw, Repeat2, Trash2 } from 'lucide-react';
 import {
   barMeter,
   beatLengths,
@@ -149,6 +149,7 @@ export type RangeAction =
 /** What can be done to the selected notes, in place of the bar's own actions. */
 export function RangeTools({
   bars,
+  repeats,
   name,
   drum,
   disabled,
@@ -156,6 +157,8 @@ export function RangeTools({
 }: {
   /** Whether whole bars are selected, which can also go. */
   bars: boolean;
+  /** Whether Repeat opens the Repeats page. */
+  repeats: boolean;
   /** "beats 2–4" */
   name: string;
   drum: Drum;
@@ -163,8 +166,8 @@ export function RangeTools({
   onAction: (action: RangeAction) => void;
 }) {
   const items: { action: RangeAction; label: string; icon: ReactNode }[] = [
-    { action: 'earlier', label: 'Move a step earlier', icon: <ChevronLeft size={18} /> },
-    { action: 'later', label: 'Move a step later', icon: <ChevronRight size={18} /> },
+    { action: 'earlier', label: 'Move earlier', icon: <ChevronLeft size={18} /> },
+    { action: 'later', label: 'Move later', icon: <ChevronRight size={18} /> },
     { action: 'crescendo', label: `Crescendo over ${name}`, icon: <Hairpin opens /> },
     { action: 'diminuendo', label: `Diminuendo over ${name}`, icon: <Hairpin opens={false} /> },
     {
@@ -175,7 +178,7 @@ export function RangeTools({
     {
       action: 'repeat',
       label: `Repeat ${name}`,
-      icon: bars ? <CopyPlus size={16} /> : <Repeat2 size={17} />,
+      icon: repeats ? <RefreshCw size={16} /> : <Repeat2 size={17} />,
     },
     {
       action: 'fill',
@@ -189,7 +192,7 @@ export function RangeTools({
     },
     { action: 'clear', label: `Clear ${name}`, icon: <Eraser size={16} /> },
   ];
-  if (bars) items.push({ action: 'remove', label: `Remove ${name}`, icon: <Trash2 size={15} /> });
+  if (bars) items.push({ action: 'remove', label: `Delete ${name}`, icon: <Trash2 size={15} /> });
   return (
     <div className={styles.range} role="group" aria-label={`Change ${name}`}>
       {items

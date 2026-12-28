@@ -216,7 +216,9 @@ test('a new grouping covers the bars the drummer chooses, and their repeats', as
   await metre.selectOption('7/8');
   await button(editor, 'Kick').click();
   await button(editor, 'Duplicate bar').click();
-  await button(editor, 'Add repeat bar').click();
+  await button(editor, 'Repeats').click();
+  await button(page, 'Add %').click();
+  await button(page, 'Back to the score').click();
   await button(editor, 'Bar 1').click();
   const regroup = async (groups: string, scope: RegExp) => {
     await grouping.selectOption(groups);

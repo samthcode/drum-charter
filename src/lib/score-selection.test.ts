@@ -24,7 +24,9 @@ import {
   repeatSelection,
   selectedSteps,
   stepIndexOf,
+  nameSelection,
   swellSelection,
+  wholeSelection,
   type Lift,
   type Outcome,
   type Selection,
@@ -83,6 +85,21 @@ describe('a selection', () => {
     ]);
   });
 
+  it('is named as the bars or beats it fills, and never by its steps', () => {
+    const sheet = blank('4/4', '4/4');
+    const all = scoreSteps(sheet);
+    const per = all.length / 8;
+    const name = (s: Selection) => nameSelection(sheet, s);
+    expect(wholeSelection(sheet, steps(0, 4 * per - 1))).toEqual(bars(0, 0));
+    expect(wholeSelection(sheet, beats(0, 7))).toEqual(bars(0, 1));
+    expect(name(steps(4 * per, 8 * per - 1))).toBe('bar 2');
+    expect(name(steps(per, 2 * per - 1))).toBe('beat 2');
+    expect(name(beats(5, 7))).toBe('beats 2–4');
+    expect(name(beats(2, 5))).toBe('bar 1 beat 3 to bar 2 beat 2');
+    expect(name(steps(per + 1, 2 * per))).toBe('part of beats 2–3');
+    expect(name(steps(1, 4 * per - 1))).toBe('part of bar 1');
+    expect(name(steps(3 * per + 1, 5 * per - 1))).toBe('part of bars 1–2');
+  });
   it('clears only the notes inside it, across a barline', () => {
     const sheet = put(
       blank('4/4', '4/4'),
@@ -266,11 +283,13 @@ describe('marks that an edit costs the score', () => {
     expect(moved.notice).toBe(LOST_MARKS);
   });
   it('reports what repeating a selection takes away, and nothing else', () => {
-    const swell = put(blank('4/4', '4/4'), [144, 'crash'], [192, 'crash']);
+    const swell = put(blank('4/4', '4/4'), [96, 'kick'], [144, 'crash'], [192, 'crash']);
     swell.expressions = [{ kind: 'swell', drum: 'crash', at: at(0, 3), end: at(1) }];
     expect(done(repeatSelection(swell, bars(0, 0))).notice).toBe(LOST_MARKS);
     expect(done(repeatSelection(swell, beats(2, 2))).notice).toBe(LOST_MARKS);
     expect(done(repeatSelection(swell, beats(4, 4))).notice).toBeUndefined();
+    // Silence is not repeated over the notes after it.
+    expect(repeatSelection(swell, beats(1, 1))).toHaveProperty('error');
   });
   it('says nothing when only the copy goes without a mark, and speaks up when the score does', () => {
     const under = put(blank('4/4', '4/4'), [0, 'kick']);

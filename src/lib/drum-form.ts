@@ -68,37 +68,6 @@ export function withPlays(p: Passage, plays: number): Passage {
     .filter((e) => e.passes.length);
   return next.length > 1 ? { ...plain, endings: next } : plain;
 }
-/** One bar for each of two endings at the close of the passage: every pass but the last, then the
- * last. The bars up to `room` are free for the passage to grow into: a repeat of bars 1 to 4 gets
- * its second ending in bar 5. Nothing where there is no room. */
-export function withTwoEndings(p: Passage, room: number): Passage | undefined {
-  const end = Math.min(Math.max(p.end + 1, p.start + 2), Math.max(room, p.end));
-  if (end < p.start + 2) return;
-  const early = Array.from({ length: p.plays - 1 }, (_, i) => i + 1);
-  return {
-    ...p,
-    end,
-    endings: [
-      { bar: end - 1, passes: early },
-      { bar: end, passes: [p.plays] },
-    ],
-  };
-}
-/** Split the last ending that several passes share, so that its last pass gets a bar of its own. */
-export function withOneMoreEnding(p: Passage, room: number): Passage | undefined {
-  const endings = p.endings ?? [];
-  const at = endings.findLastIndex((e) => e.passes.length > 1);
-  if (at < 0) return;
-  const { bar, passes } = endings[at];
-  const next = [
-    ...endings.slice(0, at),
-    { bar, passes: passes.slice(0, -1) },
-    { bar: bar + 1, passes: passes.slice(-1) },
-    ...endings.slice(at + 1).map((e) => ({ ...e, bar: e.bar + 1 })),
-  ];
-  const end = Math.max(p.end, next.at(-1)!.bar);
-  return end > Math.max(room, p.end) ? undefined : { ...p, end, endings: next };
-}
 /** Give one pass to another ending. The last pass and an ending's only pass stay. */
 export function movePass(p: Passage, pass: number, to: number): Passage | undefined {
   const from = p.endings?.findIndex((e) => e.passes.includes(pass)) ?? -1;

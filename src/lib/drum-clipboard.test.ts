@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   appendRepeatBar,
-  canAppendRepeatBar,
   copyBars,
   copyBeats as copyBeatRun,
   copySteps as copyStepRun,
@@ -136,7 +135,7 @@ describe('repeat bar button', () => {
     const pair = four(4);
     pair.signs = [{ bar: 2, kind: 'two' }];
     syncMusic(pair);
-    expect(canAppendRepeatBar(pair, 2)).toBe(false);
+    expect(appendRepeatBar(pair, 2)).toBeUndefined();
     const after = appendRepeatBar(pair, 3)!;
     expect(after.signs).toEqual([
       { bar: 2, kind: 'two' },
@@ -161,8 +160,8 @@ describe('repeat bar button', () => {
     const repeatedEmpty = appendRepeatBar(empty, 0)!;
     expect(repeatedEmpty.signs).toEqual([{ bar: 1, kind: 'one' }]);
     expect(DrumSheetSchema.safeParse(repeatedEmpty).success).toBe(true);
-    expect(canAppendRepeatBar(empty, 1)).toBe(true);
-    expect(canAppendRepeatBar(empty, 2)).toBe(false);
+    expect(appendRepeatBar(empty, 1)).toBeDefined();
+    expect(appendRepeatBar(empty, 2)).toBeUndefined();
 
     const passage = four(3);
     passage.passages = [{ start: 0, end: 1, plays: 2 }];
@@ -174,7 +173,7 @@ describe('repeat bar button', () => {
 
     const hairpin = four(4);
     hairpin.expressions = [{ kind: 'crescendo', at: point(0), end: point(2) }];
-    expect([0, 1, 2, 3].map((i) => canAppendRepeatBar(hairpin, i))).toEqual([
+    expect([0, 1, 2, 3].map((i) => !!appendRepeatBar(hairpin, i))).toEqual([
       false,
       false,
       true,
@@ -191,9 +190,8 @@ describe('repeat bar button', () => {
     swell.bars[0][0] = beat(1, [0], 'ride');
     swell.bars[1][0] = beat(1, [0], 'ride');
     swell.expressions = [{ kind: 'swell', drum: 'ride', at: point(0), end: point(1) }];
-    expect(canAppendRepeatBar(swell, 0)).toBe(false);
     expect(appendRepeatBar(swell, 0)).toBeUndefined();
-    expect(canAppendRepeatBar(swell, 1)).toBe(true);
+    expect(appendRepeatBar(swell, 1)).toBeDefined();
 
     const dynamic = four(1);
     dynamic.expressions = [{ kind: 'dynamic', value: 'mf', at: point(0) }];
@@ -776,16 +774,15 @@ describe('copying steps', () => {
     sheet.bars[0][1] = { ...beat(4, [0, 24, 32, 40]), split: [{ division: 1 }, { division: 3 }] };
     sheet.bars[0][2] = beat(3, [0, 16, 32]);
     sheet.bars[1][0] = beat(6, [0, 12, 48, 60]);
-    const cases: [ReturnType<typeof copySteps>, number[], string][] = [
-      [copySteps(sheet, 0, 0, 0, 1, 1), [12], '1 step'],
-      [copySteps(sheet, 0, 0, 0, 1, 3), [12, 24, 36], '3 steps'],
-      [copySteps(sheet, 0, 1, 1, 1, 2), [32, 40], '2 steps'],
-      [copySteps(sheet, 0, 2, 0, 1, 2), [16, 32], '2 steps'],
-      [copySteps(sheet, 1, 0, 0, 4, 5), [48, 60], '2 steps'],
+    const cases: [ReturnType<typeof copySteps>, number[]][] = [
+      [copySteps(sheet, 0, 0, 0, 1, 1), [12]],
+      [copySteps(sheet, 0, 0, 0, 1, 3), [12, 24, 36]],
+      [copySteps(sheet, 0, 1, 1, 1, 2), [32, 40]],
+      [copySteps(sheet, 0, 2, 0, 1, 2), [16, 32]],
+      [copySteps(sheet, 1, 0, 0, 4, 5), [48, 60]],
     ];
-    for (const [clip, ticks, name] of cases) {
+    for (const [clip, ticks] of cases) {
       expect(clip.beats[0].hits.map((h) => h.tick)).toEqual(ticks);
-      expect(describeClipboard(clip)).toBe(name);
       expect(parseClipboard(JSON.parse(JSON.stringify(clip)))).toEqual(clip);
       // The first copied step lands where the paste starts.
       const blank = score('4/4');

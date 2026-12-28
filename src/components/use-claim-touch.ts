@@ -2,8 +2,13 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 
+/** How long a touch rests on something that scrolls before a drag selects, and how far it may
+ * stray. */
+export const HOLD_MS = 220;
+export const HOLD_SLOP = 8;
+
 /**
- * Keeps a sideways touch drag that the element has claimed from turning into a page scroll.
+ * Keeps a touch drag that the element has claimed from turning into a page scroll.
  *
  * `touch-action: pan-y` lets the page still scroll from the element, but the browser decides the
  * direction itself, a little later than the element does: a drag that set off slightly

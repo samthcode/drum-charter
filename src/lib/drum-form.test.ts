@@ -28,9 +28,7 @@ import {
   shiftBars,
   syncMusic,
   validEndings,
-  withOneMoreEnding,
   withPlays,
-  withTwoEndings,
   type DrumSheet,
   type Expression,
   type Jump,
@@ -63,6 +61,18 @@ const endings: Passage = {
     { bar: 3, passes: [3] },
   ],
 };
+
+/** The passage with one bar for each of its last endings, and the first for every other pass. */
+function ended(p: Passage, count: number): Passage {
+  const first = p.plays - count + 1;
+  return {
+    ...p,
+    endings: Array.from({ length: count }, (_, i) => ({
+      bar: p.end - count + 1 + i,
+      passes: i ? [first + i] : Array.from({ length: first }, (_, n) => n + 1),
+    })),
+  };
+}
 
 describe('metres', () => {
   it('keeps the beats and grouping of every metre that a score could already use', () => {
@@ -320,9 +330,8 @@ describe('repeat signs and the playing order', () => {
         const end = Math.min(length - 1, at + below(6));
         const plays = 2 + below(3);
         const plain: Passage = { start: at, end, plays };
-        const ended = below(2) ? withTwoEndings(plain, end) : undefined;
-        const more = ended && below(2) ? withOneMoreEnding(ended, length - 1) : undefined;
-        passages.push(more ?? ended ?? plain);
+        const count = Math.min(below(4), plays, end - at);
+        passages.push(count > 1 ? ended(plain, count) : plain);
         at = passages.at(-1)!.end + 1 + below(3);
       }
       if (passages.length) sheet.passages = passages;
@@ -491,43 +500,28 @@ describe('the text of a score', () => {
 });
 
 describe('writing endings', () => {
-  const passage = (plays: number): Passage => ({ start: 0, end: 3, plays });
+  const passage = (plays: number, count = 2) => ended({ start: 0, end: 4, plays }, count);
   const text = (p?: Passage) => p?.endings?.map((e) => `${e.bar} ${passesText(e.passes)}`);
 
-  it('gives a repeat its second ending in the bar after it, where that is free', () => {
-    const two = withTwoEndings(passage(2), 9)!;
-    expect([two.end, text(two)]).toEqual([4, ['3 1.', '4 2.']]);
-    const inside = withTwoEndings(passage(3), 3)!;
-    expect([inside.end, text(inside)]).toEqual([3, ['2 1, 2.', '3 3.']]);
-    expect(withTwoEndings({ start: 2, end: 2, plays: 2 }, 3)).toBeUndefined();
-    expect(withTwoEndings({ start: 2, end: 2, plays: 2 }, 4)?.end).toBe(4);
-  });
   it('stays a whole set of endings through every edit', () => {
     let seed = 7;
     const upTo = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
     for (let round = 0; round < 60; round++) {
-      let p = withTwoEndings(passage(2 + upTo(4)), 8)!;
+      let p = passage(3 + upTo(4), 2 + upTo(2));
       for (let step = 0; step < 12; step++) {
-        const kind = upTo(3);
-        const next =
-          kind === 0
-            ? withPlays(p, 2 + upTo(7))
-            : kind === 1
-              ? withOneMoreEnding(p, 8)
-              : movePass(p, 1 + upTo(p.plays), upTo(p.endings!.length));
+        const next = upTo(2)
+          ? withPlays(p, 2 + upTo(7))
+          : movePass(p, 1 + upTo(p.plays), upTo(p.endings!.length));
         if (!next?.endings) continue;
         p = next;
         expect(validEndings(p)).toBe(true);
-        expect(p.end).toBeLessThanOrEqual(8);
       }
     }
   });
   it('writes more plays as 1, 2. then 3.', () => {
-    const two = withTwoEndings(passage(2), 9)!;
+    const two = passage(2);
     expect(text(withPlays(two, 3))).toEqual(['3 1, 2.', '4 3.']);
     expect(text(withPlays(withPlays(two, 3), 2))).toEqual(['3 1.', '4 2.']);
-    const three = withOneMoreEnding(withPlays(two, 3), 9)!;
-    expect([three.end, text(three)]).toEqual([5, ['3 1.', '4 2.', '5 3.']]);
     expect(text(movePass(withPlays(two, 4), 2, 1))).toEqual(['3 1, 3.', '4 2, 4.']);
     expect(movePass(two, 1, 1)).toBeUndefined();
   });

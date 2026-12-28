@@ -1,0 +1,469 @@
+/* ---- The score, with the numbers of its bars over each line */
+.lanes {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 40dvh;
+  padding: 6px 0 20px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.line {
+  position: relative;
+  /* Clear of the edges where a drag scrolls. */
+  scroll-margin: 48px 0;
+}
+.numbers,
+.ink {
+  position: relative;
+  touch-action: pan-y;
+  cursor: ew-resize;
+}
+.numbers {
+  height: 34px;
+}
+.ink svg {
+  pointer-events: none;
+}
+.lit {
+  position: absolute;
+  inset-block: 0;
+  border-radius: 10px;
+  background: var(--selection-fill);
+}
+/* Ready to drag any way, whether or not the bar was selected. */
+.held {
+  position: absolute;
+  inset-block: 0;
+  border: 1.5px solid var(--accent);
+  border-radius: 10px;
+}
+.numbers > span {
+  position: absolute;
+  inset-block: 0;
+  display: flex;
+  align-items: center;
+}
+.lanes button {
+  appearance: none;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+  cursor: inherit;
+}
+.lanes button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 9px;
+}
+.number {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 30px;
+  height: 100%;
+  padding: 0 7px;
+}
+.lanes .number[aria-pressed='true'] {
+  color: var(--text);
+}
+.lanes .number[data-playing] {
+  color: var(--accent);
+}
+/* While picking, each number is a box to tick. It is drawn around the number, which stays put. */
+.number > span {
+  position: relative;
+  isolation: isolate;
+}
+[data-picking] .number > span::before {
+  content: '';
+  position: absolute;
+  inset: -4px -5px;
+  border: 1.5px solid currentColor;
+  border-radius: 7px;
+}
+[data-picking] .number[aria-pressed='true'] > span::before {
+  z-index: -1;
+  border-color: var(--text);
+  background: var(--text);
+}
+.lanes[data-picking] .number[aria-pressed='true'] {
+  color: var(--canvas);
+}
+.lanes .chip {
+  position: relative;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 99px;
+  background: var(--drawer-control);
+  color: var(--text);
+  cursor: pointer;
+}
+/* A long list of endings gives way to the number of its bar. The stave has it in full. */
+.chip > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chip::after {
+  content: '';
+  position: absolute;
+  inset: -10px -6px;
+}
+
+/* ---- What to do with the selection. It never changes height, so the score holds still. */
+.shelf {
+  height: 118px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 6px 12px 8px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+.shelf button {
+  appearance: none;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  touch-action: manipulation;
+  transition: background-color var(--dur-instant) ease;
+}
+.shelf button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.shelf button:disabled,
+.shelf button[aria-disabled='true'] {
+  opacity: 0.38;
+}
+.shelf button:active:not(:disabled) {
+  background: var(--accent-soft);
+}
+.hint {
+  margin: 0;
+  text-align: center;
+  color: var(--muted);
+}
+.name {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  flex: none;
+  min-width: 0;
+}
+.name > p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding-inline: 4px 8px;
+  line-height: 1.2;
+}
+/* A reason flashes each time it is given, or a second refusal would look like nothing happened. */
+.refused {
+  /* One block, however many lines it takes. */
+  display: inline-block;
+  border-radius: 6px;
+  animation: refused 700ms ease-out;
+}
+@keyframes refused {
+  0%,
+  30% {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 5px var(--accent-soft);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .refused {
+    /* Only a colour, which nothing moves with. */
+    animation-duration: 700ms !important;
+  }
+}
+.name strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+}
+.name strong,
+.name small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Each time through stays on one line. */
+.name small > span {
+  display: inline-block;
+}
+.name small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 11.5px;
+  line-height: 1.15;
+  white-space: normal;
+  color: var(--muted);
+}
+.icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 99px;
+}
+.add {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  padding: 0 10px 0 8px;
+}
+.name > .icon:first-child {
+  margin-left: -10px;
+}
+.name > .icon:last-child {
+  margin-right: -8px;
+}
+.name > p ~ .icon {
+  color: var(--muted);
+}
+.actions {
+  display: flex;
+  align-items: center;
+  height: 58px;
+  gap: 6px;
+  min-width: 0;
+}
+.actions:has(> .act) {
+  gap: 0;
+  margin-inline: -4px;
+}
+.act {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0;
+  border-radius: 14px;
+  white-space: nowrap;
+}
+.shelf .act {
+  font-size: 11px;
+  letter-spacing: -0.015em;
+}
+.act > span {
+  display: grid;
+  place-items: center;
+  height: 22px;
+}
+.made {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 21px;
+  border: 1.5px solid currentColor;
+  border-radius: 6px;
+}
+.made svg {
+  width: 15px;
+}
+.shelf .wide,
+.shelf .chips button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 46px;
+  border-radius: 99px;
+  background: var(--drawer-control);
+  white-space: nowrap;
+}
+.wide {
+  flex: 1 0 auto;
+  padding: 0 14px;
+}
+.shelf svg {
+  flex: none;
+}
+.shelf .chips button[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--canvas);
+}
+.chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  /* Room for the last one to clear the fade. */
+  padding: 0 24px 0 2px;
+  margin-left: -2px;
+  scroll-padding-inline: 32px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+.chips[data-scrolled] {
+  mask-image: linear-gradient(to right, transparent, #000 24px calc(100% - 24px), transparent);
+}
+.chips button {
+  flex: none;
+  min-width: 46px;
+  padding: 0 11px;
+}
+.chips button > svg {
+  margin-inline: -4px -2px;
+}
+.chips small {
+  font-size: 11.5px;
+  font-weight: 500;
+  opacity: 0.7;
+}
+.actions.chips {
+  margin-inline: -12px;
+  padding-inline: 12px 24px;
+}
+.plays {
+  display: flex;
+  align-items: center;
+  margin-right: -8px;
+}
+.plays label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  height: 44px;
+  font-size: 15px;
+  font-weight: 620;
+}
+.shelf .plays input[type='text'] {
+  appearance: none;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.shelf .plays input[type='text']:focus {
+  outline: 0;
+  box-shadow: none;
+}
+.plays label:focus-within {
+  border-radius: 12px;
+  outline: 2px solid var(--accent);
+  outline-offset: -4px;
+}
+/* As wide pressed as not, so nothing beside it moves. */
+.page :global(.pill-hero-primary) {
+  border: 1px solid transparent;
+}
+.history {
+  display: flex;
+  gap: inherit;
+}
+
+/* The transport takes the place of Redo on a phone. */
+@media (max-width: 599px) {
+  .history[data-playing] > [data-redo] {
+    display: none;
+  }
+  .page :global(.pill-sheet-actions):has(> .history[data-playing]) {
+    gap: 0;
+  }
+  .page .history[data-playing] ~ :global(.pill-hero) {
+    padding-inline: 10px;
+  }
+}
+/* Beside each other, the name and its actions leave the score more height. */
+@media (min-width: 600px) {
+  .shelf {
+    height: 70px;
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+    padding-block: 4px;
+  }
+  .name {
+    flex: 1 0 260px;
+  }
+  /* A row of choices scrolls, so there is always room beside it for the reason one is refused.
+     The row must not move under the finger when that shows. */
+  .name:has(+ .chips, + * > .chips) {
+    flex-basis: 340px;
+  }
+  .name strong {
+    white-space: normal;
+  }
+  .name small {
+    -webkit-line-clamp: 3;
+  }
+  .actions {
+    flex: 0 1 auto;
+  }
+  .actions:has(> .act) {
+    flex: 0 1 620px;
+  }
+  .hint {
+    flex: 1;
+  }
+  .actions.chips {
+    margin-inline: -2px -12px;
+    padding-left: 2px;
+  }
+}
+@media (max-width: 339px), (min-width: 600px) and (max-width: 699px) {
+  .wide svg,
+  .add > span {
+    display: none;
+  }
+  /* The reasons need the room more than its word does. */
+  .add {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+}
+@media (max-width: 339px) {
+  .name > p[data-notice] {
+    font-size: 11.5px;
+    line-height: 1.15;
+  }
+}
+@media (min-width: 700px) {
+  .name {
+    flex-basis: 278px;
+  }
+  .name:has(+ .chips, + * > .chips) {
+    flex-basis: 358px;
+  }
+}
+@media (min-width: 900px) {
+  .wide {
+    min-width: 160px;
+  }
+}
+@media (hover: hover) {
+  .shelf button:hover:not(:disabled, [aria-disabled='true'], [aria-pressed='true']) {
+    background: var(--selection-fill);
+  }
+}

@@ -180,7 +180,7 @@
   }
 }
 .range button {
-  flex: 1;
+  flex: 1 1 auto;
   color: var(--hl-ink);
   font-size: 12px;
   font-weight: 620;

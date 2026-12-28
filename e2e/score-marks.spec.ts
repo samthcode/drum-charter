@@ -13,10 +13,10 @@ async function newScore(page: Page, name: string) {
   await editor.getByLabel('Sheet name').fill(name);
   return editor;
 }
-/** One page of the Phrase or Repeats sheet, from the editor. */
-async function open(page: Page, editor: Locator, sheet: 'Phrase' | 'Repeats', tab: string) {
-  await button(editor, sheet === 'Phrase' ? 'Phrase' : 'Other repeats').tap();
-  const dialog = page.getByRole('dialog', { name: sheet, exact: true });
+/** One page of the Phrase sheet, from the editor. */
+async function open(page: Page, editor: Locator, tab: string) {
+  await button(editor, 'Phrase').tap();
+  const dialog = page.getByRole('dialog', { name: 'Phrase', exact: true });
   await button(dialog, tab).tap();
   return dialog;
 }
@@ -37,21 +37,21 @@ test('feel, tempo, text and a fermata are written, edited, undone and exported',
 }) => {
   const editor = await newScore(page, 'Brushes');
   await button(editor, 'Snare').tap();
-  let phrase = await open(page, editor, 'Phrase', 'Tempo');
+  let phrase = await open(page, editor, 'Tempo');
   await button(phrase, 'Swing quavers').tap();
-  phrase = await open(page, editor, 'Phrase', 'Tempo');
+  phrase = await open(page, editor, 'Tempo');
   await expect(button(phrase, 'Swing quavers')).toHaveAttribute('aria-pressed', 'true');
   await phrase.getByLabel('Beats per minute').fill('900');
   await expect(button(phrase, 'Write tempo')).toBeDisabled();
   await phrase.getByLabel('Beats per minute').fill('132');
   await button(phrase, 'Write tempo').tap();
-  phrase = await open(page, editor, 'Phrase', 'Tempo');
+  phrase = await open(page, editor, 'Tempo');
   await button(phrase, 'Fermata').tap();
 
   await button(editor, 'Beat 3').tap();
-  phrase = await open(page, editor, 'Phrase', 'Text');
+  phrase = await open(page, editor, 'Text');
   await button(phrase, 'Fill').tap();
-  phrase = await open(page, editor, 'Phrase', 'Text');
+  phrase = await open(page, editor, 'Text');
   await expect(button(phrase, 'Fill')).toHaveAttribute('aria-pressed', 'true');
   await phrase.getByLabel('Your own text').fill('No 🥁 here');
   await expect(phrase.getByRole('alert')).toBeVisible();
@@ -61,14 +61,14 @@ test('feel, tempo, text and a fermata are written, edited, undone and exported',
   await button(page.getByRole('dialog', { name: 'Discard changes?' }), 'Keep editing').tap();
   await button(phrase, 'Text').tap();
   await phrase.getByLabel('Your own text').press('Enter');
-  phrase = await open(page, editor, 'Phrase', 'Text');
+  phrase = await open(page, editor, 'Text');
   await expect(phrase.getByLabel('Your own text')).toHaveValue('Light sticks');
   await button(phrase, 'Remove text').tap();
   await button(editor, 'Undo hit or change').tap();
 
   // A mark on another step is found from any step of its bar.
   await button(editor, 'Beat 2').tap();
-  phrase = await open(page, editor, 'Phrase', 'Tempo');
+  phrase = await open(page, editor, 'Tempo');
   await phrase.getByRole('button', { name: /^Remove Fermata, beat 1/ }).tap();
 
   await button(editor, 'Save').tap();
@@ -84,26 +84,38 @@ test('a repeat gets endings, and D.C. al Coda needs its signs', async ({ page })
   await button(editor, 'Kick').tap();
   for (let i = 0; i < 5; i++) await button(editor, 'Duplicate bar').tap();
   await button(editor, 'Bar 3').tap();
-  let repeats = await open(page, editor, 'Repeats', 'Repeats');
-  await repeats.getByLabel('From bar').selectOption({ label: '1' });
-  await repeats.getByRole('switch', { name: 'Different endings' }).tap();
-  // The second ending takes the free bar after the repeat.
-  await expect(repeats.getByLabel('To bar')).toHaveValue('3');
-  await expect(repeats.getByText('Plays bars 1–3, then 1–2, 4.')).toBeVisible();
+  await button(editor, 'Repeats').tap();
+  const repeats = page.getByRole('dialog', { name: 'Repeats', exact: true });
+  const bar = (n: number) => repeats.getByRole('button', { name: `Bar ${n}`, exact: true });
+  // It opens on the bar being written. Select takes a whole run of them, tap by tap.
+  await expect(repeats.getByText('Bar 3', { exact: true })).toBeVisible();
+  await button(repeats, 'Select').tap();
+  await bar(1).tap();
+  await bar(3).tap();
+  await button(repeats, 'Select').tap();
+  await button(repeats, 'Repeat').tap();
   await button(repeats, 'One more play').tap();
-  await expect(repeats.getByText('Plays bars 1–3, then 1–3, then 1–2, 4.')).toBeVisible();
-  await button(repeats, 'Repeat passage').tap();
+  // The bar after the repeat becomes its second ending.
+  await bar(4).tap();
+  await button(repeats, 'Ending').tap();
+  await expect(repeats.getByText('Ending 3', { exact: true })).toBeVisible();
+  await repeats.getByRole('button', { name: /^Repeat of bars 1–4, plays 3 times/ }).tap();
+  await expect(repeats.getByText('Plays 1–3 (2×), then 1–2, 4')).toBeVisible();
 
-  await button(editor, 'Bar 5').tap();
-  repeats = await open(page, editor, 'Repeats', 'D.C. and D.S.');
-  await expect(button(repeats, 'D.C. al Coda')).toBeDisabled();
+  await bar(5).tap();
+  await button(repeats, 'Signs').tap();
+  // A way back that has nowhere to go says what it needs.
+  await repeats.getByRole('button', { name: 'D.C. al Coda' }).dispatchEvent('click');
+  await expect(repeats.getByText(/^Write To Coda first/)).toBeVisible();
   await button(repeats, 'To Coda').tap();
-  await button(editor, 'Bar 6').tap();
-  repeats = await open(page, editor, 'Repeats', 'D.C. and D.S.');
+  await bar(6).tap();
+  await button(repeats, 'Signs').tap();
   await button(repeats, 'Coda').tap();
-  await button(editor, 'Bar 5').tap();
-  repeats = await open(page, editor, 'Repeats', 'D.C. and D.S.');
+  await bar(5).tap();
+  await button(repeats, 'Signs').tap();
   await button(repeats, 'D.C. al Coda').tap();
+  await expect(button(repeats, 'D.C. al Coda')).toHaveAttribute('aria-pressed', 'true');
+  await button(repeats, 'Back to the score').tap();
 
   await button(editor, 'Save').tap();
   const text = await exported(page, 'Form');
