@@ -24,18 +24,19 @@ import { usePreferences } from './preferences';
  * waits before it counts as a failure. */
 const BEAT_RETRY_MS = [2_000, 5_000, 10_000];
 
-type DeclinedTempos = { bpm: number; sections: number[] };
+type DeclinedTempos = { song: number[]; sections: number[] };
+
+function declined(tempos: number[], bpm: number) {
+  return tempos.some((tempo) => Math.abs(bpm - tempo) <= tempoTolerance(tempo));
+}
 
 // A cut can give the same passage a new ID or a slightly different estimate.
 // Compare the tempos the drummer declined, regardless of how many rows they span.
 function wasDeclined(review: TimingReview, current: number | null, kept?: DeclinedTempos | null) {
   return (
     !!kept &&
-    Array.isArray(kept.sections) &&
-    (review.bpm === current || Math.abs(review.bpm - kept.bpm) <= tempoTolerance(kept.bpm)) &&
-    review.sections.every(({ bpm }) =>
-      kept.sections.some((tempo) => Math.abs(bpm - tempo) <= tempoTolerance(tempo)),
-    )
+    (review.bpm === current || declined(kept.song, review.bpm)) &&
+    review.sections.every(({ bpm }) => declined(kept.sections, bpm))
   );
 }
 
@@ -66,7 +67,8 @@ export function useTimingReview(
   const stored = useMemo<DeclinedTempos | null>(() => {
     try {
       const text = dismissalKey && localStorage.getItem(dismissalKey);
-      return text ? JSON.parse(text) : null;
+      const value = text && JSON.parse(text);
+      return Array.isArray(value?.song) && Array.isArray(value?.sections) ? value : null;
     } catch {
       return null;
     }
@@ -205,9 +207,14 @@ export function useTimingReview(
     review: review && chart && wasDeclined(review, chart.content.bpm, kept) ? null : review,
     dismiss: () => {
       if (!review || !dismissalKey) return;
+      // Undo can restore an earlier proposal. Keep both decisions.
+      const song = new Set(kept?.song);
+      if (review.bpm !== chart?.content.bpm) song.add(review.bpm);
       const offer = {
-        bpm: review.bpm,
-        sections: [...new Set(review.sections.map(({ bpm }) => bpm))],
+        song: [...song],
+        sections: [
+          ...new Set([...(kept?.sections ?? []), ...review.sections.map(({ bpm }) => bpm)]),
+        ],
       };
       setDismissed({ key: dismissalKey, offer });
       try {

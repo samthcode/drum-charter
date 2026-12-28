@@ -178,6 +178,38 @@ test('keeping current timing leaves the chart unchanged and sticks on Cut', asyn
   await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
 });
 
+test('Undo and Redo remember the tempos declined on both sides of a cut', async ({ page }) => {
+  const id = await openChart(page, false, (chart, song) => {
+    song.duration = 120;
+    song.bpm = chart.content.bpm = 156;
+    const [intro, verse, last] = chart.content.sections;
+    intro.lines.push(...verse.lines);
+    chart.content.sections = [intro, last];
+  });
+  // Two 20-second passages at 90 and 102 BPM, followed by the main tempo.
+  const beats = Array.from({ length: 274 }, (_, i) =>
+    i < 30 ? (i * 60) / 90 : i < 64 ? 20 + ((i - 30) * 60) / 102 : 40 + ((i - 64) * 60) / 156,
+  );
+  await page.route('**/api/music?action=beats**', (route) =>
+    route.fulfill({ json: { data: { mbid: 'test', sequences: [beats] } } }),
+  );
+  await page.goto('/charts/' + id + '/cut');
+  const offer = page.getByRole('button', { name: /Review timing/ });
+  const keep = async (suggestion: RegExp) => {
+    await offer.click();
+    await expect(page.getByRole('dialog')).toContainText(suggestion);
+    await page.getByRole('button', { name: 'Keep current' }).click();
+    await expect(offer).toHaveCount(0);
+  };
+  await keep(/96 BPM/);
+  await page.getByRole('button', { name: 'Cut after line 1', exact: true }).click();
+  await keep(/90 BPM.*102 BPM/s);
+  for (const name of ['Undo', 'Redo']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(offer).toHaveCount(0);
+  }
+});
+
 test('keeping a nearby typed tempo dismisses the section suggestions too', async ({ page }) => {
   await openChart(page, true, (chart) => {
     chart.initialTimingPending = true;
