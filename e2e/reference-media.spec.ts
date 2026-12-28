@@ -2256,6 +2256,40 @@ test.describe('video in the phone score editor', () => {
   // WebKit's service worker can bypass the YouTube API fixture after navigation.
   test.use({ serviceWorkers: 'block' });
 
+  test('closing the score editor with video shrinks all the way to the dock', async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await mockYouTube(page);
+    const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+    const score = { ...newDrumSheet('4/4'), name: 'Pocket' };
+    score.bars[0][0].hits = [{ tick: 0, drum: 'kick' }];
+    chart.content.sections[0].sheets = [score];
+    await importLibrary(page, library);
+    await page.goto(`/charts/${chart.id}/edit`);
+    await page.getByRole('button', { name: 'Show YouTube video' }).click();
+    await page
+      .getByRole('button', { name: /^Preview Pocket/ })
+      .first()
+      .click();
+    const preview = page.getByRole('dialog', { name: 'Pocket', exact: true });
+    await preview.getByRole('button', { name: 'Edit', exact: true }).click();
+    const editor = page.getByRole('dialog', { name: 'Write sheet music' });
+    await expect(editor.locator('iframe')).toBeVisible();
+    await pillAtRest(page);
+
+    // At hand-off, reserving the video's height must no longer hold the copy open.
+    const [landing] = await Promise.all([
+      page.waitForFunction(() => {
+        const copy = document.querySelector('.pill-sheet-ghost[data-landing]');
+        const dock = document.querySelector('.pill-dock-stage .pill-dock');
+        if (copy && dock)
+          return copy.getBoundingClientRect().height / dock.getBoundingClientRect().height;
+      }),
+      editor.getByRole('button', { name: 'Cancel sheet music' }).click(),
+    ]);
+    expect(await landing.jsonValue()).toBeLessThan(1.5);
+    await expect(stageOf(page).locator('iframe')).toBeVisible();
+  });
+
   test('the phone score editor can scrub and change bars beside the playing video @safari', async ({
     page,
   }) => {
@@ -2289,6 +2323,8 @@ test.describe('video in the phone score editor', () => {
       .toBeGreaterThan(0);
     const before = await pad.boundingBox();
     await button('Kick').click();
+    // The stave is hidden, but the beat summary must still be announced.
+    await expect(editor.getByText(/^Bar 1, beat 1,.*Kick/)).toBeVisible();
     await button('Play the recording').click();
     await expect(button('Pause the recording')).toBeVisible();
     await button('Duplicate bar').click();

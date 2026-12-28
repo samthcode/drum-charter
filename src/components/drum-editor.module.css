@@ -1769,15 +1769,22 @@
   --editor-video: 210px;
   --video-top: var(--editor-video);
   --video-left: 0px;
-  padding: calc(var(--video-top) + 44px) 0 0 var(--video-left);
+  padding-left: var(--video-left);
 }
-.withVideo :global(.pill-sheet-body) {
+.withVideo > :global(.pill-sheet-body) {
+  /* Reserve space inside the sheet. Padding on the dialog would stop its
+     closing copy shrinking past the height of the video. */
+  margin-top: calc(var(--video-top) + 44px);
   /* The video restores this scroll position when the available space changes. */
   overflow-anchor: none;
 }
 /* A transformed scroller would pull the pinned controls down over the pad
    until the sheet finishes opening. Keep the fade and the dialog spring. */
-.editor.withVideo:global(.pill-sheet):is([data-morphing], [data-closing])
+.editor.withVideo:global(.pill-sheet):is(
+    [data-morphing],
+    [data-closing],
+    :global(.pill-sheet-swap-out)
+  )
   > :global(.pill-sheet-body) {
   will-change: opacity;
   transform: none !important;
@@ -1824,9 +1831,10 @@
 }
 .editor.withVideo:global(.modal.pill-sheet):has([data-video-view='video']):not(
     :global([data-video-hidden])
-  ) {
+  )
+  > :global(.pill-sheet-body) {
   /* Transport, gap, player and section scrubber. */
-  padding-top: calc(44px + 4px + 200px + 44px);
+  margin-top: calc(44px + 4px + 200px + 44px);
 }
 .top .videoSwitch {
   flex: none;
@@ -1865,6 +1873,7 @@
   height: 200px;
 }
 .body[data-video-view='video'] .barTabs {
+  margin-right: 0;
   flex-direction: column;
   gap: 4px;
   overflow: hidden auto;
@@ -1890,15 +1899,20 @@
   max-width: 112px;
   height: 32px;
 }
-.body[data-video-view='video'] .barTab[data-range-start] {
+.body[data-video-view='video'] .barTab[data-range-start]:not([data-range-end]) {
   border-radius: 10px 10px 0 0;
 }
-.body[data-video-view='video'] .barTab[data-range-end] {
+.body[data-video-view='video'] .barTab[data-range-end]:not([data-range-start]) {
   border-radius: 0 0 10px 10px;
 }
 .body[data-video-view='video'] .barStrip > :last-child,
 .body[data-video-view='video'] .barStrip > :last-child > button {
   height: 44px;
+}
+/* Lend the bar row its 5px bracket clearance from the hint band, keeping
+   the same space for the pad in both views. */
+.body[data-video-view='score'] .padZone {
+  padding-top: 24px;
 }
 .body[data-video-view='video'] .padZone {
   padding-top: max(22px, var(--writing-space) - 292px);
@@ -1907,18 +1921,18 @@
   flex: none;
   width: 0;
 }
-.body[data-video-view='video'] .top[data-recording='controls'] {
+.body[data-video-view] .top[data-recording='controls'] {
   gap: 0;
 }
 .top .barOp {
   width: 44px;
   height: 44px;
 }
-.body[data-video-view='video'] .detailsButton span {
+.body[data-video-view] .detailsButton span {
   min-width: 44px;
   padding-inline: 2px;
 }
-.body[data-video-view='video'] .detailsButton span svg {
+.body[data-video-view] .detailsButton span svg {
   display: none;
 }
 .top .barOp small {

@@ -1930,10 +1930,9 @@ html:has(.stage[data-aligning]) {
     bottom: var(--pill-height);
   }
 }
-[data-video-hidden] .scoreVideo {
-  display: none;
-}
-
+/* The closing copy has no iframe. Leave no empty video panel over the dock. */
+:global(.pill-sheet-ghost) .scoreVideo,
+[data-video-hidden] .scoreVideo,
 :global(dialog):has([data-video-view='score']) .scoreVideo {
   display: none;
 }
@@ -1950,6 +1949,20 @@ html:has(.stage[data-aligning]) {
   inset: 248px 0 auto;
   margin: 0;
 }
+[data-video-view] .scoreLabel {
+  /* Keep both ends of the text inside the slider's focus outline. */
+  padding-inline: 3px;
+  gap: 2px;
+}
 [data-video-view='video'] .scoreLabel {
   font-size: 12px;
+}
+@container (max-width: 399px) {
+  /* Keep numbered section names readable beside the Video button. */
+  [data-video-view='score'] .scoreTransport {
+    gap: 0;
+  }
+  [data-video-view='score'] .scoreSeek {
+    margin-inline: 0;
+  }
 }

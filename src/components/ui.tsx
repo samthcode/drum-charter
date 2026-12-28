@@ -977,13 +977,13 @@ function cloneAsSeen(part: HTMLElement): HTMLElement {
   return copy;
 }
 
-/** Rails scrolled sideways, each with its twin in the copy. A copy starts every rail afresh. */
+/** Keep the position of each rail, including the score editor’s vertical bar list. */
 function scrolledRails(part: HTMLElement, copy: HTMLElement) {
   return [...part.children].flatMap((child, index) => {
     const twins = copy.children[index].querySelectorAll('*');
     if (!twins.length) return [];
-    return [...child.querySelectorAll('*')].flatMap(({ scrollLeft }, at) =>
-      scrollLeft ? [{ twin: twins[at], scrollLeft }] : [],
+    return [...child.querySelectorAll('*')].flatMap(({ scrollLeft, scrollTop }, at) =>
+      scrollLeft || scrollTop ? [{ twin: twins[at], scrollLeft, scrollTop }] : [],
     );
   });
 }
@@ -1039,7 +1039,7 @@ function copySheet(dialog: HTMLDialogElement): SheetGhost | null {
     ghost,
   );
   if (ghostBody && body) ghostBody.scrollTop = body.scrollTop;
-  for (const { twin, scrollLeft } of rails) twin.scrollLeft = scrollLeft;
+  for (const { twin, scrollLeft, scrollTop } of rails) twin.scrollTo(scrollLeft, scrollTop);
   // Fresh elements replay their entrance animations (the bar's actions sliding in, and
   // so on). Skip each to its end so the copy starts exactly as the sheet looked.
   for (const animation of ghost.getAnimations({ subtree: true })) {
@@ -1266,7 +1266,9 @@ function swapSheetContent(
     const rect = part.getBoundingClientRect();
     const scrollTop = part.scrollTop;
     const rails = [...part.querySelectorAll('*')].flatMap((rail) =>
-      rail.scrollLeft ? [{ rail, scrollLeft: rail.scrollLeft }] : [],
+      rail.scrollLeft || rail.scrollTop
+        ? [{ rail, left: rail.scrollLeft, top: rail.scrollTop }]
+        : [],
     );
     const wrap = document.createElement('div');
     wrap.className = copy.ghost.className.replace('pill-sheet-ghost', 'pill-sheet-swap-out');
@@ -1299,7 +1301,7 @@ function swapSheetContent(
     dialog.append(wrap);
     // Moving it put everything inside back to its start.
     part.scrollTop = scrollTop;
-    for (const { rail, scrollLeft } of rails) rail.scrollLeft = scrollLeft;
+    for (const { rail, left, top } of rails) rail.scrollTo(left, top);
     return wrap;
   };
   const layers: HTMLElement[] = [];

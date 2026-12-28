@@ -1617,7 +1617,7 @@ export function DrumEditor({
   const graceChoice = useRef<HTMLButtonElement>(null);
   const kitToggleBtn = useRef<HTMLButtonElement>(null);
   const repeatsBtn = useRef<HTMLButtonElement>(null);
-  const lastRail = useRef<HTMLElement | null>(null);
+  const lastRail = useRef<{ element: HTMLElement; vertical: boolean } | null>(null);
   const barTabs = useRef<(HTMLButtonElement | null)[]>([]);
   const beatBtns = useRef<(HTMLButtonElement | null)[]>([]);
   const focusFrame = useRef<number | null>(null);
@@ -1737,9 +1737,10 @@ export function DrumEditor({
   useLayoutEffect(() => {
     const tab = barTabs.current[barIndex];
     const rail = tab?.parentElement;
-    const mounted = rail === lastRail.current;
-    lastRail.current = rail ?? null;
     if (!tab || !rail) return;
+    // On a change of axis, show the selected bar from the first frame.
+    const mounted = rail === lastRail.current?.element && watching === lastRail.current.vertical;
+    lastRail.current = { element: rail, vertical: watching };
     const centre = () =>
       watching
         ? tab.offsetTop + (tab.offsetHeight - rail.clientHeight) / 2
@@ -3683,15 +3684,15 @@ export function DrumEditor({
               )}
             </div>
 
+            <span className="sr-only" aria-live="polite">
+              Bar {barIndex + 1},{' '}
+              {rhythm
+                ? `${polyrhythmName(sheet, rhythm).replace(':', ' over ')}, step ${step + 1}`
+                : `beat ${beatIndex + 1}`}
+              {cell.part !== undefined && `, ${partName(cell.part)} selected`},{' '}
+              {describeBeat(beat, length)}
+            </span>
             <div ref={preview} className={styles.preview} hidden={watching}>
-              <span className="sr-only" aria-live="polite">
-                Bar {barIndex + 1},{' '}
-                {rhythm
-                  ? `${polyrhythmName(sheet, rhythm).replace(':', ' over ')}, step ${step + 1}`
-                  : `beat ${beatIndex + 1}`}
-                {cell.part !== undefined && `, ${partName(cell.part)} selected`},{' '}
-                {describeBeat(beat, length)}
-              </span>
               <div
                 ref={stage}
                 className={styles.scoreStage}
