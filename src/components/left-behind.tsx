@@ -1,24 +1,18 @@
 'use client';
 
-import { Suspense, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import { downloadLeftBehind } from '@/lib/backup';
 import { dayLabel } from '@/lib/dates';
-import { lazyView } from '@/lib/lazy-view';
-import { hasScoreDrafts } from '@/lib/kept';
 import { useAppPathname, usePlayingPath } from '@/lib/navigation';
 import { PillHeroButton } from './pill-dock';
 import { Button, PillSheet, type PillSheetHandle } from './ui';
 import { useBackupCheck } from './use-backup-check';
 import { useWorkspaceActions, useWorkspaceReady, useWorkspaceStatus } from './workspace';
 
-const KeptScoreNotice = lazyView(() =>
-  import('./kept-score-notice').then((m) => m.KeptScoreNotice),
-);
-
 /**
- * Work an earlier page left behind, one kind at a time. It waits out of the way while music is
- * being read or played from: on every play route, in focus view and in Gig view.
+ * Work an earlier page left behind when a library save could not finish. It waits out of the way
+ * while music is being read or played from: on every play route, in focus view and in Gig view.
  */
 export function KeptWork() {
   // A gig is a page of its own, and a score being played covers the page it was opened from.
@@ -27,21 +21,12 @@ export function KeptWork() {
   const ready = useWorkspaceReady();
   const { leftBehind } = useWorkspaceStatus();
   // Asked again when the app is next opened.
-  const [later, setLater] = useState({ edits: false, scores: false });
-  // Read as the app opens: a score kept from here on is still open in front of the person.
-  const [scores] = useState(hasScoreDrafts);
-  const edits = leftBehind.length > 0 && !later.edits;
-  if (!ready || (!edits && (!scores || later.scores))) return null;
+  const [later, setLater] = useState(false);
+  if (!ready || !leftBehind.length || later) return null;
   return (
     <div className="kept-work fold" data-away={playing}>
       <div>
-        {edits ? (
-          <LeftBehindNotice onLater={() => setLater({ ...later, edits: true })} />
-        ) : (
-          <Suspense fallback={null}>
-            <KeptScoreNotice onLater={() => setLater({ ...later, scores: true })} />
-          </Suspense>
-        )}
+        <LeftBehindNotice onLater={() => setLater(true)} />
       </div>
     </div>
   );

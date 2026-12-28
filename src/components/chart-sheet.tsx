@@ -2732,6 +2732,7 @@ function ChartReader({
         <ChartMusic value={chartMusic}>
           <LyricCueSheet
             key={`${cueDraftTarget.line}:${cueDraftTarget.placement}`}
+            line={cueDraftTarget.line}
             placement={cueDraftTarget.placement}
             lineText={chart.source.lines[cueDraftTarget.line].text}
             isLastLine={cueDraftTarget.line === chart.source.lines.length - 1}

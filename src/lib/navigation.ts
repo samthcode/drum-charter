@@ -45,20 +45,23 @@ export function getLastNavigationKind(): NavigationKind {
   return lastNavigationKind;
 }
 
-/** Protect a modal draft from a reload and from Back/Forward between app
- * routes. Return to the existing entry without pushing a duplicate or
- * discarding the forward stack. Native document navigations use beforeunload.
- * A draft opened over another asks first, and leaves the one below guarded. */
-export function guardDraftNavigation(onDismiss: () => void) {
+/** Protect a modal draft from Back/Forward between app routes, and (by default) from a tab
+ * reload/close via beforeunload. Return to the existing entry without pushing a duplicate or
+ * discarding the forward stack. A draft opened over another asks first, and leaves the one below
+ * guarded. */
+export function guardDraftNavigation(
+  onDismiss: () => void,
+  { warnUnload = true }: { warnUnload?: boolean } = {},
+) {
   const mine = { onDismiss, index: historyIndex };
   openDrafts.push(mine);
   const warn = (event: BeforeUnloadEvent) => {
     event.preventDefault();
     event.returnValue = '';
   };
-  window.addEventListener('beforeunload', warn);
+  if (warnUnload) window.addEventListener('beforeunload', warn);
   return () => {
-    window.removeEventListener('beforeunload', warn);
+    if (warnUnload) window.removeEventListener('beforeunload', warn);
     openDrafts.splice(openDrafts.lastIndexOf(mine), 1);
   };
 }

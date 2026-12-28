@@ -2,6 +2,7 @@
 
 import {
   Fragment,
+  useCallback,
   useContext,
   useEffect,
   useEffectEvent,
@@ -166,8 +167,7 @@ import { pluralize } from '@/lib/format';
 import { LOST_MARKS, losesMarks } from '@/lib/lost-marks';
 import { changeMetre, plainChange, type MetreChange } from '@/lib/metre-change';
 import { guardDraftNavigation, usePlayingPath } from '@/lib/navigation';
-import { uid } from '@/lib/uid';
-import { KeepScore } from './keep-score';
+import { onPageLeave } from '@/lib/page-leave';
 import { PillHeroButton } from './pill-dock';
 import { usePreferences } from './preferences';
 import { PillSheet, type PillSheetHandle } from './ui';
@@ -1501,23 +1501,48 @@ const signEnd = (sheet: DrumSheet, bar: number) => {
   return sign?.kind === 'two' ? sign.bar + 1 : bar;
 };
 
+const AUTOSAVE_MS = 250;
+
+export type DrumEditorMode = 'new' | 'edit' | 'linked';
+
+function prepareSheet(sheet: DrumSheet, rawName: string): DrumSheet {
+  const { polyrhythms, ...rest } = sheet;
+  const written = polyrhythms?.filter((p) => p.hits.length);
+  return {
+    ...rest,
+    ...(written?.length && { polyrhythms: written }),
+    name: rawName.trim() || standInName(sheet),
+  };
+}
+
 export function DrumEditor({
   initial,
   dirtyBaseline,
   initialBar = 0,
+  mode = 'edit',
   onSave,
+  onAutosave,
+  onPageLeaveSave,
+  onDiscard,
   onClose,
   insert = false,
   sourceMeter,
   tempo,
   chartId,
-  draftOf,
-  draftId,
 }: {
   initial: DrumSheet;
   dirtyBaseline?: DrumSheet;
   initialBar?: number;
+  /** `'new'` autosaves and asks Keep or Discard on close without pressing Insert/Save;
+   * `'edit'` autosaves and closes without prompting; `'linked'` shadow-saves on page leave and
+   * prompts about linked placements on close. */
+  mode?: DrumEditorMode;
   onSave: (sheet: DrumSheet) => void;
+  onAutosave?: (sheet: DrumSheet) => void;
+  onPageLeaveSave?: (sheet: DrumSheet) => void;
+  /** Called in `'new'` mode on Discard (`emptyOnly = false`) or when closing empty after an
+   * earlier autosave (`emptyOnly = true`). */
+  onDiscard?: (emptyOnly: boolean) => void;
   onClose: () => void;
   insert?: boolean;
   sourceMeter?: string;
@@ -1525,10 +1550,6 @@ export function DrumEditor({
   tempo?: number;
   /** The chart it is in, if it is in one. */
   chartId?: string;
-  /** The stored score this changes, so that a copy left behind goes back to it. */
-  draftOf?: DrumSheet;
-  /** The kept copy this carries on from. */
-  draftId?: string;
 }) {
   const { player: referencePlayer, mount } = useContext(ScoreRecording) ?? {};
   const fullScreen = usePlayingPath();
@@ -1549,9 +1570,8 @@ export function DrumEditor({
   const [details, setDetails] = useState(false);
   const detailsButton = useRef<HTMLButtonElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
-  const [keepId] = useState(() => draftId ?? uid());
   const modal = useRef<PillSheetHandle>(null);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [confirmKeep, setConfirmKeep] = useState(false);
   const warning = useRef<PillSheetHandle>(null);
   const [draft, setDraft] = useState<Draft>({
     sheet: initial,
@@ -1782,9 +1802,100 @@ export function DrumEditor({
     name.trim() !== (baseline.name ?? '') ||
     JSON.stringify({ ...baseline, name: undefined }) !==
       JSON.stringify({ ...sheet, name: undefined });
+  const prepared = useMemo(() => prepareSheet(sheet, name), [sheet, name]);
+  const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closedRef = useRef(false);
+  const didAutosaveRef = useRef(false);
+  const lastAutosavedRef = useRef<string | null>(
+    mode === 'edit' ? JSON.stringify(prepareSheet(initial, initial.name ?? '')) : null,
+  );
+  const latestSaveRef = useRef({
+    prepared,
+    hasNotes,
+    dirty,
+    mode,
+    onAutosave,
+    onPageLeaveSave,
+    onSave,
+  });
   useEffect(() => {
-    if (dirty) return guardDraftNavigation(() => setConfirmDiscard(true));
-  }, [dirty]);
+    latestSaveRef.current = {
+      prepared,
+      hasNotes,
+      dirty,
+      mode,
+      onAutosave,
+      onPageLeaveSave,
+      onSave,
+    };
+  });
+  const cancelAutosave = useCallback(() => {
+    if (autosaveTimer.current) {
+      clearTimeout(autosaveTimer.current);
+      autosaveTimer.current = null;
+    }
+  }, []);
+  const flushAutosave = useCallback(() => {
+    cancelAutosave();
+    const { prepared, hasNotes, dirty, mode, onAutosave } = latestSaveRef.current;
+    if (closedRef.current || mode === 'linked' || !onAutosave || !hasNotes) return;
+    if (mode === 'edit' && !dirty && !didAutosaveRef.current) return;
+    const key = JSON.stringify(prepared);
+    if (key === lastAutosavedRef.current) return;
+    lastAutosavedRef.current = key;
+    didAutosaveRef.current = true;
+    onAutosave(prepared);
+  }, [cancelAutosave]);
+  useEffect(() => {
+    if (closedRef.current || mode === 'linked' || !onAutosave || !hasNotes) return;
+    if (mode === 'edit' && !dirty && !didAutosaveRef.current) return;
+    if (JSON.stringify(prepared) === lastAutosavedRef.current) return;
+    cancelAutosave();
+    autosaveTimer.current = setTimeout(flushAutosave, AUTOSAVE_MS);
+    return cancelAutosave;
+  }, [prepared, hasNotes, dirty, mode, onAutosave, cancelAutosave, flushAutosave]);
+  useEffect(() => {
+    const stop = onPageLeave(
+      () => {
+        if (closedRef.current) return;
+        const { mode, dirty, hasNotes, prepared, onPageLeaveSave } = latestSaveRef.current;
+        if (mode === 'linked') {
+          if (dirty && hasNotes) onPageLeaveSave?.(prepared);
+        } else {
+          flushAutosave();
+        }
+      },
+      { first: true },
+    );
+    return () => {
+      stop();
+      cancelAutosave();
+      if (!closedRef.current && latestSaveRef.current.mode === 'edit') flushAutosave();
+    };
+  }, [cancelAutosave, flushAutosave]);
+  const finishLinked = useCallback(() => {
+    const { prepared, dirty, hasNotes, onSave } = latestSaveRef.current;
+    if (closedRef.current) return;
+    closedRef.current = true;
+    cancelAutosave();
+    if (dirty && hasNotes) {
+      modal.current?.close({ swap: 'now', onAfterClose: () => onSave(prepared) });
+    } else {
+      modal.current?.close();
+    }
+  }, [cancelAutosave]);
+  useEffect(() => {
+    if (mode === 'new' && hasNotes)
+      return guardDraftNavigation(
+        () => {
+          flushAutosave();
+          setConfirmKeep(true);
+        },
+        { warnUnload: false },
+      );
+    if (mode === 'linked' && dirty && hasNotes)
+      return guardDraftNavigation(finishLinked, { warnUnload: false });
+  }, [mode, hasNotes, dirty, flushAutosave, finishLinked]);
   const active = beat.hits.filter((h) => h.tick === stepTick);
   const activeDrums = new Set(active.map((h) => h.drum));
   /** Every note on the pad, for Focus to step through. */
@@ -2156,11 +2267,11 @@ export function DrumEditor({
   };
 
   useEffect(() => {
-    if (confirmDiscard && focusFrame.current !== null) {
+    if (confirmKeep && focusFrame.current !== null) {
       cancelAnimationFrame(focusFrame.current);
       focusFrame.current = null;
     }
-  }, [confirmDiscard]);
+  }, [confirmKeep]);
   useEffect(
     () => () => {
       if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current);
@@ -2948,7 +3059,7 @@ export function DrumEditor({
   const handleKeys = useEffectEvent((event: KeyboardEvent) => {
     const { target } = event;
     if (
-      confirmDiscard ||
+      confirmKeep ||
       panel ||
       metre ||
       covering ||
@@ -2977,7 +3088,7 @@ export function DrumEditor({
   }
   const handleHistory = useEffectEvent((event: KeyboardEvent) => {
     if (
-      confirmDiscard ||
+      confirmKeep ||
       panel ||
       metre ||
       event.defaultPrevented ||
@@ -3038,10 +3149,7 @@ export function DrumEditor({
 
   const fallback = standInName(sheet);
   /** The draft as it would be saved, to play. */
-  const named = useMemo(
-    () => ({ ...sheet, name: name.trim() || fallback }),
-    [sheet, name, fallback],
-  );
+  const named = prepared;
   const statusTone = notice
     ? 'alert'
     : locked || selection || describeBrush(brush)
@@ -3330,29 +3438,46 @@ export function DrumEditor({
   };
   return (
     <>
-      {dirty && (draftOf || hasNotes) && (
-        <KeepScore
-          id={keepId}
-          sheet={{ ...sheet, name: name.trim() || undefined }}
-          bar={barIndex}
-          original={draftOf}
-        />
-      )}
       <PillSheet
         title="Write sheet music"
         onBeforeDismiss={() => {
-          if (!dirty) return true;
-          setConfirmDiscard(true);
-          return false;
+          if (mode === 'new') {
+            if (hasNotes) {
+              flushAutosave();
+              setConfirmKeep(true);
+              return false;
+            }
+            closedRef.current = true;
+            cancelAutosave();
+            if (didAutosaveRef.current) onDiscard?.(true);
+            return true;
+          }
+          if (mode === 'linked') {
+            if (dirty && hasNotes) {
+              finishLinked();
+              return false;
+            }
+            closedRef.current = true;
+            return true;
+          }
+          flushAutosave();
+          closedRef.current = true;
+          return true;
         }}
         hideTitle
-        closeLabel="Cancel sheet music"
+        closeLabel="Close sheet music"
         className={
           video ? `${styles.editor} ${styles.withVideo} ${reference.overVideo}` : styles.editor
         }
         sheetRef={modal}
         initialFocus=".pill-sheet-dismiss"
-        onClose={onClose}
+        onClose={() => {
+          const { mode, hasNotes, dirty, prepared, onSave } = latestSaveRef.current;
+          if (mode === 'edit' && hasNotes && (dirty || didAutosaveRef.current)) {
+            onSave(prepared);
+          }
+          onClose();
+        }}
         actions={
           <>
             <button
@@ -3429,17 +3554,22 @@ export function DrumEditor({
               className={insert ? styles.insert : undefined}
               disabled={!hasNotes}
               onClick={() => {
+                if (closedRef.current) return;
+                if (mode === 'edit') {
+                  flushAutosave();
+                  closedRef.current = true;
+                  modal.current?.close({ swap: 'now' });
+                  return;
+                }
+                if (mode === 'linked') {
+                  finishLinked();
+                  return;
+                }
+                flushAutosave();
+                closedRef.current = true;
                 modal.current?.close({
                   swap: 'now',
-                  onAfterClose: () => {
-                    const { polyrhythms, ...rest } = sheet;
-                    const written = polyrhythms?.filter((p) => p.hits.length);
-                    onSave({
-                      ...rest,
-                      ...(written?.length && { polyrhythms: written }),
-                      name: name.trim() || fallback,
-                    });
-                  },
+                  onAfterClose: () => onSave(prepared),
                 });
               }}
             >
@@ -3448,8 +3578,10 @@ export function DrumEditor({
                   <span>Insert</span>
                   <small>+ Save to Sheet Music</small>
                 </>
-              ) : (
+              ) : mode === 'new' ? (
                 'Save'
+              ) : (
+                'Done'
               )}
             </PillHeroButton>
           </>
@@ -4199,30 +4331,51 @@ export function DrumEditor({
       {panel === 'phrase' && (
         <PhraseTools {...panelProps} at={{ bar: barIndex, beat: beatIndex, tick: stepTick }} />
       )}
-      {confirmDiscard && (
+      {confirmKeep && (
         <PillSheet
           sheetRef={warning}
           className={video ? reference.overVideo : undefined}
-          title="Discard changes?"
-          subtitle="Your unsaved edits to this score will be lost."
+          title="Keep this score?"
+          subtitle={
+            insert
+              ? 'Keep it in this chart and Sheet Music, or discard it.'
+              : 'Keep it in Sheet Music, or discard it.'
+          }
           initialFocus=".pill-sheet-dismiss"
-          closeLabel="Cancel"
-          onClose={() => setConfirmDiscard(false)}
+          closeLabel="Keep editing"
+          onClose={() => setConfirmKeep(false)}
           actions={
             <>
-              <button
-                type="button"
-                className="pill-sheet-close-label"
-                onClick={() => warning.current?.close()}
-              >
-                Keep editing
-              </button>
               <PillHeroButton
-                onClick={() =>
-                  warning.current?.close({ onAfterClose: () => modal.current?.close() })
-                }
+                kind="danger"
+                onClick={() => {
+                  closedRef.current = true;
+                  cancelAutosave();
+                  warning.current?.close({
+                    onAfterClose: () =>
+                      modal.current?.close({
+                        onAfterClose: () => onDiscard?.(false),
+                      }),
+                  });
+                }}
               >
                 Discard
+              </PillHeroButton>
+              <PillHeroButton
+                onClick={() => {
+                  flushAutosave();
+                  closedRef.current = true;
+                  warning.current?.close({
+                    swap: 'now',
+                    onAfterClose: () =>
+                      modal.current?.close({
+                        swap: 'now',
+                        onAfterClose: () => onSave(prepared),
+                      }),
+                  });
+                }}
+              >
+                Keep
               </PillHeroButton>
             </>
           }

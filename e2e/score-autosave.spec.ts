@@ -1,0 +1,260 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { createDemo } from '../src/lib/demo';
+import { linkedMusicCopy, newDrumSheet, type DrumSheet } from '../src/lib/drums';
+import { buildLocalBackup } from '../src/lib/library-store';
+import { emptyLibrary, type Library } from '../src/lib/model-core';
+import { seeWhatIsThere } from './pill-helpers';
+
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+const button = (scope: Page | Locator, name: string) =>
+  scope.getByRole('button', { name, exact: true });
+const sheet = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true });
+const editorOf = (page: Page) => sheet(page, 'Write sheet music');
+
+async function saved(page: Page) {
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeAttached();
+}
+
+function groove(name: string): DrumSheet {
+  const score = newDrumSheet('4/4');
+  score.name = name;
+  score.bars[0][0].hits.push({ tick: 0, drum: 'kick' });
+  return score;
+}
+
+async function importLibrary(
+  page: Page,
+  {
+    withLinked = true,
+    secondPlacement = false,
+    folder,
+  }: { withLinked?: boolean; secondPlacement?: boolean; folder?: string } = {},
+) {
+  const score = groove('Pocket');
+  if (folder) score.folder = folder;
+  const { song, chart } = createDemo();
+  chart.view = 'chart';
+  if (withLinked) {
+    chart.content.sections[0].sheets = [linkedMusicCopy(score)];
+    if (secondPlacement) chart.content.sections[1].sheets = [linkedMusicCopy(score)];
+  }
+  const backup = buildLocalBackup({
+    ...emptyLibrary(),
+    songs: [song],
+    charts: [chart],
+    sheetMusic: withLinked ? [score] : [],
+  });
+  await page.goto('/settings/backup');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'rehearsal.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(backup)),
+  });
+  await button(page, 'Import safely').click();
+  await saved(page);
+  return chart.id;
+}
+
+const libraryOnDisk = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<{
+        scores: { name?: string; hits: number; folder?: string }[];
+        deleted: number;
+      }>((resolve) => {
+        const open = indexedDB.open('drumcharter');
+        open.onsuccess = () => {
+          const get = open.result.transaction('library').objectStore('library').get('root');
+          get.onsuccess = () => {
+            open.result.close();
+            const lib = get.result as Library;
+            resolve({
+              scores: (lib.sheetMusic ?? []).map(({ name, bars, folder }) => ({
+                name,
+                hits: bars.flat().flatMap((beat) => beat.hits).length,
+                ...(folder && { folder }),
+              })),
+              deleted: lib.deleted?.length ?? 0,
+            });
+          };
+        };
+      }),
+  );
+
+test('adding a new score to a chart autosaves into the chart on tab close, and can be removed', async ({
+  page,
+}) => {
+  const id = await importLibrary(page, { withLinked: false });
+  await page.goto(`/charts/${id}/edit`);
+  const row = page.locator('.timeline-row').first();
+  await row.locator('[data-field="notes"]').click();
+  const section = page.getByRole('dialog').filter({ has: page.getByLabel('Section notes') });
+  await button(section, 'Add sheet music').click();
+  await editorOf(page).getByLabel('Sheet name').fill('Backbeat');
+  await button(editorOf(page), 'Snare').click();
+
+  // Leave immediately without pressing Insert: autosave flushes into the chart and Sheet Music.
+  await page.reload();
+  await expect(page.getByRole('alert').filter({ hasText: 'not saved' })).toHaveCount(0);
+  const placed = page.getByRole('button', { name: /^Preview Backbeat · 1 bar · / });
+  await expect(placed).toBeVisible();
+  await expect
+    .poll(() => libraryOnDisk(page))
+    .toEqual({
+      scores: [{ name: 'Backbeat', hits: 1 }],
+      deleted: 0,
+    });
+
+  // The user can remove it from the chart if they don't want it there.
+  await row.locator('[data-field="notes"]').click();
+  await section.getByRole('button', { name: /^Remove Backbeat/ }).click();
+  await button(section, 'Save').click();
+  await expect(placed).toHaveCount(0);
+});
+
+test('closing a new chart score without pressing Insert asks Keep or Discard, with timed permanent delete', async ({
+  page,
+}) => {
+  const id = await importLibrary(page, { withLinked: false });
+  await page.goto(`/charts/${id}/edit`);
+  await page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
+  const section = page.getByRole('dialog').filter({ has: page.getByLabel('Section notes') });
+
+  // 1) Close without Insert -> Discard -> Undo restores it inside the open section form.
+  await button(section, 'Add sheet music').click();
+  await editorOf(page).getByLabel('Sheet name').fill('First take');
+  await button(editorOf(page), 'Snare').click();
+  await button(editorOf(page), 'Close sheet music').click();
+  const keepPrompt = sheet(page, 'Keep this score?');
+  await expect(keepPrompt).toBeVisible();
+  await button(keepPrompt, 'Discard').click();
+  await expect(editorOf(page)).toHaveCount(0);
+  await expect(section.getByRole('button', { name: /^Edit First take/ })).toHaveCount(0);
+  // During the undo period the score is held in deleted, NOT permanently deleted yet.
+  await expect.poll(() => libraryOnDisk(page)).toEqual({ scores: [], deleted: 1 });
+
+  await expect(section.getByText('Score discarded')).toBeVisible();
+  await button(section, 'Undo').click();
+  await expect(section.getByRole('button', { name: /^Edit First take/ })).toBeVisible();
+  await expect
+    .poll(() => libraryOnDisk(page))
+    .toEqual({
+      scores: [{ name: 'First take', hits: 1 }],
+      deleted: 0,
+    });
+
+  // 2) Discard a second score and end the undo period -> permanently deleted (not in Recently deleted).
+  await button(section, 'Add sheet music').click();
+  await editorOf(page).getByLabel('Sheet name').fill('Second take');
+  await button(editorOf(page), 'Kick').click();
+  await button(editorOf(page), 'Close sheet music').click();
+  await button(keepPrompt, 'Discard').click();
+  await expect
+    .poll(() => libraryOnDisk(page))
+    .toEqual({
+      scores: [{ name: 'First take', hits: 1 }],
+      deleted: 1,
+    });
+  await button(section, 'Dismiss').click();
+  await expect
+    .poll(() => libraryOnDisk(page))
+    .toEqual({
+      scores: [{ name: 'First take', hits: 1 }],
+      deleted: 0,
+    });
+
+  // 3) Close without Insert -> Keep keeps it in the chart and Sheet Music.
+  await button(section, 'Add sheet music').click();
+  await editorOf(page).getByLabel('Sheet name').fill('Third take');
+  await button(editorOf(page), 'Hi-hat').click();
+  await button(editorOf(page), 'Close sheet music').click();
+  await button(keepPrompt, 'Keep').click();
+  await expect(section.getByRole('button', { name: /^Edit Third take/ })).toBeVisible();
+  await button(section, 'Cancel').click();
+  await expect(page.getByRole('button', { name: /^Preview Third take/ })).toBeVisible();
+});
+
+test('a new score in Sheet Music autosaves in its folder, and Discard permanently deletes on undo expiry', async ({
+  page,
+}) => {
+  await importLibrary(page, { folder: 'Warm-ups' });
+  await page.goto('/sheet-music');
+  const folder = button(page.getByRole('group', { name: 'Score folders' }), 'Warm-ups');
+  await folder.click();
+  await button(page, 'New score').first().click();
+  await button(editorOf(page), 'Snare').click();
+  // Reloading mid-write keeps the autosaved score in its folder with no recovery banner.
+  await page.reload();
+  await expect(page.getByRole('alert').filter({ hasText: 'not saved' })).toHaveCount(0);
+  await folder.click();
+  await expect(page.getByRole('button', { name: /^1-bar 4\/4 groove \d/ }).first()).toBeVisible();
+
+  // Closing a new score without Save asks Keep or Discard; dismissing the Undo toast deletes it forever.
+  await button(page, 'New score').first().click();
+  await editorOf(page).getByLabel('Sheet name').fill('Throwaway');
+  await button(editorOf(page), 'Kick').click();
+  await button(editorOf(page), 'Close sheet music').click();
+  await button(sheet(page, 'Keep this score?'), 'Discard').click();
+  await expect(page.getByRole('status').filter({ hasText: 'Score discarded' })).toBeVisible();
+  await expect.poll(async () => (await libraryOnDisk(page)).deleted).toBe(1);
+  await button(page, 'Dismiss notification').click();
+  await expect.poll(async () => (await libraryOnDisk(page)).deleted).toBe(0);
+});
+
+test('an already-inserted single-placement score autosaves without a discard prompt', async ({
+  page,
+}) => {
+  const singleId = await importLibrary(page, { withLinked: true, secondPlacement: false });
+  await page.goto(`/charts/${singleId}/edit`);
+  await page.getByRole('button', { name: /^Preview Pocket/ }).click();
+  await button(sheet(page, 'Pocket'), 'Edit').click();
+  await button(editorOf(page), 'Snare').click();
+  await button(editorOf(page), 'Close sheet music').click();
+  await expect(editorOf(page)).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect
+    .poll(() => libraryOnDisk(page))
+    .toEqual({
+      scores: [{ name: 'Pocket', hits: 2 }],
+      deleted: 0,
+    });
+});
+
+test('a linked score never prompts to discard, prompts about linked places on close, and saves a copy on tab close', async ({
+  page,
+}) => {
+  const linkedId = await importLibrary(page, { withLinked: true, secondPlacement: true });
+  await page.goto(`/charts/${linkedId}/edit`);
+  await page
+    .getByRole('button', { name: /^Preview Pocket/ })
+    .first()
+    .click();
+  await button(sheet(page, 'Pocket'), 'Edit').click();
+  await button(editorOf(page), 'Snare').click();
+  await button(editorOf(page), 'Close sheet music').click();
+  const linkedPrompt = sheet(page, 'Update linked score?');
+  await expect(linkedPrompt).toBeVisible();
+  await seeWhatIsThere(page);
+  await button(linkedPrompt, 'Update linked').click();
+  await expect
+    .poll(() => libraryOnDisk(page))
+    .toEqual({
+      scores: [{ name: 'Pocket', hits: 2 }],
+      deleted: 0,
+    });
+
+  // Closing the tab while editing a linked score saves a copy safely without overwriting the other placement.
+  await page
+    .getByRole('button', { name: /^Preview Pocket/ })
+    .first()
+    .click();
+  await button(sheet(page, 'Pocket'), 'Edit').click();
+  await editorOf(page).getByLabel('Sheet name').fill('Solo take');
+  await button(editorOf(page), 'Hi-hat').click();
+  await page.reload();
+  await expect(page.getByRole('alert').filter({ hasText: 'not saved' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Preview Solo take/ })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /^Preview Pocket/ })).toHaveCount(1);
+  await expect.poll(async () => (await libraryOnDisk(page)).scores.length).toBe(2);
+});

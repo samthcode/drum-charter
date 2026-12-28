@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { keepCopy, keepCopyOver, listCopies } from './kept';
+import { clearCopies, dropCopy, keepCopy, listCopies } from './kept';
 
 const ROOM = 1000;
 let items: Map<string, string>;
@@ -28,35 +28,25 @@ afterEach(() => vi.unstubAllGlobals());
 const copy = (day: number, size: number) => ({ at: `2026-01-0${day}`, text: 'x'.repeat(size) });
 const days = (prefix: string) => listCopies(prefix).map(({ at }) => at.slice(-1));
 
-describe('keeping a copy over those of a lesser kind', () => {
-  beforeEach(() => {
-    expect(keepCopy('score:new', copy(3, 200))).toBe(true);
-    expect(keepCopy('score:old', copy(1, 200))).toBe(true);
-    expect(keepCopy('score:mid', copy(2, 200))).toBe(true);
+describe('keeping copies in localStorage', () => {
+  it('lists newest first, ignores torn entries, and clears by prefix', () => {
+    expect(keepCopy('library:old', copy(1, 50))).toBe(true);
+    expect(keepCopy('library:new', copy(3, 50))).toBe(true);
+    expect(keepCopy('library:mid', copy(2, 50))).toBe(true);
+    items.set('library:torn', '{"at":"2026');
+    expect(days('library:')).toEqual(['3', '2', '1']);
+    dropCopy('library:mid');
+    expect(days('library:')).toEqual(['3', '1']);
+    clearCopies('library:');
+    expect(items.size).toBe(0);
   });
 
-  it('leaves them alone while there is room', () => {
-    expect(keepCopyOver('score:', 'library:a', copy(4, 100))).toBe(true);
-    expect(days('score:')).toEqual(['3', '2', '1']);
-  });
-
-  it('makes only the room it needs, oldest first and any that cannot be read before those', () => {
-    items.set('score:torn', '{"at":"2026');
-    expect(keepCopyOver('score:', 'library:a', copy(4, 400))).toBe(true);
-    expect(days('score:')).toEqual(['3', '2']);
-    expect(items.has('score:torn')).toBe(false);
+  it('keeps an earlier copy if an update overflows storage and gives up quietly if blocked', () => {
+    expect(keepCopy('library:a', copy(4, 50))).toBe(true);
+    expect(keepCopy('library:a', copy(5, 2000))).toBe(false);
     expect(days('library:')).toEqual(['4']);
-  });
-
-  it('puts them back if it cannot fit, with its own earlier copy still there', () => {
-    expect(keepCopyOver('score:', 'library:a', copy(4, 50))).toBe(true);
-    expect(keepCopyOver('score:', 'library:a', copy(5, 2000))).toBe(false);
-    expect(days('score:')).toEqual(['3', '2', '1']);
-    expect(days('library:')).toEqual(['4']);
-  });
-
-  it('gives up quietly where storage is blocked', () => {
     vi.stubGlobal('localStorage', undefined);
-    expect(keepCopyOver('score:', 'library:a', copy(4, 50))).toBe(false);
+    expect(keepCopy('library:b', copy(6, 50))).toBe(false);
+    expect(listCopies('library:')).toEqual([]);
   });
 });

@@ -11,9 +11,8 @@ import { downloadLibraryBackup } from '@/lib/backup';
 import { useRecoveryFiles } from './recovery-files';
 import { pluralize } from '@/lib/format';
 import { backupMusic } from '@/lib/drums';
-import { clearCopies, DISMISSED_TIMING, hasScoreDrafts } from '@/lib/kept';
+import { clearCopies, DISMISSED_TIMING, LEGACY_SCORE_DRAFTS } from '@/lib/kept';
 import { clearAudio } from '@/lib/reference-media/media-store';
-import { clearScoreDrafts } from '@/lib/score-drafts';
 import { MAX_PRESETS, mergePresets, parsePreferences } from '@/lib/preferences-core';
 import { AppLink } from './app-link';
 import { useWorkspace, useWorkspaceStatus } from './workspace';
@@ -462,9 +461,7 @@ export function BackupPage() {
             files in this browser, including Recently deleted. This is permanent. Close other tabs
             first.
           </p>
-          {(leftBehind.length > 0 || hasScoreDrafts()) && (
-            <p>The unsaved edits and scores kept from earlier are deleted too.</p>
-          )}
+          {leftBehind.length > 0 && <p>The unsaved edits kept from earlier are deleted too.</p>}
           {outcome}
           <form
             id={deleteFormId}
@@ -485,7 +482,7 @@ export function BackupPage() {
               });
               clearAudio().catch(() => {});
               forgetUnsaved();
-              clearScoreDrafts();
+              clearCopies(LEGACY_SCORE_DRAFTS);
               clearCopies(DISMISSED_TIMING);
               forgetLibraryEdits();
               closeDelete();

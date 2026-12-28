@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import type { ActionMenuItem } from './action-menu';
 import { AppLink } from './app-link';
-import { DrumEditor } from './drum-editor';
+import { DrumEditor, type DrumEditorMode } from './drum-editor';
 import { PlayFullScreen } from './play-full-screen';
 import {
   allSheets,
@@ -47,6 +47,7 @@ import {
   METRES,
   musicCopy,
   newDrumSheet,
+  placeMusic,
   sameScore,
   saveMusic,
   scoreMeta,
@@ -68,6 +69,13 @@ import {
 } from '@/lib/drums';
 import { chartPlaysText, defaultPlace, inPlayOrder } from '@/lib/score-placement';
 import {
+  insertChartScore,
+  removeChartScore,
+  removeLibraryScoreIfUnchanged,
+  updateChartPlacement,
+  type ChartScoreTarget,
+} from '@/lib/score-autosave';
+import {
   reusePairs,
   reusePlaces,
   usesScore,
@@ -76,12 +84,12 @@ import {
   type ScoresBegan,
 } from '@/lib/score-reuse';
 import { pluralize } from '@/lib/format';
-import type { Library, LyricCue, Section } from '@/lib/model-core';
+import type { Chart, Library, LyricCue, Section } from '@/lib/model-core';
 import { guardDraftNavigation } from '@/lib/navigation';
+import { onPageLeave } from '@/lib/page-leave';
+import { forgetDeleted, moveToDeleted, restoreDeleted } from '@/lib/recently-deleted';
 import { noteText, sheetLabel } from '@/lib/sheet';
 import { uid } from '@/lib/uid';
-import { KeepScore } from './keep-score';
-import { KeptScoreFirst, useSaveToSheetMusic } from './kept-scores';
 import { useScoreLabels, useScoreList } from './score-list';
 import { DrumKey, DrumScore } from './drum-stave';
 import { AlsoUseIn, WhereUsed } from './score-uses';
@@ -90,9 +98,10 @@ import { PlaysWith, PlayScoresSwitch, ScoreRow, useListOrder } from './score-pla
 import { pickBars, ScoreMixer, ScorePlayerBar, usePlayerPanel } from './score-player';
 import { InlineScorePlayhead, ScoreStage, type ChartPlayheadController } from './score-stage';
 import { usePreferences } from './preferences';
-import { useToast } from './toast';
+import { ACTION_TOAST_DURATION, useToast } from './toast';
 import { PillSheet, type PillSheetHandle } from './ui';
 import { useHoldPress } from './use-hold-press';
+import { saveScore } from './use-mix';
 import { useScorePlayer } from './use-score-player';
 import { useWorkspace, useWorkspaceActions, type useChartHistory } from './workspace';
 import styles from './sheet-music.module.css';
@@ -131,6 +140,8 @@ type ChartMusicHost = {
   chartId: string;
   title: string;
   updateLinked: (sourceId: string, next: DrumSheet) => void;
+  recordUndo: (before: Chart) => void;
+  showEditToast: (message: string, canUndo: boolean) => void;
 };
 export const ChartMusic = createContext<ChartMusicHost | null>(null);
 
@@ -143,22 +154,28 @@ export function useChartMusic(
 ): ChartMusicHost {
   const { getLibrary, mutate } = useWorkspaceActions();
   const { showToast } = useToast();
+  function recordUndo(before: Chart) {
+    setPast((history) => [...history.slice(-29), before]);
+    setFuture([]);
+  }
+  function showEditToast(message: string, canUndo: boolean) {
+    toastIdRef.current = showToast(
+      message,
+      canUndo ? { action: { label: 'Undo', onClick: () => undoRef.current(false) } } : undefined,
+    );
+  }
   return {
     chartId,
     title,
+    recordUndo,
+    showEditToast,
     updateLinked(sourceId, next) {
       const before = getLibrary().charts.find((c) => c.id === chartId);
       mutate((lib) => syncLinkedScore(lib, sourceId, next));
       // A placement added in an open form is not in the chart yet, so has nothing to undo.
       const placed = before && allSheets(before.content).some((s) => s.sourceId === sourceId);
-      if (placed) {
-        setPast((history) => [...history.slice(-29), before]);
-        setFuture([]);
-      }
-      toastIdRef.current = showToast(
-        'Linked score updated',
-        placed ? { action: { label: 'Undo', onClick: () => undoRef.current(false) } } : undefined,
-      );
+      if (placed) recordUndo(before);
+      showEditToast('Linked score updated', Boolean(placed));
     },
   };
 }
@@ -192,6 +209,8 @@ type LinkedSave = {
   tempo?: number;
   onCopy: (next: DrumSheet) => void;
   onUpdate: (next: DrumSheet) => void;
+  onPageLeaveSave?: (next: DrumSheet) => void;
+  onCancel?: () => void;
 };
 
 /** Ask before an edit reaches other placements. The question takes the editor's place, and
@@ -212,25 +231,44 @@ function LinkedSavePrompt({
   onAsk: (save: LinkedSave | null) => void;
 }) {
   const modal = useRef<PillSheetHandle>(null);
-  const onDone = () => onAsk(null);
-  const [step, setStep] = useState<'confirm' | 'edit' | 'discard'>('confirm');
-  const [keepId] = useState(uid);
+  const finished = useRef(false);
+  const onDone = () => {
+    if (!finished.current) save.onCancel?.();
+    onAsk(null);
+  };
+  const [step, setStep] = useState<'confirm' | 'edit'>('confirm');
+  const latestSave = useRef(save);
   useEffect(() => {
-    if (step !== 'edit') return guardDraftNavigation(() => setStep('discard'));
+    latestSave.current = save;
+  });
+  useEffect(() => {
+    if (step !== 'confirm') return;
+    const stopGuard = guardDraftNavigation(() => setStep('edit'), { warnUnload: false });
+    const stopLeave = onPageLeave(
+      () => {
+        if (!finished.current) latestSave.current.onPageLeaveSave?.(latestSave.current.next);
+      },
+      { first: true },
+    );
+    return () => {
+      stopGuard();
+      stopLeave();
+    };
   }, [step]);
-  function finish(action?: (next: DrumSheet) => void) {
-    modal.current?.close({ onAfterClose: () => action?.(save.next) });
+  function finish(action: (next: DrumSheet) => void) {
+    finished.current = true;
+    modal.current?.close({ onAfterClose: () => action(save.next) });
   }
   if (step === 'edit')
     return (
       <DrumEditor
         initial={save.next}
         dirtyBaseline={save.original}
-        draftOf={save.original}
-        draftId={keepId}
+        mode="linked"
         sourceMeter={save.sourceMeter}
         chartId={save.chartId}
         tempo={save.tempo}
+        onPageLeaveSave={save.onPageLeaveSave}
         onSave={(edited) => {
           // The editor has just closed, ending this prompt, so ask again with the new edit.
           if (sameScore(edited, save.original)) return;
@@ -240,14 +278,12 @@ function LinkedSavePrompt({
         onClose={onDone}
       />
     );
-  const confirming = step === 'confirm';
   return (
     <PillSheet
-      key={step}
+      key="confirm"
       sheetRef={modal}
-      title={confirming ? save.title : 'Discard changes?'}
-      subtitle={confirming ? undefined : 'Your unsaved edits to this score will be lost.'}
-      closeLabel={confirming ? 'Keep editing' : 'Cancel'}
+      title={save.title}
+      closeLabel="Keep editing"
       initialFocus=".pill-sheet-dismiss"
       onBeforeDismiss={() => {
         setStep('edit');
@@ -255,31 +291,15 @@ function LinkedSavePrompt({
       }}
       onClose={onDone}
       actions={
-        confirming ? (
-          <>
-            <PillHeroButton kind="secondary" onClick={() => finish(save.onCopy)}>
-              {save.copyLabel}
-            </PillHeroButton>
-            <PillHeroButton onClick={() => finish(save.onUpdate)}>
-              {save.updateLabel}
-            </PillHeroButton>
-          </>
-        ) : (
-          <>
-            <button
-              type="button"
-              className="pill-sheet-close-label"
-              onClick={() => setStep('edit')}
-            >
-              Keep editing
-            </button>
-            <PillHeroButton onClick={() => finish()}>Discard</PillHeroButton>
-          </>
-        )
+        <>
+          <PillHeroButton kind="secondary" onClick={() => finish(save.onCopy)}>
+            {save.copyLabel}
+          </PillHeroButton>
+          <PillHeroButton onClick={() => finish(save.onUpdate)}>{save.updateLabel}</PillHeroButton>
+        </>
       }
     >
-      {confirming && <p className={styles.linkedMessage}>{save.message}</p>}
-      <KeepScore id={keepId} sheet={save.next} original={save.original} />
+      <p className={styles.linkedMessage}>{save.message}</p>
     </PillSheet>
   );
 }
@@ -319,7 +339,12 @@ type DrumPreviewProps = {
   /** The chart it is in, if it is in one. */
   chartId?: string;
   onClose: () => void;
+  /** Whether edits reach other linked placements (prompts at the end instead of autosaving over them). */
+  linkedEdit?: boolean;
   onEdit?: (sheet: DrumSheet) => void;
+  onAutosave?: (sheet: DrumSheet) => void;
+  onPageLeaveSave?: (sheet: DrumSheet) => void;
+  onEditStart?: () => void;
   onVisibility?: () => void;
   onScale?: () => void;
   /** Present when this placement is linked to a score in Sheet Music. */
@@ -329,47 +354,27 @@ type DrumPreviewProps = {
   libraryActions?: ActionMenuItem[];
 };
 
-/** A score to look at, play and edit, once anything left unsaved in it has been dealt with. */
-export function DrumPreview(props: DrumPreviewProps) {
-  const { sheet, sourceMeter, tempo, chartId, onClose, onEdit } = props;
-  useHoldChart();
-  const saveToSheetMusic = useSaveToSheetMusic();
-  return (
-    <KeptScoreFirst sheet={sheet} when={!!onEdit}>
-      {(restored, outdated) =>
-        restored && onEdit ? (
-          <DrumEditor
-            {...restored}
-            draftOf={outdated ? undefined : sheet}
-            sourceMeter={sourceMeter}
-            tempo={tempo}
-            chartId={chartId}
-            onSave={outdated ? saveToSheetMusic : onEdit}
-            onClose={onClose}
-          />
-        ) : (
-          <ScorePreview {...props} />
-        )
-      }
-    </KeptScoreFirst>
-  );
-}
-
-function ScorePreview({
+/** A score to look at, play and edit. */
+export function DrumPreview({
   sheet,
   sourceMeter,
   tempo,
   chartId,
   onClose,
+  linkedEdit = false,
   onEdit,
+  onAutosave,
+  onPageLeaveSave,
+  onEditStart,
   onVisibility,
   onScale,
   onUnlink,
   usedIn = [],
   libraryActions,
 }: DrumPreviewProps) {
+  useHoldChart();
   const description = useId();
-  const [editing, setEditing] = useState<number | null>(null);
+  const [editing, setEditing] = useState<{ bar: number; mode: 'edit' | 'linked' } | null>(null);
   const transitioning = useRef(false);
   const firstBar = useRef(0);
   function editBar(index: number) {
@@ -393,12 +398,14 @@ function ScorePreview({
     return (
       <DrumEditor
         initial={sheet}
-        initialBar={editing}
-        draftOf={sheet}
+        initialBar={editing.bar}
+        mode={editing.mode}
         sourceMeter={sourceMeter}
         tempo={tempo}
         chartId={chartId}
         onSave={onEdit}
+        onAutosave={editing.mode === 'edit' ? onAutosave : undefined}
+        onPageLeaveSave={editing.mode === 'linked' ? onPageLeaveSave : undefined}
         onClose={onClose}
       />
     );
@@ -423,8 +430,12 @@ function ScorePreview({
         morphKey={panel === 'mix' ? 'null' : `${panel}${picking}`}
         pageKey="score"
         onClose={() => {
-          if (transitioning.current) flushSync(() => setEditing(firstBar.current));
-          else onClose();
+          if (transitioning.current) {
+            onEditStart?.();
+            flushSync(() =>
+              setEditing({ bar: firstBar.current, mode: linkedEdit ? 'linked' : 'edit' }),
+            );
+          } else onClose();
         }}
         actions={
           onEdit ? (
@@ -603,38 +614,192 @@ export function MusicReader({
 }) {
   const [sheet, open] = useState<DrumSheet | null>(null);
   if (standby && sheet) open(null);
-  const { library, mutate } = useWorkspace();
+  const { library, mutate, getLibrary } = useWorkspace();
+  const { showToast } = useToast();
   const linkedTargets = useLinkedTargets();
   const { askLinked, linkedPrompt } = useLinkedSave();
-  function saveEdit(next: DrumSheet, original: DrumSheet) {
-    if (!onUpdate || sameScore(next, original)) return;
-    const saveCopy = (edited: DrumSheet) => {
-      const copy = unlinkedMusic(edited);
-      onUpdate(copy, original);
-      mutate((lib) => saveMusic(lib, copy));
-    };
-    const updateLinked = (edited: DrumSheet) => {
-      if (!onUpdate(edited, original, true)) mutate((lib) => saveMusic(lib, edited));
-    };
-    if (!original.sourceId) return saveCopy(next);
-    const targets = linkedTargets(original.sourceId, {
-      chartId: chartMusic.chartId,
-      placementId: original.id,
-    });
-    if (!targets.places.length) return updateLinked(next);
-    askLinked({
-      ...CHART_LINK_PROMPT,
+  const editSessionRef = useRef<{
+    original: DrumSheet;
+    lastWritten: DrumSheet;
+    undoRecorded: boolean;
+    unlinkedCopyId?: string;
+    conflictCopyId?: string;
+    changed: boolean;
+  } | null>(null);
+  const shadowRef = useRef<{ copyId: string; lastWritten: DrumSheet } | null>(null);
+  function startEditSession(original: DrumSheet) {
+    editSessionRef.current = {
       original,
-      next,
-      message: linkedSaveMessage(targets, 'chart'),
-      sourceMeter: meterForSheet(original.id),
-      chartId: chartMusic.chartId,
-      tempo: tempoForSheet?.(original.id),
-      onCopy: saveCopy,
-      onUpdate: updateLinked,
+      lastWritten: original,
+      undoRecorded: false,
+      changed: false,
+    };
+    shadowRef.current = null;
+  }
+  function saveShadowCopy(original: DrumSheet, next: DrumSheet) {
+    const existing = shadowRef.current;
+    const copyId = existing?.copyId ?? uid();
+    mutate((lib) => {
+      saveScore(lib, next, copyId);
+      updateChartPlacement(lib, chartMusic.chartId, original.id, next, undefined);
+    });
+    shadowRef.current = { copyId, lastWritten: next };
+  }
+  function clearShadowCopy(original: DrumSheet) {
+    const shadow = shadowRef.current;
+    shadowRef.current = null;
+    if (!shadow) return;
+    mutate((lib) => {
+      removeLibraryScoreIfUnchanged(lib, shadow.copyId, shadow.lastWritten);
+      const chart = lib.charts.find((c) => c.id === chartMusic.chartId);
+      const live = chart && allSheets(chart.content).find((s) => s.id === original.id);
+      if (live && sameScore(live, shadow.lastWritten)) {
+        updateChartPlacement(lib, chartMusic.chartId, original.id, original, original.sourceId);
+      }
     });
   }
+  function autosaveEdit(next: DrumSheet, original: DrumSheet) {
+    if (!onUpdate) return;
+    const session =
+      editSessionRef.current?.original.id === original.id
+        ? editSessionRef.current
+        : (editSessionRef.current = {
+            original,
+            lastWritten: original,
+            undoRecorded: false,
+            changed: false,
+          });
+    if (sameScore(next, session.lastWritten)) return;
+    const latestLib = getLibrary();
+    const latestChart = latestLib.charts.find((c) => c.id === chartMusic.chartId);
+    const currentScore =
+      latestChart && allSheets(latestChart.content).find((s) => s.id === original.id);
+    if (session.conflictCopyId) {
+      mutate((lib) => {
+        saveScore(lib, next, session.conflictCopyId);
+      });
+      session.lastWritten = next;
+      session.changed = true;
+      return;
+    }
+    if (original.sourceId) {
+      const liveLib = latestLib.sheetMusic?.find((s) => s.id === original.sourceId);
+      const conflict =
+        !currentScore ||
+        currentScore.sourceId !== original.sourceId ||
+        !sameScore(currentScore, session.lastWritten) ||
+        (!!liveLib && !sameScore(liveLib, session.lastWritten));
+      if (conflict) {
+        const copyId = uid();
+        session.conflictCopyId = copyId;
+        mutate((lib) => {
+          saveScore(lib, next, copyId);
+        });
+        session.lastWritten = next;
+        session.changed = true;
+        return;
+      }
+      if (!session.undoRecorded && latestChart) {
+        chartMusic.recordUndo(latestChart);
+        session.undoRecorded = true;
+      }
+      mutate((lib) => {
+        syncLinkedScore(lib, original.sourceId!, next);
+      });
+      session.lastWritten = next;
+      session.changed = true;
+      return;
+    }
+    if (!currentScore || !sameScore(currentScore, session.lastWritten)) {
+      const copyId = uid();
+      session.conflictCopyId = copyId;
+      mutate((lib) => {
+        saveScore(lib, next, copyId);
+      });
+      session.lastWritten = next;
+      session.changed = true;
+      return;
+    }
+    if (!session.undoRecorded && latestChart) {
+      chartMusic.recordUndo(latestChart);
+      session.undoRecorded = true;
+    }
+    const copyId = (session.unlinkedCopyId ??= uid());
+    mutate((lib) => {
+      updateChartPlacement(lib, chartMusic.chartId, original.id, next, undefined);
+      saveScore(lib, next, copyId);
+    });
+    session.lastWritten = next;
+    session.changed = true;
+  }
+  function saveEdit(next: DrumSheet, original: DrumSheet) {
+    if (!onUpdate) return;
+    const targets = original.sourceId
+      ? linkedTargets(original.sourceId, {
+          chartId: chartMusic.chartId,
+          placementId: original.id,
+        })
+      : { inLibrary: false, places: [] };
+    if (original.sourceId && targets.places.length > 0) {
+      if (sameScore(next, original)) {
+        clearShadowCopy(original);
+        return;
+      }
+      const saveCopy = (edited: DrumSheet) => {
+        const shadow = shadowRef.current;
+        shadowRef.current = null;
+        if (shadow) {
+          const latestChart = getLibrary().charts.find((c) => c.id === chartMusic.chartId);
+          if (latestChart) chartMusic.recordUndo(latestChart);
+          mutate((lib) => {
+            saveScore(lib, edited, shadow.copyId);
+            updateChartPlacement(lib, chartMusic.chartId, original.id, edited, undefined);
+          });
+          return;
+        }
+        const copy = unlinkedMusic(edited);
+        onUpdate(copy, original);
+        mutate((lib) => saveMusic(lib, copy));
+      };
+      const updateLinked = (edited: DrumSheet) => {
+        clearShadowCopy(original);
+        if (!onUpdate(edited, original, true)) mutate((lib) => saveMusic(lib, edited));
+      };
+      askLinked({
+        ...CHART_LINK_PROMPT,
+        original,
+        next,
+        message: linkedSaveMessage(targets, 'chart'),
+        sourceMeter: meterForSheet(original.id),
+        chartId: chartMusic.chartId,
+        tempo: tempoForSheet?.(original.id),
+        onCopy: saveCopy,
+        onUpdate: updateLinked,
+        onPageLeaveSave: (edited) => saveShadowCopy(original, edited),
+        onCancel: () => clearShadowCopy(original),
+      });
+      return;
+    }
+    autosaveEdit(next, original);
+    const session = editSessionRef.current;
+    editSessionRef.current = null;
+    if (!session) return;
+    if (session.conflictCopyId) {
+      showToast('Chart changed. Saved a copy in Sheet Music.', { tone: 'notice' });
+    } else if (session.changed && !sameScore(next, original)) {
+      chartMusic.showEditToast(
+        original.sourceId ? 'Linked score updated' : 'Score updated',
+        session.undoRecorded,
+      );
+    }
+  }
   const linked = !!sheet?.sourceId && library.sheetMusic?.some((s) => s.id === sheet.sourceId);
+  const usedIn = sheet?.sourceId
+    ? linkedTargets(sheet.sourceId, {
+        chartId: chartMusic.chartId,
+        placementId: sheet.id,
+      }).places
+    : undefined;
   return (
     <OpenMusic value={hidden ? null : open}>
       <MusicScale value={scale}>
@@ -659,21 +824,18 @@ export function MusicReader({
           sourceMeter={meterForSheet(sheet.id)}
           tempo={tempoForSheet?.(sheet.id)}
           chartId={chartMusic.chartId}
+          linkedEdit={Boolean(sheet.sourceId && usedIn?.length)}
           onClose={() => open(null)}
+          onEditStart={() => startEditSession(sheet)}
           onScale={onStartScaling ? () => onStartScaling(sheet) : undefined}
           onVisibility={
             onUpdate ? () => onUpdate({ ...sheet, hidden: !sheet.hidden }, sheet) : undefined
           }
           onUnlink={onUpdate && linked ? () => onUpdate(unlinkedMusic(sheet), sheet) : undefined}
           onEdit={onUpdate ? (next) => saveEdit(next, sheet) : undefined}
-          usedIn={
-            sheet.sourceId
-              ? linkedTargets(sheet.sourceId, {
-                  chartId: chartMusic.chartId,
-                  placementId: sheet.id,
-                }).places
-              : undefined
-          }
+          onAutosave={onUpdate ? (next) => autosaveEdit(next, sheet) : undefined}
+          onPageLeaveSave={onUpdate ? (next) => saveShadowCopy(sheet, next) : undefined}
+          usedIn={usedIn}
         />
       )}
       {linkedPrompt && <HoldChartOpen>{linkedPrompt}</HoldChartOpen>}
@@ -1263,13 +1425,25 @@ function MusicPicker({
   );
 }
 
-/** Embedded in the parent form. Music is saved independently on Insert, the placement on Save. */
+type PendingDiscard = {
+  deletedId: string;
+  placement: DrumSheet;
+  target: ChartScoreTarget;
+  expiresAt: number;
+};
+
+type AttachmentTarget =
+  | { kind: 'section'; sectionId: string }
+  | { kind: 'cue'; line: number; placement: LyricCue['placement']; cueText?: string };
+
+/** Embedded in the parent form. New and edited scores autosave directly to the chart and Sheet Music. */
 export function SheetAttachments({
   draft: { sheets, original },
   onChange,
   meter,
   tempo,
   label,
+  target,
   reuse,
   meters,
 }: {
@@ -1280,6 +1454,8 @@ export function SheetAttachments({
   tempo?: number;
   /** The section or cue being edited, as its open form names it. */
   label: string;
+  /** Where in the chart a newly written score is inserted. */
+  target: AttachmentTarget;
   /** The chart's other sections, and which of them the form will give each score to. */
   reuse?: {
     sections: readonly Section[];
@@ -1293,9 +1469,15 @@ export function SheetAttachments({
   meters?: readonly string[] | null;
 }) {
   const { library, mutate, getLibrary } = useWorkspace();
+  const { showToast } = useToast();
   const host = useContext(ChartMusic);
   if (!host) throw new Error('Chart music host missing');
-  const { chartId, title, updateLinked } = host;
+  const { chartId, title, updateLinked, recordUndo } = host;
+  const fullTarget: ChartScoreTarget = useMemo(() => ({ ...target, chartId }), [target, chartId]);
+  const fullTargetRef = useRef(fullTarget);
+  useEffect(() => {
+    fullTargetRef.current = fullTarget;
+  });
   const linkedTargets = useLinkedTargets();
   const {
     prefs: { sectionNumbering },
@@ -1312,11 +1494,43 @@ export function SheetAttachments({
     [reuse?.sections, reuse?.open.id, sheets, reuse?.began],
   );
   const { askLinked, linkedPrompt } = useLinkedSave();
-  const [editing, setEditing] = useState<DrumSheet | null>(null);
+  const [editing, setEditing] = useState<{ sheet: DrumSheet; mode: DrumEditorMode } | null>(null);
   /** The placement whose score another tab changed. A toast would sit behind the open form. */
   const [conflict, setConflict] = useState<string>();
   const [picking, setPicking] = useState(false);
   const [choosingMeter, setChoosingMeter] = useState(false);
+  const [pendingDiscard, setPendingDiscard] = useState<PendingDiscard | null>(null);
+  const pendingDiscardRef = useRef<PendingDiscard | null>(null);
+  const discardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestSheetsRef = useRef(sheets);
+  const latestOriginalRef = useRef(original);
+  const latestMetersRef = useRef(meters);
+  useEffect(() => {
+    latestSheetsRef.current = sheets;
+    latestOriginalRef.current = original;
+    latestMetersRef.current = meters;
+  });
+  const newSessionRef = useRef<{
+    placementId: string;
+    sourceId: string;
+    lastWritten: DrumSheet;
+    placed: DrumSheet;
+    createdCue: boolean;
+    conflictCopyId?: string;
+  } | null>(null);
+  const editSessionRef = useRef<{
+    original: DrumSheet;
+    lastWritten: DrumSheet;
+    storedInChart: boolean;
+    undoRecorded: boolean;
+    unlinkedCopyId?: string;
+    conflict?: boolean;
+  } | null>(null);
+  const shadowRef = useRef<{
+    copyId: string;
+    lastWritten: DrumSheet;
+    storedInChart: boolean;
+  } | null>(null);
   const saved = library.sheetMusic ?? [];
   const songId = library.charts.find((c) => c.id === chartId)?.songId ?? '';
   const listed = useListOrder(sheets);
@@ -1346,6 +1560,69 @@ export function SheetAttachments({
     });
     return () => cancelAnimationFrame(frame);
   }, [editing, picking, sheets]);
+  // Hand off any still-active discard undo to the global toast when the section/cue sheet closes.
+  useEffect(() => {
+    return () => {
+      if (discardTimerRef.current) {
+        clearTimeout(discardTimerRef.current);
+        discardTimerRef.current = null;
+      }
+      const pending = pendingDiscardRef.current;
+      if (!pending) return;
+      pendingDiscardRef.current = null;
+      const remaining = Math.max(1500, pending.expiresAt - Date.now());
+      showToast('Score discarded', {
+        duration: remaining,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            mutate((lib) => {
+              restoreDeleted(lib, pending.deletedId);
+              insertChartScore(lib, pending.target, pending.placement);
+            });
+          },
+        },
+        onExpire: () => {
+          mutate((lib) => forgetDeleted(lib, pending.deletedId));
+        },
+      });
+    };
+  }, [mutate, showToast]);
+  function finalizePendingDiscard() {
+    if (discardTimerRef.current) {
+      clearTimeout(discardTimerRef.current);
+      discardTimerRef.current = null;
+    }
+    const pending = pendingDiscardRef.current;
+    if (!pending) return;
+    pendingDiscardRef.current = null;
+    setPendingDiscard(null);
+    mutate((lib) => forgetDeleted(lib, pending.deletedId));
+  }
+  function undoPendingDiscard() {
+    if (discardTimerRef.current) {
+      clearTimeout(discardTimerRef.current);
+      discardTimerRef.current = null;
+    }
+    const pending = pendingDiscardRef.current;
+    if (!pending) return;
+    pendingDiscardRef.current = null;
+    setPendingDiscard(null);
+    mutate((lib) => {
+      restoreDeleted(lib, pending.deletedId);
+      insertChartScore(lib, pending.target, pending.placement);
+    });
+    reveal.current = pending.placement.id;
+    setOpened(pending.placement.id);
+    onChange((current) => {
+      if (current.sheets.some((s) => s.id === pending.placement.id)) return current;
+      return {
+        ...current,
+        sheets: [...current.sheets, pending.placement],
+        original: [...current.original, pending.placement],
+      };
+    });
+  }
   /** Placements in the stored chart, including any this form has yet to save over. */
   const chartSheets = () => {
     const chart = getLibrary().charts.find((c) => c.id === chartId);
@@ -1353,10 +1630,42 @@ export function SheetAttachments({
   };
   const change = (fn: (list: DrumSheet[]) => DrumSheet[]) =>
     onChange((current) => ({ ...current, sheets: fn(current.sheets) }));
+  function linkedTargetsFor(sheet: DrumSheet) {
+    if (!sheet.sourceId) return { inLibrary: false, places: [] };
+    const targets = linkedTargets(sheet.sourceId, { chartId, placementId: sheet.id });
+    const stored = new Set(chartSheets().map((s) => s.id));
+    const unsaved = latestSheetsRef.current.filter(
+      (s) => s.sourceId === sheet.sourceId && s.id !== sheet.id && !stored.has(s.id),
+    );
+    targets.places.unshift(
+      ...unsaved.map((s) => ({
+        chartId,
+        placementId: s.id,
+        song: title.trim() || 'Untitled song',
+        label,
+        sameChart: true,
+      })),
+    );
+    return targets;
+  }
   function startNew(chosen: string) {
     const taken = [...(getLibrary().sheetMusic ?? []), ...chartSheets(), ...sheets];
     const name = uniqueGeneratedScoreName(generatedScoreName(title, label), taken.map(scoreName));
-    setEditing({ ...newDrumSheet(chosen), name });
+    newSessionRef.current = null;
+    setEditing({ sheet: { ...newDrumSheet(chosen), name }, mode: 'new' });
+  }
+  function openExisting(sheet: DrumSheet) {
+    setConflict(undefined);
+    const hasOtherLinked = Boolean(sheet.sourceId && linkedTargetsFor(sheet).places.length > 0);
+    const storedInChart = original.some((s) => s.id === sheet.id);
+    editSessionRef.current = {
+      original: sheet,
+      lastWritten: sheet,
+      storedInChart,
+      undoRecorded: false,
+    };
+    shadowRef.current = null;
+    setEditing({ sheet, mode: hasOtherLinked ? 'linked' : 'edit' });
   }
   function insert(sheet: DrumSheet) {
     setPicking(false);
@@ -1373,6 +1682,15 @@ export function SheetAttachments({
   }
   const replace = (next: DrumSheet) =>
     change((list) => list.map((s) => (s.id === next.id ? next : s)));
+  const replaceBoth = (placementId: string, music: DrumSheet, sourceId?: string) =>
+    onChange((current) => {
+      const follow = (s: DrumSheet) => (s.id === placementId ? placeMusic(s, music, sourceId) : s);
+      return {
+        ...current,
+        sheets: current.sheets.map(follow),
+        original: current.original.map(follow),
+      };
+    });
   function reuseIn(sheet: DrumSheet, places: ReusePlace[], on: boolean) {
     reuse!.onChange((choices) => ({
       ...choices,
@@ -1382,35 +1700,271 @@ export function SheetAttachments({
       },
     }));
   }
-  const existing = editing && sheets.some((s) => s.id === editing.id);
-  function saveNew(next: DrumSheet) {
-    let score = next;
+  function autosaveNew(next: DrumSheet) {
+    const session = newSessionRef.current;
+    if (!session) {
+      const placementId = editing?.sheet.id ?? next.id;
+      const sourceId = uid();
+      const playsFrom = defaultPlace(next, latestSheetsRef.current, latestMetersRef.current);
+      let placed: DrumSheet = playsFrom
+        ? { ...linkedMusicCopy({ ...next, id: sourceId }, placementId), playsFrom }
+        : linkedMusicCopy({ ...next, id: sourceId }, placementId);
+      let createdCue = false;
+      mutate((lib) => {
+        const score = saveScore(lib, next, sourceId);
+        placed = playsFrom
+          ? { ...linkedMusicCopy(score, placementId), playsFrom }
+          : linkedMusicCopy(score, placementId);
+        const res = insertChartScore(lib, fullTargetRef.current, placed);
+        createdCue = res.createdCue;
+      });
+      newSessionRef.current = {
+        placementId,
+        sourceId,
+        lastWritten: next,
+        placed,
+        createdCue,
+      };
+      onChange((current) => ({
+        ...current,
+        sheets: [...current.sheets, placed],
+        original: [...current.original, placed],
+        ...(playsFrom && { defaulted: [...(current.defaulted ?? []), placementId] }),
+      }));
+      return;
+    }
+    if (sameScore(next, session.lastWritten)) return;
+    if (session.conflictCopyId) {
+      mutate((lib) => {
+        saveScore(lib, next, session.conflictCopyId);
+      });
+      session.lastWritten = next;
+      return;
+    }
+    const liveLib = getLibrary().sheetMusic?.find((s) => s.id === session.sourceId);
+    if (liveLib && !sameScore(liveLib, session.lastWritten)) {
+      const copyId = uid();
+      session.conflictCopyId = copyId;
+      mutate((lib) => {
+        saveScore(lib, next, copyId);
+      });
+      session.lastWritten = next;
+      setConflict(session.placementId);
+      return;
+    }
     mutate((lib) => {
-      score = saveMusic(lib, next);
+      syncLinkedScore(lib, session.sourceId, next);
     });
-    insert(linkedMusicCopy(score, next.id));
+    session.lastWritten = next;
+    session.placed = placeMusic(session.placed, next, session.sourceId);
+    onChange((current) => updateLinkedDraft(current, session.sourceId, next));
+  }
+  function finishNew(next: DrumSheet) {
+    autosaveNew(next);
+    const id = newSessionRef.current?.placementId ?? editing?.sheet.id;
+    if (id) {
+      reveal.current = id;
+      setOpened(id);
+    }
+    newSessionRef.current = null;
+  }
+  function discardNew(emptyOnly: boolean) {
+    const session = newSessionRef.current;
+    newSessionRef.current = null;
+    if (!session) return;
+    const { placementId, sourceId, lastWritten, placed, createdCue } = session;
+    onChange((current) => ({
+      ...current,
+      sheets: current.sheets.filter((s) => s.id !== placementId),
+      original: current.original.filter((s) => s.id !== placementId),
+      ...(current.defaulted && {
+        defaulted: current.defaulted.filter((id) => id !== placementId),
+      }),
+    }));
+    if (emptyOnly) {
+      mutate((lib) => {
+        removeChartScore(lib, fullTargetRef.current, placementId, createdCue);
+        removeLibraryScoreIfUnchanged(lib, sourceId, lastWritten);
+      });
+      return;
+    }
+    finalizePendingDiscard();
+    let deletedId: string | undefined;
+    let removedPlacement: DrumSheet | undefined;
+    const targetSnap = fullTargetRef.current;
+    mutate((lib) => {
+      removedPlacement = removeChartScore(lib, targetSnap, placementId, createdCue);
+      deletedId = moveToDeleted(lib, 'score', sourceId);
+    });
+    if (!deletedId) return;
+    const pending: PendingDiscard = {
+      deletedId,
+      placement: removedPlacement ?? placed,
+      target: targetSnap,
+      expiresAt: Date.now() + ACTION_TOAST_DURATION,
+    };
+    pendingDiscardRef.current = pending;
+    setPendingDiscard(pending);
+    discardTimerRef.current = setTimeout(() => {
+      finalizePendingDiscard();
+    }, ACTION_TOAST_DURATION);
+  }
+  function autosaveExisting(next: DrumSheet, originalSheet: DrumSheet) {
+    const session =
+      editSessionRef.current?.original.id === originalSheet.id
+        ? editSessionRef.current
+        : (editSessionRef.current = {
+            original: originalSheet,
+            lastWritten: originalSheet,
+            storedInChart: latestOriginalRef.current.some((s) => s.id === originalSheet.id),
+            undoRecorded: false,
+          });
+    if (sameScore(next, session.lastWritten)) return;
+    const { sourceId } = originalSheet;
+    const saveDetached = (edited: DrumSheet) => {
+      const copyId = (session.unlinkedCopyId ??= uid());
+      mutate((lib) => {
+        saveScore(lib, edited, copyId);
+      });
+      replace(placeMusic(originalSheet, edited, undefined));
+      session.lastWritten = edited;
+    };
+    if (session.conflict) {
+      saveDetached(next);
+      return;
+    }
+    if (!sourceId) {
+      const copyId = (session.unlinkedCopyId ??= uid());
+      if (session.storedInChart) {
+        const livePlacement = chartSheets().find((s) => s.id === originalSheet.id);
+        if (!livePlacement || !sameScore(livePlacement, session.lastWritten)) {
+          session.conflict = true;
+          saveDetached(next);
+          setConflict(originalSheet.id);
+          return;
+        }
+        const before = getLibrary().charts.find((c) => c.id === chartId);
+        if (!session.undoRecorded && before) {
+          recordUndo(before);
+          session.undoRecorded = true;
+        }
+        mutate((lib) => {
+          updateChartPlacement(lib, chartId, originalSheet.id, next, undefined);
+          saveScore(lib, next, copyId);
+        });
+        replaceBoth(originalSheet.id, next, undefined);
+      } else {
+        mutate((lib) => {
+          saveScore(lib, next, copyId);
+        });
+        replace(placeMusic(originalSheet, next, undefined));
+      }
+      session.lastWritten = next;
+      return;
+    }
+    const before = latestOriginalRef.current.find((s) => s.id === originalSheet.id);
+    const livePlacement = chartSheets().find((s) => s.id === originalSheet.id);
+    const liveLibrary = getLibrary().sheetMusic?.find((s) => s.id === sourceId);
+    const placementChanged =
+      before &&
+      (!livePlacement ||
+        livePlacement.sourceId !== before.sourceId ||
+        !sameScore(livePlacement, session.lastWritten));
+    if (placementChanged || (liveLibrary && !sameScore(liveLibrary, session.lastWritten))) {
+      session.conflict = true;
+      saveDetached(next);
+      setConflict(originalSheet.id);
+      return;
+    }
+    const beforeChart = getLibrary().charts.find((c) => c.id === chartId);
+    if (!session.undoRecorded && beforeChart && session.storedInChart) {
+      recordUndo(beforeChart);
+      session.undoRecorded = true;
+    }
+    mutate((lib) => {
+      syncLinkedScore(lib, sourceId, next);
+    });
+    onChange((current) => updateLinkedDraft(current, sourceId, next));
+    session.lastWritten = next;
+  }
+  function saveShadowCopy(originalSheet: DrumSheet, next: DrumSheet) {
+    const existingShadow = shadowRef.current;
+    const copyId = existingShadow?.copyId ?? uid();
+    const storedInChart =
+      existingShadow?.storedInChart ??
+      latestOriginalRef.current.some((s) => s.id === originalSheet.id);
+    mutate((lib) => {
+      saveScore(lib, next, copyId);
+      if (storedInChart) updateChartPlacement(lib, chartId, originalSheet.id, next, undefined);
+    });
+    shadowRef.current = { copyId, lastWritten: next, storedInChart };
+  }
+  function clearShadowCopy(originalSheet: DrumSheet) {
+    const shadow = shadowRef.current;
+    shadowRef.current = null;
+    if (!shadow) return;
+    mutate((lib) => {
+      removeLibraryScoreIfUnchanged(lib, shadow.copyId, shadow.lastWritten);
+      if (shadow.storedInChart) {
+        const chart = lib.charts.find((c) => c.id === chartId);
+        const live = chart && allSheets(chart.content).find((s) => s.id === originalSheet.id);
+        if (live && sameScore(live, shadow.lastWritten)) {
+          updateChartPlacement(
+            lib,
+            chartId,
+            originalSheet.id,
+            originalSheet,
+            originalSheet.sourceId,
+          );
+        }
+      }
+    });
   }
   function save(next: DrumSheet) {
-    if (!existing) return saveNew(next);
-    if (sameScore(next, editing)) return;
-    const { sourceId } = editing;
+    if (!editing) return;
+    if (editing.mode === 'new') return finishNew(next);
+    const originalSheet = editing.sheet;
+    if (editing.mode === 'edit') {
+      autosaveExisting(next, originalSheet);
+      editSessionRef.current = null;
+      return;
+    }
+    // editing.mode === 'linked'
+    if (sameScore(next, originalSheet)) {
+      clearShadowCopy(originalSheet);
+      return;
+    }
+    const { sourceId } = originalSheet;
     const saveCopy = (edited: DrumSheet) => {
+      const shadow = shadowRef.current;
+      shadowRef.current = null;
       const copy = unlinkedMusic(edited);
+      if (shadow) {
+        mutate((lib) => {
+          saveScore(lib, edited, shadow.copyId);
+          if (shadow.storedInChart)
+            updateChartPlacement(lib, chartId, originalSheet.id, edited, undefined);
+        });
+        if (shadow.storedInChart) replaceBoth(originalSheet.id, edited, undefined);
+        else replace(copy);
+        return;
+      }
       mutate((lib) => saveMusic(lib, copy));
       replace(copy);
     };
     if (!sourceId) return saveCopy(next);
     const updateAll = (edited: DrumSheet) => {
+      clearShadowCopy(originalSheet);
       // Another tab may have changed, unlinked or removed the score since this form opened.
-      const before = original.find((s) => s.id === editing.id);
-      const livePlacement = chartSheets().find((s) => s.id === editing.id);
+      const before = latestOriginalRef.current.find((s) => s.id === originalSheet.id);
+      const livePlacement = chartSheets().find((s) => s.id === originalSheet.id);
       const liveLibrary = getLibrary().sheetMusic?.find((s) => s.id === sourceId);
       const placementChanged =
         before &&
         (!livePlacement ||
           livePlacement.sourceId !== before.sourceId ||
-          !sameScore(livePlacement, editing));
-      if (placementChanged || (liveLibrary && !sameScore(liveLibrary, editing))) {
+          !sameScore(livePlacement, originalSheet));
+      if (placementChanged || (liveLibrary && !sameScore(liveLibrary, originalSheet))) {
         saveCopy(edited);
         setConflict(edited.id);
         return;
@@ -1418,26 +1972,11 @@ export function SheetAttachments({
       updateLinked(sourceId, edited);
       onChange((current) => updateLinkedDraft(current, sourceId, edited));
     };
-    const targets = linkedTargets(sourceId, { chartId, placementId: next.id });
-    // syncLinkedScore immediately updates every still-stored placement (including siblings
-    // unlinked or removed only in this unsaved draft), plus any newly added draft placements.
-    const stored = new Set(chartSheets().map((s) => s.id));
-    const unsaved = sheets.filter(
-      (s) => s.sourceId === sourceId && s.id !== next.id && !stored.has(s.id),
-    );
-    targets.places.unshift(
-      ...unsaved.map((s) => ({
-        chartId,
-        placementId: s.id,
-        song: title.trim() || 'Untitled song',
-        label,
-        sameChart: true,
-      })),
-    );
+    const targets = linkedTargetsFor(originalSheet);
     if (!targets.places.length) return updateAll(next);
     askLinked({
       ...CHART_LINK_PROMPT,
-      original: editing,
+      original: originalSheet,
       next,
       message: linkedSaveMessage(targets, 'chart'),
       sourceMeter: meter,
@@ -1445,6 +1984,8 @@ export function SheetAttachments({
       tempo,
       onCopy: saveCopy,
       onUpdate: updateAll,
+      onPageLeaveSave: (edited) => saveShadowCopy(originalSheet, edited),
+      onCancel: () => clearShadowCopy(originalSheet),
     });
   }
   return (
@@ -1468,6 +2009,24 @@ export function SheetAttachments({
           </button>
         )}
       </div>
+      {pendingDiscard && (
+        <div className={styles.discardNotice} role="status">
+          <span>Score discarded</span>
+          <span className={styles.discardActions}>
+            <button type="button" className={styles.discardUndo} onClick={undoPendingDiscard}>
+              Undo
+            </button>
+            <button
+              type="button"
+              className={styles.discardDismiss}
+              aria-label="Dismiss"
+              onClick={finalizePendingDiscard}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </span>
+        </div>
+      )}
       {listed.map((sheet, index) => (
         <ScoreRow
           key={sheet.id}
@@ -1501,10 +2060,7 @@ export function SheetAttachments({
             data-attachment={sheet.id}
             aria-label={'Edit ' + labels.label(sheet, index)}
             aria-describedby={labels.description(index)}
-            onClick={() => {
-              setConflict(undefined);
-              setEditing(sheet);
-            }}
+            onClick={() => openExisting(sheet)}
           >
             <DrumScore sheet={sheet} musicScale={0.75} id={labels.description(index)} />
           </button>
@@ -1564,21 +2120,29 @@ export function SheetAttachments({
               />
             )}
             {editing && (
-              <KeptScoreFirst sheet={editing} when={!!existing}>
-                {(restored, outdated) => (
-                  <DrumEditor
-                    initial={editing}
-                    {...restored}
-                    draftOf={existing && !outdated ? editing : undefined}
-                    insert={!existing || outdated}
-                    sourceMeter={meter}
-                    tempo={tempo}
-                    chartId={chartId}
-                    onSave={outdated ? saveNew : save}
-                    onClose={() => setEditing(null)}
-                  />
-                )}
-              </KeptScoreFirst>
+              <DrumEditor
+                initial={editing.sheet}
+                mode={editing.mode}
+                insert={editing.mode === 'new'}
+                sourceMeter={meter}
+                tempo={tempo}
+                chartId={chartId}
+                onSave={save}
+                onAutosave={
+                  editing.mode === 'new'
+                    ? autosaveNew
+                    : editing.mode === 'edit'
+                      ? (next) => autosaveExisting(next, editing.sheet)
+                      : undefined
+                }
+                onPageLeaveSave={
+                  editing.mode === 'linked'
+                    ? (next) => saveShadowCopy(editing.sheet, next)
+                    : undefined
+                }
+                onDiscard={editing.mode === 'new' ? discardNew : undefined}
+                onClose={() => setEditing(null)}
+              />
             )}
             {picking && (
               <MusicPicker sheets={saved} onPick={insert} onClose={() => setPicking(false)} />

@@ -1072,6 +1072,7 @@ export function SectionEditSheet({
                 meter={start.meter}
                 tempo={playedTempo(start)}
                 label={isCue ? cueLabel(notes) : liveLabel}
+                target={{ kind: 'section', sectionId: section.id }}
                 meters={isCue ? undefined : meters}
                 reuse={{
                   sections: previewSections,

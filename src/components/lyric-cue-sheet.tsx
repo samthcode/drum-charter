@@ -98,6 +98,7 @@ function truncateLine(text: string, max = 48): string {
 
 /** Shared PillSheet for creating, editing, or deleting a written lyric cue. */
 export function LyricCueSheet({
+  line,
   placement,
   lineText,
   isLastLine = false,
@@ -109,6 +110,7 @@ export function LyricCueSheet({
   onDelete,
   onClose,
 }: {
+  line: number;
   placement: LyricCue['placement'];
   lineText: string;
   isLastLine?: boolean;
@@ -121,7 +123,7 @@ export function LyricCueSheet({
   onDelete?: (music: SheetsDraft) => void;
   onClose: () => void;
 }) {
-  const editing = Boolean(initial);
+  const [editing] = useState(() => Boolean(initial));
   const [music, setMusic] = useState(() => sheetsDraft(initial?.sheets));
   const { sheets } = music;
   const [written] = useState(
@@ -218,6 +220,7 @@ export function LyricCueSheet({
             meter={meter}
             tempo={tempo}
             label={sectionLabel ?? 'Cue'}
+            target={{ kind: 'cue', line, placement, cueText: text }}
           />
           <p className="field-hint">
             {placement === 'end'

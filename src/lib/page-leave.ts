@@ -5,20 +5,32 @@
  * It can run more than once for one departure (hidden, then gone): save only what is pending.
  * Once `gone`, only work that finishes before returning is certain to be done.
  */
+const firstCallbacks = new Set<(gone: boolean) => void>();
+const laterCallbacks = new Set<(gone: boolean) => void>();
+let listening = false;
+
+function runAll(gone: boolean) {
+  for (const cb of [...firstCallbacks]) cb(gone);
+  for (const cb of [...laterCallbacks]) cb(gone);
+}
+
+function ensureListening() {
+  if (listening || typeof window === 'undefined') return;
+  listening = true;
+  window.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') runAll(false);
+  });
+  window.addEventListener('pagehide', () => runAll(true));
+}
+
 export function onPageLeave(
   save: (gone: boolean) => void,
   { first = false }: { first?: boolean } = {},
 ) {
-  const onHide = () => {
-    if (document.visibilityState === 'hidden') save(false);
-  };
-  const onGone = () => save(true);
-  const options = { capture: first };
-  // Both reach the window, where capturing listeners run before the others.
-  window.addEventListener('visibilitychange', onHide, options);
-  window.addEventListener('pagehide', onGone, options);
+  ensureListening();
+  const bucket = first ? firstCallbacks : laterCallbacks;
+  bucket.add(save);
   return () => {
-    window.removeEventListener('visibilitychange', onHide, options);
-    window.removeEventListener('pagehide', onGone, options);
+    bucket.delete(save);
   };
 }

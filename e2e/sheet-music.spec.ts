@@ -202,7 +202,7 @@ test('a reusable score and its edited chart copy are both kept in Sheet Music', 
   const edit = await nameScore(page, 'Verse variation');
   await expect(edit.getByText('Chart in 4/4 · example in 5/8')).toBeVisible();
   await button(edit, 'Hi-hat').tap();
-  await button(edit, 'Save').tap();
+  await button(edit, 'Done').tap();
   await expect(
     page.getByRole('button', { name: /^Preview Verse variation · 2 bars · / }),
   ).toBeVisible();
@@ -217,7 +217,7 @@ test('a reusable score and its edited chart copy are both kept in Sheet Music', 
   await expect(originalScore).not.toHaveAccessibleName(/Hi-hat/);
 });
 
-test('a saved fill survives an incompatible subdivision and cancelling the section draft', async ({
+test('a saved fill survives an incompatible subdivision and can be removed from the section', async ({
   page,
 }) => {
   await openSong(page);
@@ -232,8 +232,9 @@ test('a saved fill survives an incompatible subdivision and cancelling the secti
   await expect(button(editor, 'Triplets')).toHaveAttribute('aria-pressed', 'true');
   await button(editor, 'Insert + Save to Sheet Music').tap();
   await expect(button(page, 'Edit Loose triplet 4/4 · 1 bar')).toBeVisible();
-  await button(page, 'Cancel').tap();
-  await button(page, 'Discard').tap();
+  // Already autosaved into the section, so removing it drops only the chart placement.
+  await page.getByRole('button', { name: /^Remove Loose triplet/ }).tap();
+  await button(page, 'Save').tap();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await saved(page);
   await page.reload();
@@ -440,7 +441,7 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
   await expect(metre).toHaveCount(0);
   await expect(editor.getByLabel('Time signature for this bar')).toHaveValue('4/4');
   await page.keyboard.press('Escape');
-  const confirm = page.getByRole('dialog', { name: 'Discard changes?' });
+  const confirm = page.getByRole('dialog', { name: 'Keep this score?' });
   await button(confirm, 'Keep editing').tap();
   await expect(confirm).toBeHidden();
   await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'true');
@@ -459,7 +460,7 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
   await original.tap();
   await button(preview, 'Edit').tap();
   await nameScore(page, 'Variation');
-  await button(editor, 'Save').tap();
+  await button(editor, 'Done').tap();
   await seeWhatIsThere(page);
   await button(page.getByRole('dialog', { name: 'Update linked chart?' }), 'Update linked').tap();
   await expect(page.getByRole('button', { name: /^Variation/ })).toBeVisible();
@@ -499,7 +500,7 @@ test('browser Back keeps an unfinished score until the drummer chooses to discar
   const editor = await nameScore(page, 'Work in progress');
   await button(editor, 'Snare').tap();
   await page.evaluate(() => window.history.back());
-  const warning = page.getByRole('dialog', { name: 'Discard changes?' });
+  const warning = page.getByRole('dialog', { name: 'Keep this score?' });
   await expect(warning).toBeVisible();
   await expect(page).toHaveURL(/\/sheet-music$/);
   await button(warning, 'Keep editing').tap();
@@ -561,23 +562,28 @@ test('a tab saves its draft as a copy when another tab edits or deletes the scor
     await tab.getByRole('list', { name: 'Scores' }).getByText(name, { exact: true }).click();
     return tab.getByRole('dialog', { name, exact: true });
   };
-  const edit = async (tab: Page, name: string, change: string) => {
+  const openEditor = async (tab: Page, name: string) => {
     await button(await open(tab, name), 'Edit').click();
-    return nameScore(tab, change);
+    return tab.getByRole('dialog', { name: 'Write sheet music', exact: true });
   };
-  await edit(page, 'Original', 'First tab');
-  const otherEditor = await edit(other, 'Original', 'Second tab');
-  await button(otherEditor, 'Save').click();
+  const firstEditor = await openEditor(page, 'Original');
+  const otherEditor = await openEditor(other, 'Original');
+  await nameScore(other, 'Second tab');
+  await button(otherEditor, 'Done').click();
   await expect(scores).toContainText('Second tab');
-  await button(editor, 'Save').click();
+  await saved(other);
+  await nameScore(page, 'First tab');
+  await button(firstEditor, 'Done').click();
   await expect(scores).toContainText('First tab');
   await expect(scores).toContainText('Second tab');
   await saved(page);
-  await edit(page, 'Second tab', 'Kept after delete');
+  const keepEditor = await openEditor(page, 'Second tab');
   await button(await open(other, 'Second tab'), 'Delete score').click();
   await button(other.getByRole('dialog', { name: 'Delete score?' }), 'Delete score').click();
   await expect(scores).not.toContainText('Second tab');
-  await button(editor, 'Save').click();
+  await saved(other);
+  await nameScore(page, 'Kept after delete');
+  await button(keepEditor, 'Done').click();
   await expect(scores).toContainText('Kept after delete');
   await saved(page);
   await other.close();
@@ -622,6 +628,7 @@ test('adding a score keeps newer section fields and a later remote edit clears l
   await button(page, 'Add sheet music').tap();
   const editor = await nameScore(page, 'Attached from phone');
   await button(editor, 'Snare').tap();
+  await saved(page);
   await write('From the tablet');
   await button(editor, 'Insert + Save to Sheet Music').tap();
   await button(page, 'Save').tap();
@@ -758,7 +765,7 @@ test('a full score opens at a tapped bar, prints and lends only a chosen range t
   await expect(metre).toHaveCount(0);
   await button(editor, 'Snare').tap();
   await button(editor, 'Duplicate bar').tap();
-  await button(editor, 'Save').tap();
+  await button(editor, 'Done').tap();
   await expect(score).toContainText('25 bars');
   await saved(page);
   await score.tap();
@@ -1151,7 +1158,7 @@ test.describe('linked scores edited from an open form', () => {
       .last()
       .tap();
     const editor = await nameScore(page, to);
-    await button(editor, 'Save').tap();
+    await button(editor, 'Done').tap();
     await expect(editor).toBeHidden();
   }
 
@@ -1191,7 +1198,7 @@ test.describe('linked scores edited from an open form', () => {
     const editor = page.getByRole('dialog', { name: 'Write sheet music' });
     await expect(editor.getByLabel('Sheet name')).toHaveValue('Louder');
     await nameScore(page, 'Loudest');
-    await button(editor, 'Save').tap();
+    await button(editor, 'Done').tap();
     await button(prompt(page), 'Update linked').tap();
     await expect(prompt(page)).toBeHidden();
     await expect(rows(page, 'Loudest')).toHaveCount(2);
@@ -1227,7 +1234,7 @@ test.describe('linked scores edited from an open form', () => {
     const scores = (tab: Page) => tab.getByRole('list', { name: 'Scores' });
     await scores(other).getByText('Pocket', { exact: true }).click();
     await button(other.getByRole('dialog', { name: 'Pocket', exact: true }), 'Edit').click();
-    await button(await nameScore(other, 'Second tab'), 'Save').click();
+    await button(await nameScore(other, 'Second tab'), 'Done').click();
     await seeWhatIsThere(other);
     await button(other.getByRole('dialog', { name: 'Update linked chart?' }), 'Update all').click();
     await expect(scores(other)).toContainText('Second tab');
@@ -1364,7 +1371,7 @@ test.describe('linked scores edited from an open form', () => {
     );
     await previews(page, 'Pocket').tap();
     await button(page.getByRole('dialog', { name: 'Pocket', exact: true }), 'Edit').tap();
-    await button(await nameScore(page, 'Tighter'), 'Save').tap();
+    await button(await nameScore(page, 'Tighter'), 'Done').tap();
     await expect(prompt(page)).toHaveCount(0);
     await expect(previews(page, 'Tighter')).toHaveCount(1);
     await saved(page);
@@ -1386,7 +1393,7 @@ test.describe('linked scores edited from an open form', () => {
     );
     await previews(page, 'Pocket').tap();
     await button(page.getByRole('dialog', { name: 'Pocket', exact: true }), 'Edit').tap();
-    const editor = await nameScore(page, 'First tab');
+    const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
 
     const other = await context.newPage();
     await other.goto(`/charts/${id}/edit`);
@@ -1399,11 +1406,12 @@ test.describe('linked scores edited from an open form', () => {
     const scores = other.getByRole('list', { name: 'Scores' });
     await scores.getByText('Pocket', { exact: true }).click();
     await button(other.getByRole('dialog', { name: 'Pocket', exact: true }), 'Edit').click();
-    await button(await nameScore(other, 'Second tab'), 'Save').click();
+    await button(await nameScore(other, 'Second tab'), 'Done').click();
     await expect(scores).toContainText('Second tab');
     await saved(other);
 
-    await button(editor, 'Save').tap();
+    await nameScore(page, 'First tab');
+    await button(editor, 'Done').tap();
     await expect(editor).toBeHidden();
     await expect(
       page.getByRole('status').filter({ hasText: 'Chart changed. Saved a copy in Sheet Music.' }),

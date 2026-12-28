@@ -121,7 +121,7 @@ for (const { name, width, height, reducedMotion } of [
       await expect(openSheets(page)).toHaveCount(2);
       await expect(editor).toBeVisible();
       await seeWhatIsThere(page);
-      await button(editor, 'Cancel sheet music').click();
+      await button(editor, 'Close sheet music').click();
       await expect(openSheets(page)).toHaveCount(1);
 
       // Discard closes both, and stops there: nothing on the page is pressed.
@@ -252,15 +252,16 @@ for (const { name, width, height, reducedMotion } of [
           await expect(button(editor, opener)).toBeFocused();
         }
 
-        const discard = sheet(page, 'Discard changes?');
-        await button(editor, 'Cancel sheet music').click();
-        await expect(discard).toHaveAttribute('data-stacked');
-        await button(discard, 'Keep editing').click();
-        await expect(discard).toBeHidden();
+        const keep = sheet(page, 'Keep this score?');
+        await button(editor, 'Close sheet music').click();
+        await expect(keep).toHaveAttribute('data-stacked');
+        await button(keep, 'Keep editing').click();
+        await expect(keep).toBeHidden();
         await expect(button(editor, 'Hi-hat')).toHaveAttribute('aria-pressed', 'true');
+        await seeWhatIsThere(page);
 
-        await button(editor, 'Cancel sheet music').click();
-        await button(discard, 'Discard').click();
+        await button(editor, 'Close sheet music').click();
+        await button(keep, 'Discard').click();
         await expect(editor).toBeHidden();
         await expect(section).toBeVisible();
         await expect(section).not.toHaveAttribute('data-covered');
@@ -290,7 +291,7 @@ for (const { name, width, height, reducedMotion } of [
       await expect(section).not.toHaveAttribute('data-covered');
     });
 
-    test('discarding closes the editor for good and keeps the form where it was', async ({
+    test('closing an already-inserted score autosaves and keeps the form where it was', async ({
       page,
     }) => {
       const section = await openSection(page);
@@ -300,11 +301,9 @@ for (const { name, width, height, reducedMotion } of [
       await attached.evaluate((score) => score.scrollIntoView({ block: 'end' }));
       const scrolled = await body.evaluate((element) => element.scrollTop);
       const editor = sheet(page, 'Write sheet music');
-      const discard = sheet(page, 'Discard changes?');
       await attached.click();
       await editor.getByLabel('Sheet name').fill('Changed');
-      await button(editor, 'Cancel sheet music').click();
-      await button(discard, 'Discard').click();
+      await button(editor, 'Close sheet music').click();
       await expect(openSheets(page)).toHaveCount(1);
       await expect(section).not.toHaveAttribute('data-morphing');
       await expect(page.locator('.pill-sheet-swap-out')).toHaveCount(0);
@@ -314,13 +313,12 @@ for (const { name, width, height, reducedMotion } of [
 
       // Opened from the chart itself, there is nothing beneath the editor to return to.
       await page
-        .getByRole('button', { name: /^Preview Long/ })
+        .getByRole('button', { name: /^Preview Changed/ })
         .first()
         .click();
-      await button(sheet(page, 'Long'), 'Edit').click();
-      await editor.getByLabel('Sheet name').fill('Changed');
-      await button(editor, 'Cancel sheet music').click();
-      await button(discard, 'Discard').click();
+      await button(sheet(page, 'Changed'), 'Edit').click();
+      await editor.getByLabel('Sheet name').fill('Long');
+      await button(editor, 'Close sheet music').click();
       await expect(openSheets(page)).toHaveCount(0);
       await expect(page.locator('.pill-sheet-ghost')).toHaveCount(0);
       await expect(button(page, 'More chart actions')).toBeVisible();
