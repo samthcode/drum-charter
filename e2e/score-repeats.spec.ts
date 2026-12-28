@@ -74,6 +74,25 @@ test('bars can be deleted, and a new ending goes with its bar', async ({ page })
   await expect(button(repeats, 'Bar 4')).toBeVisible();
 });
 
+test('a blank bar is added after the selected ones, and can become an ending', async ({ page }) => {
+  const { editor, repeats } = await openRepeats(page, 3);
+  await drag(page, button(repeats, 'Bar 1'), button(repeats, 'Bar 3'));
+  await button(repeats, 'Repeat').click();
+  await button(repeats, 'All actions for these bars').click();
+  await button(repeats, 'Add a blank bar after bars 1–3').click();
+  await selected(repeats, 'Bar 4');
+  await button(repeats, 'Ending').click();
+  await selected(repeats, 'Ending 2');
+  await button(repeats, 'Bar 1').press('Enter');
+  await page.keyboard.press('n');
+  await selected(repeats, 'Bar 2');
+  await expect(button(repeats, 'Bar 5')).toBeVisible();
+  // It is there to write in once back on the score.
+  await button(repeats, 'Back to the score').click();
+  await expect(button(editor, 'Bar 2')).toHaveAttribute('aria-pressed', 'true');
+  await expect(editor.getByText('Bar 2, beat 1, rest')).toBeAttached();
+});
+
 test('Select builds one run of bars by tapping', async ({ page }) => {
   const { repeats } = await openRepeats(page, 6);
   const bar = (n: number) => button(repeats, `Bar ${n}`);

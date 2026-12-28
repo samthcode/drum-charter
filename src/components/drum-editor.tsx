@@ -201,7 +201,7 @@ import {
   useEditorPlayer,
 } from './score-editor-player';
 import { PlayFullScreen } from './play-full-screen';
-import { barsTogether, deleteBars, settleRepeat } from '@/lib/score-repeats';
+import { addBlank, barsTogether, deleteBars, settleRepeat } from '@/lib/score-repeats';
 import { ScoreRepeats } from './score-repeats';
 import { StavePlayhead } from './score-stage';
 import { useAudition } from './use-score-player';
@@ -2839,10 +2839,16 @@ export function DrumEditor({
     } else return false;
     return true;
   }
-  /** The one writing key that means something on the Repeats page. */
+  /** The writing keys that mean something on the Repeats page. */
   function repeatKey({ key, ctrlKey, metaKey, altKey, repeat }: KeyboardEvent) {
-    if (key.toLowerCase() !== 'd' || ctrlKey || metaKey || altKey) return false;
-    if (selection && !repeat) apply(repeatSelection(sheet, selection));
+    const letter = key.toLowerCase();
+    if (!/^[dn]$/.test(letter) || ctrlKey || metaKey || altKey) return false;
+    if (barRange && selection && !repeat)
+      apply(
+        letter === 'd'
+          ? repeatSelection(sheet, selection)
+          : settleRepeat(sheet, addBlank(sheet, barRange)),
+      );
     return true;
   }
   // Repeat and the bar actions can disable themselves, returning focus to the

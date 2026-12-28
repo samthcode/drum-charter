@@ -3,6 +3,7 @@ import { linkAt } from './drum-clipboard';
 import { DrumSheetSchema } from './drum-schema';
 import { newDrumSheet, playOrder, withPlays, type DrumSheet, type Passage } from './drums';
 import {
+  addBlank,
   addSign,
   barsTogether,
   changePassage,
@@ -137,6 +138,38 @@ describe('deleting bars', () => {
     expect(both.notice).toBeUndefined();
     expect(both.selection).toMatchObject({ from: 1, to: 1 });
     expect(deleteBars(sheet, [0, 3])).toHaveProperty('error');
+  });
+});
+
+describe('adding a blank bar', () => {
+  const blank = (sheet: DrumSheet, from: number, to = from) =>
+    done(sheet, addBlank(sheet, [from, to]));
+  it('goes straight after the bars and is selected', () => {
+    const before = score(4);
+    const { sheet, selection } = blank(before, 0, 1);
+    expect(sheet.bars.map((bar) => bar.some((b) => b.hits.length))).toEqual([
+      true,
+      true,
+      false,
+      true,
+      true,
+    ]);
+    expect(selection).toEqual({ kind: 'bars', from: 2, to: 2 });
+  });
+  it('stays out of the repeat it follows, ready to be its ending', () => {
+    const before = score(4, { passages: [passage(0, 2)] });
+    const { sheet } = blank(before, 0, 2);
+    expect(sheet.passages).toEqual(before.passages);
+    expect(played(done(sheet, makeEnding(sheet, [3, 3])).sheet)).toBe('1 2 3 1 2 4 5');
+  });
+  it('lengthens an earlier ending', () => {
+    const { sheet } = blank(score(5, { passages: [twoEndings] }), 2);
+    expect(played(sheet)).toBe('1 2 3 4 1 2 5 6');
+  });
+  it('says so when a % after it has to be written out', () => {
+    const { sheet, notice } = blank(score(3, { signs: [{ bar: 1, kind: 'one' }] }), 0);
+    expect(sheet.signs).toBeUndefined();
+    expect(notice).toBe('A % there had to be written out.');
   });
 });
 
@@ -354,6 +387,7 @@ it('always leaves a valid score, whatever is pressed in whatever order', () => {
         () => repeatBars(sheet, range),
         () => addSign(sheet, range),
         () => deleteBars(sheet, range),
+        () => addBlank(sheet, range),
         () => makeSign(sheet, range),
         () => makeEnding(sheet, range),
         () => writeOutBars(sheet, range),

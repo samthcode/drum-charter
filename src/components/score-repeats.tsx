@@ -28,6 +28,7 @@ import {
   type Passage,
 } from '@/lib/drums';
 import {
+  addBlank,
   addSign,
   changePassage,
   copyEnding,
@@ -189,6 +190,16 @@ export function ScoreRepeats({
   const erase = bars && deleteBars(sheet, bars);
   const tools = erase && (
     <>
+      <button
+        type="button"
+        className={`${styles.icon} ${styles.add}`}
+        aria-label={`Add a blank bar after ${named}`}
+        title={`Add a blank bar after ${named}`}
+        onClick={() => run(addBlank(sheet, bars))}
+      >
+        <Plus size={17} />
+        <span>Bar</span>
+      </button>
       <button
         type="button"
         className={styles.icon}

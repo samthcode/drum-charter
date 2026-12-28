@@ -2,6 +2,7 @@ import {
   copyBars,
   draftOf,
   appendRepeatBar,
+  insertBars,
   linkAt,
   pasteClipboard,
   removeBars,
@@ -155,6 +156,13 @@ export function deleteBars(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
     ),
     kept: { ...marks, jumps: sheet.jumps?.filter((j) => marks.jumps!.includes(j) || carried(j)) },
   };
+}
+
+/** A blank bar straight after these. After the last bar of a repeat it is outside, and after any
+ * ending but the last it is part of that ending. */
+export function addBlank(sheet: DrumSheet, [, to]: Range): RepeatPlan {
+  const { sheet: next, bar } = insertBars(sheet, to, false);
+  return { sheet: next, selection: chosen(bar, bar) };
 }
 
 /** Repeat barlines around the bars. A repeat that is already in some of them moves to these. */
@@ -493,5 +501,5 @@ function whatIsMissing({ jumps = [] }: DrumSheet, jump: Extract<Jump, { until?: 
     return 'D.S. needs a Segno in this bar or before it.';
   return jump.until === 'fine'
     ? 'Write Fine first, in the bars that are played again.'
-    : 'Write To Coda first, in this bar or before it, and Coda after it.';
+    : 'Write To Coda first, up to this bar, and Coda after it.';
 }

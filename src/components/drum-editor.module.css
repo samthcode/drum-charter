@@ -189,6 +189,8 @@
   align-items: center;
   gap: 2px;
   height: var(--tab-h);
+  /* Keeps the actions under a repeat's bracket, and their rings, clear of it. */
+  margin-bottom: 5px;
 }
 .barTabs {
   position: relative;
@@ -200,6 +202,7 @@
   overscroll-behavior-inline: contain;
   scrollbar-width: none;
   min-width: 0;
+  margin-right: 4px;
 }
 /* Dragging along these rows selects, so it must not start a text selection or a callout. */
 .barTabs,
@@ -1592,6 +1595,7 @@
   .barStrip > .barRow {
     flex: 1;
     min-width: 0;
+    margin-bottom: 0;
   }
   .barOps {
     gap: 2px;

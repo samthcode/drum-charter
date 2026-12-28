@@ -214,6 +214,13 @@
   height: 44px;
   border-radius: 99px;
 }
+.add {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  padding: 0 10px 0 8px;
+}
 .name > .icon:first-child {
   margin-left: -10px;
 }
@@ -390,12 +397,12 @@
     padding-block: 4px;
   }
   .name {
-    flex: 1 0 170px;
+    flex: 1 0 260px;
   }
   /* A row of choices scrolls, so there is always room beside it for the reason one is refused.
      The row must not move under the finger when that shows. */
   .name:has(+ .chips, + * > .chips) {
-    flex-basis: 300px;
+    flex-basis: 340px;
   }
   .name strong {
     white-space: normal;
@@ -419,6 +426,17 @@
 }
 @media (max-width: 339px), (min-width: 600px) and (max-width: 699px) {
   .wide svg {
+    display: none;
+  }
+}
+/* The reasons need the room more than the word does. */
+@media (max-width: 339px), (min-width: 600px) and (max-width: 899px) {
+  .add {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+  .add > span {
     display: none;
   }
 }
