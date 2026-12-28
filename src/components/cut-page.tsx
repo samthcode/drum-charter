@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from 'react';
 import {
   ArrowDown,
@@ -50,7 +51,6 @@ import {
 import { artistLabel, bpmLabel, pluralize, removedCueMessage } from '@/lib/format';
 import { plainLyrics } from '@/lib/lyrics';
 import {
-  restoreChartSnapshot,
   contentSheetIds,
   lostSheetIds,
   roleLabel,
@@ -115,10 +115,16 @@ export function CutPage({
   chart,
   song,
   timing,
+  stage,
+  restore,
+  onUndo,
 }: {
   chart: Chart;
   song: Song;
   timing: TimingController;
+  stage: ReactNode;
+  restore: ReactNode;
+  onUndo: (redo: boolean) => void;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -233,23 +239,15 @@ export function CutPage({
     [chart.id, clearRecalcToast, editChart, showToast, setFuture, setPast],
   );
 
+  // Use the same Undo as the waveform, including moves to the start of a recording.
   const undo = useCallback(
     (redo = false) => {
-      const source = redo ? future : past;
-      const previous = source.at(-1);
-      if (!previous) return;
+      if (!(redo ? future : past).length) return;
       clearRecalcToast();
-      if (redo) {
-        setFuture((history) => history.slice(0, -1));
-        setPast((history) => [...history, structuredClone(chart)]);
-      } else {
-        setPast((history) => history.slice(0, -1));
-        setFuture((history) => [...history, structuredClone(chart)]);
-      }
-      mutate((lib) => restoreChartSnapshot(lib, previous));
+      onUndo(redo);
       setAnnouncement(redo ? 'Redid change.' : 'Undid last change.');
     },
-    [chart, clearRecalcToast, future, mutate, past, setFuture, setPast],
+    [clearRecalcToast, future, onUndo, past],
   );
 
   useEffect(() => {
@@ -634,6 +632,7 @@ export function CutPage({
   return (
     <div className={`sheet-page ${styles.page}`} data-cut-page>
       {confirmation}
+      {stage}
       <header className="sheet-head">
         <div className="sheet-identity">
           <SongArt song={song} big />
@@ -651,6 +650,7 @@ export function CutPage({
           {[bpmLabel(chart.content, ''), chart.content.meter].filter(Boolean).join(' · ') ||
             pluralize(displayedRows.length, 'section')}
         </span>
+        {restore}
         <span className="sr-only" role="status">
           {timing.loadingTempo ? 'Estimating tempo' : ''}
         </span>

@@ -708,7 +708,6 @@ test('the stage resizes by drag, tap and keyboard, and keeps its height @safari'
   await expect(handle).toHaveAttribute('aria-valuenow', '156');
 
   await page.reload();
-  await page.getByRole('button', { name: 'Show reference audio' }).click();
   await expect(handleOf(page)).toHaveAttribute('aria-valuenow', '156');
 });
 
@@ -890,7 +889,6 @@ test('the click under the song keeps to the recording, and stops with it', async
     );
   });
   await page.reload();
-  await page.getByRole('button', { name: 'Show reference audio' }).click();
   await handleOf(page).click();
   await speedOf(page).press('Home');
   // It starts out muted, as a recording often has a click or drums of its own.
@@ -1162,7 +1160,6 @@ test.describe('video sync', () => {
     );
     expect(await youTubeCalls(page)).not.toContain('destroy');
     await page.reload();
-    await page.getByRole('button', { name: 'Show YouTube video' }).click();
     await stage.getByRole('button', { name: 'Reference settings' }).click();
     await expect(sheet.getByRole('status', { name: 'Intro bar 1 beat 2 is at' })).toHaveText(
       '0:04.999',
@@ -1217,7 +1214,6 @@ test('a recording is lined up by a beat further in, which holds as the chart cha
   await expect(sheet.getByText('so bar 1 is at −0:08.79')).toBeVisible();
   await closeSheet(page);
   await page.reload();
-  await page.getByRole('button', { name: 'Show reference audio' }).click();
   await rail.press('Home');
   await expect(rail).toHaveAttribute('aria-valuetext', '0:00, Intro');
   for (let step = 0; step < 4; step++) await rail.press('ArrowRight');
@@ -1321,9 +1317,50 @@ test('a recording lined up between edits stays put as they are undone', async ({
   await page.getByRole('link', { name: 'Northern Lines', exact: true }).click();
   await expect(stageOf(page)).toHaveCount(0);
   await page.goBack();
-  await page.getByRole('button', { name: 'Show reference audio' }).click();
+  await expect(stageOf(page)).toBeVisible();
   await page.keyboard.press('ControlOrMeta+z');
   await expectHeld();
+});
+
+test('Cut and Chart remember the open player per song, without starting playback', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockYouTube(page);
+  const made = chartLibrary();
+  const other = chartLibrary({ title: 'Other song', youtubeId: VIDEO });
+  made.library.songs.push(other.song);
+  made.library.charts.push(other.chart);
+  await importLibrary(page, made.library);
+  const chart = '/charts/' + made.chart.id;
+  await page.goto(chart + '/cut');
+  await page.getByRole('button', { name: 'Add reference audio or video' }).click();
+  const sheet = sheetOf(page);
+  await sheet.getByLabel('Audio file').setInputFiles(drumWav({ bpm: 100, seconds: 70, lead: 2.4 }));
+  await expect(sheet.getByText('rehearsal take.wav')).toBeVisible();
+  await closeSheet(page);
+  const stage = stageOf(page);
+  await stage.getByRole('button', { name: 'Play the recording' }).click();
+  await stage.getByRole('button', { name: 'Pause the recording' }).click();
+  await page.goto(chart + '/edit');
+  await expect(stage.getByRole('button', { name: 'Play the recording' })).toBeVisible();
+  await handleOf(page).click();
+  await stage.getByRole('button', { name: 'Reference settings' }).click();
+  await sheet.getByLabel('YouTube link').fill(`https://youtu.be/${VIDEO}`);
+  await sheet.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.locator('[data-reference-video] iframe')).toBeVisible();
+  await closeSheet(page);
+  await page.goto('/charts/' + other.chart.id + '/cut');
+  await expect(page.getByRole('button', { name: 'Show YouTube video' })).toBeVisible();
+  await page.goto(chart + '/cut');
+  await expect(page.locator('[data-reference-video] iframe')).toBeVisible();
+  expect(await youTubeCalls(page)).not.toContain('play');
+  await stage.getByRole('button', { name: 'Hide YouTube video' }).click();
+  await page.reload();
+  await expect(page.locator('.sheet-title')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show YouTube video' })).toBeVisible();
+  await expect(stage).toHaveCount(0);
 });
 
 test('the file stays with its song on this device, outside the library', async ({ page }) => {
@@ -1332,10 +1369,7 @@ test('the file stays with its song on this device, outside the library', async (
   await sheetOf(page).getByRole('button', { name: 'Set start to 0:02.39' }).click();
   await closeSheet(page);
   await page.reload();
-  // It is folded away on a new visit, one press from being back.
-  await expect(page.getByRole('button', { name: 'Show reference audio' })).toBeVisible();
-  await expect(stageOf(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Show reference audio' }).click();
+  await expect(stageOf(page).getByRole('button', { name: 'Play the recording' })).toBeVisible();
   await expect(railOf(page)).toHaveAttribute('aria-valuemax', '72');
   const library = await page.evaluate(async () => {
     const names = (await indexedDB.databases()).map(({ name }) => name!);
@@ -1774,7 +1808,7 @@ test('a YouTube video is only fetched when shown, stays at least 200 pixels tall
   expect(await section.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
     true,
   );
-  // The grip straddles the viewer edge, and all controls stay on a single row.
+  // The grip’s touch target straddles the viewer edge, and all controls stay on a single row.
   for (const width of [360, 320]) {
     await page.setViewportSize({ width, height: 780 });
     await expectControlsInTheClear(page);
@@ -1842,6 +1876,7 @@ test('a YouTube video is only fetched when shown, stays at least 200 pixels tall
   await speedOf(page).press('ArrowLeft');
   expect(await youTubeCalls(page)).toContain('rate 1.25');
 
+  await stageOf(page).getByRole('button', { name: 'Hide YouTube video' }).click();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Show YouTube video' })).toBeVisible();
   // Coming back to the chart asks YouTube for nothing.

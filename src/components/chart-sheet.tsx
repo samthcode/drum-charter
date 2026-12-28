@@ -631,7 +631,8 @@ function ChartReader({
     song,
     timeline: followTimeline,
     heardBeats: chart?.heardBeats,
-    enabled: !gig?.shared && !snapshot && !quick && !cut && Boolean(chart),
+    enabled: !gig?.shared && !snapshot && !quick && Boolean(chart),
+    remember: !gig,
     standby,
     onStart: (source) => {
       playWaitingRef.current = false;
@@ -686,7 +687,7 @@ function ChartReader({
     return done;
   };
   const stageSplit: StageSplitControls | undefined =
-    chart && !gig && !snapshot && !quick && !cut
+    chart && !gig && !snapshot && !quick
       ? {
           chart,
           canUndo: past.length > 0,
@@ -1819,10 +1820,76 @@ function ChartReader({
     chooseView(nextView);
   };
 
+  const stage = referenceSession && (
+    <Suspense fallback={null}>
+      <ReferenceStage
+        key={referenceSession.source}
+        session={referenceSession}
+        media={reference}
+        title={`${song.title} on YouTube`}
+        songLength={songDuration}
+        timeline={followTimeline}
+        roles={sectionRoles}
+        tempo={referenceTempo}
+        standby={standby}
+        split={stageSplit}
+      />
+    </Suspense>
+  );
+  const restore = (!referenceSession || referenceSession.leaving) &&
+    (reference.saved || (!gig && reference.enabled)) && <ReferenceRestore media={reference} />;
+  const mediaSheet = reference.sheetOpen && !gig?.standby && !gig?.shared && !snapshot && (
+    <Suspense fallback={null}>
+      <ReferenceMediaSheet
+        media={reference}
+        song={song}
+        chart={chart}
+        timeline={followTimeline}
+        readOnly={Boolean(gig)}
+        onUnsilence={mixer.unsilence}
+        onUseBpm={
+          gig
+            ? undefined
+            : (bpm) => {
+                changeBpm(bpm);
+                reference.tell(
+                  withSilenced(`Tempo set to ${bpmLabel({ ...chart.content, bpm }, '')}`),
+                  () => undoRef.current(false),
+                );
+              }
+        }
+        onUseMeter={
+          gig
+            ? undefined
+            : (meter) => {
+                change((current) => {
+                  setSongMeter(current.content, meter);
+                  if (current.content.bpm != null) {
+                    applyAutoTimingToChart(current, {
+                      duration: song.duration,
+                      allowTempoAdjustment: false,
+                    });
+                  }
+                });
+                reference.tell(withSilenced(`Metre set to ${meter}`), () => undoRef.current(false));
+              }
+        }
+      />
+    </Suspense>
+  );
+
   if (cut)
     return (
       <Suspense fallback={null}>
-        <CutPage chart={chart} song={song} timing={timing} />
+        <CutPage
+          chart={chart}
+          song={song}
+          timing={timing}
+          stage={stage}
+          restore={restore}
+          onUndo={undo}
+        />
+        {mediaSheet}
       </Suspense>
     );
   if (quick)
@@ -2166,22 +2233,7 @@ function ChartReader({
       {(prefs.visualBeatFlash || prefs.clickSound === 'silent') && (
         <div className="beat-flash-edge" data-beat={beatPulse ?? undefined} aria-hidden="true" />
       )}
-      {referenceSession && (
-        <Suspense fallback={null}>
-          <ReferenceStage
-            key={referenceSession.source}
-            session={referenceSession}
-            media={reference}
-            title={`${song.title} on YouTube`}
-            songLength={songDuration}
-            timeline={followTimeline}
-            roles={sectionRoles}
-            tempo={referenceTempo}
-            standby={standby}
-            split={stageSplit}
-          />
-        </Suspense>
-      )}
+      {stage}
       <header className="sheet-head" inert={focused} aria-hidden={focused}>
         <div className="sheet-identity">
           {gig ? (
@@ -2245,10 +2297,7 @@ function ChartReader({
             </span>
           )
         )}
-        {(!referenceSession || referenceSession.leaving) &&
-          (reference.saved || (!gig && reference.enabled)) && (
-            <ReferenceRestore media={reference} />
-          )}
+        {restore}
         <span className="sr-only" role="status">
           {timing.loadingTempo ? 'Estimating tempo' : ''}
         </span>
@@ -2809,47 +2858,7 @@ function ChartReader({
           />
         </Suspense>
       )}
-      {reference.sheetOpen && !gig?.standby && !gig?.shared && !snapshot && (
-        <Suspense fallback={null}>
-          <ReferenceMediaSheet
-            media={reference}
-            song={song}
-            chart={chart}
-            timeline={followTimeline}
-            readOnly={Boolean(gig)}
-            onUnsilence={mixer.unsilence}
-            onUseBpm={
-              gig
-                ? undefined
-                : (bpm) => {
-                    changeBpm(bpm);
-                    reference.tell(
-                      withSilenced(`Tempo set to ${bpmLabel({ ...chart.content, bpm }, '')}`),
-                      () => undoRef.current(false),
-                    );
-                  }
-            }
-            onUseMeter={
-              gig
-                ? undefined
-                : (meter) => {
-                    change((current) => {
-                      setSongMeter(current.content, meter);
-                      if (current.content.bpm != null) {
-                        applyAutoTimingToChart(current, {
-                          duration: song.duration,
-                          allowTempoAdjustment: false,
-                        });
-                      }
-                    });
-                    reference.tell(withSilenced(`Metre set to ${meter}`), () =>
-                      undoRef.current(false),
-                    );
-                  }
-            }
-          />
-        </Suspense>
-      )}
+      {mediaSheet}
       {sharing && (
         <Suspense fallback={null}>
           <ShareSheet target={{ kind: 'chart', id }} onClose={() => setSharing(false)} />

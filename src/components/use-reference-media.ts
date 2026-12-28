@@ -4,6 +4,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -78,6 +79,26 @@ type Notice = { text: string; undo?: () => void; source?: MediaSource };
 /** Which of a song's recordings was out last, until the page goes. */
 const lastOut = new Map<string, MediaSource>();
 
+// Only reopen the exact recording the drummer left showing on this device.
+function readRecordingChoice(songId: string) {
+  try {
+    return localStorage.getItem(`drumcharter:open-recording:v1:${songId}`);
+  } catch {
+    return null;
+  }
+}
+
+function rememberRecording(songId: string, source: MediaSource, id: string, open: boolean) {
+  const key = `drumcharter:open-recording:v1:${songId}`;
+  const value = `${source}:${id}`;
+  try {
+    if (open) localStorage.setItem(key, value);
+    else if (localStorage.getItem(key) === value) localStorage.setItem(key, source);
+  } catch {
+    // Playback still works when storage is blocked.
+  }
+}
+
 const noChanges = () => () => {};
 const message = (reason: unknown, fallback: string) =>
   reason instanceof Error && reason.message ? reason.message : fallback;
@@ -90,6 +111,7 @@ export function useReferenceMedia({
   audioRef,
   song,
   enabled,
+  remember,
   timeline,
   heardBeats,
   standby = false,
@@ -99,6 +121,8 @@ export function useReferenceMedia({
   song: Song | undefined;
   /** Only where there is a stage to show it on. */
   enabled: boolean;
+  /** Chart and Cut share the song's open player. Gig mode always waits for a tap. */
+  remember: boolean;
   /** The chart as it plays, which a recording lined up by a later beat is counted back through. */
   timeline: FollowTimeline | null;
   /** The chart's own names for those beats. */
@@ -197,7 +221,9 @@ export function useReferenceMedia({
     readAudio(songId)
       .catch(() => null)
       .then((found) => {
-        if (!gone) setHeld({ songId, audio: found });
+        if (gone) return;
+        setHeld({ songId, audio: found });
+        restore(found);
       });
     return () => {
       gone = true;
@@ -335,6 +361,7 @@ export function useReferenceMedia({
       if (!before.clock.atStart()) next.clock.seekSong(before.clock.songTime(performance.now()));
     }
     lastOut.set(songId, source);
+    if (remember) rememberRecording(songId, source, id, true);
     if (source !== 'audio') setSplitMode(false);
     const from = before && !latest.current!.leaving ? before.source : null;
     if (document.activeElement?.hasAttribute('data-reference-restore')) focusNext.current = 'stage';
@@ -342,16 +369,34 @@ export function useReferenceMedia({
   }
   function show(source: MediaSource) {
     if (session?.source === source) {
-      if (session.leaving) setCurrent({ ...session, leaving: false });
+      if (session.leaving) {
+        if (remember) rememberRecording(songId, source, session.id, true);
+        setCurrent({ ...session, leaving: false });
+      }
       return;
     }
     if (source === 'audio' && audio) put('audio', audio);
     if (source === 'youtube' && youtubeId) put('youtube', { offset: youtubeOffset, id: youtubeId });
   }
+  // Wait for the file lookup before choosing between two sources. A later hide, replacement
+  // or Undo is an explicit action, so only restore once on entry.
+  const ready = enabled && Boolean(songId) && held?.songId === songId;
+  const previous = useMemo(
+    () => enabled && songId && readRecordingChoice(songId),
+    [enabled, songId],
+  );
+  const restore = useEffectEvent((file: LocalAudio | null) => {
+    if (!remember || session) return;
+    if (file && previous === `audio:${file.id}`)
+      put('audio', { ...file, offset: offsetOf(file, played) });
+    if (youtubeId && previous === `youtube:${youtubeId}`) show('youtube');
+  });
+
   /** Stop it and let the stage close, which then calls `hidden`. */
   function hide() {
     if (!session) return;
     session.player.pause();
+    if (remember) rememberRecording(songId, session.source, session.id, false);
     setSplitMode(false);
     setCurrent({ ...session, leaving: true });
   }
@@ -439,6 +484,7 @@ export function useReferenceMedia({
       setNotice({ text: 'Couldn’t remove the file' });
       return;
     }
+    rememberRecording(songId, 'audio', stored.id, false);
     setNotice({
       text: 'Audio file removed',
       undo: file ? () => void putBack({ details: stored, file }, null) : undefined,
@@ -504,6 +550,7 @@ export function useReferenceMedia({
       youtubeAnchor: song?.youtubeAnchor,
     };
     if (session?.source === 'youtube') setCurrent(null);
+    rememberRecording(songId, 'youtube', youtubeId, false);
     link({}, youtubeId);
     // Another linked since stays.
     setNotice({ text: 'YouTube video unlinked', undo: () => link(before) });
@@ -602,7 +649,7 @@ export function useReferenceMedia({
   const out = session && !session.leaving ? session.source : null;
   const shownNotice = notice?.source && notice.source !== out ? null : notice;
 
-  const last = lastOut.get(songId);
+  const last = lastOut.get(songId) ?? previous;
   const saved: MediaSource | null =
     !enabled || standby
       ? null
@@ -611,8 +658,6 @@ export function useReferenceMedia({
         : youtubeId
           ? 'youtube'
           : null;
-
-  const ready = enabled && Boolean(songId) && held?.songId === songId;
 
   return {
     enabled,
