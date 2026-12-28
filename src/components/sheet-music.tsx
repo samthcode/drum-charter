@@ -72,6 +72,7 @@ import {
   insertChartScore,
   removeChartScore,
   removeLibraryScoreIfUnchanged,
+  setChartPlacementPlaysFrom,
   updateChartPlacement,
   type ChartScoreTarget,
 } from '@/lib/score-autosave';
@@ -141,6 +142,7 @@ type ChartMusicHost = {
   title: string;
   updateLinked: (sourceId: string, next: DrumSheet) => void;
   recordUndo: (before: Chart) => void;
+  dropUndo: (before: Chart) => void;
   showEditToast: (message: string, canUndo: boolean) => void;
 };
 export const ChartMusic = createContext<ChartMusicHost | null>(null);
@@ -158,6 +160,9 @@ export function useChartMusic(
     setPast((history) => [...history.slice(-29), before]);
     setFuture([]);
   }
+  function dropUndo(before: Chart) {
+    setPast((history) => (history.at(-1) === before ? history.slice(0, -1) : history));
+  }
   function showEditToast(message: string, canUndo: boolean) {
     toastIdRef.current = showToast(
       message,
@@ -168,6 +173,7 @@ export function useChartMusic(
     chartId,
     title,
     recordUndo,
+    dropUndo,
     showEditToast,
     updateLinked(sourceId, next) {
       const before = getLibrary().charts.find((c) => c.id === chartId);
@@ -269,6 +275,7 @@ function LinkedSavePrompt({
         chartId={save.chartId}
         tempo={save.tempo}
         onPageLeaveSave={save.onPageLeaveSave}
+        onCancel={save.onCancel}
         onSave={(edited) => {
           // The editor has just closed, ending this prompt, so ask again with the new edit.
           if (sameScore(edited, save.original)) return;
@@ -344,6 +351,7 @@ type DrumPreviewProps = {
   onEdit?: (sheet: DrumSheet) => void;
   onAutosave?: (sheet: DrumSheet) => void;
   onPageLeaveSave?: (sheet: DrumSheet) => void;
+  onCancel?: () => void;
   onEditStart?: () => void;
   onVisibility?: () => void;
   onScale?: () => void;
@@ -365,6 +373,7 @@ export function DrumPreview({
   onEdit,
   onAutosave,
   onPageLeaveSave,
+  onCancel,
   onEditStart,
   onVisibility,
   onScale,
@@ -406,6 +415,7 @@ export function DrumPreview({
         onSave={onEdit}
         onAutosave={editing.mode === 'edit' ? onAutosave : undefined}
         onPageLeaveSave={editing.mode === 'linked' ? onPageLeaveSave : undefined}
+        onCancel={editing.mode === 'linked' ? onCancel : undefined}
         onClose={onClose}
       />
     );
@@ -641,7 +651,7 @@ export function MusicReader({
     const copyId = existing?.copyId ?? uid();
     mutate((lib) => {
       saveScore(lib, next, copyId);
-      updateChartPlacement(lib, chartMusic.chartId, original.id, next, undefined);
+      updateChartPlacement(lib, chartMusic.chartId, original.id, next, null);
     });
     shadowRef.current = { copyId, lastWritten: next };
   }
@@ -654,7 +664,13 @@ export function MusicReader({
       const chart = lib.charts.find((c) => c.id === chartMusic.chartId);
       const live = chart && allSheets(chart.content).find((s) => s.id === original.id);
       if (live && sameScore(live, shadow.lastWritten)) {
-        updateChartPlacement(lib, chartMusic.chartId, original.id, original, original.sourceId);
+        updateChartPlacement(
+          lib,
+          chartMusic.chartId,
+          original.id,
+          original,
+          original.sourceId ?? null,
+        );
       }
     });
   }
@@ -726,7 +742,7 @@ export function MusicReader({
     }
     const copyId = (session.unlinkedCopyId ??= uid());
     mutate((lib) => {
-      updateChartPlacement(lib, chartMusic.chartId, original.id, next, undefined);
+      updateChartPlacement(lib, chartMusic.chartId, original.id, next, null);
       saveScore(lib, next, copyId);
     });
     session.lastWritten = next;
@@ -753,7 +769,7 @@ export function MusicReader({
           if (latestChart) chartMusic.recordUndo(latestChart);
           mutate((lib) => {
             saveScore(lib, edited, shadow.copyId);
-            updateChartPlacement(lib, chartMusic.chartId, original.id, edited, undefined);
+            updateChartPlacement(lib, chartMusic.chartId, original.id, edited, null);
           });
           return;
         }
@@ -835,6 +851,7 @@ export function MusicReader({
           onEdit={onUpdate ? (next) => saveEdit(next, sheet) : undefined}
           onAutosave={onUpdate ? (next) => autosaveEdit(next, sheet) : undefined}
           onPageLeaveSave={onUpdate ? (next) => saveShadowCopy(sheet, next) : undefined}
+          onCancel={onUpdate ? () => clearShadowCopy(sheet) : undefined}
           usedIn={usedIn}
         />
       )}
@@ -1425,16 +1442,145 @@ function MusicPicker({
   );
 }
 
-type PendingDiscard = {
+export type PendingDiscard = {
   deletedId: string;
   placement: DrumSheet;
   target: ChartScoreTarget;
-  expiresAt: number;
 };
+
+export type PendingDiscardController = {
+  pending: PendingDiscard | null;
+  start: (item: PendingDiscard) => void;
+  undo: (
+    onRestored?: (placement: DrumSheet, target: ChartScoreTarget, cueText?: string) => void,
+  ) => void;
+  dismiss: () => void;
+  pause: () => void;
+  resume: () => void;
+};
+
+const sameTarget = (a: ChartScoreTarget, b: ChartScoreTarget) =>
+  a.chartId === b.chartId &&
+  a.kind === b.kind &&
+  (a.kind === 'section'
+    ? b.kind === 'section' && a.sectionId === b.sectionId
+    : b.kind === 'cue' && a.line === b.line && a.placement === b.placement);
+
+const DISCARD_RESUME_MIN_MS = 1500;
+
+/**
+ * Timed Undo controller for newly written scores discarded inside an open section or cue sheet.
+ * Pausing on hover/focus matches PillDock toasts; closing the host sheet hands any remaining undo
+ * time off to the global toast, and permanent deletion (`forgetDeleted`) runs only on expiry.
+ */
+export function usePendingDiscard(): PendingDiscardController {
+  const { mutate } = useWorkspaceActions();
+  const { showToast } = useToast();
+  const [pending, setPending] = useState<PendingDiscard | null>(null);
+  const pendingRef = useRef<PendingDiscard | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startedAtRef = useRef(0);
+  const remainingRef = useRef(ACTION_TOAST_DURATION);
+  const pausedRef = useRef(false);
+
+  const clearTimer = () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  const finalize = () => {
+    clearTimer();
+    pausedRef.current = false;
+    const current = pendingRef.current;
+    if (!current) return;
+    pendingRef.current = null;
+    setPending(null);
+    mutate((lib) => forgetDeleted(lib, current.deletedId));
+  };
+
+  const schedule = (delay: number) => {
+    clearTimer();
+    startedAtRef.current = Date.now();
+    remainingRef.current = delay;
+    timerRef.current = setTimeout(finalize, delay);
+  };
+
+  const start = (item: PendingDiscard) => {
+    finalize();
+    pausedRef.current = false;
+    pendingRef.current = item;
+    setPending(item);
+    schedule(ACTION_TOAST_DURATION);
+  };
+
+  const undo = (
+    onRestored?: (placement: DrumSheet, target: ChartScoreTarget, cueText?: string) => void,
+  ) => {
+    clearTimer();
+    pausedRef.current = false;
+    const current = pendingRef.current;
+    if (!current) return;
+    pendingRef.current = null;
+    setPending(null);
+    let createdCueText: string | undefined;
+    mutate((lib) => {
+      restoreDeleted(lib, current.deletedId);
+      const res = insertChartScore(lib, current.target, current.placement);
+      if (res.createdCue) createdCueText = res.cueText;
+    });
+    onRestored?.(current.placement, current.target, createdCueText);
+  };
+
+  const pause = () => {
+    if (pausedRef.current || !timerRef.current) return;
+    pausedRef.current = true;
+    remainingRef.current = Math.max(0, remainingRef.current - (Date.now() - startedAtRef.current));
+    clearTimer();
+  };
+
+  const resume = () => {
+    if (!pausedRef.current || !pendingRef.current) return;
+    pausedRef.current = false;
+    schedule(Math.max(remainingRef.current, DISCARD_RESUME_MIN_MS));
+  };
+
+  useEffect(() => {
+    return () => {
+      clearTimer();
+      const current = pendingRef.current;
+      if (!current) return;
+      pendingRef.current = null;
+      const elapsed = pausedRef.current ? 0 : Date.now() - startedAtRef.current;
+      const remaining = Math.max(DISCARD_RESUME_MIN_MS, remainingRef.current - elapsed);
+      showToast('Score discarded', {
+        duration: remaining,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            mutate((lib) => {
+              restoreDeleted(lib, current.deletedId);
+              insertChartScore(lib, current.target, current.placement);
+            });
+          },
+        },
+        onExpire: () => {
+          mutate((lib) => forgetDeleted(lib, current.deletedId));
+        },
+      });
+    };
+  }, [mutate, showToast]);
+
+  return { pending, start, undo, dismiss: finalize, pause, resume };
+}
 
 type AttachmentTarget =
   | { kind: 'section'; sectionId: string }
   | { kind: 'cue'; line: number; placement: LyricCue['placement']; cueText?: string };
+
+const samePlaysFrom = (a?: DrumSheet['playsFrom'], b?: DrumSheet['playsFrom']) =>
+  a?.bar === b?.bar && Boolean(a?.loop) === Boolean(b?.loop);
 
 /** Embedded in the parent form. New and edited scores autosave directly to the chart and Sheet Music. */
 export function SheetAttachments({
@@ -1444,6 +1590,8 @@ export function SheetAttachments({
   tempo,
   label,
   target,
+  discard: externalDiscard,
+  onAutoCreatedCue,
   reuse,
   meters,
 }: {
@@ -1456,6 +1604,10 @@ export function SheetAttachments({
   label: string;
   /** Where in the chart a newly written score is inserted. */
   target: AttachmentTarget;
+  /** Optional host-level discard controller so Undo stays visible across section steps. */
+  discard?: PendingDiscardController;
+  /** Called when autosave creates (with its saved caption) or removes a brand-new lyric cue. */
+  onAutoCreatedCue?: (cueText: string | null) => void;
   /** The chart's other sections, and which of them the form will give each score to. */
   reuse?: {
     sections: readonly Section[];
@@ -1469,15 +1621,24 @@ export function SheetAttachments({
   meters?: readonly string[] | null;
 }) {
   const { library, mutate, getLibrary } = useWorkspace();
-  const { showToast } = useToast();
   const host = useContext(ChartMusic);
   if (!host) throw new Error('Chart music host missing');
-  const { chartId, title, updateLinked, recordUndo } = host;
+  const { chartId, title, updateLinked, recordUndo, dropUndo } = host;
   const fullTarget: ChartScoreTarget = useMemo(() => ({ ...target, chartId }), [target, chartId]);
   const fullTargetRef = useRef(fullTarget);
   useEffect(() => {
     fullTargetRef.current = fullTarget;
   });
+  const localDiscard = usePendingDiscard();
+  const discard = externalDiscard ?? localDiscard;
+  const addBtnRef = useRef<HTMLButtonElement>(null);
+  const discardHadFocusRef = useRef(false);
+  useEffect(() => {
+    if (!discard.pending && discardHadFocusRef.current) {
+      discardHadFocusRef.current = false;
+      addBtnRef.current?.focus({ preventScroll: true });
+    }
+  }, [discard.pending]);
   const linkedTargets = useLinkedTargets();
   const {
     prefs: { sectionNumbering },
@@ -1499,9 +1660,6 @@ export function SheetAttachments({
   const [conflict, setConflict] = useState<string>();
   const [picking, setPicking] = useState(false);
   const [choosingMeter, setChoosingMeter] = useState(false);
-  const [pendingDiscard, setPendingDiscard] = useState<PendingDiscard | null>(null);
-  const pendingDiscardRef = useRef<PendingDiscard | null>(null);
-  const discardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestSheetsRef = useRef(sheets);
   const latestOriginalRef = useRef(original);
   const latestMetersRef = useRef(meters);
@@ -1516,6 +1674,7 @@ export function SheetAttachments({
     lastWritten: DrumSheet;
     placed: DrumSheet;
     createdCue: boolean;
+    undoBefore?: Chart;
     conflictCopyId?: string;
   } | null>(null);
   const editSessionRef = useRef<{
@@ -1560,69 +1719,6 @@ export function SheetAttachments({
     });
     return () => cancelAnimationFrame(frame);
   }, [editing, picking, sheets]);
-  // Hand off any still-active discard undo to the global toast when the section/cue sheet closes.
-  useEffect(() => {
-    return () => {
-      if (discardTimerRef.current) {
-        clearTimeout(discardTimerRef.current);
-        discardTimerRef.current = null;
-      }
-      const pending = pendingDiscardRef.current;
-      if (!pending) return;
-      pendingDiscardRef.current = null;
-      const remaining = Math.max(1500, pending.expiresAt - Date.now());
-      showToast('Score discarded', {
-        duration: remaining,
-        action: {
-          label: 'Undo',
-          onClick: () => {
-            mutate((lib) => {
-              restoreDeleted(lib, pending.deletedId);
-              insertChartScore(lib, pending.target, pending.placement);
-            });
-          },
-        },
-        onExpire: () => {
-          mutate((lib) => forgetDeleted(lib, pending.deletedId));
-        },
-      });
-    };
-  }, [mutate, showToast]);
-  function finalizePendingDiscard() {
-    if (discardTimerRef.current) {
-      clearTimeout(discardTimerRef.current);
-      discardTimerRef.current = null;
-    }
-    const pending = pendingDiscardRef.current;
-    if (!pending) return;
-    pendingDiscardRef.current = null;
-    setPendingDiscard(null);
-    mutate((lib) => forgetDeleted(lib, pending.deletedId));
-  }
-  function undoPendingDiscard() {
-    if (discardTimerRef.current) {
-      clearTimeout(discardTimerRef.current);
-      discardTimerRef.current = null;
-    }
-    const pending = pendingDiscardRef.current;
-    if (!pending) return;
-    pendingDiscardRef.current = null;
-    setPendingDiscard(null);
-    mutate((lib) => {
-      restoreDeleted(lib, pending.deletedId);
-      insertChartScore(lib, pending.target, pending.placement);
-    });
-    reveal.current = pending.placement.id;
-    setOpened(pending.placement.id);
-    onChange((current) => {
-      if (current.sheets.some((s) => s.id === pending.placement.id)) return current;
-      return {
-        ...current,
-        sheets: [...current.sheets, pending.placement],
-        original: [...current.original, pending.placement],
-      };
-    });
-  }
   /** Placements in the stored chart, including any this form has yet to save over. */
   const chartSheets = () => {
     const chart = getLibrary().charts.find((c) => c.id === chartId);
@@ -1682,9 +1778,11 @@ export function SheetAttachments({
   }
   const replace = (next: DrumSheet) =>
     change((list) => list.map((s) => (s.id === next.id ? next : s)));
-  const replaceBoth = (placementId: string, music: DrumSheet, sourceId?: string) =>
+  const replaceBoth = (placementId: string, music: DrumSheet, sourceId: string | null) =>
     onChange((current) => {
-      const follow = (s: DrumSheet) => (s.id === placementId ? placeMusic(s, music, sourceId) : s);
+      const clean = sourceId === null ? unlinkedMusic(music) : music;
+      const follow = (s: DrumSheet) =>
+        s.id === placementId ? placeMusic(s, clean, sourceId ?? undefined) : s;
       return {
         ...current,
         sheets: current.sheets.map(follow),
@@ -1706,10 +1804,12 @@ export function SheetAttachments({
       const placementId = editing?.sheet.id ?? next.id;
       const sourceId = uid();
       const playsFrom = defaultPlace(next, latestSheetsRef.current, latestMetersRef.current);
+      const beforeChart = getLibrary().charts.find((c) => c.id === chartId);
       let placed: DrumSheet = playsFrom
         ? { ...linkedMusicCopy({ ...next, id: sourceId }, placementId), playsFrom }
         : linkedMusicCopy({ ...next, id: sourceId }, placementId);
       let createdCue = false;
+      let createdCueText: string | undefined;
       mutate((lib) => {
         const score = saveScore(lib, next, sourceId);
         placed = playsFrom
@@ -1717,13 +1817,17 @@ export function SheetAttachments({
           : linkedMusicCopy(score, placementId);
         const res = insertChartScore(lib, fullTargetRef.current, placed);
         createdCue = res.createdCue;
+        createdCueText = res.cueText;
       });
+      if (beforeChart) recordUndo(beforeChart);
+      if (createdCue && createdCueText !== undefined) onAutoCreatedCue?.(createdCueText);
       newSessionRef.current = {
         placementId,
         sourceId,
         lastWritten: next,
         placed,
         createdCue,
+        undoBefore: beforeChart,
       };
       onChange((current) => ({
         ...current,
@@ -1733,7 +1837,10 @@ export function SheetAttachments({
       }));
       return;
     }
-    if (sameScore(next, session.lastWritten)) return;
+    const otherSheets = latestSheetsRef.current.filter((s) => s.id !== session.placementId);
+    const nextPlaysFrom = defaultPlace(next, otherSheets, latestMetersRef.current);
+    const placeChanged = !samePlaysFrom(session.placed.playsFrom, nextPlaysFrom);
+    if (sameScore(next, session.lastWritten) && !placeChanged) return;
     if (session.conflictCopyId) {
       mutate((lib) => {
         saveScore(lib, next, session.conflictCopyId);
@@ -1754,10 +1861,36 @@ export function SheetAttachments({
     }
     mutate((lib) => {
       syncLinkedScore(lib, session.sourceId, next);
+      if (placeChanged)
+        setChartPlacementPlaysFrom(lib, chartId, session.placementId, nextPlaysFrom);
     });
     session.lastWritten = next;
-    session.placed = placeMusic(session.placed, next, session.sourceId);
-    onChange((current) => updateLinkedDraft(current, session.sourceId, next));
+    const updatedPlaced = placeMusic(session.placed, next, session.sourceId);
+    if (nextPlaysFrom) updatedPlaced.playsFrom = nextPlaysFrom;
+    else delete updatedPlaced.playsFrom;
+    session.placed = updatedPlaced;
+    onChange((current) => {
+      const synced = updateLinkedDraft(current, session.sourceId, next);
+      if (!placeChanged) return synced;
+      const setPlace = (list: DrumSheet[]) =>
+        list.map((s) => {
+          if (s.id !== session.placementId) return s;
+          const copy = { ...s };
+          if (nextPlaysFrom) copy.playsFrom = nextPlaysFrom;
+          else delete copy.playsFrom;
+          return copy;
+        });
+      const restDefaulted = (synced.defaulted ?? []).filter((id) => id !== session.placementId);
+      return {
+        sheets: setPlace(synced.sheets),
+        original: setPlace(synced.original),
+        ...(nextPlaysFrom
+          ? { defaulted: [...restDefaulted, session.placementId] }
+          : restDefaulted.length
+            ? { defaulted: restDefaulted }
+            : {}),
+      };
+    });
   }
   function finishNew(next: DrumSheet) {
     autosaveNew(next);
@@ -1772,7 +1905,10 @@ export function SheetAttachments({
     const session = newSessionRef.current;
     newSessionRef.current = null;
     if (!session) return;
-    const { placementId, sourceId, lastWritten, placed, createdCue } = session;
+    const { placementId, sourceId, lastWritten, placed, createdCue, undoBefore, conflictCopyId } =
+      session;
+    const targetId = conflictCopyId ?? sourceId;
+    if (undoBefore) dropUndo(undoBefore);
     onChange((current) => ({
       ...current,
       sheets: current.sheets.filter((s) => s.id !== placementId),
@@ -1782,32 +1918,35 @@ export function SheetAttachments({
       }),
     }));
     if (emptyOnly) {
+      let removedCue = false;
       mutate((lib) => {
-        removeChartScore(lib, fullTargetRef.current, placementId, createdCue);
-        removeLibraryScoreIfUnchanged(lib, sourceId, lastWritten);
+        const res = removeChartScore(lib, fullTargetRef.current, placementId, createdCue);
+        removedCue = res.removedCue;
+        removeLibraryScoreIfUnchanged(lib, targetId, lastWritten);
       });
+      if (removedCue) onAutoCreatedCue?.(null);
       return;
     }
-    finalizePendingDiscard();
     let deletedId: string | undefined;
     let removedPlacement: DrumSheet | undefined;
+    let removedCue = false;
     const targetSnap = fullTargetRef.current;
     mutate((lib) => {
-      removedPlacement = removeChartScore(lib, targetSnap, placementId, createdCue);
-      deletedId = moveToDeleted(lib, 'score', sourceId);
+      const res = removeChartScore(lib, targetSnap, placementId, createdCue);
+      removedPlacement = res.removed;
+      removedCue = res.removedCue;
+      const live = lib.sheetMusic?.find((s) => s.id === targetId);
+      if (live && sameScore(live, lastWritten)) {
+        deletedId = moveToDeleted(lib, 'score', targetId);
+      }
     });
+    if (removedCue) onAutoCreatedCue?.(null);
     if (!deletedId) return;
-    const pending: PendingDiscard = {
+    discard.start({
       deletedId,
       placement: removedPlacement ?? placed,
       target: targetSnap,
-      expiresAt: Date.now() + ACTION_TOAST_DURATION,
-    };
-    pendingDiscardRef.current = pending;
-    setPendingDiscard(pending);
-    discardTimerRef.current = setTimeout(() => {
-      finalizePendingDiscard();
-    }, ACTION_TOAST_DURATION);
+    });
   }
   function autosaveExisting(next: DrumSheet, originalSheet: DrumSheet) {
     const session =
@@ -1826,7 +1965,7 @@ export function SheetAttachments({
       mutate((lib) => {
         saveScore(lib, edited, copyId);
       });
-      replace(placeMusic(originalSheet, edited, undefined));
+      replace(placeMusic(originalSheet, unlinkedMusic(edited), undefined));
       session.lastWritten = edited;
     };
     if (session.conflict) {
@@ -1849,15 +1988,15 @@ export function SheetAttachments({
           session.undoRecorded = true;
         }
         mutate((lib) => {
-          updateChartPlacement(lib, chartId, originalSheet.id, next, undefined);
+          updateChartPlacement(lib, chartId, originalSheet.id, next, null);
           saveScore(lib, next, copyId);
         });
-        replaceBoth(originalSheet.id, next, undefined);
+        replaceBoth(originalSheet.id, next, null);
       } else {
         mutate((lib) => {
           saveScore(lib, next, copyId);
         });
-        replace(placeMusic(originalSheet, next, undefined));
+        replace(placeMusic(originalSheet, unlinkedMusic(next), undefined));
       }
       session.lastWritten = next;
       return;
@@ -1895,7 +2034,7 @@ export function SheetAttachments({
       latestOriginalRef.current.some((s) => s.id === originalSheet.id);
     mutate((lib) => {
       saveScore(lib, next, copyId);
-      if (storedInChart) updateChartPlacement(lib, chartId, originalSheet.id, next, undefined);
+      if (storedInChart) updateChartPlacement(lib, chartId, originalSheet.id, next, null);
     });
     shadowRef.current = { copyId, lastWritten: next, storedInChart };
   }
@@ -1914,7 +2053,7 @@ export function SheetAttachments({
             chartId,
             originalSheet.id,
             originalSheet,
-            originalSheet.sourceId,
+            originalSheet.sourceId ?? null,
           );
         }
       }
@@ -1943,9 +2082,9 @@ export function SheetAttachments({
         mutate((lib) => {
           saveScore(lib, edited, shadow.copyId);
           if (shadow.storedInChart)
-            updateChartPlacement(lib, chartId, originalSheet.id, edited, undefined);
+            updateChartPlacement(lib, chartId, originalSheet.id, edited, null);
         });
-        if (shadow.storedInChart) replaceBoth(originalSheet.id, edited, undefined);
+        if (shadow.storedInChart) replaceBoth(originalSheet.id, edited, null);
         else replace(copy);
         return;
       }
@@ -1992,6 +2131,7 @@ export function SheetAttachments({
     <div className={styles.attachments} ref={container}>
       <div className={styles.tools}>
         <button
+          ref={addBtnRef}
           type="button"
           className={styles.action}
           onClick={() => {
@@ -2009,18 +2149,55 @@ export function SheetAttachments({
           </button>
         )}
       </div>
-      {pendingDiscard && (
-        <div className={styles.discardNotice} role="status">
+      {discard.pending && (
+        <div
+          className={styles.discardNotice}
+          role="status"
+          onMouseEnter={discard.pause}
+          onMouseLeave={discard.resume}
+          onFocus={() => {
+            discardHadFocusRef.current = true;
+            discard.pause();
+          }}
+          onBlur={(event) => {
+            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+            discardHadFocusRef.current = false;
+            discard.resume();
+          }}
+        >
           <span>Score discarded</span>
           <span className={styles.discardActions}>
-            <button type="button" className={styles.discardUndo} onClick={undoPendingDiscard}>
+            <button
+              type="button"
+              className={styles.discardUndo}
+              onClick={() => {
+                discardHadFocusRef.current = false;
+                discard.undo((restored, restoredTarget, cueText) => {
+                  if (!sameTarget(restoredTarget, fullTargetRef.current)) return;
+                  if (cueText !== undefined) onAutoCreatedCue?.(cueText);
+                  reveal.current = restored.id;
+                  setOpened(restored.id);
+                  onChange((current) => {
+                    if (current.sheets.some((s) => s.id === restored.id)) return current;
+                    return {
+                      ...current,
+                      sheets: [...current.sheets, restored],
+                      original: [...current.original, restored],
+                    };
+                  });
+                });
+              }}
+            >
               Undo
             </button>
             <button
               type="button"
               className={styles.discardDismiss}
               aria-label="Dismiss"
-              onClick={finalizePendingDiscard}
+              onClick={() => {
+                discardHadFocusRef.current = true;
+                discard.dismiss();
+              }}
             >
               <X size={14} aria-hidden="true" />
             </button>
@@ -2139,6 +2316,9 @@ export function SheetAttachments({
                   editing.mode === 'linked'
                     ? (next) => saveShadowCopy(editing.sheet, next)
                     : undefined
+                }
+                onCancel={
+                  editing.mode === 'linked' ? () => clearShadowCopy(editing.sheet) : undefined
                 }
                 onDiscard={editing.mode === 'new' ? discardNew : undefined}
                 onClose={() => setEditing(null)}

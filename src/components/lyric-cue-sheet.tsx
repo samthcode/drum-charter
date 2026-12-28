@@ -119,11 +119,12 @@ export function LyricCueSheet({
   tempo?: number;
   /** The section holding this line, when it has one. */
   sectionLabel?: string;
-  onSave: (text: string, music: SheetsDraft) => void;
-  onDelete?: (music: SheetsDraft) => void;
+  onSave: (text: string, music: SheetsDraft, autoCueText: string | null) => void;
+  onDelete?: (music: SheetsDraft, autoCueText: string | null) => void;
   onClose: () => void;
 }) {
   const [editing] = useState(() => Boolean(initial));
+  const [autoCueText, setAutoCueText] = useState<string | null>(null);
   const [music, setMusic] = useState(() => sheetsDraft(initial?.sheets));
   const { sheets } = music;
   const [written] = useState(
@@ -165,12 +166,12 @@ export function LyricCueSheet({
         className="lyric-cue-sheet"
         actions={
           <>
-            {editing && onDelete && (
+            {(editing || autoCueText !== null) && onDelete && (
               <Button
                 kind="ghost"
                 className="lyric-cue-delete-btn"
                 onClick={() => {
-                  onDelete(music);
+                  onDelete(music, autoCueText);
                   sheetRef.current?.close({ bump: false });
                 }}
               >
@@ -192,7 +193,11 @@ export function LyricCueSheet({
             if (!trimmed) return;
             // An untouched music-only caption is distinct from authored words
             // when a second tab has added a caption to this slot.
-            onSave(text.trim() || (initial ? trimmed : ''), music);
+            onSave(
+              text.trim() || (initial || autoCueText !== null ? trimmed : ''),
+              music,
+              autoCueText,
+            );
             sheetRef.current?.close({ bump: true });
           }}
         >
@@ -221,6 +226,7 @@ export function LyricCueSheet({
             tempo={tempo}
             label={sectionLabel ?? 'Cue'}
             target={{ kind: 'cue', line, placement, cueText: text }}
+            onAutoCreatedCue={setAutoCueText}
           />
           <p className="field-hint">
             {placement === 'end'

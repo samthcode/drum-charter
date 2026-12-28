@@ -42,7 +42,7 @@ import timingStyles from './tempo-controls.module.css';
 import { cueLabel, sheetsDraft } from '@/lib/drums';
 import { playedTempo } from '@/lib/playback/chart-tempo';
 import { pendingReuse, type ReuseChoices } from '@/lib/score-reuse';
-import { HoldChart, SheetAttachments, useHoldChart } from './sheet-music';
+import { HoldChart, SheetAttachments, useHoldChart, usePendingDiscard } from './sheet-music';
 import { DUR_MED, MOTION_EASE, prefersReducedMotion, SAVE_FLASH_MS } from '@/lib/motion';
 import { useDiscardGuard } from './discard-guard';
 import { SectionArrange, type HeadingMove } from './section-arrange';
@@ -195,6 +195,7 @@ export function SectionEditSheet({
 }) {
   // Hold the same draft across both the section fields and the Timing page.
   useHoldChart();
+  const pendingDiscard = usePendingDiscard();
   const { prefs } = usePreferences();
   const formId = useId();
   const sheetRef = useRef<PillSheetHandle>(null);
@@ -1073,6 +1074,7 @@ export function SectionEditSheet({
                 tempo={playedTempo(start)}
                 label={isCue ? cueLabel(notes) : liveLabel}
                 target={{ kind: 'section', sectionId: section.id }}
+                discard={pendingDiscard}
                 meters={isCue ? undefined : meters}
                 reuse={{
                   sections: previewSections,

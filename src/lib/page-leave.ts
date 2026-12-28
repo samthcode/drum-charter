@@ -10,8 +10,15 @@ const laterCallbacks = new Set<(gone: boolean) => void>();
 let listening = false;
 
 function runAll(gone: boolean) {
-  for (const cb of [...firstCallbacks]) cb(gone);
-  for (const cb of [...laterCallbacks]) cb(gone);
+  for (const cb of [...firstCallbacks, ...laterCallbacks]) {
+    try {
+      cb(gone);
+    } catch (error) {
+      queueMicrotask(() => {
+        throw error;
+      });
+    }
+  }
 }
 
 function ensureListening() {

@@ -150,7 +150,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (text: string, options?: ToastOptions): number => {
       const trimmed = text.trim();
       if (!trimmed) return 0;
-      fireExpire();
+      // Never permanently expire an Undo toast that was replaced while hidden behind an open sheet.
+      if (pausedRef.current) expireRef.current = null;
+      else fireExpire();
       const id = nextIdRef.current++;
       activeIdRef.current = id;
       expireRef.current = options?.onExpire ?? null;

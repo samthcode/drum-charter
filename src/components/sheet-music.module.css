@@ -484,16 +484,16 @@
 .discardActions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   flex: none;
 }
 .discardUndo {
   appearance: none;
   border: 0;
   background: transparent;
-  color: var(--accent);
+  color: var(--role-chorus, #b997e8);
   font: inherit;
-  font-weight: 600;
+  font-weight: 620;
   min-height: 40px;
   padding: 0 10px;
   border-radius: 8px;
@@ -501,6 +501,7 @@
 }
 .discardUndo:hover,
 .discardUndo:focus-visible {
+  color: #d6c0f6;
   background: var(--selection-fill);
 }
 .discardDismiss {
@@ -510,8 +511,9 @@
   color: var(--muted);
   display: inline-grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
+  margin-right: -13px;
   border-radius: 8px;
   cursor: pointer;
 }

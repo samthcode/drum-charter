@@ -289,7 +289,10 @@ export function SheetMusicView() {
     }
     let deletedId: string | undefined;
     mutate((lib) => {
-      deletedId = moveToDeleted(lib, 'score', session.scoreId);
+      const live = lib.sheetMusic?.find((item) => item.id === session.scoreId);
+      if (live && sameScore(live, session.lastWritten)) {
+        deletedId = moveToDeleted(lib, 'score', session.scoreId);
+      }
     });
     if (!deletedId) return;
     const id = deletedId;
@@ -1015,6 +1018,7 @@ export function SheetMusicView() {
           onEdit={(sheet) => saveEdit(previewing, sheet)}
           onAutosave={(sheet) => autosaveEdit(previewing, sheet)}
           onPageLeaveSave={saveShadowCopy}
+          onCancel={clearShadowCopy}
           libraryActions={scoreActions(previewing)}
           usedIn={linkedTargets(previewing.id).places}
         />

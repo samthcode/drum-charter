@@ -1887,7 +1887,7 @@ function ChartReader({
       const target = canonicalCueSlot(cueDraftTarget.line, cueDraftTarget.placement);
       return slot.line === target.line && slot.placement === target.placement;
     });
-  function commitCue(music: SheetsDraft, text?: string) {
+  function commitCue(music: SheetsDraft, text?: string, autoCueText: string | null = null) {
     if (!cueDraftTarget || !chart) return;
     const latest = getLibrary().charts.find((c) => c.id === id);
     const anchor = chart.source.lines[cueDraftTarget.line]?.id;
@@ -1898,11 +1898,23 @@ function ChartReader({
       normalizeLyricCues(latest.content.lyricCues, latest.source.lines.length).find(
         (item) => item.line === slot.line && item.placement === slot.placement,
       );
-    // A linked edit made in the form is already in the chart, so it is not another tab's change.
-    const original = cueDraft && {
-      ...cueDraft,
-      ...(cueDraft.sheets && { sheets: music.original }),
-    };
+    // An edit or newly autosaved score made in this form is already in the chart, so it is not
+    // another tab's change.
+    const baseCue =
+      cueDraft ??
+      (autoCueText !== null
+        ? { line: slot.line, placement: slot.placement, text: autoCueText }
+        : undefined);
+    const original = baseCue
+      ? (() => {
+          const { sheets: prevSheets, ...rest } = baseCue;
+          void prevSheets;
+          return {
+            ...rest,
+            ...(music.original.length ? { sheets: music.original } : {}),
+          };
+        })()
+      : undefined;
     if (
       line < 0 ||
       (original && !currentCue) ||
@@ -2742,8 +2754,8 @@ function ChartReader({
             sectionLabel={
               cueSection && (sheetLabel(cueSection, lines, prefs.sectionNumbering) ?? 'Section')
             }
-            onSave={(text, music) => commitCue(music, text)}
-            onDelete={commitCue}
+            onSave={(text, music, autoCueText) => commitCue(music, text, autoCueText)}
+            onDelete={(music, autoCueText) => commitCue(music, undefined, autoCueText)}
             onClose={() => setCueDraftTarget(null)}
           />
         </ChartMusic>

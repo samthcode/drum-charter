@@ -3,7 +3,7 @@ import { createDemo } from '../src/lib/demo';
 import { linkedMusicCopy, newDrumSheet, type DrumSheet } from '../src/lib/drums';
 import { buildLocalBackup } from '../src/lib/library-store';
 import { emptyLibrary, type Library } from '../src/lib/model-core';
-import { seeWhatIsThere } from './pill-helpers';
+import { seeWhatIsThere, switchSheetView } from './pill-helpers';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -81,6 +81,35 @@ const libraryOnDisk = (page: Page) =>
         };
       }),
   );
+
+const chartPlacementsOnDisk = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<{ name?: string; sourceId?: string; playsFrom?: unknown }[]>((resolve) => {
+        const open = indexedDB.open('drumcharter');
+        open.onsuccess = () => {
+          const get = open.result.transaction('library').objectStore('library').get('root');
+          get.onsuccess = () => {
+            open.result.close();
+            const lib = get.result as Library;
+            const sheets = (lib.charts[0]?.content.sections ?? []).flatMap((s) => s.sheets ?? []);
+            resolve(sheets.map(({ name, sourceId, playsFrom }) => ({ name, sourceId, playsFrom })));
+          };
+        };
+      }),
+  );
+
+const hideTab = (page: Page) =>
+  page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+  });
+
+const showTab = (page: Page) =>
+  page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+  });
 
 test('adding a new score to a chart autosaves into the chart on tab close, and can be removed', async ({
   page,
@@ -244,7 +273,7 @@ test('a linked score never prompts to discard, prompts about linked places on cl
       deleted: 0,
     });
 
-  // Closing the tab while editing a linked score saves a copy safely without overwriting the other placement.
+  // Closing the tab while editing a linked score saves a detached copy safely without overwriting the other placement.
   await page
     .getByRole('button', { name: /^Preview Pocket/ })
     .first()
@@ -257,4 +286,71 @@ test('a linked score never prompts to discard, prompts about linked places on cl
   await expect(page.getByRole('button', { name: /^Preview Solo take/ })).toHaveCount(1);
   await expect(page.getByRole('button', { name: /^Preview Pocket/ })).toHaveCount(1);
   await expect.poll(async () => (await libraryOnDisk(page)).scores.length).toBe(2);
+  // The detached copy must not still carry the original score's sourceId.
+  const placements = await chartPlacementsOnDisk(page);
+  expect(placements.find((p) => p.name === 'Solo take')?.sourceId).toBeUndefined();
+  expect(placements.find((p) => p.name === 'Pocket')?.sourceId).toBeTruthy();
+});
+
+test('reverting a backgrounded linked edit cleans up the shadow copy and preserves the link', async ({
+  page,
+}) => {
+  const linkedId = await importLibrary(page, { withLinked: true, secondPlacement: true });
+  await page.goto(`/charts/${linkedId}/edit`);
+  await page
+    .getByRole('button', { name: /^Preview Pocket/ })
+    .first()
+    .click();
+  await button(sheet(page, 'Pocket'), 'Edit').click();
+  await button(editorOf(page), 'Snare').click();
+  await hideTab(page);
+  await expect.poll(async () => (await libraryOnDisk(page)).scores.length).toBe(2);
+  await showTab(page);
+  await button(editorOf(page), 'Undo hit or change').click();
+  await button(editorOf(page), 'Close sheet music').click();
+  await expect(editorOf(page)).toHaveCount(0);
+  await expect
+    .poll(() => libraryOnDisk(page))
+    .toEqual({ scores: [{ name: 'Pocket', hits: 1 }], deleted: 0 });
+  const placements = await chartPlacementsOnDisk(page);
+  expect(placements.every((p) => Boolean(p.sourceId))).toBe(true);
+});
+
+test('adding a score to a new lyric cue keeps a later caption and recalculates default placement as a score grows', async ({
+  page,
+}) => {
+  const id = await importLibrary(page, { withLinked: false });
+  await page.goto(`/charts/${id}/edit`);
+
+  // Growing a new score from 1 bar to 3 bars in an 8-bar section clears the default loop to silent.
+  await page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
+  const section = page.getByRole('dialog').filter({ has: page.getByLabel('Section notes') });
+  await button(section, 'Add sheet music').click();
+  await editorOf(page).getByLabel('Sheet name').fill('Odd phrase');
+  await button(editorOf(page), 'Snare').click();
+  await expect
+    .poll(async () => (await chartPlacementsOnDisk(page))[0]?.playsFrom)
+    .toEqual({
+      bar: 1,
+      loop: true,
+    });
+  await button(editorOf(page), 'Duplicate bar').click();
+  await button(editorOf(page), 'Duplicate bar').click();
+  await button(editorOf(page), 'Insert + Save to Sheet Music').click();
+  await expect.poll(async () => (await chartPlacementsOnDisk(page))[0]?.playsFrom).toBeUndefined();
+  await button(section, 'Cancel').click();
+
+  // New lyric cue: insert a score first, then type a caption and save.
+  await switchSheetView(page, 'Lyrics');
+  await button(page, 'Edit cues').click();
+  await page.getByRole('button', { name: /^Add cue to line 1:/ }).click();
+  const cue = sheet(page, 'Add lyric cue');
+  await button(cue, 'Add sheet music').click();
+  await editorOf(page).getByLabel('Sheet name').fill('Fill');
+  await button(editorOf(page), 'Snare').click();
+  await button(editorOf(page), 'Insert + Save to Sheet Music').click();
+  await cue.getByLabel('Cue note').fill('Rim click');
+  await button(cue, 'Add cue').click();
+  await expect(page.getByText('Rim click', { exact: true })).toBeVisible();
+  await expect(page.getByText('Kept the cue caption from another tab')).toHaveCount(0);
 });

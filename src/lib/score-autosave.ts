@@ -1,5 +1,12 @@
 import { canonicalCueSlot, removeLyricCue, upsertLyricCue } from './cut';
-import { allSheets, mapSheets, placeMusic, sameScore, type DrumSheet } from './drums';
+import {
+  allSheets,
+  mapSheets,
+  placeMusic,
+  sameScore,
+  unlinkedMusic,
+  type DrumSheet,
+} from './drums';
 import { MUSIC_CUE_TEXT, now, type Library, type LyricCue } from './model-core';
 
 /** Where in a chart a newly written score is inserted. */
@@ -30,18 +37,15 @@ export function insertChartScore(
   library: Library,
   target: ChartScoreTarget,
   placement: DrumSheet,
-): { inserted: boolean; createdCue: boolean } {
+): { inserted: boolean; createdCue: boolean; cueText?: string } {
   if (target.kind === 'section') {
     const chart = library.charts.find((c) => c.id === target.chartId);
     const section = chart?.content.sections.find((s) => s.id === target.sectionId);
     if (!chart || !section) return { inserted: false, createdCue: false };
     const existing = section.sheets?.findIndex((s) => s.id === placement.id) ?? -1;
     if (existing >= 0 && section.sheets) {
-      section.sheets[existing] = placeMusic(
-        section.sheets[existing],
-        placement,
-        placement.sourceId,
-      );
+      const music = placement.sourceId ? placement : unlinkedMusic(placement);
+      section.sheets[existing] = placeMusic(section.sheets[existing], music, placement.sourceId);
     } else {
       section.sheets = [...(section.sheets ?? []), structuredClone(placement)];
     }
@@ -58,21 +62,23 @@ export function insertChartScore(
   if (cue) {
     const existing = cue.sheets?.findIndex((s) => s.id === placement.id) ?? -1;
     if (existing >= 0 && cue.sheets) {
-      cue.sheets[existing] = placeMusic(cue.sheets[existing], placement, placement.sourceId);
+      const music = placement.sourceId ? placement : unlinkedMusic(placement);
+      cue.sheets[existing] = placeMusic(cue.sheets[existing], music, placement.sourceId);
     } else {
       cue.sheets = [...(cue.sheets ?? []), structuredClone(placement)];
     }
     chart.updatedAt = now();
     return { inserted: true, createdCue: false };
   }
+  const cueText = target.cueText?.trim() || MUSIC_CUE_TEXT;
   upsertLyricCue(chart, {
     line: target.line,
     placement: target.placement,
-    text: target.cueText?.trim() || MUSIC_CUE_TEXT,
+    text: cueText,
     sheets: [structuredClone(placement)],
   });
   chart.updatedAt = now();
-  return { inserted: true, createdCue: true };
+  return { inserted: true, createdCue: true, cueText };
 }
 
 /** Remove a placement from its chart section or lyric cue. Optionally removes a cue that was
@@ -82,46 +88,71 @@ export function removeChartScore(
   target: ChartScoreTarget,
   placementId: string,
   removeEmptyCue = false,
-): DrumSheet | undefined {
+): { removed?: DrumSheet; removedCue: boolean } {
   if (target.kind === 'section') {
     const chart = library.charts.find((c) => c.id === target.chartId);
     const section = chart?.content.sections.find((s) => s.id === target.sectionId);
     const removed = section?.sheets?.find((s) => s.id === placementId);
-    if (!chart || !section || !removed) return undefined;
+    if (!chart || !section || !removed) return { removedCue: false };
     const remaining = section.sheets!.filter((s) => s.id !== placementId);
     if (remaining.length) section.sheets = remaining;
     else delete section.sheets;
     chart.updatedAt = now();
-    return removed;
+    return { removed, removedCue: false };
   }
 
   const found = findCue(library, target);
   const removed = found?.cue?.sheets?.find((s) => s.id === placementId);
-  if (!found?.cue || !removed) return undefined;
+  if (!found?.cue || !removed) return { removedCue: false };
   const { chart, cue } = found;
   const remaining = cue.sheets!.filter((s) => s.id !== placementId);
   if (remaining.length) cue.sheets = remaining;
   else delete cue.sheets;
+  let removedCue = false;
   if (removeEmptyCue && !cue.sheets?.length) {
     removeLyricCue(chart, cue.line, cue.placement);
+    removedCue = true;
   }
   chart.updatedAt = now();
-  return removed;
+  return { removed, removedCue };
 }
 
-/** Update a single chart placement's music in place, keeping its visibility, scale and playsFrom. */
+/** Update a single chart placement's music in place, keeping its visibility, scale and playsFrom.
+ * Pass `sourceId = null` to explicitly detach the placement from Sheet Music. */
 export function updateChartPlacement(
   library: Library,
   chartId: string,
   placementId: string,
   nextSheet: DrumSheet,
-  sourceId?: string,
+  sourceId: string | null,
 ): boolean {
   const chart = library.charts.find((c) => c.id === chartId);
   if (!chart || !allSheets(chart.content).some((s) => s.id === placementId)) return false;
+  const music = sourceId === null ? unlinkedMusic(nextSheet) : nextSheet;
   mapSheets(chart.content, (sheet) =>
-    sheet.id === placementId ? placeMusic(sheet, nextSheet, sourceId) : sheet,
+    sheet.id === placementId ? placeMusic(sheet, music, sourceId ?? undefined) : sheet,
   );
+  chart.updatedAt = now();
+  return true;
+}
+
+/** Update a placement's `playsFrom` on disk (used when recalculating default placement as a new
+ * score grows or changes metre during creation). */
+export function setChartPlacementPlaysFrom(
+  library: Library,
+  chartId: string,
+  placementId: string,
+  playsFrom: DrumSheet['playsFrom'],
+): boolean {
+  const chart = library.charts.find((c) => c.id === chartId);
+  if (!chart || !allSheets(chart.content).some((s) => s.id === placementId)) return false;
+  mapSheets(chart.content, (sheet) => {
+    if (sheet.id !== placementId) return sheet;
+    const next = { ...sheet };
+    if (playsFrom) next.playsFrom = playsFrom;
+    else delete next.playsFrom;
+    return next;
+  });
   chart.updatedAt = now();
   return true;
 }

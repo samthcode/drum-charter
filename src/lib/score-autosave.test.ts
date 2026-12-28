@@ -6,6 +6,7 @@ import {
   insertChartScore,
   removeChartScore,
   removeLibraryScoreIfUnchanged,
+  setChartPlacementPlaysFrom,
   updateChartPlacement,
 } from './score-autosave';
 
@@ -23,7 +24,7 @@ function demoLibrary(): { library: Library; chartId: string; sectionId: string }
 }
 
 describe('score autosave chart helpers', () => {
-  it('inserts, updates and removes a placement in a section', () => {
+  it('inserts, updates, detaches and removes a placement in a section', () => {
     const { library, chartId, sectionId } = demoLibrary();
     const score = saveMusic(library, groove('Pocket'));
     const placement = linkedMusicCopy(score, 'p1');
@@ -37,14 +38,26 @@ describe('score autosave chart helpers', () => {
     expect(library.charts[0].content.sections[0].sheets).toHaveLength(1);
 
     // Updating preserves placement metadata (playsFrom, scale, hidden).
-    const louder = groove('Pocket', 'snare');
+    const louder = { ...groove('Pocket', 'snare'), sourceId: score.id };
     expect(updateChartPlacement(library, chartId, 'p1', louder, score.id)).toBe(true);
     const updated = library.charts[0].content.sections[0].sheets![0];
     expect(updated.playsFrom).toEqual({ bar: 1, loop: true });
     expect(updated.bars[0][0].hits[0].drum).toBe('snare');
+    expect(updated.sourceId).toBe(score.id);
 
-    const removed = removeChartScore(library, target, 'p1');
+    // Passing sourceId = null explicitly detaches even when the incoming sheet still carries sourceId.
+    expect(updateChartPlacement(library, chartId, 'p1', louder, null)).toBe(true);
+    expect(library.charts[0].content.sections[0].sheets![0].sourceId).toBeUndefined();
+
+    // Recalculating default playsFrom updates and clears playsFrom cleanly.
+    expect(setChartPlacementPlaysFrom(library, chartId, 'p1', { bar: 1 })).toBe(true);
+    expect(library.charts[0].content.sections[0].sheets![0].playsFrom).toEqual({ bar: 1 });
+    expect(setChartPlacementPlaysFrom(library, chartId, 'p1', undefined)).toBe(true);
+    expect(library.charts[0].content.sections[0].sheets![0].playsFrom).toBeUndefined();
+
+    const { removed, removedCue } = removeChartScore(library, target, 'p1');
     expect(removed?.id).toBe('p1');
+    expect(removedCue).toBe(false);
     expect(library.charts[0].content.sections[0].sheets).toBeUndefined();
   });
 
@@ -63,13 +76,17 @@ describe('score autosave chart helpers', () => {
     expect(insertChartScore(library, target, placement)).toEqual({
       inserted: true,
       createdCue: true,
+      cueText: MUSIC_CUE_TEXT,
     });
     expect(library.charts[0].content.lyricCues).toHaveLength(1);
     expect(library.charts[0].content.lyricCues![0].text).toBe(MUSIC_CUE_TEXT);
     expect(library.charts[0].content.lyricCues![0].sheets).toHaveLength(1);
 
     // Removing with removeEmptyCue removes the auto-created cue too.
-    expect(removeChartScore(library, target, 'p-cue', true)?.id).toBe('p-cue');
+    expect(removeChartScore(library, target, 'p-cue', true)).toMatchObject({
+      removed: { id: 'p-cue' },
+      removedCue: true,
+    });
     expect(library.charts[0].content.lyricCues).toBeUndefined();
   });
 
