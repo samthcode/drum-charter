@@ -1,12 +1,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { newDrumSheet } from '../src/lib/drums';
 import { openChart } from './chart-fixture';
-import { moreAction } from './pill-helpers';
+import { moreAction, skipOnboarding } from './pill-helpers';
 import { keyboardFixture, showKeyboard, type KeyboardWindow } from './keyboard-fixture';
-import { skipOnboarding } from './pill-helpers';
 
 test.beforeEach(({ page }) => skipOnboarding(page));
-
 
 type Frame = { dockBottom: number; copyBottom: number | null; dockShown: boolean };
 type FrameWindow = Window & { dockFrames: Frame[]; stopFrames: () => void };
@@ -271,7 +269,7 @@ for (const action of ['Change metre', 'Clear tempo']) {
   });
 }
 
-test('Drum key expands during a Tempo change and collapses smoothly at rest', async ({ page }) => {
+test('Drum key and Swing controls resize the score preview smoothly', async ({ page }) => {
   await openChart(page, false, (chart) => {
     chart.content.sections[0].sheets = [{ ...newDrumSheet('4/4'), name: 'Groove' }];
   });
@@ -289,6 +287,8 @@ test('Drum key expands during a Tempo change and collapses smoothly at rest', as
   await page.clock.resume();
   await expectRowSpring(key);
   await expectRowSpring(key);
+  // Swing adds a row to the footer, outside the scrolling sheet body.
+  await expectRowSpring(sheet.getByRole('button', { name: 'Swing', exact: true }));
 });
 
 for (const direction of ['down', 'up'] as const) {

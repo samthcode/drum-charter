@@ -554,10 +554,16 @@ function naturalSheetHeight(dialog: HTMLElement) {
   // Uncapping the body briefly removes its scroll range, even on a read.
   const body = dialog.querySelector<HTMLElement>('.pill-sheet-body');
   const scroll = body?.scrollTop ?? 0;
-  const { height, maxHeight } = dialog.style;
+  // During opening, a grid can wrap into extra rows at the pill's width.
+  // Measure at the final CSS width so the height is right when it lands.
+  const { height, maxHeight, width, maxWidth } = dialog.style;
+  dialog.style.width = '';
+  dialog.style.maxWidth = '';
   dialog.style.height = '';
   dialog.style.maxHeight = 'none';
   const natural = dialog.getBoundingClientRect().height;
+  dialog.style.width = width;
+  dialog.style.maxWidth = maxWidth;
   dialog.style.height = height;
   dialog.style.maxHeight = maxHeight;
   if (body && scroll) body.scrollTop = scroll;
@@ -690,7 +696,7 @@ function observeSheetFit(
   for (const element of responsive) observer.observe(element);
   // A result or validation row can arrive before the opening spring lands.
   const rows = opening ? new MutationObserver(measure) : null;
-  rows?.observe(body, sheetRowChanges);
+  rows?.observe(dialog, sheetRowChanges);
   return () => {
     observer.disconnect();
     rows?.disconnect();
@@ -2343,8 +2349,8 @@ export function PillSheet({
     };
 
     if (changed) resize(pageChanged);
-    // Added or removed rows can originate deep inside a form. Check before
-    // paint, without observing our own height writes or every keystroke.
+    // Both the scrolling body and its sibling footer can gain or lose rows.
+    // Check before paint without observing our own height writes.
     const rows = new MutationObserver(() => {
       if (d.dataset.morphing || d.dataset.dragging || d.dataset.closing || !d.open) return;
       if (
@@ -2355,7 +2361,7 @@ export function PillSheet({
         return;
       resize(false);
     });
-    rows.observe(body, sheetRowChanges);
+    rows.observe(d, sheetRowChanges);
     return () => rows.disconnect();
   }, [morphKey, pageKey, open, ref, heightSpringRef, interruptHeight]);
 
