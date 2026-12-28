@@ -106,7 +106,7 @@ const message = (reason: unknown, fallback: string) =>
 
 /**
  * The recording kept beside a song: which there are, the one on the stage, and what the sheet can
- * do with them. Nothing is loaded, from this device or from YouTube, until it is asked for.
+ * do with them. Load recordings only when shown, including one left open on Chart or Cut.
  */
 export function useReferenceMedia({
   audioRef,
@@ -220,10 +220,10 @@ export function useReferenceMedia({
     if (!enabled || !songId) return;
     let gone = false;
     readAudio(songId)
-      .catch(() => null)
+      .catch(() => undefined)
       .then((found) => {
         if (gone) return;
-        setHeld({ songId, audio: found });
+        setHeld({ songId, audio: found ?? null });
         restore(found);
       });
     return () => {
@@ -396,9 +396,13 @@ export function useReferenceMedia({
         : previous && previous.startsWith('audio:')
           ? 'audio'
           : null;
-  const restore = useEffectEvent((file: LocalAudio | null) => {
-    if (restoring === 'audio' && file && previous === `audio:${file.id}`)
-      put('audio', { ...file, offset: offsetOf(file, played) }, true);
+  const restore = useEffectEvent((file: LocalAudio | null | undefined) => {
+    // A failed read can recover next visit. A missing file should stop reserving space.
+    if (restoring === 'audio' && previous && file !== undefined) {
+      const id = previous.slice('audio:'.length);
+      if (file?.id === id) put('audio', { ...file, offset: offsetOf(file, played) }, true);
+      else rememberRecording(songId, 'audio', id, false);
+    }
     if (restoring === 'youtube' && youtubeId)
       put('youtube', { offset: youtubeOffset, id: youtubeId }, true);
   });

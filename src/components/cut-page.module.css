@@ -16,17 +16,22 @@
 }
 
 /* Keep the section label below the player and, where it sticks, the song header. */
+@property --cut-carried-head {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
 .page:has(> [data-reference-stage]) {
   --cut-head-offset: calc(var(--reference-stage, 0px) + 60px);
 }
 @media (max-width: 760px), (max-height: 600px) {
   .page:has(> [data-reference-stage]) {
-    --cut-head-offset: var(--reference-stage, 0px);
+    --cut-head-offset: calc(var(--reference-stage, 0px) + var(--cut-carried-head, 0px));
   }
 }
 @media (max-height: 560px) and (min-width: 560px) {
   .page:has(> [data-reference-stage][data-source='youtube']) {
-    --cut-head-offset: 0px;
+    --cut-head-offset: var(--cut-carried-head, 0px);
   }
 }
 

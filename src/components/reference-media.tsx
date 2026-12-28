@@ -1326,7 +1326,13 @@ export function ReferenceStage({
   // It opens and closes in step with the chart below it. Beside the chart it slides in and out,
   // and the page, its header and the dock make way on the same clock.
   const { from, leaving } = session;
-  const cut = useRef<{ stage: Keyframe; inset: string; head: string; body: string }>(null);
+  const cut = useRef<{
+    stage: Keyframe;
+    inset: string;
+    head: string;
+    body: string;
+    carried: string;
+  }>(null);
   const slide = useEffectEvent((closing: boolean) => {
     const element = stage.current!;
     // How the header sits is only known once the stage is above it, which is after `most` was.
@@ -1389,6 +1395,7 @@ export function ReferenceStage({
       inset: closing === beside ? inset : '0px',
       head: closing ? headOpen : headClosed,
       body: closing ? '0px 0px' : awayY,
+      carried: closing ? '0px' : `${head.offsetHeight}px`,
     };
     cut.current = null;
     const timing = { duration: 340, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' };
@@ -1414,6 +1421,15 @@ export function ReferenceStage({
     const bodyMotions = followers.map((child) =>
       child.animate({ translate: [start.body, closing ? awayY : '0px 0px'] }, { ...timing, fill }),
     );
+    // On a scrolled Cut page the sticky section must follow the returning song header,
+    // including when a landscape video slides sideways instead of moving the page down.
+    if (carries && page.hasAttribute('data-cut-page'))
+      bodyMotions.push(
+        page.animate(
+          { '--cut-carried-head': [start.carried, closing ? `${head.offsetHeight}px` : '0px'] },
+          { ...timing, fill },
+        ),
+      );
     const readTranslate = (el: Element) => {
       const value = getComputedStyle(el).translate;
       return !value || value === 'none' ? '0px 0px' : value;
@@ -1454,6 +1470,7 @@ export function ReferenceStage({
           inset: getComputedStyle(shell).getPropertyValue('--beside-video'),
           head: headMotion ? readTranslate(head) : start.head,
           body: followers[0] ? readTranslate(followers[0]) : start.body,
+          carried: getComputedStyle(page).getPropertyValue('--cut-carried-head'),
         };
       }
       motion.cancel();
