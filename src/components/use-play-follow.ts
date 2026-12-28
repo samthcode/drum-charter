@@ -127,7 +127,7 @@ export function usePlayFollow({
   media?: MediaClock | null;
   /** Optional bounds of a playing inline score/line that Play & follow should keep in view. */
   keepInView?: RefObject<
-    ((time: number, countIn: boolean) => { score: Rect; line: Rect } | null) | null
+    ((time: number, countIn: boolean) => { labeled?: Rect; score: Rect; line: Rect } | null) | null
   >;
 }) {
   const [state, setState] = useState<PlayFollowState>(IDLE);
@@ -470,27 +470,47 @@ export function usePlayFollow({
           pace = ((to - from) / duration) * (media?.rate() ?? 1);
         anchorPoint = anchor.top + offset + position.progress * (anchor.bottom - anchor.top);
 
-        // Keep an actively playing score (or its current stave line) inside the reading band so a
-        // looping groove never scrolls behind the header before its last bar finishes.
+        // Keep an actively playing score (with its bar label when it fits, else the score or its
+        // current stave line) inside the reading band so a looping groove never scrolls behind the
+        // header before its last bar finishes. In paired Both view, let the page scroll down once
+        // long lyrics need the band so the active lyrics and next section stay in view.
         const stave = keepInView?.current?.(t, status === 'countin') ?? null;
         if (stave) {
           const margin = Math.min(16, bandHeight * 0.05);
           const room = bandHeight - margin * 2;
-          const keep = stave.score.bottom - stave.score.top <= room ? stave.score : stave.line;
+          const keep =
+            stave.labeled && stave.labeled.bottom - stave.labeled.top <= room
+              ? stave.labeled
+              : stave.score.bottom - stave.score.top <= room
+                ? stave.score
+                : stave.line;
           const docTop = keep.top + offset;
           const docBottom = keep.bottom + offset;
           const low = docBottom - (bandTop + bandHeight - margin);
           const high = docTop - (bandTop + margin);
+          const paired = Boolean(
+            rowOf(line.segments[position.index])?.closest('.timeline[data-paired="true"]'),
+          );
+          const floor = paired ? anchorPoint - (bandTop + bandHeight * 0.65) : -Infinity;
+          const ceiling = Math.max(high, floor);
           const clamped = Math.max(
             0,
-            Math.min(maxScroll, low <= high ? Math.max(low, Math.min(high, target)) : high),
+            Math.min(
+              maxScroll,
+              low <= ceiling ? Math.max(low, Math.min(ceiling, target)) : ceiling,
+            ),
           );
           if (clamped !== target) {
             target = clamped;
-            pace = 0;
+            pace =
+              paired && floor > high && status === 'playing' && duration > 0
+                ? ((anchor.bottom - anchor.top) / duration) * (media?.rate() ?? 1)
+                : 0;
           }
-          staveOffScreen =
-            keep.top < bandTop - 1 || (low <= high && keep.bottom > bandTop + bandHeight + 1);
+          if (floor <= high) {
+            staveOffScreen =
+              keep.top < bandTop - 1 || (low <= high && keep.bottom > bandTop + bandHeight + 1);
+          }
         }
       }
 

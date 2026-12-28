@@ -328,6 +328,42 @@ describe('using a score in other sections', () => {
     expect(third.sheets![0].playsFrom).toBeUndefined();
   });
 
+  it('places a defaulted groove even when an explicit fill appears earlier in the same save', () => {
+    const { verse, chorus, score, save } = setup();
+    verse.bars = chorus.bars = 8;
+    const fill: DrumSheet = {
+      ...linkedMusicCopy({ ...newDrumSheet('4/4'), name: 'Fill' }),
+      playsFrom: { bar: 8 },
+    };
+    const groove: DrumSheet = {
+      ...linkedMusicCopy({
+        ...score,
+        name: 'Groove',
+        bars: [structuredClone(score.bars[0]), structuredClone(score.bars[0])],
+      }),
+      playsFrom: { bar: 1, loop: true },
+    };
+    const extra: DrumSheet = {
+      ...linkedMusicCopy({ ...newDrumSheet('4/4'), name: 'Extra' }),
+      playsFrom: { bar: 1, loop: true },
+    };
+    verse.sheets = [];
+    save(
+      [fill, groove, extra],
+      {
+        [fill.id]: { [chorus.id]: true },
+        [groove.id]: { [chorus.id]: true },
+        [extra.id]: { [chorus.id]: true },
+      },
+      { barsText: '8', defaultedSheets: [groove.id, extra.id] },
+    );
+    expect(chorus.sheets!.map((s) => [s.name, s.playsFrom])).toEqual([
+      ['Fill', { bar: 8 }],
+      ['Groove', { bar: 1, loop: true }],
+      ['Extra', undefined],
+    ]);
+  });
+
   it('groups where a score is used by song', () => {
     const place = (chartId: string, label: string) => ({
       chartId,

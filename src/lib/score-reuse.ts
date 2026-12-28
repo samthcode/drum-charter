@@ -169,34 +169,34 @@ export function reuseSheets(
   const added = new Set<string>();
   const removed = new Set<string>();
   const scores = { added: new Set<string>(), removed: new Set<string>() };
-  for (const { sheet, section, placed } of changedReuse(
-    sections,
-    openId,
-    sheets,
-    choices,
-    began,
-    before,
-  )) {
+  const changes = changedReuse(sections, openId, sheets, choices, began, before);
+  for (const { sheet, section, placed } of changes) {
+    if (!placed) continue;
+    const kept = section.sheets!.filter((s) => s !== placed);
+    if (kept.length) section.sheets = kept;
+    else delete section.sheets;
+    removed.add(section.id);
+    scores.removed.add(sheet.id);
+  }
+  // Snapshot each target's pre-existing placements (after removals) so list order between an
+  // explicit fill and a defaulted groove in the same save does not silence the groove, while two
+  // defaulted scores still cannot both claim bar 1.
+  const baseline = new Map<string, DrumSheet[]>();
+  for (const { sheet, section, placed } of changes) {
+    if (placed) continue;
     const { sourceId } = sheet;
-    if (!placed) {
-      if (!sourceId) continue;
-      const playsFrom =
-        defaults?.defaulted?.has(sheet.id) && defaults.metersOf
-          ? defaultPlace(sheet, section.sheets ?? [], defaults.metersOf(section))
-          : carryPlace(sheet, open ? sectionBars(open) : null, sectionBars(section));
-      section.sheets = [
-        ...(section.sheets ?? []),
-        { ...musicCopy(sheet), sourceId, ...(playsFrom && { playsFrom }) },
-      ];
-      added.add(section.id);
-      scores.added.add(sheet.id);
-    } else {
-      const kept = section.sheets!.filter((s) => s !== placed);
-      if (kept.length) section.sheets = kept;
-      else delete section.sheets;
-      removed.add(section.id);
-      scores.removed.add(sheet.id);
-    }
+    if (!sourceId) continue;
+    const targetBaseline = baseline.get(section.id) ?? [...(section.sheets ?? [])];
+    if (!baseline.has(section.id)) baseline.set(section.id, targetBaseline);
+    const isDefault = Boolean(defaults?.defaulted?.has(sheet.id) && defaults.metersOf);
+    const playsFrom = isDefault
+      ? defaultPlace(sheet, targetBaseline, defaults!.metersOf!(section))
+      : carryPlace(sheet, open ? sectionBars(open) : null, sectionBars(section));
+    const next = { ...musicCopy(sheet), sourceId, ...(playsFrom && { playsFrom }) };
+    section.sheets = [...(section.sheets ?? []), next];
+    if (isDefault && playsFrom) targetBaseline.push(next);
+    added.add(section.id);
+    scores.added.add(sheet.id);
   }
   return {
     added: [...added],

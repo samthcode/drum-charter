@@ -416,6 +416,26 @@ test('inserting a score defaults its position when length matches or divides the
   await expect(row(page, 'Odd')).toContainText('Silent');
   await pickFromLibrary('Waltz');
   await expect(row(page, 'Waltz')).toContainText('Silent');
+  await button(page, 'Cancel').click();
+  await button(page, 'Discard').click();
+  await expect(dialog(page)).toHaveCount(0);
+
+  // Moving a defaulted score by hand clears its default flag so "Also use in" carries the chosen bar.
+  await page.getByRole('button', { name: /^Edit Verse 2 bars/ }).click();
+  await pickFromLibrary('Groove');
+  await expect(bar(page, 'Groove', 1)).toBeChecked();
+  await bar(page, 'Groove', 5).click();
+  await expect(row(page, 'Groove')).toContainText('From bar 5');
+  await button(page, 'Other sections').click();
+  await dialog(page)
+    .getByRole('group', { name: 'Also use Groove in' })
+    .getByRole('button', { name: 'Intro', exact: true })
+    .click();
+  await button(page, 'Save').click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: /^Preview Groove .*plays from bar 5 · Intro/ }),
+  ).toBeVisible();
 });
 
 test('Play moves a playhead across placed chart scores and hides it on silent scores', async ({
@@ -553,27 +573,89 @@ for (const [label, viewport] of [
             : 0;
         const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
         const bandBottom = dock && dock.top > bandTop ? dock.top : window.innerHeight;
+        const labelEl = el.closest('[role="img"]')?.previousElementSibling;
+        const labelTop =
+          labelEl instanceof HTMLElement && labelEl.getBoundingClientRect().height > 0
+            ? labelEl.getBoundingClientRect().top
+            : head.top;
         return {
           state: el.getAttribute('data-state'),
           top: head.top,
+          labelTop,
           bottom: head.bottom,
           bandTop,
           bandBottom,
         };
       });
 
-    // Bar 3 (4–6s): Groove is on its second loop — playhead must remain visible in the reading band.
+    // Bar 3 (4–6s): Groove (and its bar label) stay visible in the reading band on its second loop.
     await page.clock.runFor(4_600);
     const loop2 = await headBounds(groove.id);
     expect(loop2.state).toBe('playing');
+    expect(loop2.labelTop).toBeGreaterThanOrEqual(loop2.bandTop - 2);
     expect(loop2.top).toBeGreaterThanOrEqual(loop2.bandTop - 2);
     expect(loop2.bottom).toBeLessThanOrEqual(loop2.bandBottom + 2);
 
-    // Bar 4 (6–8s): Fill playhead is brought into the reading band too.
+    // Bar 4 (6–8s): Fill playhead and its bar label are brought into the reading band too.
     await page.clock.runFor(2_200);
     const bar4 = await headBounds(fill.id);
     expect(bar4.state).toBe('playing');
+    expect(bar4.labelTop).toBeGreaterThanOrEqual(bar4.bandTop - 2);
     expect(bar4.top).toBeGreaterThanOrEqual(bar4.bandTop - 2);
     expect(bar4.bottom).toBeLessThanOrEqual(bar4.bandBottom + 2);
   });
 }
+
+test('Both view with long lyrics still follows down to the end of a looping section', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install();
+  const groove = scoreOf('Groove', 2, '4/4', { bar: 1, loop: true });
+  const lyricLines = Array.from({ length: 28 }, (_, i) => ({
+    id: `v1-line-${i}`,
+    text: `Long verse lyric line number ${i + 1}`,
+    stanza: Math.floor(i / 4),
+    time: null,
+  }));
+
+  await openChart(page, false, (chart) => {
+    chart.content.bpm = 120;
+    chart.content.bpmAuto = false;
+    chart.source.lines = lyricLines;
+    chart.source.raw = lyricLines.map((l) => l.text).join('\n');
+    Object.assign(chart.content.sections[0], { bars: 2, barsAuto: false, lines: [] });
+    Object.assign(chart.content.sections[1], {
+      bars: 16,
+      barsAuto: false,
+      lines: structuredClone(lyricLines),
+      lyricRange: { start: 0, end: lyricLines.length },
+      sheets: [groove],
+    });
+    Object.assign(chart.content.sections[2], { bars: 4, barsAuto: false, lines: [] });
+  });
+  await page.evaluate(() => {
+    const key = 'drumcharter:prefs:v1';
+    const prefs = JSON.parse(localStorage.getItem(key) ?? '{}');
+    localStorage.setItem(key, JSON.stringify({ ...prefs, countInLength: 'none' }));
+  });
+  await page.reload();
+  await expect(page.locator('.timeline[data-paired="true"]')).toBeVisible();
+
+  await page.locator('.pill-shelf').getByRole('button', { name: 'Play', exact: true }).click();
+  // Intro is 4s (2 bars); Verse 1 is 32s (16 bars). At 31s we are late in Verse 1 (bar 14).
+  await page.clock.runFor(31_000);
+  const pos = await page.evaluate(() => {
+    const head = document.querySelector('.timeline-follow-head')!.getBoundingClientRect();
+    const header = document.querySelector<HTMLElement>('.sheet-page > .sheet-head');
+    const bandTop =
+      header && getComputedStyle(header).position === 'sticky'
+        ? header.getBoundingClientRect().bottom
+        : 0;
+    const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
+    const bandBottom = dock && dock.top > bandTop ? dock.top : window.innerHeight;
+    return { top: head.top, bottom: head.bottom, bandTop, bandBottom };
+  });
+  expect(pos.top).toBeGreaterThanOrEqual(pos.bandTop);
+  expect(pos.bottom).toBeLessThanOrEqual(pos.bandBottom);
+});

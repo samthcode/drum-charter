@@ -385,8 +385,9 @@ export function ScoreStage({
   );
 }
 
-/** Vertical viewport bounds of a playing inline score and its active stave line. */
+/** Vertical viewport bounds of a playing inline score, its optional bar label, and its active stave line. */
 export type ActiveScoreBounds = {
+  labeled?: { top: number; bottom: number };
   score: { top: number; bottom: number };
   line: { top: number; bottom: number };
 };
@@ -506,7 +507,14 @@ export function InlineScorePlayhead({
       if (!svg) return null;
       const scoreRect = score.getBoundingClientRect();
       const lineRect = svg.getBoundingClientRect();
+      const label = score.previousElementSibling;
+      const labelRect = label instanceof HTMLElement ? label.getBoundingClientRect() : null;
+      const labeled =
+        labelRect && labelRect.height > 0
+          ? { top: Math.min(labelRect.top, scoreRect.top), bottom: scoreRect.bottom }
+          : undefined;
       return {
+        ...(labeled && { labeled }),
         score: { top: scoreRect.top, bottom: scoreRect.bottom },
         line: { top: lineRect.top, bottom: lineRect.bottom },
       };
