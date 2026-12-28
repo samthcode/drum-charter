@@ -21,6 +21,7 @@ export const canFindPreview = (song: Song) =>
   song.provider !== 'demo' && !!song.title.trim() && song.title !== 'Untitled song';
 export type PreviewLookup = {
   status: 'idle' | 'loading' | 'ready' | 'error';
+  retrying?: boolean;
   matches: PreviewCandidate[];
   error: string;
 };
@@ -54,7 +55,7 @@ export function createPreviewDiscovery(request: typeof api = api) {
       existing?.controller.abort();
       const controller = new AbortController();
       const entry: Entry = {
-        snapshot: { status: 'loading', matches: [], error: '' },
+        snapshot: { status: 'loading', retrying: retry, matches: [], error: '' },
         controller,
         promise: Promise.resolve([]),
       };

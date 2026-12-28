@@ -135,7 +135,8 @@ export function runSpring({
   onComplete,
 }: {
   from: number;
-  to: number;
+  /** A moving destination keeps the current velocity when content reflows. */
+  to: number | (() => number);
   velocity?: number;
   config: SpringConfig;
   precision?: number;
@@ -143,7 +144,7 @@ export function runSpring({
   onComplete?: () => void;
 }): { cancel: () => void } {
   if (prefersReducedMotion() || typeof requestAnimationFrame !== 'function') {
-    onUpdate(to, 0);
+    onUpdate(typeof to === 'function' ? to() : to, 0);
     onComplete?.();
     return { cancel: () => {} };
   }
@@ -158,7 +159,8 @@ export function runSpring({
     if (cancelled) return;
     const dt = (now - lastTime) / 1000;
     lastTime = now;
-    const next = stepSpring(value, to, vel, config, dt, precision);
+    const target = typeof to === 'function' ? to() : to;
+    const next = stepSpring(value, target, vel, config, dt, precision);
     value = next.value;
     vel = next.velocity;
     onUpdate(value, vel);

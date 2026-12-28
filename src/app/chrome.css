@@ -6483,7 +6483,11 @@ html[data-scroll-locked='true'] .sheet-head {
     margin: 0 auto;
     width: var(--pill-width);
     max-width: calc(100% - var(--page-inset-left) - var(--page-inset-right));
-    max-height: calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px);
+    --sheet-height-limit: calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px);
+    /* The relaxed spring may borrow all but 4px of the 20px top clearance. */
+    --sheet-spring-room: 16px;
+    --sheet-spring-height: calc(var(--sheet-height-limit) + var(--sheet-spring-room));
+    max-height: var(--sheet-height-limit);
     padding: 0;
     border: 1px solid var(--border-control);
     border-radius: 24px 24px var(--pill-radius) var(--pill-radius);
@@ -6591,20 +6595,40 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .modal.pill-sheet[data-keyboard='true'] {
     bottom: var(--keyboard-bottom);
-    /* Keep the sheet's top still while its body scrolls the field into view.
-       On a short screen give the field and action bar room, within the visible area. */
-    --sheet-keyboard-height: min(
-      var(--viewport-height) - var(--keyboard-gap) - 20px + 12px * var(--keyboard-progress),
-      max(240px, var(--viewport-height) - var(--keyboard-gap) - var(--sheet-rest-top, 0px))
+    /* Keep the usual top clearance, borrowing up to 12px on short screens. */
+    --sheet-available: calc(var(--viewport-height) - var(--keyboard-gap) - 20px);
+    --sheet-ceiling: clamp(
+      var(--sheet-available),
+      240px,
+      var(--sheet-available) + 12px * var(--keyboard-progress)
     );
-    max-height: var(--sheet-keyboard-height);
+    /* Release only the extra height needed at rest. Both the content and
+       the layout viewport can change during dismissal (e.g. rotation). */
+    --sheet-anchor: var(--sheet-rest-top, 20px);
+    --sheet-growth: clamp(
+      0px,
+      var(--sheet-release-height, 0px) + var(--sheet-anchor) + var(--dock-bottom) -
+        var(--layout-height, 100dvh),
+      var(--sheet-anchor) - 20px
+    );
+    /* Keep the heading still while two fields and the action bar fit. */
+    --sheet-height-limit: min(
+      var(--sheet-ceiling),
+      max(
+        340px,
+        var(--viewport-height) - var(--keyboard-gap) - var(--sheet-anchor) + var(--sheet-growth) *
+          (1 - var(--keyboard-progress))
+      )
+    );
+    --sheet-spring-room: 0px;
     transition: none;
   }
-  .modal.pill-sheet.pill-sheet-tall {
-    height: min(680px, calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px));
+  /* Keep the opening bounce within the smallest (8px) top gap. */
+  .modal.pill-sheet[data-keyboard='true'][data-morphing='true'] {
+    --sheet-spring-room: 6px;
   }
-  .modal.pill-sheet.pill-sheet-tall[data-keyboard='true'] {
-    height: min(680px, var(--sheet-keyboard-height));
+  .modal.pill-sheet.pill-sheet-tall {
+    height: 680px;
   }
   .modal.pill-sheet::backdrop {
     background: rgba(4, 4, 8, calc(0.72 * var(--sheet-backdrop, 1)));
