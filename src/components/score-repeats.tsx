@@ -108,6 +108,8 @@ export function ScoreRepeats({
     -1;
   // A repeat or an ending that is selected shows its own settings, until its bars are asked for.
   const at = bars ? `${bars}` : '';
+  // They are left for good when the selection moves, or an edit could open them for other bars.
+  if (chosen && chosen.at !== at) setChosen(undefined);
   const level =
     chosen && chosen.at === at
       ? chosen.level
@@ -141,10 +143,11 @@ export function ScoreRepeats({
     pressed.current = -Infinity;
     onUndo(redo);
   }
-  /** How many changes in a row have been refused, each of which flashes its reason. */
-  const [refused, setRefused] = useState(0);
+  /** Why the last change was refused, and how many were in a row. Each one flashes its reason. */
+  const [refused, setRefused] = useState({ why: '', times: 0 });
   function apply(outcome: Outcome) {
-    setRefused('error' in outcome ? refused + 1 : 0);
+    const why = 'error' in outcome ? outcome.error : '';
+    setRefused({ why, times: why ? refused.times + 1 : 0 });
     onApply(outcome);
   }
   const run = (plan: RepeatPlan) => {
@@ -174,7 +177,7 @@ export function ScoreRepeats({
       )}
       <p role="status" data-notice={!!notice || undefined}>
         {notice ? (
-          <span key={refused} className={refused ? styles.refused : undefined}>
+          <span key={refused.times} className={notice === refused.why ? styles.refused : undefined}>
             {notice}
           </span>
         ) : (

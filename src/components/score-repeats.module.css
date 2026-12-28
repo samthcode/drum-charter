@@ -425,19 +425,29 @@
   }
 }
 @media (max-width: 339px), (min-width: 600px) and (max-width: 699px) {
-  .wide svg {
+  .wide svg,
+  .add > span {
     display: none;
   }
-}
-/* The reasons need the room more than the word does. */
-@media (max-width: 339px), (min-width: 600px) and (max-width: 899px) {
+  /* The reasons need the room more than its word does. */
   .add {
     justify-content: center;
     width: 44px;
     padding: 0;
   }
-  .add > span {
-    display: none;
+}
+@media (max-width: 339px) {
+  .name > p[data-notice] {
+    font-size: 11.5px;
+    line-height: 1.15;
+  }
+}
+@media (min-width: 700px) {
+  .name {
+    flex-basis: 278px;
+  }
+  .name:has(+ .chips, + * > .chips) {
+    flex-basis: 358px;
   }
 }
 @media (min-width: 900px) {

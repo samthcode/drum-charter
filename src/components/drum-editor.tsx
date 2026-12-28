@@ -201,7 +201,13 @@ import {
   useEditorPlayer,
 } from './score-editor-player';
 import { PlayFullScreen } from './play-full-screen';
-import { addBlank, barsTogether, deleteBars, settleRepeat } from '@/lib/score-repeats';
+import {
+  addBlank,
+  barsTogether,
+  deleteBars,
+  settleRepeat,
+  type RepeatPlan,
+} from '@/lib/score-repeats';
 import { ScoreRepeats } from './score-repeats';
 import { StavePlayhead } from './score-stage';
 import { useAudition } from './use-score-player';
@@ -2325,15 +2331,17 @@ export function DrumEditor({
     lift.current = outcome.lift;
     if (outcome.notice) setNotice(outcome.notice);
   }
+  /** Add or delete bars, and go to one of those there are then. */
+  function changeBars(plan: RepeatPlan, bar: number) {
+    const changed = settleRepeat(sheet, plan);
+    if ('error' in changed) return setNotice(changed.error);
+    const at = Math.min(bar, changed.sheet.bars.length - 1);
+    edit((next) => Object.assign(next, { sheet: changed.sheet }, beatPlace(at, 0)));
+    if (changed.notice) setNotice(changed.notice);
+  }
   function removeBars(first: number, last: number) {
-    const left = settleRepeat(sheet, deleteBars(sheet, [first, last]));
-    if ('error' in left) return setNotice(left.error);
-    const { bars } = left.sheet;
-    edit((next) =>
-      Object.assign(next, { sheet: left.sheet }, beatPlace(Math.min(first, bars.length - 1), 0)),
-    );
-    if (left.notice) setNotice(left.notice);
-    if (bars.length === 1)
+    changeBars(deleteBars(sheet, [first, last]), first);
+    if (sheet.bars.length - (last - first + 1) === 1)
       focusSoon(() => controls.current?.querySelector<HTMLButtonElement>('[aria-label="Add bar"]'));
   }
   function changeRange(action: RangeAction) {
@@ -2667,9 +2675,14 @@ export function DrumEditor({
       setNotice('A rhythm in this bar runs across those groups.');
     else setMetre(meter);
   }
-  function addBar(copy: boolean) {
+  /** A blank bar after this one, or after the selected ones. */
+  function addBar() {
+    const plan = addBlank(sheet, barRange ?? [barIndex, barIndex]);
+    changeBars(plan, plan.selection.from);
+  }
+  function duplicateBar() {
     edit((next) => {
-      const { sheet: grown, bar } = insertBars(next.sheet, barIndex, copy);
+      const { sheet: grown, bar } = insertBars(next.sheet, barIndex, true);
       Object.assign(next, { sheet: grown }, beatPlace(bar, 0));
     });
   }
@@ -2813,7 +2826,7 @@ export function DrumEditor({
     if (bars) travel('bars', bars);
     else if (event.repeat) return /^(\S|Backspace|Delete)$/.test(key);
     else if (key === '?') setPanel('keys');
-    else if (letter === 'n') addBar(false);
+    else if (letter === 'n') addBar();
     else if (linked) return false;
     else if (sticking && (letter === 'l' || letter === 'r')) writeHand(letter === 'l' ? 'L' : 'R');
     else if (letter in KEY_DRUMS) {
@@ -3476,7 +3489,7 @@ export function DrumEditor({
                     className={styles.barOp}
                     aria-label="Add bar"
                     title="Add bar"
-                    onClick={() => addBar(false)}
+                    onClick={addBar}
                   >
                     <Plus size={15} />
                     <small aria-hidden="true">Add</small>
@@ -3498,7 +3511,7 @@ export function DrumEditor({
                     className={styles.barOp}
                     aria-label={`Duplicate ${joinedName}`}
                     title={`Duplicate ${joinedName}`}
-                    onClick={() => addBar(true)}
+                    onClick={duplicateBar}
                   >
                     <CopyPlus size={15} />
                     <small aria-hidden="true">Duplicate</small>

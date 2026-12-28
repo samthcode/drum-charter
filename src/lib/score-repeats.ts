@@ -160,7 +160,7 @@ export function deleteBars(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
 
 /** A blank bar straight after these. After the last bar of a repeat it is outside, and after any
  * ending but the last it is part of that ending. */
-export function addBlank(sheet: DrumSheet, [, to]: Range): RepeatPlan {
+export function addBlank(sheet: DrumSheet, [, to]: Range) {
   const { sheet: next, bar } = insertBars(sheet, to, false);
   return { sheet: next, selection: chosen(bar, bar) };
 }

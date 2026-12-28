@@ -83,14 +83,24 @@ test('a blank bar is added after the selected ones, and can become an ending', a
   await selected(repeats, 'Bar 4');
   await button(repeats, 'Ending').click();
   await selected(repeats, 'Ending 2');
+  // The new bar 2 shows its actions, not the signs that were open for the old one.
+  await button(repeats, 'Bar 2').press('Enter');
+  await button(repeats, 'Signs').click();
   await button(repeats, 'Bar 1').press('Enter');
   await page.keyboard.press('n');
   await selected(repeats, 'Bar 2');
+  await expect(button(repeats, 'Duplicate')).toBeVisible();
   await expect(button(repeats, 'Bar 5')).toBeVisible();
   // It is there to write in once back on the score.
   await button(repeats, 'Back to the score').click();
   await expect(button(editor, 'Bar 2')).toHaveAttribute('aria-pressed', 'true');
   await expect(editor.getByText('Bar 2, beat 1, rest')).toBeAttached();
+  // The same key there also goes after everything selected.
+  await button(editor, 'Bar 1').click();
+  await button(editor, 'Bar 3').click({ modifiers: ['Shift'] });
+  await page.keyboard.press('n');
+  await expect(button(editor, 'Bar 4')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(editor, 'Bar 6')).toBeAttached();
 });
 
 test('Select builds one run of bars by tapping', async ({ page }) => {
