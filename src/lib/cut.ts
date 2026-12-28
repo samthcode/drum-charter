@@ -431,6 +431,15 @@ export function ensureCutRanges(chart: Chart): void {
   syncChartRanges(chart);
 }
 
+/** Whether a section holds words of its own, rather than a stretch of the song's lines. */
+export function hasOwnWords(section: Section, source: LyricSource): boolean {
+  return (
+    !section.lyricRange &&
+    section.lines.length > 0 &&
+    !exactSourceSlice(section.lines, source.lines)
+  );
+}
+
 /**
  * Run an edit that works in ranges of the song's lines, then give each section that had words of
  * its own those words back. A line that changed sections takes its own wording with it.
@@ -438,7 +447,7 @@ export function ensureCutRanges(chart: Chart): void {
 export function keepOwnWords<T>(chart: Chart, edit: () => T): T {
   const { lines: source } = chart.source;
   const own = cutSections(chart.content.sections)
-    .filter((s) => !s.lyricRange && s.lines.length && !exactSourceSlice(s.lines, source))
+    .filter((s) => hasOwnWords(s, chart.source))
     .map(({ id, lines, cueIds }) => structuredClone({ id, lines, cueIds }));
   if (!own.length) return edit();
   // Where each copy sits among the song's lines, which is all the edit will know about it.
@@ -1153,7 +1162,7 @@ export function lyricCuesForSection(
   );
 }
 
-/** Clear all cuts, pinned lines, and lyric cues on the chart so the user can start fresh cleanly. */
+/** Clear all cuts, pinned lines, and lyric cues on the chart so the user can start again cleanly. */
 export function clearAllCuts(chart: Chart): void {
   chart.content.pinnedLines = [];
   delete chart.content.cueLines;
@@ -1172,7 +1181,7 @@ export function unpinAllLyrics(chart: Chart): void {
 /**
  * Replace chart sections with a fresh structure detection, clearing stale pinned lines and lyric
  * cues. Each new section's first lyric is pinned, as detection leaves it. `keepCues` is for a
- * first detection (the Auto-detect chip): written cues made on the lyrics beforehand still point
+ * first detection (the Find sections chip): written cues made on the lyrics beforehand still point
  * at the same source lines, so they stay.
  */
 export function applyRedetectedSections(
@@ -1196,7 +1205,7 @@ export function applyRedetectedSections(
 /**
  * The first detection on opening a chart under Find sections: Automatically. An untouched
  * bootstrap takes the analysis as its baseline; a chart with no sections is detected as the
- * Auto-detect chip does, keeping written cues but no older pins. Returns false, changing
+ * Find sections chip does, keeping written cues but no older pins. Returns false, changing
  * nothing, when the chart no longer waits for a detection of `sourceKey`.
  */
 export function applyDetectionOnOpen(

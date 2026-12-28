@@ -1,7 +1,11 @@
 'use client';
 
 import { useEffect, useRef, type RefObject, type MouseEvent, type TouchEvent } from 'react';
-import { DUR_MED, prefersReducedMotion } from '@/lib/motion';
+import { DUR_FAST, DUR_MED, prefersReducedMotion } from '@/lib/motion';
+
+const KEYBOARD_THRESHOLD = 80;
+// Once a keyboard is present, even a suggestion row can move the action bar.
+const KEYBOARD_STEP = 24;
 
 const TEXT_INPUT_TYPES = new Set([
   '',
@@ -62,7 +66,7 @@ export function readViewportFrame({
   zoomed: boolean;
   textFocused: boolean;
 }) {
-  const shrunk = layoutHeight - viewportHeight > 80;
+  const shrunk = layoutHeight - viewportHeight > KEYBOARD_THRESHOLD;
   const keyboardOpen = !zoomed && textFocused && shrunk;
   return {
     height: keyboardOpen ? viewportHeight : layoutHeight,
@@ -236,8 +240,13 @@ type Viewport = { height: number; top: number; progress: number };
 
 /** A single bounded motion for both edges. Expanding the sheet to full height
  * before its bottom descends sends the top (and the focused field) off screen. */
-export function glideViewport(from: Viewport, to: Viewport, elapsed: number): Viewport {
-  const remaining = Math.pow(1 - Math.min(1, Math.max(0, elapsed / DUR_MED)), 3);
+export function glideViewport(
+  from: Viewport,
+  to: Viewport,
+  elapsed: number,
+  duration = DUR_MED,
+): Viewport {
+  const remaining = Math.pow(1 - Math.min(1, Math.max(0, elapsed / duration)), 3);
   return {
     height: to.height + (from.height - to.height) * remaining,
     top: to.top + (from.top - to.top) * remaining,
@@ -258,14 +267,17 @@ export function heldDismissViewport({
   viewportTop: number;
   originHeight: number;
 }): Viewport | null {
-  if (layoutHeight - fixedBottom <= 80) return null;
+  if (layoutHeight - fixedBottom <= KEYBOARD_THRESHOLD) return null;
   const height = Math.max(120, fixedBottom - viewportTop);
   const span = Math.max(1, layoutHeight - originHeight);
   const progress = Math.max(0, Math.min(1, (layoutHeight - height) / span));
   return { height, top: viewportTop, progress };
 }
 
-export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
+export function useVisualViewport(
+  ref: RefObject<HTMLElement | null>,
+  onKeyboardOpen?: (element: HTMLElement, height: number) => (() => void) | undefined,
+) {
   const fitsRef = useRef<Fits>({ count: 0, pending: false });
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -276,8 +288,16 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
     let trackUntil = 0;
     let current: Viewport | null = null;
     let keyboard = false;
-    let glide: { from: Viewport; start: number; holdUntil: number; originHeight: number } | null =
-      null;
+    let onKeyboardClose: (() => void) | undefined;
+    let lastHeight = 0;
+    let lastFrame = 0;
+    let glide: {
+      from: Viewport;
+      start: number;
+      duration: number;
+      holdUntil: number;
+      originHeight: number;
+    } | null = null;
 
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(fit);
@@ -302,21 +322,38 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
         textFocused,
       });
 
-      // Follow continuous viewport frames directly. Ease a one-step keyboard
-      // resize from the live position, including a reversal partway through.
-      if (keyboardOpen !== keyboard) {
+      // A keyboard can change size in one step even while open (e.g. an emoji
+      // panel). Compare consecutive reports, not the distance left to glide,
+      // or the animation restarts every frame. Follow small native steps directly.
+      const switched = keyboardOpen !== keyboard;
+      const step = Math.abs(height - lastHeight);
+      const jumped = keyboardOpen && step > KEYBOARD_STEP;
+      if (switched && keyboardOpen && !glide) onKeyboardClose = onKeyboardOpen?.(element, height);
+      if (switched && !keyboardOpen) onKeyboardClose?.();
+      if (switched || jumped) {
+        // Rebase a suggestion row or panel change on the last painted frame.
+        // Keep the original deadline where possible, leaving enough time for
+        // a late resize. Repeated reports must still advance the animation.
+        const continuing = !switched && glide && now - glide.start < glide.duration;
+        const start = continuing ? lastFrame : now;
+        const duration =
+          continuing && glide ? Math.max(DUR_FAST, glide.start + glide.duration - start) : DUR_MED;
         glide =
-          current && Math.abs(height - current.height) > 120
+          current && (jumped || glide || Math.abs(height - current.height) > KEYBOARD_THRESHOLD)
             ? {
                 from: current,
-                start: now,
+                start,
+                duration,
                 holdUntil: !keyboardOpen ? now + 400 : 0,
                 originHeight: current.height,
               }
             : null;
         keyboard = keyboardOpen;
       }
-      if (glide && (zoomed || prefersReducedMotion() || now - glide.start >= DUR_MED)) glide = null;
+      lastHeight = height;
+      lastFrame = now;
+      if (glide && (zoomed || prefersReducedMotion() || now - glide.start >= glide.duration))
+        glide = null;
       const target = { height, top, progress: keyboardOpen ? 1 : 0 };
       const raised = keyboardOpen || !!glide;
       // Re-read the fixed edge even during a glide. Safari may shift it a few
@@ -334,7 +371,9 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
           glide.start = now;
         }
       }
-      current = glide ? glideViewport(glide.from, target, now - glide.start) : target;
+      current = glide
+        ? glideViewport(glide.from, target, now - glide.start, glide.duration)
+        : target;
       const bottom = raised
         ? computeKeyboardBottomInset({
             fixedBottom,
@@ -346,6 +385,7 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
       // If WebKit has already lifted fixed elements, the usable height can
       // contract ahead of the glide. Keep the heading inside that visible area.
       const available = Math.min(current.height, Math.max(120, fixedBottom - current.top));
+      if (onKeyboardOpen) element.style.setProperty('--layout-height', `${layoutHeight}px`);
       element.style.setProperty('--viewport-height', `${available}px`);
       element.style.setProperty('--viewport-top', `${current.top}px`);
       element.style.setProperty('--viewport-bottom', `${bottom}px`);
@@ -380,6 +420,6 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
       document.removeEventListener('focusin', track);
       document.removeEventListener('focusout', track);
     };
-  }, [ref]);
+  }, [ref, onKeyboardOpen]);
   return useKeyboardInteractions(fitsRef);
 }

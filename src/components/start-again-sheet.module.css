@@ -1,0 +1,92 @@
+.back {
+  margin-right: auto;
+}
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.option {
+  display: flex;
+  gap: 12px;
+  min-height: 56px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background-color var(--dur-instant) ease;
+}
+.option:has(input:checked) {
+  background: var(--selection-fill);
+}
+@media (hover: hover) {
+  .option:hover {
+    background: var(--selection-fill);
+  }
+}
+.option:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.options .option input[type='radio'] {
+  appearance: none;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 1px 0 0;
+  padding: 0;
+  border: 1.5px solid var(--micro-label);
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  cursor: inherit;
+}
+.options .option input[type='radio']:checked {
+  border: 5.5px solid var(--text);
+}
+.option strong {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 560;
+  line-height: 1.3;
+}
+.option small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.ledgers {
+  display: grid;
+  margin-top: 2px;
+  padding: 14px 12px 2px;
+  border-top: 1px solid var(--border-subtle);
+}
+.ledger {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.ledger[data-shown='false'] {
+  visibility: hidden;
+}
+.ledger > div {
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  gap: 8px;
+}
+.ledger dt {
+  color: var(--muted);
+}
+.ledger dd {
+  margin: 0;
+}
+.ledger [data-clears] dd {
+  color: var(--danger);
+}

@@ -61,11 +61,15 @@ describe('preview discovery', () => {
       .mockResolvedValue([match]);
     const discovery = createPreviewDiscovery(request as typeof api),
       song = newSong('Night Drive');
-    await discovery.ensure(song);
+    const first = discovery.ensure(song);
+    expect(discovery.read(song).retrying).toBeFalsy();
+    await first;
     expect(discovery.read(song)).toMatchObject({ status: 'error', error: 'Unavailable' });
     await discovery.ensure(song);
     expect(request).toHaveBeenCalledTimes(1);
-    await discovery.ensure(song, true);
+    const retry = discovery.ensure(song, true);
+    expect(discovery.read(song).retrying).toBe(true);
+    await retry;
     expect(discovery.read(song)).toMatchObject({
       status: 'ready',
       matches: [expect.objectContaining(match)],

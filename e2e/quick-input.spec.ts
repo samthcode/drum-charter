@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
 import { openChart } from './chart-fixture';
-import { openMoreOptions, seeWhatIsThere, skipOnboarding } from './pill-helpers';
+import { openMenu, seeWhatIsThere, skipOnboarding } from './pill-helpers';
 
 test.beforeEach(({ page }) => skipOnboarding(page));
 
@@ -53,7 +53,7 @@ test('quick input adds to a chart that has sections, leaves them alone, and undo
   });
   const names = page.locator('.timeline-reading .timeline-section');
   await expect(names).toHaveText(['Intro', 'Verse 1', 'Verse 2']);
-  const more = await openMoreOptions(page);
+  const more = await openMenu(page, 'Sections and lyrics');
   await more.getByRole('button', { name: /^Quick input/ }).click();
   await expect(page).toHaveURL(/\/quick$/);
   await page.getByLabel('Add after').selectOption({ label: 'Intro' });
@@ -121,8 +121,11 @@ test('cut page supports freeform cutting, boundary moves, heading removal and co
   await page.getByRole('button', { name: 'Cut sections', exact: true }).click();
   await expect(page).toHaveURL(/\/cut$/);
 
-  // Start fresh, cut at line 3, copy/paste metadata via unified PillSheet
-  await page.getByRole('button', { name: 'Start fresh', exact: true }).click();
+  // Start again from bare lyrics, cut at line 3, copy/paste metadata via unified PillSheet
+  await page.getByRole('button', { name: 'Start again', exact: true }).click();
+  const again = page.getByRole('dialog', { name: 'Start again', exact: true });
+  await again.getByRole('radio', { name: 'Clear all sections' }).check();
+  await again.getByRole('button', { name: 'Clear all sections', exact: true }).click();
   await page.getByRole('button', { name: 'Cut after line 2', exact: true }).click();
   await page
     .getByRole('button', { name: /^Edit .* details/ })

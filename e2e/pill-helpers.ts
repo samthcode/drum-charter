@@ -7,26 +7,57 @@ export async function skipOnboarding(page: Page) {
   });
 }
 
-/**
- * Open Chart Sheet's two-page More PillSheet and click an action button inside it,
- * following "More options" when the action lives on the second page.
- */
-export async function moreAction(page: Page, name: string | RegExp) {
+const SUBMENUS = ['Sections and lyrics', 'Song and audio'] as const;
+
+/** Open the chart's More menu, at its first page or straight at one of its submenus. */
+export async function openMenu(page: Page, submenu?: (typeof SUBMENUS)[number]) {
   // Save, in the sheet that often comes before this, is in the same place.
   await seeWhatIsThere(page);
   await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'More chart actions', exact: true });
-  const action = dialog.getByRole(
+  const menu = page.getByRole('dialog', { name: 'More chart actions', exact: true });
+  await expect(menu.getByRole('button', { name: SUBMENUS[0], exact: true })).toBeVisible();
+  if (submenu) {
+    await menu.getByRole('button', { name: submenu, exact: true }).click();
+    await expect(menu.getByRole('heading', { name: submenu, exact: true })).toBeVisible();
+    await seeWhatIsThere(page);
+  }
+  return menu;
+}
+
+/** Press an action in the chart's More menu, on whichever of its pages it sits. */
+export async function moreAction(page: Page, name: string | RegExp) {
+  const menu = await openMenu(page);
+  const action = menu.getByRole(
     'button',
     typeof name === 'string' ? { name, exact: true } : { name },
   );
-  const moreOptions = dialog.getByRole('button', { name: 'More options', exact: true });
-  await expect(action.or(moreOptions).first()).toBeVisible();
-  if (!(await action.isVisible())) {
-    await moreOptions.click();
+  for (const submenu of SUBMENUS) {
+    if (await action.isVisible()) break;
+    const back = menu.getByRole('button', { name: 'Back', exact: true });
+    if (await back.isVisible()) {
+      await back.click();
+      await seeWhatIsThere(page);
+    }
+    await menu.getByRole('button', { name: submenu, exact: true }).click();
+    await expect(menu.getByRole('heading', { name: submenu, exact: true })).toBeVisible();
     await seeWhatIsThere(page);
   }
   await action.click();
+}
+
+/** Open Start again from the chart's More menu and pick a choice, without confirming it. */
+export async function pickStartAgain(
+  page: Page,
+  choice: 'Update estimates' | 'Find sections again' | 'Clear all sections',
+) {
+  const menu = await openMenu(page, 'Sections and lyrics');
+  await menu.getByRole('button', { name: 'Start again', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Start again', exact: true });
+  await sheet.getByRole('radio', { name: choice }).check();
+  await seeWhatIsThere(page);
+  // Each choice's ledger holds its place; only the picked one shows.
+  const ledger = sheet.locator('dl[data-shown="true"]');
+  return { sheet, ledger, confirm: sheet.getByRole('button', { name: choice, exact: true }) };
 }
 
 /**
@@ -57,15 +88,6 @@ export async function pillAtRest(page: Page) {
       await new Promise(requestAnimationFrame);
     }
   });
-}
-
-/** Open the More sheet straight to its second page ("More options"). */
-export async function openMoreOptions(page: Page) {
-  await seeWhatIsThere(page);
-  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'More chart actions', exact: true });
-  await dialog.getByRole('button', { name: 'More options', exact: true }).click();
-  return dialog;
 }
 
 /** Switch Chart Sheet view via the single view toggle or the 3-option Shape-shifter View pill. */

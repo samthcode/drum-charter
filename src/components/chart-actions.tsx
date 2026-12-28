@@ -3,31 +3,47 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { useAppRouter as useRouter } from '@/lib/navigation';
 import {
+  Activity,
   AudioLines,
+  AudioWaveform,
+  Check,
   ChevronLeft,
   ChevronRight,
   Crown,
+  Disc3,
   Download,
+  FileText,
   Headphones,
   Layers,
+  ListChecks,
   Metronome,
+  Music2,
+  NotebookPen,
   Pencil,
+  PinOff,
+  Play,
   Printer,
+  Redo2,
+  RotateCcw,
+  Rows3,
+  ScanText,
+  Search,
   Share,
+  TextCursorInput,
   Trash2,
   Type,
+  Undo2,
+  type LucideIcon,
 } from 'lucide-react';
 import { chartDisplayNames, chartsForSong, mainChart, songHubHref } from '@/lib/chart-names';
-import { bpmLabel } from '@/lib/format';
+import { pluralize } from '@/lib/format';
 import { setMainChart, type Chart } from '@/lib/model-core';
+import { sheetLines } from '@/lib/sheet';
+import { canStartAgain, type StartAgainChoice } from '@/lib/start-again';
 import { useToast } from './toast';
 import { Field, PillSheet, type PillSheetHandle } from './ui';
-import { PillHeroButton } from './pill-dock';
-import {
-  partitionChartActions,
-  type ActionGroup,
-  type ActionPlacement,
-} from '@/lib/chart-action-pages';
+import { PillHeroButton, PillIconCell } from './pill-dock';
+import { StartAgainSheet } from './start-again-sheet';
 import { useWorkspace } from './workspace';
 import { LyricSizeSlider } from './lyric-size-slider';
 import { ListenSheet } from './listen-on';
@@ -36,41 +52,114 @@ import { useDiscardGuard } from './discard-guard';
 import { SongMeterSheet } from './song-meter-sheet';
 import { LISTEN_PROVIDER_NAMES } from '@/lib/listen';
 
-export type ChartActionItem = {
-  label: string;
-  icon?: ReactNode;
-  /** Trailing value on a row; a tile shows it as its caption. */
+const icon = (Icon: LucideIcon) => <Icon size={15} aria-hidden="true" />;
+
+/** Every action the menu can hold. A row's label and icon are the same wherever it sits. */
+const ACTIONS = {
+  check: ['Check sections', icon(ListChecks)],
+  find: ['Find sections', icon(ScanText)],
+  editLyrics: ['Edit lyrics', icon(FileText)],
+  notes: ['Chart notes', icon(NotebookPen)],
+  meter: ['Time signature', icon(Metronome)],
+  share: ['Share', icon(Share)],
+  export: ['Print / Export', icon(Printer)],
+  confirmBars: ['Confirm estimated bars', icon(Check)],
+  quickInput: ['Quick input', icon(TextCursorInput)],
+  sheetMusic: ['Sheet music', icon(Music2)],
+  findLyrics: ['Find lyrics', icon(Search)],
+  lyricSize: ['Lyric text size', icon(Type)],
+  unpin: ['Unpin all lyrics', icon(PinOff)],
+  gig: ['Gig mode', icon(Play)],
+  tempo: ['Tempo & preview', icon(AudioLines)],
+  inspector: ['Timing inspector', icon(Activity)],
+  reference: ['Reference audio & video', icon(AudioWaveform)],
+  listen: ['Listen on…', icon(Headphones)],
+  song: ['Song title & artist', icon(Pencil)],
+  arrangements: ['Browse arrangements', icon(Layers)],
+  makeMain: ['Make main arrangement', icon(Crown)],
+  download: ['Download project', icon(Download)],
+  delete: ['Delete arrangement', icon(Trash2)],
+} satisfies Record<string, [string, ReactNode]>;
+
+type ActionId = keyof typeof ACTIONS;
+type ChartAction = {
+  /** Trailing value on the row. */
   value?: ReactNode;
-  destructive?: boolean;
-  /** Shorter visible tile text; `label` stays the accessible name. */
-  tileLabel?: string;
-  /** Opt into page 1 (see `partitionChartActions`); otherwise the item stays on page 2. */
-  placement?: ActionPlacement;
+  label?: string;
+  /** Makes the row a switch, which leaves the menu open. */
+  checked?: boolean;
   onClick: () => void;
 };
+/** An action left out has nothing to act on, so its row is not shown. */
+export type ChartActions = Partial<Record<ActionId, ChartAction>>;
 
-export type ChartActionGroup = ActionGroup<ChartActionItem>;
+type Submenu = 'sections' | 'song' | 'again';
+type Page = 'main' | Submenu;
+const SUBMENUS: Record<Submenu, [string, ReactNode]> = {
+  sections: ['Sections and lyrics', icon(Rows3)],
+  song: ['Song and audio', icon(Disc3)],
+  again: ['Start again', icon(RotateCcw)],
+};
+/** Where Back leads. */
+const PARENT: Record<Submenu, Page> = { sections: 'main', song: 'main', again: 'sections' };
 
-/** One More-menu row; rows without an icon keep their label aligned with the rest. */
-function ChartActionRow({ item, className = '' }: { item: ChartActionItem; className?: string }) {
+/**
+ * What each page holds, in groups. The first is for what matters most and has no quicker way in
+ * from the chart itself. Anything the dock, its shelf or the title already opens sits a page down.
+ */
+const PAGES: Record<Exclude<Page, 'again'>, { actions: ActionId[]; submenus?: Submenu[] }[]> = {
+  main: [
+    { actions: ['check', 'find', 'editLyrics', 'notes', 'meter', 'share', 'export'] },
+    { actions: [], submenus: ['sections', 'song'] },
+  ],
+  sections: [
+    { actions: ['confirmBars', 'quickInput', 'sheetMusic', 'findLyrics', 'lyricSize', 'unpin'] },
+    { actions: [], submenus: ['again'] },
+  ],
+  song: [
+    {
+      actions: [
+        'gig',
+        'tempo',
+        'inspector',
+        'reference',
+        'listen',
+        'song',
+        'arrangements',
+        'makeMain',
+        'download',
+      ],
+    },
+    { actions: ['delete'] },
+  ],
+};
+
+function ChartActionRow({ id, action }: { id: ActionId; action: ChartAction }) {
+  const [label, rowIcon] = ACTIONS[id];
+  const isSwitch = action.checked !== undefined;
   return (
     <button
       type="button"
-      className={`pill-sheet-item ${item.destructive ? 'destructive' : ''} ${className}`}
-      onClick={item.onClick}
+      role={isSwitch ? 'switch' : undefined}
+      aria-checked={action.checked}
+      className={`pill-sheet-item ${id === 'delete' ? 'destructive' : ''}`}
+      onClick={action.onClick}
     >
-      {item.icon ?? <span className="pill-sheet-item-icon-gap" aria-hidden="true" />}
-      <span>{item.label}</span>
-      {item.value !== undefined && <span className="pill-sheet-item-value">{item.value}</span>}
+      {rowIcon}
+      <span>{action.label ?? label}</span>
+      {action.value !== undefined && <span className="pill-sheet-item-value">{action.value}</span>}
+      {isSwitch && (
+        <span className="prefs-switch-track" aria-hidden="true">
+          <span className="prefs-switch-thumb" />
+        </span>
+      )}
     </button>
   );
 }
 
 /**
- * Two-sheet upward-morphing More menu for Chart/Lyrics sheets:
- * Sheet 1 holds quick tiles + common actions ending in "More options ›";
- * Sheet 2 holds the remaining grouped actions with "Delete arrangement" last,
- * morphing height on the B2 open spring.
+ * The chart's More menu: the essentials first, then a submenu each for its sections and lyrics,
+ * and for the song. Every page is a sheet of its own, so moving between them is the shared morph.
  */
 export function ChartActionsSheet({
   open,
@@ -82,8 +171,10 @@ export function ChartActionsSheet({
   onDelete,
   onMeterChange,
   onLyricSizeChange,
-  onPreviewOpen,
-  groups,
+  onUndo,
+  onRedo,
+  onStartAgain,
+  actions,
 }: {
   open: boolean;
   onClose: () => void;
@@ -94,8 +185,12 @@ export function ChartActionsSheet({
   onDelete: () => void;
   onMeterChange: (value: string) => void;
   onLyricSizeChange: (value: number) => void;
-  onPreviewOpen: () => void;
-  groups: ChartActionGroup[];
+  /** Left out while there is nothing to undo, or redo. */
+  onUndo?: () => void;
+  onRedo?: () => void;
+  onStartAgain: (choice: StartAgainChoice) => void;
+  /** The actions the chart itself carries out. The menu adds those on the song and the file. */
+  actions: ChartActions;
 }) {
   const router = useRouter();
   const { library, mutate } = useWorkspace();
@@ -106,16 +201,15 @@ export function ChartActionsSheet({
   const song = library.songs.find((item) => item.id === chart.songId);
   const main = song ? mainChart(library.charts, song) : undefined;
   const chartName = chartDisplayNames(library.charts).get(chart.id) ?? chart.content.name;
-  const [page, setPage] = useState<'main' | 'more'>('main');
-  // Back lands on the row that left the first page, rather than its first control.
-  const [cameBack, setCameBack] = useState(false);
+  const [page, setPage] = useState<Page>('main');
+  // Back lands on the row that led to the page it leaves, rather than on the first.
+  const [cameFrom, setCameFrom] = useState<Submenu | null>(null);
   const [detail, setDetail] = useState<'meter' | 'lyrics' | 'song' | null>(null);
   const [draft, setDraft] = useState('');
   const [titleDraft, setTitleDraft] = useState('');
   const [artistDraft, setArtistDraft] = useState('');
   const lyricsFormId = useId();
   const songFormId = useId();
-  const tileIdBase = useId();
   const detailSheetRef = useRef<PillSheetHandle>(null);
   const songDirty =
     detail === 'song' &&
@@ -127,19 +221,32 @@ export function ChartActionsSheet({
     what: 'Your changes to the song’s name have not been saved.',
   });
 
-  function goToPage(next: 'main' | 'more') {
-    setCameBack(next === 'main');
+  function openPage(next: Submenu) {
+    setCameFrom(null);
     setPage(next);
+  }
+
+  function goBack(from: Submenu) {
+    setCameFrom(from);
+    setPage(PARENT[from]);
   }
 
   function closeMenu() {
     setPage('main');
-    setCameBack(false);
+    setCameFrom(null);
     onClose();
   }
 
+  const sectionCount = sheetLines(chart.content.sections).filter((row) => !row.cue).length;
+  const contents =
+    [
+      canStartAgain(chart) && sectionCount > 0 && pluralize(sectionCount, 'section'),
+      chart.source.lines.length > 0 && pluralize(chart.source.lines.length, 'line'),
+    ]
+      .filter(Boolean)
+      .join(' · ') || 'None yet';
+
   function openDetail(value: 'meter' | 'lyrics' | 'song') {
-    closeMenu();
     if (value === 'song') {
       setTitleDraft(song?.title ?? songTitle);
       setArtistDraft(song?.artist ?? '');
@@ -154,203 +261,133 @@ export function ChartActionsSheet({
     };
   }
 
-  // Page 1: the Tempo tile, one more tile and the short common list; page 2: the rest.
-  const pages = partitionChartActions(
-    groups.map((group) => ({
-      label: group.label,
-      items: group.items.map((item) => ({ ...item, onClick: wrapClose(item.onClick) })),
-    })),
-    1,
-  );
-  const remainingGroups = pages.groups;
-  const quickTiles: ChartActionItem[] = [
-    {
-      label: 'Tempo & preview',
-      tileLabel: 'Tempo',
-      value: bpmLabel(chart.content, 'Not set'),
-      icon: <AudioLines size={15} aria-hidden="true" />,
-      onClick: wrapClose(onPreviewOpen),
-    },
-    ...pages.tiles,
-  ];
-  const primaryItems: ChartActionItem[] = [
-    // A tile request that did not get a tile becomes a plain row; its caption is tile-only.
-    ...pages.primary
-      .filter((item) => item.placement === 'tile')
-      .map((item) => ({ ...item, value: undefined })),
-    {
-      label: 'Lyric text size',
-      icon: <Type size={15} aria-hidden="true" />,
+  const all: ChartActions = {
+    ...actions,
+    meter: { value: chart.content.meter || 'Not set', onClick: () => openDetail('meter') },
+    lyricSize: {
       value: `${chart.content.lyricSize ?? 18}px`,
       onClick: () => openDetail('lyrics'),
     },
-    ...pages.primary.filter((item) => item.placement !== 'tile'),
-    ...(song
-      ? [
-          {
-            label: 'Listen on…',
-            icon: <Headphones size={15} aria-hidden="true" />,
-            value: LISTEN_PROVIDER_NAMES[prefs.listenProvider],
-            onClick: wrapClose(() => setListenOpen(true)),
-          },
-        ]
-      : []),
-    {
-      label: 'Share',
-      icon: <Share size={15} aria-hidden="true" />,
-      onClick: wrapClose(onShare),
+    share: { onClick: onShare },
+    export: { onClick: () => router.push(`/charts/${chart.id}/export`) },
+    listen: song && {
+      value: LISTEN_PROVIDER_NAMES[prefs.listenProvider],
+      onClick: () => setListenOpen(true),
     },
-    {
-      label: 'Browse arrangements',
-      icon: <Layers size={15} aria-hidden="true" />,
+    song: { onClick: () => openDetail('song') },
+    arrangements: {
       value: charts.length,
-      onClick: wrapClose(() => router.push(songHubHref(chart.songId, chart.id))),
+      onClick: () => router.push(songHubHref(chart.songId, chart.id)),
     },
-  ];
+    makeMain:
+      charts.length > 1 && chart.id !== main?.id
+        ? {
+            onClick: () => {
+              mutate((current) => {
+                setMainChart(current, chart.songId, chart.id);
+              });
+              showToast(`${chartName} is now the main arrangement`);
+            },
+          }
+        : undefined,
+    download: { onClick: onDownload },
+    delete: { onClick: onDelete },
+  };
+  const canGoTo = (submenu: Submenu) => submenu !== 'again' || canStartAgain(chart);
 
-  // Sheet 2: remaining actions grouped, with Delete arrangement last.
-  const secondaryGroups: ChartActionGroup[] = [
-    {
-      label: 'Song',
-      items: [
-        {
-          label: 'Time signature',
-          icon: <Metronome size={15} aria-hidden="true" />,
-          value: chart.content.meter || 'Not set',
-          onClick: () => openDetail('meter'),
-        },
-        {
-          label: 'Song title & artist',
-          icon: <Pencil size={15} aria-hidden="true" />,
-          onClick: () => openDetail('song'),
-        },
-      ],
-    },
-    ...remainingGroups,
-    ...(charts.length > 1 && chart.id !== main?.id
-      ? [
-          {
-            label: 'Arrangements',
-            items: [
-              {
-                label: 'Make main arrangement',
-                icon: <Crown size={15} aria-hidden="true" />,
-                onClick: wrapClose(() => {
-                  mutate((current) => {
-                    setMainChart(current, chart.songId, chart.id);
-                  });
-                  showToast(`${chartName} is now the main arrangement`);
-                }),
-              },
-            ],
-          },
-        ]
-      : []),
-    {
-      label: 'Project',
-      items: [
-        {
-          label: 'Print / Export',
-          icon: <Printer size={15} aria-hidden="true" />,
-          onClick: wrapClose(() => router.push(`/charts/${chart.id}/export`)),
-        },
-        {
-          label: 'Download project',
-          icon: <Download size={15} aria-hidden="true" />,
-          onClick: wrapClose(onDownload),
-        },
-        {
-          label: 'Delete arrangement',
-          icon: <Trash2 size={15} aria-hidden="true" />,
-          destructive: true,
-          onClick: wrapClose(onDelete),
-        },
-      ],
-    },
-  ];
+  function menu(current: Exclude<Page, 'again'>) {
+    const [title, subtitle] =
+      current === 'main'
+        ? [songTitle, charts.length > 1 ? chartName : 'Chart options']
+        : [SUBMENUS[current][0], current === 'song' ? songTitle : contents];
+    return (
+      <PillSheet
+        key={current}
+        title={title}
+        subtitle={subtitle}
+        ariaLabel="More chart actions"
+        onClose={closeMenu}
+        initialFocus={cameFrom ? `[data-submenu="${cameFrom}"]` : '.pill-sheet-item'}
+        actions={
+          current === 'main' ? (
+            <>
+              <PillIconCell
+                label="Undo"
+                divided={false}
+                disabled={!onUndo}
+                onClick={onUndo && wrapClose(onUndo)}
+              >
+                <Undo2 size={17} aria-hidden="true" />
+              </PillIconCell>
+              <PillIconCell
+                label="Redo"
+                divided={false}
+                disabled={!onRedo}
+                onClick={onRedo && wrapClose(onRedo)}
+              >
+                <Redo2 size={17} aria-hidden="true" />
+              </PillIconCell>
+            </>
+          ) : (
+            <button type="button" className="pill-sheet-back-btn" onClick={() => goBack(current)}>
+              <ChevronLeft size={16} aria-hidden="true" />
+              <span>Back</span>
+            </button>
+          )
+        }
+      >
+        <div className="pill-sheet-list">
+          {PAGES[current].map(({ actions: ids, submenus = [] }, index) => {
+            const rows = ids.flatMap((id) => (all[id] ? [[id, all[id]] as const] : []));
+            const pages = submenus.filter(canGoTo);
+            if (!rows.length && !pages.length) return null;
+            return (
+              <div key={index} className="chart-actions-group">
+                {rows.map(([id, action]) => (
+                  <ChartActionRow
+                    key={id}
+                    id={id}
+                    action={
+                      action.checked === undefined
+                        ? { ...action, onClick: wrapClose(action.onClick) }
+                        : action
+                    }
+                  />
+                ))}
+                {pages.map((submenu) => (
+                  <button
+                    key={submenu}
+                    type="button"
+                    className="pill-sheet-item"
+                    data-submenu={submenu}
+                    onClick={() => openPage(submenu)}
+                  >
+                    {SUBMENUS[submenu][1]}
+                    <span>{SUBMENUS[submenu][0]}</span>
+                    <ChevronRight size={16} className="chart-actions-chevron" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      </PillSheet>
+    );
+  }
 
   return (
     <>
-      {open && (
-        <PillSheet
-          // Each page is its own sheet, so moving between them is the shared sheet morph.
-          key={page}
-          title={songTitle}
-          subtitle={
-            page === 'more' ? 'More options' : charts.length > 1 ? chartName : 'Chart options'
-          }
-          ariaLabel="More chart actions"
-          onClose={closeMenu}
-          initialFocus={
-            cameBack ? '.chart-actions-more-row' : '.chart-actions-tile, .pill-sheet-item'
-          }
-          actions={
-            page === 'more' ? (
-              <button
-                type="button"
-                className="pill-sheet-back-btn"
-                onClick={() => goToPage('main')}
-              >
-                <ChevronLeft size={16} aria-hidden="true" />
-                <span>Back</span>
-              </button>
-            ) : undefined
-          }
-        >
-          {page === 'main' ? (
-            <div className="chart-actions-sheet-main">
-              {quickTiles.length > 0 && (
-                <div className="chart-actions-tiles" role="group" aria-label="Quick actions">
-                  {quickTiles.map((tile, index) => (
-                    <button
-                      key={tile.label}
-                      type="button"
-                      className="chart-actions-tile"
-                      aria-label={tile.label}
-                      aria-describedby={`${tileIdBase}-${index}`}
-                      onClick={tile.onClick}
-                    >
-                      <span className="chart-actions-tile-icon">{tile.icon}</span>
-                      <span className="chart-actions-tile-copy">
-                        <strong>{tile.tileLabel ?? tile.label}</strong>
-                        <small id={`${tileIdBase}-${index}`}>{tile.value}</small>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className="pill-sheet-list chart-actions-primary">
-                {primaryItems.map((item) => (
-                  <ChartActionRow key={item.label} item={item} />
-                ))}
-                <button
-                  type="button"
-                  className="pill-sheet-item chart-actions-more-row"
-                  onClick={() => goToPage('more')}
-                >
-                  <span>More options</span>
-                  <ChevronRight
-                    size={16}
-                    className="chart-actions-more-chevron"
-                    aria-hidden="true"
-                  />
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="pill-sheet-list">
-              {secondaryGroups.map((group) => (
-                <div key={group.label} role="group" aria-label={group.label}>
-                  <p className="pill-sheet-group-label">{group.label}</p>
-                  {group.items.map((item) => (
-                    <ChartActionRow key={item.label} item={item} />
-                  ))}
-                </div>
-              ))}
-            </div>
-          )}
-        </PillSheet>
-      )}
+      {open &&
+        (page === 'again' ? (
+          <StartAgainSheet
+            chart={chart}
+            onBack={() => goBack('again')}
+            onClose={closeMenu}
+            onChoose={onStartAgain}
+          />
+        ) : (
+          menu(page)
+        ))}
       {listenOpen && song && (
         <ListenSheet
           song={song}

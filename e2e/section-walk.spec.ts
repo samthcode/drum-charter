@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { newDrumSheet } from '../src/lib/drums';
 import { openChart } from './chart-fixture';
-import { openMoreOptions, seeWhatIsThere } from './pill-helpers';
+import { openMenu, seeWhatIsThere } from './pill-helpers';
 
 test.use({ viewport: { width: 360, height: 780 } });
 
@@ -287,7 +287,7 @@ test('Arrange says so when a section takes on a tempo it did not have', async ({
 
 test('chart notes sit over the sections, and unsaved words are asked about', async ({ page }) => {
   const id = await openChart(page, false, written);
-  const more = await openMoreOptions(page);
+  const more = await openMenu(page);
   await more.getByRole('button', { name: /^Chart notes/ }).click();
   const notes = page.getByRole('textbox', { name: 'Chart notes' });
   await notes.fill('Brushes throughout');

@@ -900,7 +900,7 @@ export function NewSongsPage() {
         <ChoiceSetting
           id="find-sections"
           label="Find sections in lyrics"
-          detail={prefs.autoDetectLyrics === 'chip' ? 'Offers an Auto-detect button' : undefined}
+          detail={prefs.autoDetectLyrics === 'chip' ? 'Offers a Find sections button' : undefined}
           value={prefs.autoDetectLyrics}
           options={[
             { value: 'auto', label: 'Automatically' },

@@ -549,6 +549,33 @@ function measureSheetHeightBounds(dialog: HTMLDialogElement): SheetHeightBounds 
   };
 }
 
+// Read the full destination even if the keyboard is still covering part of it.
+function naturalSheetHeight(dialog: HTMLElement) {
+  // Uncapping the body briefly removes its scroll range, even on a read.
+  const body = dialog.querySelector<HTMLElement>('.pill-sheet-body');
+  const scroll = body?.scrollTop ?? 0;
+  // During opening, a grid can wrap into extra rows at the pill's width.
+  // Measure at the final CSS width so the height is right when it lands.
+  const { height, maxHeight, width, maxWidth } = dialog.style;
+  dialog.style.width = '';
+  dialog.style.maxWidth = '';
+  dialog.style.height = '';
+  dialog.style.maxHeight = 'none';
+  const natural = dialog.getBoundingClientRect().height;
+  dialog.style.width = width;
+  dialog.style.maxWidth = maxWidth;
+  dialog.style.height = height;
+  dialog.style.maxHeight = maxHeight;
+  if (body && scroll) body.scrollTop = scroll;
+  return natural;
+}
+
+// Spring the remaining distance from rest. CSS moves the destination and the
+// bottom edge together even if the viewport changes after this frame's tick.
+function springSheetHeight(natural: number, offset: number, minimum = 54) {
+  return `max(${minimum.toFixed(2)}px, min(var(--sheet-height-limit), ${natural.toFixed(2)}px) + ${offset.toFixed(2)}px)`;
+}
+
 function sheetViewportKey(dialog: HTMLDialogElement): string {
   return `${dialog.style.getPropertyValue('--viewport-height')}|${dialog.style.getPropertyValue('--viewport-top')}|${dialog.style.getPropertyValue('--viewport-bottom')}|${dialog.style.bottom}|${dialog.dataset.keyboard ?? ''}|${window.innerHeight}`;
 }
@@ -632,6 +659,48 @@ function unlockMorphSections(body: HTMLElement | null) {
     el.style.flex = '';
     el.style.height = '';
   }
+}
+
+// Native <details> reveals existing rows by toggling open. Ignore other
+// attributes, including our own per-frame style writes.
+const sheetRowChanges: MutationObserverInit = {
+  childList: true,
+  subtree: true,
+  attributeFilter: ['open'],
+};
+
+// A responsive attachment first learns its width after the dialog opens or
+// changes page. Retarget the spring on reflow, without observing the spring itself.
+function observeSheetFit(
+  dialog: HTMLDialogElement,
+  body: HTMLElement | null,
+  onFit: (height: number) => void,
+) {
+  const responsive = dialog.querySelectorAll('[data-fit-on-open]');
+  const opening = dialog.dataset.morphing === 'true';
+  if (!body || (!opening && !responsive.length)) return;
+  const measure = () => {
+    if (!dialog.open || dialog.dataset.closing) return;
+    const { flex } = body.style;
+    const { scrollTop } = body;
+    if (opening) unlockMorphSections(body);
+    // WebKit can reuse the flex body's pre-layout height after a score wraps.
+    // Measure its intrinsic size and let the live viewport bound the spring.
+    body.style.flex = 'none';
+    onFit(naturalSheetHeight(dialog));
+    if (opening) lockMorphSections(body);
+    body.style.flex = flex;
+    body.scrollTop = scrollTop;
+  };
+  const observer = new ResizeObserver(measure);
+  for (const element of responsive) observer.observe(element);
+  // A result or validation row can arrive before the opening spring lands.
+  const rows = opening ? new MutationObserver(measure) : null;
+  rows?.observe(dialog, sheetRowChanges);
+  return () => {
+    observer.disconnect();
+    rows?.disconnect();
+  };
 }
 
 /**
@@ -1294,18 +1363,41 @@ function swapSheetContent(
   };
 }
 
+// Decide once, before the keyboard glide. Anchor an already open sheet
+// only if the heading, two fields and action bar will still have room.
+function anchorSheetForKeyboard(sheet: HTMLElement, height: number) {
+  sheet.style.removeProperty('--sheet-rest-top');
+  sheet.style.removeProperty('--sheet-release-height');
+  if (sheet.dataset.dragging || sheet.style.height) return;
+  const { top } = sheet.getBoundingClientRect();
+  if (top <= 20 || height - 8 - top < 340) return;
+  sheet.style.setProperty('--sheet-rest-top', `${top}px`);
+
+  return () => {
+    // A rotation or taller keyboard may have already pushed the sheet
+    // above its anchor. Start the release from the visible position.
+    const visibleTop = Math.max(20, sheet.getBoundingClientRect().top);
+    sheet.style.setProperty('--sheet-rest-top', `${Math.min(top, visibleTop)}px`);
+    sheet.style.setProperty('--sheet-release-height', `${naturalSheetHeight(sheet)}px`);
+  };
+}
+
+type HeightSpring = { cancel: () => void; velocity?: number };
+
 function useDialogLifecycle({
   open,
   onBeforeDismiss,
   onClose,
   initialFocus,
   bodyRef,
+  heightSpringRef,
 }: {
   open: boolean;
   onBeforeDismiss?: () => boolean;
   onClose: () => void;
   initialFocus?: string;
   bodyRef: RefObject<HTMLDivElement | null>;
+  heightSpringRef: RefObject<HeightSpring | null>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const onCloseRef = useRef(onClose);
@@ -1319,61 +1411,67 @@ function useDialogLifecycle({
   const fromSearchRef = useRef(false);
   const stopOpenMorphRef = useRef<(() => void) | null>(null);
   const clearOpenMorphRef = useRef<(() => void) | null>(null);
-  const cancelSnapRef = useRef<(() => void) | null>(null);
+  const stopHeightSpring = useCallback(() => {
+    heightSpringRef.current?.cancel();
+    heightSpringRef.current = null;
+  }, [heightSpringRef]);
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
-  const keyboardInteractions = useVisualViewport(ref);
+  const keyboardInteractions = useVisualViewport(ref, anchorSheetForKeyboard);
 
-  const requestClose = useCallback((options?: PillSheetCloseOptions) => {
-    if (closingRef.current) return;
-    const d = ref.current;
+  const requestClose = useCallback(
+    (options?: PillSheetCloseOptions) => {
+      if (closingRef.current) return;
+      const d = ref.current;
 
-    // The owner takes the sheet away now, and a copy plays the close (see the open effect's
-    // cleanup). A modal dialog makes the page inert for as long as it is open, so holding it
-    // for its own animation would swallow the next tap.
-    const leave = () => {
-      closingRef.current = false;
-      onCloseRef.current();
-      options?.onAfterClose?.();
-    };
-    if (!d?.open) {
-      leave();
-      return;
-    }
-    if (options?.swap || d.hasAttribute('data-covered')) {
-      if (options?.swap !== true) closeOutright = true;
-      leave();
-      return;
-    }
-
-    closingRef.current = true;
-    // Release editing as the close starts, so the sheet can meet the resting dock.
-    if (d.contains(document.activeElement) && isTextEntryElement(document.activeElement))
-      d.focus({ preventScroll: true });
-    cancelSnapRef.current?.();
-    // Stop any running open spring without clearing inline height/radius/opacity so
-    // closing from a pull-down drag, snap-back, or mid-open morph continues seamlessly.
-    stopOpenMorphRef.current?.();
-
-    const startClose = () => {
-      closeTimerRef.current = null;
-      if (d.open && !sheetBelow(d)) {
-        closeOutright = true;
-        sheetExits.set(d, {
-          // Feed downward swipe velocity (px/ms) into the height-shrinking close spring (px/s).
-          velocity: -Math.min(3200, Math.max(0, (options?.initialVelocityPxMs ?? 0) * 1000)),
-          fromSearch: fromSearchRef.current,
-          bump: options?.bump !== false,
-        });
+      // The owner takes the sheet away now, and a copy plays the close (see the open effect's
+      // cleanup). A modal dialog makes the page inert for as long as it is open, so holding it
+      // for its own animation would swallow the next tap.
+      const leave = () => {
+        closingRef.current = false;
+        onCloseRef.current();
+        options?.onAfterClose?.();
+      };
+      if (!d?.open) {
+        leave();
+        return;
       }
-      leave();
-    };
+      if (options?.swap || d.hasAttribute('data-covered')) {
+        if (options?.swap !== true) closeOutright = true;
+        leave();
+        return;
+      }
 
-    const flashDelay = prefersReducedMotion() ? 0 : (options?.flashDelayMs ?? 0);
-    if (flashDelay > 0) closeTimerRef.current = setTimeout(startClose, flashDelay);
-    else startClose();
-  }, []);
+      closingRef.current = true;
+      // Release editing as the close starts, so the sheet can meet the resting dock.
+      if (d.contains(document.activeElement) && isTextEntryElement(document.activeElement))
+        d.focus({ preventScroll: true });
+      stopHeightSpring();
+      // Stop any running open spring without clearing inline height/radius/opacity so
+      // closing from a pull-down drag, snap-back, or mid-open morph continues seamlessly.
+      stopOpenMorphRef.current?.();
+
+      const startClose = () => {
+        closeTimerRef.current = null;
+        if (d.open && !sheetBelow(d)) {
+          closeOutright = true;
+          sheetExits.set(d, {
+            // Feed downward swipe velocity (px/ms) into the height-shrinking close spring (px/s).
+            velocity: -Math.min(3200, Math.max(0, (options?.initialVelocityPxMs ?? 0) * 1000)),
+            fromSearch: fromSearchRef.current,
+            bump: options?.bump !== false,
+          });
+        }
+        leave();
+      };
+
+      const flashDelay = prefersReducedMotion() ? 0 : (options?.flashDelayMs ?? 0);
+      if (flashDelay > 0) closeTimerRef.current = setTimeout(startClose, flashDelay);
+      else startClose();
+    },
+    [stopHeightSpring],
+  );
 
   useEffect(() => {
     ensureInputModalityTracker();
@@ -1456,27 +1554,15 @@ function useDialogLifecycle({
       }
     }
 
-    // A sheet opens at its top. Safari can still scroll a focused control into view while the
-    // sheet is pill-sized, which opened a tall sheet part-way down; hold the top until it lands.
-    // A focused text field is left to the keyboard's own reveal (revealFocusedSheetField).
-    const holdTop = () => {
-      const typing =
-        document.activeElement instanceof HTMLInputElement ||
-        document.activeElement instanceof HTMLTextAreaElement;
-      if (body && d?.dataset.morphing && !typing) body.scrollTop = 0;
-    };
-    if (body) {
-      body.scrollTop = 0;
-      body.addEventListener('scroll', holdTop);
-    }
+    const releaseScroll = body && holdSheetOpening(body);
 
     let openFrame = 0;
-    let fitObserver: ResizeObserver | undefined;
+    let stopFit: (() => void) | undefined;
     let openFallbackTimer: ReturnType<typeof setTimeout> | null = null;
     let openNaturalHeight = 0;
     const stopOpenMorph = () => {
-      body?.removeEventListener('scroll', holdTop);
-      fitObserver?.disconnect();
+      releaseScroll?.();
+      stopFit?.();
       if (openFrame) {
         cancelAnimationFrame(openFrame);
         openFrame = 0;
@@ -1549,8 +1635,6 @@ function useDialogLifecycle({
         openFallbackTimer = setTimeout(land, DUR_INSTANT);
       } else {
         const targetRect = d.getBoundingClientRect();
-        // An input can receive a tap before the open spring has settled.
-        d.style.setProperty('--sheet-rest-top', `${targetRect.top}px`);
         let naturalHeight = targetRect.height;
         openNaturalHeight = naturalHeight;
         let bounds = measureSheetHeightBounds(d);
@@ -1582,15 +1666,16 @@ function useDialogLifecycle({
             body.style.alignSelf = 'center';
           }
           d.style.height = `${startHeight}px`;
-          d.style.maxHeight = `${bounds.overshootCeiling.toFixed(2)}px`;
+          d.style.maxHeight = 'var(--sheet-spring-height)';
           if (animateWidth) {
             d.style.width = `${startWidth}px`;
             d.style.maxWidth = 'none';
           }
           d.style.borderRadius = `${startRadius}px ${startRadius}px var(--pill-radius) var(--pill-radius)`;
-          // Content rises into a sheet growing from the pill; a replacing sheet's
-          // content cross-fades in place instead.
-          if (body && !replacedRect) {
+          // Keep a focused field in layout coordinates as its window grows.
+          // A replacing sheet already cross-fades its content in place.
+          const liftBody = body && !replacedRect && !isTextEntryElement(document.activeElement);
+          if (liftBody) {
             body.style.transform = 'translateY(10px) scale(0.984)';
           }
 
@@ -1621,33 +1706,10 @@ function useDialogLifecycle({
           // by at most one frame and a bit, so a stall slows the morph rather than leaping.
           let lastTime = 0;
 
-          // Responsive attachments first learn their width after showModal.
-          // Retarget the active spring when they reflow, before we release
-          // the fixed height. Never observe the animating dialog itself.
-          const responsive = d.querySelectorAll('[data-fit-on-open]');
-          if (body && responsive.length) {
-            fitObserver = new ResizeObserver(() => {
-              if (d.dataset.morphing !== 'true') return;
-              const current = d.style.height;
-              const currentMax = d.style.maxHeight;
-              // WebKit can reuse the flex body's pre-layout height even
-              // after the score wraps. Measure its intrinsic size instead.
-              const flex = body.style.flex;
-              const { scrollTop } = body;
-              unlockMorphSections(body);
-              body.style.flex = 'none';
-              d.style.height = '';
-              d.style.maxHeight = '';
-              naturalHeight = d.getBoundingClientRect().height;
-              openNaturalHeight = naturalHeight;
-              lockMorphSections(body);
-              d.style.height = current;
-              d.style.maxHeight = currentMax;
-              body.style.flex = flex;
-              body.scrollTop = scrollTop;
-            });
-            for (const element of responsive) fitObserver.observe(element);
-          }
+          stopFit = observeSheetFit(d, body, (height) => {
+            naturalHeight = height;
+            openNaturalHeight = height;
+          });
 
           // Finish at once only if frames stop arriving (a hidden tab), never part-way
           // through a settle that is merely running slowly.
@@ -1678,9 +1740,12 @@ function useDialogLifecycle({
             // so a rising keyboard animates with the spring without extra layout reads.
             const nextKey = sheetViewportKey(d);
             if (nextKey !== boundsKey) {
+              // If the keyboard retreats mid-open, keep the spring's remaining
+              // distance from rest instead of chasing the receding bottom edge.
+              const previousTarget = Math.min(naturalHeight, bounds.restingMax);
               bounds = measureSheetHeightBounds(d);
+              h += Math.max(0, Math.min(naturalHeight, bounds.restingMax) - previousTarget);
               boundsKey = nextKey;
-              d.style.maxHeight = `${bounds.overshootCeiling.toFixed(2)}px`;
               if (h > bounds.overshootCeiling) {
                 h = bounds.overshootCeiling;
                 vh = Math.min(0, vh);
@@ -1712,11 +1777,12 @@ function useDialogLifecycle({
             }
 
             const clampedH = Math.max(54, Math.min(bounds.overshootCeiling, h));
-            d.style.height = `${clampedH.toFixed(2)}px`;
+            // A later viewport callback can still add room in this frame.
+            d.style.height = springSheetHeight(naturalHeight, clampedH - liveTargetH, clampedH);
             if (animateWidth) d.style.width = `${Math.max(54, w).toFixed(2)}px`;
             d.style.borderRadius = `${Math.max(20, Math.min(27, r)).toFixed(2)}px ${Math.max(20, Math.min(27, r)).toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
 
-            if (body && !replacedRect) {
+            if (liftBody) {
               const span = Math.max(1, liveTargetH - startHeight);
               const progress = Math.max(0, Math.min(1.06, (clampedH - startHeight) / span));
               const ty = (1 - progress) * 10;
@@ -1741,7 +1807,7 @@ function useDialogLifecycle({
     morphOpen(replacedRect);
     if (d) {
       sheetReturns.set(d, (copy) => {
-        cancelSnap();
+        stopHeightSpring();
         clearMorph();
         const from = copy.ghost.getBoundingClientRect();
         d.dataset.swap = 'true';
@@ -1762,17 +1828,6 @@ function useDialogLifecycle({
     let dragState: 'idle' | 'dragging' | 'blocked' = 'idle';
     let dragStartHeight = 0;
     let dragOriginHeight = 0;
-    let snapTargetHeight = 0;
-    let activeSnap: { cancel: () => void } | null = null;
-
-    const cancelSnap = () => {
-      if (activeSnap) {
-        activeSnap.cancel();
-        activeSnap = null;
-      }
-    };
-    cancelSnapRef.current = cancelSnap;
-
     const onTouchStart = (event: TouchEvent) => {
       if (!d || event.touches.length !== 1 || closingRef.current) return;
       const touch = event.touches[0];
@@ -1800,6 +1855,15 @@ function useDialogLifecycle({
       } else {
         onBackdrop = false;
       }
+    };
+
+    const paintPull = (height: number, resting: number) => {
+      if (!d) return;
+      const progress = Math.max(0, Math.min(1, (resting - height) / Math.max(1, resting - 54)));
+      const radius = (24 + progress * 3).toFixed(2);
+      d.style.borderRadius = `${radius}px ${radius}px var(--pill-radius) var(--pill-radius)`;
+      d.style.setProperty('--sheet-backdrop', (1 - progress).toFixed(3));
+      if (body) body.style.opacity = `${(1 - progress * 0.75).toFixed(3)}`;
     };
 
     const onTouchMove = (event: TouchEvent) => {
@@ -1844,13 +1908,17 @@ function useDialogLifecycle({
           }
         }
         dragState = 'dragging';
-        const wasSnapping = activeSnap !== null;
+        const wasSpringing = heightSpringRef.current !== null;
         const wasMorphing = Boolean(d.dataset.morphing);
-        cancelSnap();
+        stopHeightSpring();
         stopOpenMorph();
         const liveHeight = d.getBoundingClientRect().height;
-        if (wasSnapping && snapTargetHeight > 54) {
-          dragStartHeight = snapTargetHeight;
+        if (wasSpringing && d.style.height) {
+          // The keyboard may have moved since the previous release.
+          dragStartHeight = Math.max(
+            liveHeight,
+            Math.min(naturalSheetHeight(d), measureSheetHeightBounds(d).restingMax),
+          );
           dragOriginHeight = liveHeight;
         } else if (wasMorphing) {
           const bounds = measureSheetHeightBounds(d);
@@ -1887,32 +1955,16 @@ function useDialogLifecycle({
       if (prefersReducedMotion()) return;
 
       const pulledHeight = dragOriginHeight - totalY;
-      if (pulledHeight < dragStartHeight) {
-        const nextHeight = Math.max(54, pulledHeight);
-        const span = Math.max(1, dragStartHeight - 54);
-        const progress = Math.min(1, Math.max(0, (dragStartHeight - nextHeight) / span));
-        d.style.transform = '';
-        d.style.maxHeight = '';
-        d.style.height = `${nextHeight.toFixed(1)}px`;
-        d.style.borderRadius = `${(24 + progress * 3).toFixed(2)}px ${(24 + progress * 3).toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
-        d.style.setProperty('--sheet-backdrop', (1 - progress).toFixed(3));
-        if (body) {
-          body.style.transition = 'none';
-          body.style.opacity = `${Math.max(0.25, 1 - progress * 0.75).toFixed(3)}`;
-        }
-      } else {
-        const upwardDelta = dragStartHeight - pulledHeight;
-        const rubberY = rubberBandUpward(upwardDelta);
-        d.style.height = '';
-        d.style.maxHeight = '';
-        d.style.borderRadius = '';
-        d.style.removeProperty('--sheet-backdrop');
-        d.style.transform = `translateY(${rubberY.toFixed(2)}px)`;
-        if (body) {
-          body.style.transition = '';
-          body.style.opacity = '';
-        }
-      }
+      // Stretch the visible height for an upward pull too. Switching back to
+      // auto height here would finish an interrupted collapse in one frame.
+      const nextHeight =
+        pulledHeight < dragStartHeight
+          ? Math.max(54, pulledHeight)
+          : dragStartHeight - rubberBandUpward(dragStartHeight - pulledHeight);
+      d.style.maxHeight = 'var(--sheet-spring-height)';
+      d.style.height = `${nextHeight.toFixed(1)}px`;
+      if (body) body.style.transition = 'none';
+      paintPull(nextHeight, dragStartHeight);
     };
 
     const onTouchEnd = (event: TouchEvent) => {
@@ -1925,12 +1977,12 @@ function useDialogLifecycle({
 
       const releaseVelocityY = performance.now() - lastTime > 100 ? 0 : velocityY;
       const pulledHeight = dragOriginHeight - totalY;
-      const pullDistance = dragStartHeight - Math.max(54, pulledHeight);
+      // Unfinished expansion is not part of the user’s swipe.
       const released = event.type === 'touchend';
       if (
         released &&
         shouldCloseSheetOnSwipe({
-          deltaY: pullDistance,
+          deltaY: totalY,
           velocityY: releaseVelocityY,
           sheetHeight: dragStartHeight,
         }) &&
@@ -1958,60 +2010,33 @@ function useDialogLifecycle({
         return;
       }
 
-      if (pulledHeight < dragStartHeight) {
-        const fromHeight = Math.max(54, pulledHeight);
-        const span = Math.max(1, dragStartHeight - 54);
-        const bounds = measureSheetHeightBounds(d);
-        snapTargetHeight = dragStartHeight;
-        d.style.maxHeight = `${bounds.overshootCeiling.toFixed(2)}px`;
-        activeSnap = runSpring({
-          from: fromHeight,
-          to: dragStartHeight,
-          velocity: -releaseVelocityY * 1000,
-          config: B2_SPRINGS.snap,
-          precision: 0.3,
-          onUpdate: (value) => {
-            const clamped = Math.max(54, Math.min(bounds.overshootCeiling, value));
-            const progress = Math.max(0, Math.min(1, (dragStartHeight - clamped) / span));
-            d.style.height = `${clamped.toFixed(2)}px`;
-            d.style.borderRadius = `${(24 + progress * 3).toFixed(2)}px ${(24 + progress * 3).toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
-            d.style.setProperty('--sheet-backdrop', (1 - progress).toFixed(3));
-            if (body) body.style.opacity = `${Math.max(0.25, 1 - progress * 0.75).toFixed(3)}`;
-          },
-          onComplete: () => {
-            activeSnap = null;
-            snapTargetHeight = 0;
-            unlockMorphSections(body);
-            d.style.transition = '';
-            d.style.height = '';
-            d.style.maxHeight = '';
-            d.style.borderRadius = '';
-            d.style.removeProperty('--sheet-backdrop');
-            if (body) {
-              body.style.transition = '';
-              body.style.opacity = '';
-            }
-          },
-        });
-      } else if (pulledHeight > dragStartHeight) {
-        activeSnap = runSpring({
-          from: rubberBandUpward(dragStartHeight - pulledHeight),
-          to: 0,
-          config: B2_SPRINGS.snap,
-          precision: 0.15,
-          onUpdate: (value) => {
-            d.style.transform = `translateY(${value.toFixed(2)}px)`;
-          },
-          onComplete: () => {
-            activeSnap = null;
-            unlockMorphSections(body);
-            d.style.transition = '';
-            d.style.transform = '';
-          },
-        });
-      } else {
-        unlockMorphSections(body);
-      }
+      const fromHeight = d.getBoundingClientRect().height;
+      const natural = naturalSheetHeight(d);
+      const snapTargetHeight = Math.min(natural, measureSheetHeightBounds(d).restingMax);
+      heightSpringRef.current = runSpring({
+        from: fromHeight,
+        to: snapTargetHeight,
+        velocity: pulledHeight < dragStartHeight ? -releaseVelocityY * 1000 : 0,
+        config: B2_SPRINGS.snap,
+        precision: 0.3,
+        onUpdate: (value) => {
+          d.style.height = springSheetHeight(natural, value - snapTargetHeight);
+          paintPull(value, snapTargetHeight);
+        },
+        onComplete: () => {
+          heightSpringRef.current = null;
+          unlockMorphSections(body);
+          d.style.transition = '';
+          d.style.height = '';
+          d.style.maxHeight = '';
+          d.style.borderRadius = '';
+          d.style.removeProperty('--sheet-backdrop');
+          if (body) {
+            body.style.transition = '';
+            body.style.opacity = '';
+          }
+        },
+      });
     };
 
     d?.addEventListener('touchstart', onTouchStart, { passive: true });
@@ -2024,8 +2049,7 @@ function useDialogLifecycle({
       d?.removeEventListener('touchmove', onTouchMove);
       d?.removeEventListener('touchend', onTouchEnd);
       d?.removeEventListener('touchcancel', onTouchEnd);
-      cancelSnap();
-      cancelSnapRef.current = null;
+      stopHeightSpring();
       if (closeTimerRef.current) {
         clearTimeout(closeTimerRef.current);
         closeTimerRef.current = null;
@@ -2073,13 +2097,23 @@ function useDialogLifecycle({
         else prev.focus({ preventScroll: true });
       }
     };
-  }, [open, bodyRef, requestClose]);
+  }, [open, bodyRef, requestClose, stopHeightSpring, heightSpringRef]);
 
   function dismiss() {
     if (dismissGuard.current?.() !== false) requestClose();
   }
-  const cancelOpenMorph = useCallback(() => clearOpenMorphRef.current?.(), []);
-  return { ref, requestClose, dismiss, cancelOpenMorph, keyboardInteractions };
+  const interruptHeight = useCallback(() => {
+    const d = ref.current;
+    if (!d || (!heightSpringRef.current && !d.dataset.morphing)) return;
+    const height = d.getBoundingClientRect().height;
+    const velocity = heightSpringRef.current?.velocity ?? 0;
+    stopHeightSpring();
+    clearOpenMorphRef.current?.();
+    d.style.transform = '';
+    d.style.removeProperty('--sheet-backdrop');
+    return { height, velocity };
+  }, [stopHeightSpring, heightSpringRef]);
+  return { ref, requestClose, dismiss, interruptHeight, keyboardInteractions };
 }
 
 /** Centre a control that took focus as its sheet landed, only when none of it shows. */
@@ -2090,10 +2124,20 @@ function revealLandedFocus(container: HTMLElement, target: HTMLElement) {
   container.scrollTop += rect.top + rect.height / 2 - (box.top + box.height / 2);
 }
 
-function revealFocusedSheetField(container: HTMLElement) {
-  // Wait for the opening spring to reach its real height before scrolling; otherwise a tall
-  // sheet scrolls its title off the top while still pill-sized and later snaps back on blur.
-  if (container.closest('dialog')?.dataset.morphing === 'true') return;
+// Safari can scroll to the caret while a sheet is still pill-sized, even
+// with preventScroll. A new sheet or page starts at the top, scrolled only
+// as far as needed for its field. A returning sheet keeps its own position.
+function holdSheetOpening(body: HTMLElement) {
+  body.scrollTop = 0;
+  const hold = () => {
+    if (isTextEntryElement(document.activeElement)) revealFocusedSheetField(body, true);
+    else body.scrollTop = 0;
+  };
+  body.addEventListener('scroll', hold);
+  return () => body.removeEventListener('scroll', hold);
+}
+
+function revealFocusedSheetField(container: HTMLElement, opening = false) {
   const active = document.activeElement;
   if (
     !(active instanceof HTMLElement) ||
@@ -2103,16 +2147,30 @@ function revealFocusedSheetField(container: HTMLElement) {
     return;
   const box = container.getBoundingClientRect();
   const target = active.getBoundingClientRect();
-  const pad = 12;
-  const space = box.height - 2 * pad;
-  // During the opening morph even the input may be taller than the body.
-  // Never alternate between aligning its top and bottom on consecutive resizes.
+  const dialog = container.closest('dialog')!;
+  // Use the space the field will have at rest, never the sliver exposed by
+  // the spring. As the keyboard rises, scroll only what it would cover.
+  let height = box.height;
+  if (dialog.style.maxHeight) {
+    const style = getComputedStyle(dialog);
+    const room = parseFloat(style.getPropertyValue('--sheet-spring-room')) || 0;
+    height += parseFloat(style.maxHeight) - room - dialog.getBoundingClientRect().height;
+  }
+  // Allow the focus outline at either end, tapering the padding away
+  // when the field and the body are almost exactly the same size.
+  const pad = Math.min(12, Math.abs(height - target.height) / 2);
+  const space = height - 2 * pad;
   if (space <= 0 || !target.height) return;
   const group = active.closest('.field, [data-field-group]')?.getBoundingClientRect();
   const top = group && target.bottom - group.top <= space ? group.top : target.top;
-  if (top < box.top + pad) container.scrollTop += top - box.top - pad;
-  else if (target.height <= space && target.bottom > box.bottom - pad)
-    container.scrollTop += target.bottom - box.bottom + pad;
+  const offset = container.scrollTop - box.top;
+  const start = offset + top - pad;
+  const end = offset + target.bottom - height + pad;
+  const scroll = opening ? 0 : container.scrollTop;
+  // Keep a short field inside the body, or the body inside a tall field.
+  // Either way, leave a deliberate scroll alone while it still fits.
+  const next = Math.min(Math.max(start, end), Math.max(Math.min(start, end), scroll));
+  if (Math.abs(container.scrollTop - next) >= 0.5) container.scrollTop = next;
 }
 
 /**
@@ -2171,19 +2229,20 @@ export function PillSheet({
   // Focusing a field can lift the dialog above the pointer before release.
   // Only a press that also began on the backdrop should dismiss the sheet.
   const pressedBackdrop = useRef(false);
-  const { ref, requestClose, dismiss, cancelOpenMorph, keyboardInteractions } = useDialogLifecycle({
+  // A drag, its return and a content change all drive the same height.
+  // Each takes over from the last painted frame and cancels the previous spring.
+  const heightSpringRef = useRef<HeightSpring | null>(null);
+  const { ref, requestClose, dismiss, interruptHeight, keyboardInteractions } = useDialogLifecycle({
     open,
     onBeforeDismiss,
     onClose,
     initialFocus,
     bodyRef,
+    heightSpringRef,
   });
   const stableHeightRef = useRef<number | null>(null);
   const prevMorphKeyRef = useRef(morphKey);
   const prevPageKeyRef = useRef(pageKey);
-  const morphSpringRef = useRef<{ cancel: () => void } | null>(null);
-  const morphVelocityRef = useRef(0);
-  const releasePageHoldRef = useRef<(() => void) | null>(null);
   useImperativeHandle(
     sheetRef,
     () => ({
@@ -2193,167 +2252,150 @@ export function PillSheet({
   );
   const titleId = useId();
 
-  // Track resting dialog height so morphKey changes can spring from the previous height.
-  useEffect(() => {
-    if (!open || morphKey === undefined) return;
-    const d = ref.current;
-    if (!d) return;
-    let frame = 0;
-    const record = () => {
-      cancelAnimationFrame(frame);
-      if (d.dataset.closing) return;
-      // The open morph may settle at exactly the natural height, so no resize follows
-      // it: keep checking each frame until it has finished.
-      if (morphSpringRef.current || d.dataset.morphing) {
-        frame = requestAnimationFrame(record);
-        return;
-      }
-      const h = d.getBoundingClientRect().height;
-      if (h > 40) stableHeightRef.current = h;
-    };
-    record();
-    const observer = new ResizeObserver(record);
-    observer.observe(d);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
-  }, [open, morphKey, ref]);
-
-  // Morph dialog height on B2_SPRINGS.open when morphKey switches (e.g. two-sheet More menu).
+  // Record each layout, including the last frame before a new row appears.
   useLayoutEffect(() => {
-    const prevKey = prevMorphKeyRef.current;
+    const d = ref.current;
+    if (!open || !d) return;
+    const observer = new ResizeObserver(() => {
+      if (d.open) stableHeightRef.current = d.getBoundingClientRect().height;
+    });
+    observer.observe(d);
+    return () => observer.disconnect();
+  }, [open, ref]);
+
+  useLayoutEffect(() => {
+    const changed = prevMorphKeyRef.current !== morphKey;
     const pageChanged = prevPageKeyRef.current !== pageKey;
     prevPageKeyRef.current = pageKey;
     prevMorphKeyRef.current = morphKey;
-    if (!open || morphKey === undefined || prevKey === undefined || prevKey === morphKey) return;
-    if (pageChanged) ignoreDoubleTap();
     const d = ref.current;
     const body = bodyRef.current;
-    if (!d || !d.open || d.dataset.closing) return;
+    if (!open || !d || !body) return;
 
-    // The new page starts at its top, whichever page the user scrolled on before, and stays
-    // there while its spring runs: iOS Safari scrolls the page's newly focused control into
-    // view, which jolted the sheet as it moved. A focused text field keeps its own reveal.
-    releasePageHoldRef.current?.();
-    releasePageHoldRef.current = null;
-    if (body && pageChanged) {
-      body.scrollTop = 0;
-      const holdTop = () => {
-        const typing =
-          document.activeElement instanceof HTMLInputElement ||
-          document.activeElement instanceof HTMLTextAreaElement;
-        if (!typing) body.scrollTop = 0;
+    const resize = (newPage: boolean) => {
+      if (!d.open || d.dataset.closing || d.dataset.dragging || d.hasAttribute('data-covered'))
+        return;
+      const motion = interruptHeight();
+      const from = motion?.height ?? stableHeightRef.current;
+      if (newPage) ignoreDoubleTap();
+      const release = newPage ? holdSheetOpening(body) : undefined;
+      if (prefersReducedMotion()) {
+        if (newPage)
+          body.animate([{ opacity: 0 }, { opacity: 1 }], {
+            duration: DUR_INSTANT + 40,
+            easing: 'ease-out',
+            fill: 'backwards',
+          });
+        release?.();
+        return;
+      }
+
+      let natural = naturalSheetHeight(d);
+      const syncRelease = () => {
+        if (d.dataset.keyboard === 'true' && d.style.getPropertyValue('--sheet-release-height'))
+          d.style.setProperty('--sheet-release-height', `${natural}px`);
       };
-      body.addEventListener('scroll', holdTop);
-      releasePageHoldRef.current = () => body.removeEventListener('scroll', holdTop);
-    }
-    const releaseHold = () => {
-      releasePageHoldRef.current?.();
-      releasePageHoldRef.current = null;
+      syncRelease();
+      // Apply only the distance left to travel to the live CSS height limit.
+      const { restingMax } = measureSheetHeightBounds(d);
+      const target = () => Math.min(restingMax, natural);
+      if (from === null || Math.abs(from - target()) < 2) {
+        stableHeightRef.current = d.getBoundingClientRect().height;
+        release?.();
+        return;
+      }
+
+      d.style.height = springSheetHeight(natural, from - target());
+      d.style.maxHeight = 'var(--sheet-spring-height)';
+      if (newPage)
+        body.animate([{ opacity: 0.25 }, { opacity: 1 }], {
+          duration: 160,
+          easing: 'ease-out',
+        });
+
+      const stopFit = observeSheetFit(d, body, (height) => {
+        natural = height;
+      });
+      const finish = () => {
+        stopFit?.();
+        release?.();
+      };
+      const spring = runSpring({
+        from,
+        to: target,
+        velocity: motion?.velocity,
+        config: B2_SPRINGS.open,
+        precision: 0.1,
+        onUpdate: (value, v) => {
+          if (heightSpringRef.current) heightSpringRef.current.velocity = v;
+          // Apply attachment reflow outside the ResizeObserver delivery.
+          syncRelease();
+          d.style.height = springSheetHeight(natural, value - target());
+        },
+        onComplete: () => {
+          finish();
+          heightSpringRef.current = null;
+          d.style.height = '';
+          d.style.maxHeight = '';
+          stableHeightRef.current = d.getBoundingClientRect().height;
+        },
+      });
+      heightSpringRef.current = {
+        cancel: () => {
+          spring.cancel();
+          finish();
+        },
+      };
     };
 
-    // Interrupting the open morph or a previous page morph: continue from the live height.
-    const inFlight = Boolean(morphSpringRef.current || d.dataset.morphing);
-    const fromHeight = inFlight ? d.getBoundingClientRect().height : stableHeightRef.current;
-    const velocity = morphSpringRef.current ? morphVelocityRef.current : 0;
-    morphVelocityRef.current = 0;
-    morphSpringRef.current?.cancel();
-    morphSpringRef.current = null;
-    if (d.dataset.morphing) cancelOpenMorph();
-
-    if (prefersReducedMotion()) {
-      d.style.height = '';
-      d.style.maxHeight = '';
-      d.style.overflow = '';
-      // A short cross-fade still marks the page change without moving anything.
-      if (pageChanged)
-        body?.animate([{ opacity: 0 }, { opacity: 1 }], {
-          duration: DUR_INSTANT + 40,
-          easing: 'ease-out',
-          fill: 'backwards',
-        });
-      releaseHold();
-      return;
-    }
-
-    d.style.height = '';
-    d.style.maxHeight = '';
-    d.style.overflow = '';
-    // Spring to the height the page will keep, to the fraction of a pixel, so nothing
-    // snaps when the spring lets go of it. Allow headroom above resting max-height so
-    // growing to a max-height page keeps its bounce without going offscreen.
-    const bounds = measureSheetHeightBounds(d);
-    const toHeight = Math.min(bounds.restingMax, d.getBoundingClientRect().height);
-    if (fromHeight === null || Math.abs(fromHeight - toHeight) < 2) {
-      stableHeightRef.current = toHeight;
-      releaseHold();
-      return;
-    }
-
-    d.style.height = `${fromHeight}px`;
-    d.style.maxHeight = `${bounds.overshootCeiling.toFixed(2)}px`;
-    d.style.overflow = 'hidden';
-    if (pageChanged)
-      body?.animate([{ opacity: 0.25 }, { opacity: 1 }], {
-        duration: 160,
-        easing: 'ease-out',
-      });
-
-    morphSpringRef.current = runSpring({
-      from: fromHeight,
-      to: toHeight,
-      velocity,
-      config: B2_SPRINGS.open,
-      precision: 0.1,
-      onUpdate: (value, v) => {
-        morphVelocityRef.current = v;
-        // The close spring owns the height once a close begins mid-morph.
-        if (d.dataset.closing) {
-          morphSpringRef.current?.cancel();
-          morphSpringRef.current = null;
-          releaseHold();
-          return;
-        }
-        const clamped = Math.max(54, Math.min(bounds.overshootCeiling, value));
-        d.style.height = `${clamped.toFixed(2)}px`;
-      },
-      onComplete: () => {
-        morphSpringRef.current = null;
-        releaseHold();
-        if (d.dataset.closing) return;
-        d.style.height = '';
-        d.style.maxHeight = '';
-        d.style.overflow = '';
-        stableHeightRef.current = toHeight;
-      },
+    if (changed) resize(pageChanged);
+    // Both the scrolling body and its sibling footer can gain or lose rows.
+    // Check before paint without observing our own height writes.
+    const rows = new MutationObserver(() => {
+      if (d.dataset.morphing || d.dataset.dragging || d.dataset.closing || !d.open) return;
+      if (
+        !heightSpringRef.current &&
+        !(d.dataset.keyboard === 'true' && d.style.getPropertyValue('--sheet-release-height')) &&
+        d.getBoundingClientRect().height === stableHeightRef.current
+      )
+        return;
+      resize(false);
     });
-  }, [morphKey, pageKey, open, ref, cancelOpenMorph]);
-
-  // Stop any page morph when the sheet unmounts.
-  useEffect(
-    () => () => {
-      morphSpringRef.current?.cancel();
-      morphSpringRef.current = null;
-      releasePageHoldRef.current?.();
-      releasePageHoldRef.current = null;
-    },
-    [],
-  );
+    rows.observe(d, sheetRowChanges);
+    return () => rows.disconnect();
+  }, [morphKey, pageKey, open, ref, heightSpringRef, interruptHeight]);
 
   // Keep focused inputs/textareas visible inside the sheet body when mobile keyboards shrink the viewport.
   useEffect(() => {
     if (!open) return;
     const container = bodyRef.current;
     if (!container) return;
-    // The observer sees the actual, clamped sheet size after layout. Delayed
-    // scroll corrections can undo a deliberate scroll or move a pressed target.
-    const reveal = () => revealFocusedSheetField(container);
-    const observer = new ResizeObserver(reveal);
+    // Pulling a sheet down and letting it spring back resizes its body too.
+    // A receding keyboard gives the field more room. Preserve a deliberate
+    // scroll until focus changes or a smaller viewport needs a new reveal.
+    const dialog = container.closest('dialog')!;
+    const viewportHeight = () =>
+      parseFloat(dialog.style.getPropertyValue('--viewport-height')) || innerHeight;
+    let dragHeight = 0;
+    const holdDrag = () => {
+      dragHeight = viewportHeight();
+    };
+    const reveal = () => {
+      dragHeight = 0;
+      revealFocusedSheetField(container);
+    };
+    const observer = new ResizeObserver(() => {
+      if (dialog.dataset.dragging || (dragHeight && viewportHeight() >= dragHeight)) return;
+      reveal();
+    });
+    dialog.addEventListener(SHEET_DRAG, holdDrag);
     observer.observe(container);
     container.addEventListener('focusin', reveal);
     return () => {
       observer.disconnect();
+      dialog.style.removeProperty('--sheet-rest-top');
+      dialog.style.removeProperty('--sheet-release-height');
+      dialog.removeEventListener(SHEET_DRAG, holdDrag);
       container.removeEventListener('focusin', reveal);
     };
   }, [open]);
@@ -2367,19 +2409,6 @@ export function PillSheet({
         inert={!open}
         aria-hidden={!open || undefined}
         {...keyboardInteractions}
-        onFocusCapture={(event) => {
-          // Measure before Safari contracts the viewport. A field switch or a quick
-          // refocus during dismissal must reuse the original resting position.
-          const sheet = event.currentTarget;
-          if (
-            sheet.dataset.keyboard !== 'true' &&
-            sheet.dataset.morphing !== 'true' &&
-            sheet.contains(event.target) &&
-            isTextEntryElement(event.target)
-          ) {
-            sheet.style.setProperty('--sheet-rest-top', `${sheet.getBoundingClientRect().top}px`);
-          }
-        }}
         aria-labelledby={ariaLabel ? undefined : titleId}
         aria-label={ariaLabel}
         onCancel={(event) => {

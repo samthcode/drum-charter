@@ -603,7 +603,7 @@ export function SectionEditSheet({
         }
         hideTitle={page === 'section'}
         pageKey={page}
-        morphKey={`${page}-${section.id}`}
+        morphKey={`${page}-${section.id}-${typesExpanded}`}
         onBeforeDismiss={() => {
           if (page === 'section') return discard.onBeforeDismiss();
           backToSection();
