@@ -450,14 +450,13 @@ test('Play moves a playhead across placed chart scores and hides it on silent sc
   await page.reload();
 
   const playheadOf = (id: string) =>
-    page.locator(`[data-sheet-id="${id}"] [data-score-playhead] > span:last-child`);
+    page.locator(`[data-sheet-id="${id}"] [data-score-playhead] [data-state]`);
   const readHead = (id: string) =>
     playheadOf(id).evaluate((el) => {
-      const style = getComputedStyle(el);
       const box = el.getBoundingClientRect();
       const score = el.closest('[role="img"]')!.getBoundingClientRect();
       return {
-        opacity: Number(style.opacity),
+        state: el.getAttribute('data-state'),
         x: box.left - score.left,
         height: box.height,
         inside: box.left >= score.left - 2 && box.right <= score.right + 2 && box.height > 10,
@@ -475,36 +474,106 @@ test('Play moves a playhead across placed chart scores and hides it on silent sc
   // Bar 1 (0–2s at 120 BPM 4/4): Groove playhead is visible and moves right inside its stave.
   await page.clock.runFor(250);
   const early = await readHead(groove.id);
-  expect(early.opacity).toBe(1);
+  expect(early.state).toBe('playing');
   expect(early.inside).toBe(true);
-  expect((await readHead(fill.id)).opacity).toBe(0);
+  expect((await readHead(fill.id)).state).toBe('hidden');
 
   await page.clock.runFor(800);
   const later = await readHead(groove.id);
-  expect(later.opacity).toBe(1);
+  expect(later.state).toBe('playing');
   expect(later.inside).toBe(true);
   expect(later.x).toBeGreaterThan(early.x);
 
   // Bar 4 (6–8s): hands off cleanly from Groove to Fill.
   await page.clock.runFor(5_400);
-  expect((await readHead(groove.id)).opacity).toBe(0);
+  expect((await readHead(groove.id)).state).toBe('hidden');
   const onFill = await readHead(fill.id);
-  expect(onFill.opacity).toBe(1);
+  expect(onFill.state).toBe('playing');
   expect(onFill.inside).toBe(true);
 
   // Verse 1 (8–16s): hands off to VerseBeat, pauses dimmed, and clears on Stop.
   await page.clock.runFor(2_000);
-  expect((await readHead(fill.id)).opacity).toBe(0);
+  expect((await readHead(fill.id)).state).toBe('hidden');
   const onVerse = await readHead(verseBeat.id);
-  expect(onVerse.opacity).toBe(1);
+  expect(onVerse.state).toBe('playing');
   expect(onVerse.inside).toBe(true);
 
   await shelf.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.clock.runFor(50);
-  const paused = await readHead(verseBeat.id);
-  expect(paused.opacity).toBeGreaterThan(0);
-  expect(paused.opacity).toBeLessThan(1);
+  expect((await readHead(verseBeat.id)).state).toBe('paused');
 
   await shelf.getByRole('button', { name: 'Start again', exact: true }).click();
   await expect(page.locator('[data-score-playhead]')).toHaveCount(0);
 });
+
+for (const [label, viewport] of [
+  ['phone portrait', { width: 360, height: 780 }],
+  ['phone landscape', { width: 667, height: 375 }],
+] as const) {
+  test(`Play & follow keeps a looping score playhead on screen (${label})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.clock.install();
+    const groove = scoreOf('Groove', 2, '4/4', { bar: 1, loop: true });
+    const fill = scoreOf('Fill', 1, '4/4', { bar: 4 });
+    const silent = scoreOf('Reference', 1);
+    const verseBeat = scoreOf('VerseBeat', 2, '4/4', { bar: 1, loop: true });
+
+    await openChart(page, false, (chart) => {
+      chart.content.bpm = 120;
+      chart.content.bpmAuto = false;
+      Object.assign(chart.content.sections[0], {
+        bars: 4,
+        barsAuto: false,
+        sheets: [groove, fill, silent],
+      });
+      Object.assign(chart.content.sections[1], {
+        bars: 8,
+        barsAuto: false,
+        sheets: [verseBeat],
+      });
+      Object.assign(chart.content.sections[2], { bars: 8, barsAuto: false });
+    });
+    await page.evaluate(() => {
+      const key = 'drumcharter:prefs:v1';
+      const prefs = JSON.parse(localStorage.getItem(key) ?? '{}');
+      localStorage.setItem(key, JSON.stringify({ ...prefs, countInLength: 'none' }));
+    });
+    await page.reload();
+
+    const shelf = page.locator('.pill-shelf');
+    await shelf.getByRole('button', { name: 'Play', exact: true }).click();
+
+    const headBounds = (id: string) =>
+      page.locator(`[data-sheet-id="${id}"] [data-score-playhead] [data-state]`).evaluate((el) => {
+        const head = el.getBoundingClientRect();
+        const header = document.querySelector<HTMLElement>('.sheet-page > .sheet-head');
+        const bandTop =
+          header && getComputedStyle(header).position === 'sticky'
+            ? header.getBoundingClientRect().bottom
+            : 0;
+        const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
+        const bandBottom = dock && dock.top > bandTop ? dock.top : window.innerHeight;
+        return {
+          state: el.getAttribute('data-state'),
+          top: head.top,
+          bottom: head.bottom,
+          bandTop,
+          bandBottom,
+        };
+      });
+
+    // Bar 3 (4–6s): Groove is on its second loop — playhead must remain visible in the reading band.
+    await page.clock.runFor(4_600);
+    const loop2 = await headBounds(groove.id);
+    expect(loop2.state).toBe('playing');
+    expect(loop2.top).toBeGreaterThanOrEqual(loop2.bandTop - 2);
+    expect(loop2.bottom).toBeLessThanOrEqual(loop2.bandBottom + 2);
+
+    // Bar 4 (6–8s): Fill playhead is brought into the reading band too.
+    await page.clock.runFor(2_200);
+    const bar4 = await headBounds(fill.id);
+    expect(bar4.state).toBe('playing');
+    expect(bar4.top).toBeGreaterThanOrEqual(bar4.bandTop - 2);
+    expect(bar4.bottom).toBeLessThanOrEqual(bar4.bandBottom + 2);
+  });
+}

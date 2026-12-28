@@ -484,6 +484,7 @@ export function SectionEditSheet({
     originalSheets: music.original,
     reuse,
     began: draft.carried.scores,
+    defaultedSheets: music.defaulted,
     highlight: draft.highlight,
     highlightTouched: draft.highlightTouched,
     updateIds: changes.filter((change) => updates.has(change.id)).map((change) => change.id),

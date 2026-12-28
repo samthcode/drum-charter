@@ -1362,9 +1362,13 @@ export function SheetAttachments({
     setPicking(false);
     reveal.current = sheet.id;
     setOpened(sheet.id);
-    change((list) => {
-      const playsFrom = meters !== undefined ? defaultPlace(sheet, list, meters) : undefined;
-      return [...list, playsFrom ? { ...sheet, playsFrom } : sheet];
+    onChange((current) => {
+      const playsFrom = defaultPlace(sheet, current.sheets, meters);
+      return {
+        ...current,
+        sheets: [...current.sheets, playsFrom ? { ...sheet, playsFrom } : sheet],
+        ...(playsFrom && { defaulted: [...(current.defaulted ?? []), sheet.id] }),
+      };
     });
   }
   const replace = (next: DrumSheet) =>
@@ -1479,7 +1483,15 @@ export function SheetAttachments({
               sheet={sheet}
               sheets={sheets}
               meters={meters}
-              onChange={(playsFrom) => replace({ ...sheet, playsFrom })}
+              onChange={(playsFrom) =>
+                onChange((current) => ({
+                  ...current,
+                  sheets: current.sheets.map((s) => (s.id === sheet.id ? { ...s, playsFrom } : s)),
+                  ...(current.defaulted?.includes(sheet.id) && {
+                    defaulted: current.defaulted.filter((id) => id !== sheet.id),
+                  }),
+                }))
+              }
             />
           )}
           {meters !== undefined && sheet.playsFrom && <PlayScoresSwitch songId={songId} />}

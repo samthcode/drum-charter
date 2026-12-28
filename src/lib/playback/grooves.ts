@@ -1,8 +1,15 @@
 import type { DrumSheet } from '../drums';
 import type { FollowTimeline } from '../play-follow';
 import { quartersIn, scoresByBar, type HeardBar } from '../score-placement';
-import { perform, QUARTER, type Performance, type PlayedBar, type Stroke } from './performance';
-import type { Position } from './player';
+import {
+  perform,
+  placeAt,
+  QUARTER,
+  type Performance,
+  type PlayedBar,
+  type Position,
+  type Stroke,
+} from './performance';
 
 /** One played bar of a score. Its strokes run from 0 to 1 across the bar. */
 type GrooveBar = { quarters: number; seconds: number; strokes: Stroke[] };
@@ -102,47 +109,17 @@ export function chartStrokes(
 export const strokesBetween = (strokes: readonly GrooveStroke[], from: number, to: number) =>
   strokes.filter(({ time }) => time >= from && time < to);
 
-/** Where a moment falls within one played bar of a score, never leaking into the next bar. */
+/** Place a moment within one played bar, clamped just inside its end so `placeAt` never leaks
+ * into the next bar of the score. */
 function placeInBar(
-  music: Performance,
-  index: number,
+  perf: Performance,
+  bar: PlayedBar,
   time: number,
   pass: number,
 ): Position | null {
-  const bar = music.bars[index];
-  if (!bar) return null;
-  const clamped = Math.max(bar.time, Math.min(bar.end, time));
-  const { moments, duration } = music;
-  let low = 0;
-  let high = moments.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (moments[middle].time <= clamped + 1e-6 && moments[middle].time < bar.end - 1e-6)
-      low = middle + 1;
-    else high = middle;
-  }
-  const i = low - 1;
-  const last = moments[i];
-  const from =
-    last && last.time >= bar.time - 1e-6 && last.time < bar.end - 1e-6
-      ? last
-      : { time: bar.time, tick: bar.ticks[0] };
-  const next = moments[i + 1];
-  const to =
-    next && next.time > from.time + 1e-6 && next.time < bar.end - 1e-6
-      ? next
-      : { time: bar.end, tick: bar.ticks[1] };
-  const share = to.time > from.time ? (clamped - from.time) / (to.time - from.time) : 0;
-  return {
-    time: clamped,
-    index,
-    bar: bar.bar,
-    pass,
-    from: from.tick,
-    to: to.tick,
-    share: Math.max(0, Math.min(1, share)),
-    progress: duration ? Math.min(1, clamped / duration) : 0,
-  };
+  const clamped = Math.max(bar.time, Math.min(bar.end - 2e-6, time));
+  const pos = placeAt(perf, clamped);
+  return pos ? { ...pos, pass } : null;
 }
 
 type ChartScoreSlot = {
@@ -150,7 +127,6 @@ type ChartScoreSlot = {
   end: number;
   whole: number;
   sheet: DrumSheet;
-  index: number;
   perf: Performance;
   bar: PlayedBar;
   slot: number;
@@ -193,7 +169,7 @@ export function chartScoreTrack(
       if (!bar) return;
       const quarters = (bar.ticks[1] - bar.ticks[0]) / QUARTER;
       const whole = (seconds * quarters) / quartersIn(meter);
-      slots.push({ start, end: barEnd, whole, sheet, index, perf, bar, slot: slots.length });
+      slots.push({ start, end: barEnd, whole, sheet, perf, bar, slot: slots.length });
     });
   });
 
@@ -203,7 +179,7 @@ export function chartScoreTrack(
       if (countIn) {
         const first = slots[0];
         if (first.start > 1e-6) return null;
-        const position = placeInBar(first.perf, first.index, first.bar.time, first.slot + 1);
+        const position = placeInBar(first.perf, first.bar, first.bar.time, first.slot + 1);
         return position ? { sheetId: first.sheet.id, position: { ...position, count: 1 } } : null;
       }
       if (time < 0) return null;
@@ -218,7 +194,7 @@ export function chartScoreTrack(
       if (!slot || time >= slot.end) return null;
       const fraction = (time - slot.start) / slot.whole;
       const scoreTime = slot.bar.time + fraction * (slot.bar.end - slot.bar.time);
-      const position = placeInBar(slot.perf, slot.index, scoreTime, slot.slot + 1);
+      const position = placeInBar(slot.perf, slot.bar, scoreTime, slot.slot + 1);
       return position ? { sheetId: slot.sheet.id, position } : null;
     },
   };

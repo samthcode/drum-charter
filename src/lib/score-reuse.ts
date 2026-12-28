@@ -2,6 +2,7 @@ import { sectionBars } from './bar-count';
 import { musicCopy, sameScore, saveMusic, type DrumSheet, type LinkedPlace } from './drums';
 import type { Library, Section } from './model-core';
 import { carryPlace, samePlace, type Began } from './score-moves';
+import { defaultPlace } from './score-placement';
 
 /** Where an open form wants its scores as well, by placement and then by section.
  * Anything not chosen stays as the chart has it. */
@@ -157,6 +158,12 @@ export function reuseSheets(
   choices: ReuseChoices,
   began?: ScoresBegan,
   before?: Section,
+  defaults?: {
+    /** Placement IDs whose `playsFrom` is still the automatic insert default. */
+    defaulted?: ReadonlySet<string>;
+    /** Bar metres of a target section, for evaluating `defaultPlace` there. */
+    metersOf?: (section: Section) => readonly string[] | null;
+  },
 ) {
   const open = sections.find((s) => s.id === openId);
   const added = new Set<string>();
@@ -173,7 +180,10 @@ export function reuseSheets(
     const { sourceId } = sheet;
     if (!placed) {
       if (!sourceId) continue;
-      const playsFrom = carryPlace(sheet, open ? sectionBars(open) : null, sectionBars(section));
+      const playsFrom =
+        defaults?.defaulted?.has(sheet.id) && defaults.metersOf
+          ? defaultPlace(sheet, section.sheets ?? [], defaults.metersOf(section))
+          : carryPlace(sheet, open ? sectionBars(open) : null, sectionBars(section));
       section.sheets = [
         ...(section.sheets ?? []),
         { ...musicCopy(sheet), sourceId, ...(playsFrom && { playsFrom }) },

@@ -114,6 +114,7 @@ export function usePlayFollow({
   playheadRef,
   lineAnchors = true,
   media = null,
+  keepInView,
 }: {
   timeline: FollowTimeline | null;
   rootRef: RefObject<HTMLElement | null>;
@@ -124,6 +125,10 @@ export function usePlayFollow({
    */
   lineAnchors?: boolean;
   media?: MediaClock | null;
+  /** Optional bounds of a playing inline score/line that Play & follow should keep in view. */
+  keepInView?: RefObject<
+    ((time: number, countIn: boolean) => { score: Rect; line: Rect } | null) | null
+  >;
 }) {
   const [state, setState] = useState<PlayFollowState>(IDLE);
   const [readout] = useState(createReadoutStore);
@@ -414,6 +419,7 @@ export function usePlayFollow({
       let target: number | null = null;
       let pace = 0;
       let anchorPoint: number | null = null;
+      let staveOffScreen: boolean | null = null;
       const s = scroll.current;
       if (anchor && following && active && !media?.scrubbing()) {
         // Rows inside the sheet sit `shift` higher on screen than in the document.
@@ -463,6 +469,29 @@ export function usePlayFollow({
         if (status === 'playing' && duration > 0)
           pace = ((to - from) / duration) * (media?.rate() ?? 1);
         anchorPoint = anchor.top + offset + position.progress * (anchor.bottom - anchor.top);
+
+        // Keep an actively playing score (or its current stave line) inside the reading band so a
+        // looping groove never scrolls behind the header before its last bar finishes.
+        const stave = keepInView?.current?.(t, status === 'countin') ?? null;
+        if (stave) {
+          const margin = Math.min(16, bandHeight * 0.05);
+          const room = bandHeight - margin * 2;
+          const keep = stave.score.bottom - stave.score.top <= room ? stave.score : stave.line;
+          const docTop = keep.top + offset;
+          const docBottom = keep.bottom + offset;
+          const low = docBottom - (bandTop + bandHeight - margin);
+          const high = docTop - (bandTop + margin);
+          const clamped = Math.max(
+            0,
+            Math.min(maxScroll, low <= high ? Math.max(low, Math.min(high, target)) : high),
+          );
+          if (clamped !== target) {
+            target = clamped;
+            pace = 0;
+          }
+          staveOffScreen =
+            keep.top < bandTop - 1 || (low <= high && keep.bottom > bandTop + bandHeight + 1);
+        }
       }
 
       // Writes.
@@ -474,7 +503,8 @@ export function usePlayFollow({
           setShift(0);
         }
         const point = anchorPoint === null ? null : anchorPoint - scrollY - s.shift;
-        const offScreen = point !== null && (point < bandTop || point > bandTop + bandHeight);
+        const offScreen =
+          staveOffScreen ?? (point !== null && (point < bandTop || point > bandTop + bandHeight));
         const far = reposition.current || offScreen || Math.abs(target - s.pos) > bandHeight;
         reposition.current = false;
         if (far && Math.abs(target - scrollY) > 2) {
@@ -547,7 +577,18 @@ export function usePlayFollow({
       if (!more) setShift(0);
       return more;
     },
-    [anchorAt, band, elapsed, markLines, ownRect, playheadRef, readout, rowOf, setShift],
+    [
+      anchorAt,
+      band,
+      elapsed,
+      keepInView,
+      markLines,
+      ownRect,
+      playheadRef,
+      readout,
+      rowOf,
+      setShift,
+    ],
   );
   const stepRef = useRef(step);
   useLayoutEffect(() => {

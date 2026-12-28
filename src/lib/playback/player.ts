@@ -6,7 +6,16 @@ import { BUILT_IN, soundsFor, sourcesOf, type KitChoice } from './kits';
 import { openMeters, type Meters } from './meters';
 import { clickGain, levelIn } from './mix';
 import { createMixer, type Balance, type Mixer } from './mixer';
-import { perform, type Performance, type PlayedBar, type Stroke } from './performance';
+import {
+  lastBefore,
+  perform,
+  placeAt,
+  type Performance,
+  type PlayedBar,
+  type Position,
+  type Stroke,
+} from './performance';
+export { placeAt, type Position };
 import { randomFrom, realise, type Hit } from './realise';
 import { saveKit } from './offline';
 import type { KitId, Part, Strip } from './settings';
@@ -60,24 +69,6 @@ const STOPPED: PlayerState = {
   fallback: false,
 };
 
-/** Where the music is at this instant, for drawing. */
-export type Position = {
-  time: number;
-  /** Which of the played bars this is, counting every time through. */
-  index: number;
-  bar: number;
-  pass: number;
-  /** The place last passed and the one being moved towards, in ticks from the start of the
-   * written score, and how far along the way it is from 0 to 1. */
-  from: number;
-  to: number;
-  share: number;
-  /** How far through the whole performance, from 0 to 1. */
-  progress: number;
-  /** The number to show while counting in. */
-  count?: number;
-};
-
 /** One unbroken stretch of music on the audio clock. */
 type Run = {
   music: Performance;
@@ -110,46 +101,10 @@ const FORGET = 50_000;
 /** Let the last notes ring this long before the player counts as stopped. */
 const RING_OUT = 1.2;
 
-/** The place in the written score at a moment of the music. */
-export function placeAt(music: Performance, time: number): Position | null {
-  const { bars, moments, duration } = music;
-  const index = Math.max(0, lastBefore(bars, time));
-  const bar = bars[index];
-  if (!bar) return null;
-  const i = lastBefore(moments, time);
-  const start = { time: bar.time, tick: bar.ticks[0] };
-  const last = moments[i];
-  const from = last && last.time >= bar.time - 1e-6 ? last : start;
-  const next = moments[i + 1];
-  // A repeat or a jump leaps back. Run to the end of this bar rather than across the page.
-  const to = next && next.time < bar.end - 1e-6 ? next : { time: bar.end, tick: bar.ticks[1] };
-  const share = to.time > from.time ? (time - from.time) / (to.time - from.time) : 0;
-  return {
-    time,
-    index,
-    bar: bar.bar,
-    pass: bar.pass,
-    from: from.tick,
-    to: to.tick,
-    share: Math.max(0, Math.min(1, share)),
-    progress: duration ? Math.min(1, time / duration) : 0,
-  };
-}
 /** A written bar as played: at this place, or else in this time through, if it can be. */
 function barOf({ bars }: Performance, bar: number, index = -1, pass = 1) {
   if (bars[index]?.bar === bar) return bars[index];
   return bars.find((b) => b.bar === bar && b.pass === pass) ?? bars.find((b) => b.bar === bar);
-}
-/** The last item at or before a time, or -1. */
-function lastBefore(items: readonly { time: number }[], time: number) {
-  let low = 0;
-  let high = items.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (items[middle].time <= time + 1e-6) low = middle + 1;
-    else high = middle;
-  }
-  return low - 1;
 }
 
 /** The same musical place in another version of the performance, or its start. */

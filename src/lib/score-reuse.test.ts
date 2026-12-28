@@ -296,6 +296,38 @@ describe('using a score in other sections', () => {
     expect(linkReused(draft, sections, verse.id, never)).toBe(draft);
   });
 
+  it('re-evaluates untouched default placements per target section without clobbering existing grooves', () => {
+    const { verse, chorus, second, third, score, save } = setup();
+    const fourBar: DrumSheet = {
+      ...score,
+      name: 'New',
+      bars: Array.from({ length: 4 }, () => structuredClone(score.bars[0])),
+    };
+    const old: DrumSheet = {
+      ...linkedMusicCopy({ ...newDrumSheet('4/4'), name: 'Old' }),
+      playsFrom: { bar: 1, loop: true },
+    };
+    verse.bars = 4;
+    chorus.bars = 8; // empty multiple -> loops from bar 1
+    second.bars = 8;
+    second.sheets = [old]; // already has a placed groove -> arrives silent
+    third.bars = 6; // non-multiple -> arrives silent
+
+    const fresh: DrumSheet = { ...linkedMusicCopy(fourBar), playsFrom: { bar: 1 } };
+    verse.sheets = [];
+    save(
+      [fresh],
+      { [fresh.id]: { [chorus.id]: true, [second.id]: true, [third.id]: true } },
+      { barsText: '4', defaultedSheets: [fresh.id] },
+    );
+
+    expect(chorus.sheets![0].playsFrom).toEqual({ bar: 1, loop: true });
+    expect(second.sheets).toHaveLength(2);
+    expect(second.sheets![0].playsFrom).toEqual({ bar: 1, loop: true });
+    expect(second.sheets![1].playsFrom).toBeUndefined();
+    expect(third.sheets![0].playsFrom).toBeUndefined();
+  });
+
   it('groups where a score is used by song', () => {
     const place = (chartId: string, label: string) => ({
       chartId,

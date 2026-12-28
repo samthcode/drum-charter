@@ -114,7 +114,6 @@ export function defaultPlace(
 ): PlaysFrom | undefined {
   if (!meters?.length || others.some((s) => s.playsFrom)) return undefined;
   const length = scoreLength(sheet);
-  if (length <= 0) return undefined;
   const bars = meters.length;
   const playsFrom: PlaysFrom | undefined =
     length === bars ? { bar: 1 } : bars % length === 0 ? { bar: 1, loop: true } : undefined;

@@ -126,6 +126,7 @@ import { usePlayFollow } from './use-play-follow';
 import { usePlayClick, type PlayCount } from './use-play-click';
 import { usePlayGrooves } from './use-play-grooves';
 import { useChartPlayhead } from './use-chart-playhead';
+import type { ChartPlayheadController } from './score-stage';
 import { useChartMixer } from './use-chart-mixer';
 import { PlayTransport } from './play-transport';
 import { useArrange, type Arrange } from './use-arrange';
@@ -777,6 +778,7 @@ function ChartReader({
         }
       : undefined;
   const playheadRef = useRef<HTMLSpanElement>(null);
+  const keepInViewRef = useRef<ChartPlayheadController['activeBox'] | null>(null);
   const follow = usePlayFollow({
     media: referenceClock,
     timeline: followTimeline,
@@ -785,6 +787,7 @@ function ChartReader({
     // Without a main source the lyrics view assembles section copies; their lines don't
     // match the timeline's, so only section rows can be followed.
     lineAnchors: Boolean(chartSource?.lines.length),
+    keepInView: keepInViewRef,
   });
   usePlayClick({
     status: follow.status,
@@ -820,6 +823,9 @@ function ChartReader({
     sections: lines,
     media: referenceClock,
   });
+  useLayoutEffect(() => {
+    keepInViewRef.current = scorePlayhead?.activeBox ?? null;
+  }, [scorePlayhead]);
 
   // A song on its way out of the gig stage stops with it. Before paint, so its follow never
   // scrolls the page under the next song.

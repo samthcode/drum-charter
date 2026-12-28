@@ -6,7 +6,7 @@ import type { FollowTimeline } from '@/lib/play-follow';
 import { chartScoreTrack } from '@/lib/playback/grooves';
 import type { MediaClock } from '@/lib/reference-media/player';
 import { usePreferences } from './preferences';
-import type { ChartPlayheadController, ChartScoreHead } from './score-stage';
+import type { ActiveScoreBounds, ChartPlayheadController, ChartScoreHead } from './score-stage';
 import type { PlayStatus } from './use-play-follow';
 
 /**
@@ -112,6 +112,19 @@ export function useChartPlayhead({
             },
             repaint() {
               drawRef.current();
+            },
+            activeBox(time: number, countIn: boolean): ActiveScoreBounds | null {
+              const currentTrack = latest.current.track;
+              if (!currentTrack) return null;
+              const next = currentTrack.at(time, countIn);
+              if (!next) return null;
+              const set = heads.current.get(next.sheetId);
+              if (!set) return null;
+              for (const head of set) {
+                const box = head.bounds(next.position);
+                if (box) return box;
+              }
+              return null;
             },
           }
         : null,
