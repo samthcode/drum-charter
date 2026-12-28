@@ -14,7 +14,7 @@ Plays drum scores with recorded kits and a drum machine: the player in the score
 - `src/lib/playback/player.ts` — one player for the whole app: look-ahead scheduling, loops, count-in, changes while playing, pausing and the position on show.
 - `src/lib/playback/bank.ts`, `offline.ts` — loading, decoding and keeping sound files.
 - `src/lib/playback/machine.ts`, `synth.ts`, `machine.worker.ts` — the drum machine, drawn on the device off the main thread.
-- `src/lib/playback/grooves.ts`, `chart-sound.ts`, `src/components/use-play-grooves.ts` — scores under Play & follow.
+- `src/lib/playback/grooves.ts`, `chart-sound.ts`, `src/components/use-play-grooves.ts`, `src/components/use-chart-playhead.ts` — scores and inline score playheads under Play & follow.
 - `src/lib/playback/settings.ts` — stored settings and names. It is in the first page load, so it must never import the kits.
 - `src/lib/playback/mix.ts`, `meters.ts` — the mix of a song or a score, the arithmetic of its faders, and its meters.
 - `src/components/use-mix.ts`, `mixer.tsx` — reading and changing a mix, and the console that every mixer shows. `use-chart-mixer.ts` and `chart-mixer-sheet.tsx` put it on a chart, `settings-mixer.tsx` in Settings.
@@ -30,7 +30,7 @@ Plays drum scores with recorded kits and a drum machine: the player in the score
 - **Everything written is heard:** a new mark or technique in the schema needs a sound in `performance.ts` or `realise.ts`, and a test. Bars are played in the order `playOrder` gives.
 - **Every kit covers every sound:** a recorded kit borrows what it lacks (`LENDERS`, the `shared` files, then `STAND_INS`). `kits.test.ts` fails if a drum or technique has no source. Only a buzz and a mallet roll may be missing, as hands make those from other strokes.
 - **Levels live in one place:** recordings are stored near full scale with their measured loudness. `LEVELS` in `kits.ts` says how loud each sound is beside a full snare stroke, so kits can be mixed freely. Never balance a kit by editing its files.
-- **The playhead reads the engraver's layout:** `score-stage.tsx` lays a score out with the same `scoreLines` and `computeSystem` as `DrumScore`, and draws over it. `DrumSystem` stays unaware of playback.
+- **The playhead reads the engraver's layout:** `score-stage.tsx` lays a score out with the same `scoreLines` and `computeSystem` as `DrumScore`, and draws over it (`ScoreStage` in previews, `InlineScorePlayhead` over placed chart scores via `chartScoreTrack` regardless of whether drum audio is heard). `DrumSystem` stays unaware of playback.
 - **Full screen lays music out as it is played:** `play-layout.ts` puts bars in the order of `playOrder`, so what comes after a repeat, a D.C. or a loop is always the next thing along. A page that fits keeps still, as it is written. At any size, a line shows all of the next bar and a sliding line shows a bar's length past the playhead. When a bar is too wide for that, `ahead` is false and the player says so. `play-layout.test.ts` checks this on every size of screen.
 - **Full screen never changes the engraving:** lines come from `scoreLines`, cut where the music jumps. A sliding line is one long `computeSystem`, drawn a bar at a time through `systemPieces`. The one thing written differently is a repeat sign that would now follow another bar: its music is written out.
 - **The page beneath stays as it was:** an open draft guards Back and hears every key, so anything that listens on `window` must ignore keys while `playingPath()` is set.

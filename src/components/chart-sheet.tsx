@@ -125,6 +125,7 @@ import { scoreTempo } from '@/lib/playback/chart-tempo';
 import { usePlayFollow } from './use-play-follow';
 import { usePlayClick, type PlayCount } from './use-play-click';
 import { usePlayGrooves } from './use-play-grooves';
+import { useChartPlayhead } from './use-chart-playhead';
 import { useChartMixer } from './use-chart-mixer';
 import { PlayTransport } from './play-transport';
 import { useArrange, type Arrange } from './use-arrange';
@@ -810,6 +811,13 @@ function ChartReader({
     mix: mixer.mix,
     muted: mixer.muted,
     solo: mixer.solo,
+    media: referenceClock,
+  });
+  const scorePlayhead = useChartPlayhead({
+    status: standby ? 'idle' : follow.status,
+    elapsed: follow.elapsed,
+    timeline: followTimeline,
+    sections: lines,
     media: referenceClock,
   });
 
@@ -2265,6 +2273,7 @@ function ChartReader({
         onStartScaling={gig || snapshot ? undefined : startScaling}
         onSelectScaling={gig || snapshot ? undefined : selectScaling}
         onScaleSheet={gig || snapshot ? undefined : scaleSheet}
+        playhead={scorePlayhead}
         meterForSheet={(id) => {
           const owner = lines.find((section) => section.sheets?.some((s) => s.id === id));
           if (owner) return sectionStart(lines, owner.id, songTempo(chart.content)).meter;

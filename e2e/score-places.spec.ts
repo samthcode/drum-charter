@@ -347,3 +347,164 @@ test('a choice of other sections holds when the timing then moves the fill', asy
   await expect(dialog(page)).toHaveCount(0);
   await expect(onChart(page)).toHaveCount(2);
 });
+
+const scoreOf = (
+  name: string,
+  bars: number,
+  meter: '4/4' | '3/4' = '4/4',
+  playsFrom?: DrumSheet['playsFrom'],
+): DrumSheet => {
+  const base = newDrumSheet(meter);
+  base.bars[0][0].hits = [{ tick: 0, drum: 'kick' }];
+  base.bars[0][1].hits = [{ tick: 0, drum: 'snare' }];
+  return {
+    ...base,
+    name,
+    bars: Array.from({ length: bars }, () => structuredClone(base.bars[0])),
+    ...(playsFrom && { playsFrom }),
+  };
+};
+
+test('inserting a score defaults its position when length matches or divides the section', async ({
+  page,
+}) => {
+  const pickFromLibrary = async (name: string) => {
+    await button(page, 'From Sheet Music').click();
+    const picker = page.getByRole('dialog', { name: 'From Sheet Music', exact: true });
+    await picker.getByRole('button', { name: new RegExp(`^Insert ${name}\\b`) }).click();
+    await expect(picker).toHaveCount(0);
+  };
+
+  await openChart(page, false, (chart, _song, library) => {
+    chart.content.bpmAuto = false;
+    Object.assign(chart.content.sections[0], { bars: 4, barsAuto: false });
+    Object.assign(chart.content.sections[1], { bars: 8, barsAuto: false });
+    Object.assign(chart.content.sections[2], { bars: 8, barsAuto: false });
+    library!.sheetMusic = [
+      scoreOf('IntroPart', 4),
+      scoreOf('Groove', 2),
+      scoreOf('Fill', 1),
+      scoreOf('Odd', 3),
+      scoreOf('Waltz', 2, '3/4'),
+    ];
+  });
+
+  // Exact match (4-bar score in 4-bar Intro) -> plays once from bar 1.
+  await page.getByRole('button', { name: /^Edit Intro bars/ }).click();
+  await pickFromLibrary('IntroPart');
+  await expect(row(page, 'IntroPart')).toContainText('Bars 1–4');
+  await expect(plays(page, 'Once')).toHaveAttribute('aria-pressed', 'true');
+  await expect(bar(page, 'IntroPart', 1)).toBeChecked();
+  await button(page, 'Save').click();
+  await expect(dialog(page)).toHaveCount(0);
+
+  // Multiple (2-bar Groove in 8-bar Verse 1) -> loops from bar 1; second score stays silent.
+  await openVerse(page);
+  await pickFromLibrary('Groove');
+  await expect(row(page, 'Groove')).toContainText('From bar 1');
+  await expect(plays(page, 'Loop')).toHaveAttribute('aria-pressed', 'true');
+  await expect(bar(page, 'Groove', 1)).toBeChecked();
+  await pickFromLibrary('Fill');
+  await expect(row(page, 'Fill')).toContainText('Silent');
+  await expect(plays(page, 'Silent')).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Save').click();
+  await expect(dialog(page)).toHaveCount(0);
+
+  // Non-multiple (3-bar in 8-bar Verse 2) and incompatible metre (3/4 in 4/4) -> stay silent.
+  await page.getByRole('button', { name: /^Edit Verse 2 bars/ }).click();
+  await pickFromLibrary('Odd');
+  await expect(row(page, 'Odd')).toContainText('Silent');
+  await pickFromLibrary('Waltz');
+  await expect(row(page, 'Waltz')).toContainText('Silent');
+});
+
+test('Play moves a playhead across placed chart scores and hides it on silent scores', async ({
+  page,
+}) => {
+  await page.clock.install();
+  const groove = scoreOf('Groove', 2, '4/4', { bar: 1, loop: true });
+  const fill = scoreOf('Fill', 1, '4/4', { bar: 4 });
+  const silent = scoreOf('Reference', 1);
+  const verseBeat = scoreOf('VerseBeat', 1, '4/4', { bar: 1, loop: true });
+
+  await openChart(page, false, (chart) => {
+    chart.content.bpm = 120;
+    chart.content.bpmAuto = false;
+    Object.assign(chart.content.sections[0], {
+      bars: 4,
+      barsAuto: false,
+      sheets: [groove, fill, silent],
+    });
+    Object.assign(chart.content.sections[1], {
+      bars: 4,
+      barsAuto: false,
+      sheets: [verseBeat],
+    });
+    Object.assign(chart.content.sections[2], { bars: 4, barsAuto: false });
+  });
+  await page.evaluate(() => {
+    const key = 'drumcharter:prefs:v1';
+    const prefs = JSON.parse(localStorage.getItem(key) ?? '{}');
+    localStorage.setItem(key, JSON.stringify({ ...prefs, countInLength: 'none' }));
+  });
+  await page.reload();
+
+  const playheadOf = (id: string) =>
+    page.locator(`[data-sheet-id="${id}"] [data-score-playhead] > span:last-child`);
+  const readHead = (id: string) =>
+    playheadOf(id).evaluate((el) => {
+      const style = getComputedStyle(el);
+      const box = el.getBoundingClientRect();
+      const score = el.closest('[role="img"]')!.getBoundingClientRect();
+      return {
+        opacity: Number(style.opacity),
+        x: box.left - score.left,
+        height: box.height,
+        inside: box.left >= score.left - 2 && box.right <= score.right + 2 && box.height > 10,
+      };
+    });
+
+  // Idle: no playhead overlays mounted.
+  await expect(page.locator('[data-score-playhead]')).toHaveCount(0);
+
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: 'Play', exact: true }).click();
+  // Silent scores never mount a playhead overlay.
+  await expect(page.locator(`[data-sheet-id="${silent.id}"] [data-score-playhead]`)).toHaveCount(0);
+
+  // Bar 1 (0–2s at 120 BPM 4/4): Groove playhead is visible and moves right inside its stave.
+  await page.clock.runFor(250);
+  const early = await readHead(groove.id);
+  expect(early.opacity).toBe(1);
+  expect(early.inside).toBe(true);
+  expect((await readHead(fill.id)).opacity).toBe(0);
+
+  await page.clock.runFor(800);
+  const later = await readHead(groove.id);
+  expect(later.opacity).toBe(1);
+  expect(later.inside).toBe(true);
+  expect(later.x).toBeGreaterThan(early.x);
+
+  // Bar 4 (6–8s): hands off cleanly from Groove to Fill.
+  await page.clock.runFor(5_400);
+  expect((await readHead(groove.id)).opacity).toBe(0);
+  const onFill = await readHead(fill.id);
+  expect(onFill.opacity).toBe(1);
+  expect(onFill.inside).toBe(true);
+
+  // Verse 1 (8–16s): hands off to VerseBeat, pauses dimmed, and clears on Stop.
+  await page.clock.runFor(2_000);
+  expect((await readHead(fill.id)).opacity).toBe(0);
+  const onVerse = await readHead(verseBeat.id);
+  expect(onVerse.opacity).toBe(1);
+  expect(onVerse.inside).toBe(true);
+
+  await shelf.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.clock.runFor(50);
+  const paused = await readHead(verseBeat.id);
+  expect(paused.opacity).toBeGreaterThan(0);
+  expect(paused.opacity).toBeLessThan(1);
+
+  await shelf.getByRole('button', { name: 'Start again', exact: true }).click();
+  await expect(page.locator('[data-score-playhead]')).toHaveCount(0);
+});

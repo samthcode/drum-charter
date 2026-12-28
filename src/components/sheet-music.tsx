@@ -66,7 +66,7 @@ import {
   type LinkedPlace,
   type SheetsDraft,
 } from '@/lib/drums';
-import { chartPlaysText, inPlayOrder } from '@/lib/score-placement';
+import { chartPlaysText, defaultPlace, inPlayOrder } from '@/lib/score-placement';
 import {
   reusePairs,
   reusePlaces,
@@ -88,7 +88,7 @@ import { AlsoUseIn, WhereUsed } from './score-uses';
 import { PillHeroButton, PillIconCell } from './pill-dock';
 import { PlaysWith, PlayScoresSwitch, ScoreRow, useListOrder } from './score-places';
 import { pickBars, ScoreMixer, ScorePlayerBar, usePlayerPanel } from './score-player';
-import { ScoreStage } from './score-stage';
+import { InlineScorePlayhead, ScoreStage, type ChartPlayheadController } from './score-stage';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { PillSheet, type PillSheetHandle } from './ui';
@@ -99,6 +99,7 @@ import styles from './sheet-music.module.css';
 
 const MusicScale = createContext(1);
 const DefaultMusicScale = createContext(DEFAULT_SHEET_MUSIC_SCALE);
+const ChartPlayhead = createContext<ChartPlayheadController | null>(null);
 
 type SpecimenConfig = { scale: number; musicScale: number; hidden?: boolean };
 const SpecimenMusic = createContext<SpecimenConfig | null>(null);
@@ -579,6 +580,7 @@ export function MusicReader({
   onStartScaling,
   onSelectScaling,
   onScaleSheet,
+  playhead = null,
   children,
 }: {
   chartMusic: ChartMusicHost;
@@ -596,6 +598,7 @@ export function MusicReader({
   onStartScaling?: (sheet: DrumSheet) => void;
   onSelectScaling?: (sheet: DrumSheet) => void;
   onScaleSheet?: (sheet: DrumSheet, nextScale: number | undefined) => void;
+  playhead?: ChartPlayheadController | null;
   children: ReactNode;
 }) {
   const [sheet, open] = useState<DrumSheet | null>(null);
@@ -644,7 +647,9 @@ export function MusicReader({
               setScale: onScaleSheet,
             }}
           >
-            <ChartMusic value={chartMusic}>{children}</ChartMusic>
+            <ChartPlayhead value={playhead}>
+              <ChartMusic value={chartMusic}>{children}</ChartMusic>
+            </ChartPlayhead>
           </MusicScaling>
         </DefaultMusicScale>
       </MusicScale>
@@ -692,6 +697,7 @@ function InlineScoreButton({
   defaultMusicScale,
   onOpen,
   scaling,
+  playhead,
 }: {
   sheet: DrumSheet;
   /** Which bars it plays in, where that needs saying. */
@@ -702,6 +708,7 @@ function InlineScoreButton({
   defaultMusicScale: number;
   onOpen: (sheet: DrumSheet) => void;
   scaling: ScalingController;
+  playhead: ChartPlayheadController | null;
 }) {
   const swallowClickRef = useRef(false);
 
@@ -799,13 +806,25 @@ function InlineScoreButton({
           id={descriptionId}
           frameClassName={isActive ? styles.scalingFrame : undefined}
           frameOverlay={
-            isActive ? (
-              <span
-                className={styles.resizeHandle}
-                data-scale-handle="true"
-                aria-hidden="true"
-                onPointerDown={onHandlePointerDown}
-              />
+            isActive || (playhead?.active && sheet.playsFrom) ? (
+              <>
+                {playhead?.active && sheet.playsFrom && (
+                  <InlineScorePlayhead
+                    sheet={sheet}
+                    scale={scale}
+                    musicScale={effectiveScale / 100}
+                    controller={playhead}
+                  />
+                )}
+                {isActive && (
+                  <span
+                    className={styles.resizeHandle}
+                    data-scale-handle="true"
+                    aria-hidden="true"
+                    onPointerDown={onHandlePointerDown}
+                  />
+                )}
+              </>
             ) : undefined
           }
         />
@@ -831,6 +850,7 @@ export function InlineMusic({
   const scale = useContext(MusicScale);
   const defaultMusicScale = useContext(DefaultMusicScale);
   const scaling = useContext(MusicScaling);
+  const playhead = useContext(ChartPlayhead);
   const labels = useScoreLabels(sheets ?? []);
   if (!sheets?.length) return null;
   if (specimen) {
@@ -881,6 +901,7 @@ export function InlineMusic({
             defaultMusicScale={defaultMusicScale}
             onOpen={open}
             scaling={scaling}
+            playhead={bars === undefined ? null : playhead}
           />
         );
       })}
@@ -1341,7 +1362,10 @@ export function SheetAttachments({
     setPicking(false);
     reveal.current = sheet.id;
     setOpened(sheet.id);
-    change((list) => [...list, sheet]);
+    change((list) => {
+      const playsFrom = meters !== undefined ? defaultPlace(sheet, list, meters) : undefined;
+      return [...list, playsFrom ? { ...sheet, playsFrom } : sheet];
+    });
   }
   const replace = (next: DrumSheet) =>
     change((list) => list.map((s) => (s.id === next.id ? next : s)));

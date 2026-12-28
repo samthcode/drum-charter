@@ -102,6 +102,26 @@ export function firstPlace(
   return { bar: Math.max(1, bar), ...(loop && { loop }) };
 }
 
+/**
+ * Default placement for a score newly added to a section: play once from bar 1 when its length
+ * matches the section, loop from bar 1 when the section is a multiple of it, and leave it silent
+ * otherwise — or whenever another score is already placed or the first bar does not fit.
+ */
+export function defaultPlace(
+  sheet: DrumSheet,
+  others: readonly DrumSheet[],
+  meters: readonly string[] | null | undefined,
+): PlaysFrom | undefined {
+  if (!meters?.length || others.some((s) => s.playsFrom)) return undefined;
+  const length = scoreLength(sheet);
+  if (length <= 0) return undefined;
+  const bars = meters.length;
+  const playsFrom: PlaysFrom | undefined =
+    length === bars ? { bar: 1 } : bars % length === 0 ? { bar: 1, loop: true } : undefined;
+  if (!playsFrom) return undefined;
+  return scoresByBar([{ ...sheet, playsFrom }], meters)[0] ? playsFrom : undefined;
+}
+
 /** `5–8`, `4, 8`: bars in order, with runs joined. */
 function barRuns(bars: readonly number[]) {
   const runs: [number, number][] = [];
