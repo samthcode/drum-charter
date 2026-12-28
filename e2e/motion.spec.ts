@@ -427,7 +427,7 @@ test('a keyboard resize keeps the end of a tall lyrics field in view', async ({ 
   await page.setViewportSize({ width: 375, height: 560 });
   await keyboardFixture(page);
   await openChart(page, false);
-  await moreAction(page, 'Edit lyrics');
+  await moreAction(page, /^(Add|Edit) lyrics/);
   const field = page.getByLabel('Song lyrics', { exact: true });
   await expect(field).toBeFocused();
   await showKeyboard(page, 300);

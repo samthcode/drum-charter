@@ -431,6 +431,15 @@ export function ensureCutRanges(chart: Chart): void {
   syncChartRanges(chart);
 }
 
+/** Whether a section holds words of its own, rather than a stretch of the song's lines. */
+export function hasOwnWords(section: Section, source: LyricSource): boolean {
+  return (
+    !section.lyricRange &&
+    section.lines.length > 0 &&
+    !exactSourceSlice(section.lines, source.lines)
+  );
+}
+
 /**
  * Run an edit that works in ranges of the song's lines, then give each section that had words of
  * its own those words back. A line that changed sections takes its own wording with it.
@@ -438,7 +447,7 @@ export function ensureCutRanges(chart: Chart): void {
 export function keepOwnWords<T>(chart: Chart, edit: () => T): T {
   const { lines: source } = chart.source;
   const own = cutSections(chart.content.sections)
-    .filter((s) => !s.lyricRange && s.lines.length && !exactSourceSlice(s.lines, source))
+    .filter((s) => hasOwnWords(s, chart.source))
     .map(({ id, lines, cueIds }) => structuredClone({ id, lines, cueIds }));
   if (!own.length) return edit();
   // Where each copy sits among the song's lines, which is all the edit will know about it.
@@ -1153,7 +1162,7 @@ export function lyricCuesForSection(
   );
 }
 
-/** Clear all cuts, pinned lines, and lyric cues on the chart so the user can start fresh cleanly. */
+/** Clear all cuts, pinned lines, and lyric cues on the chart so the user can start again cleanly. */
 export function clearAllCuts(chart: Chart): void {
   chart.content.pinnedLines = [];
   delete chart.content.cueLines;

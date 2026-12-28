@@ -2,7 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   expectSheetView,
   moreAction,
-  openMoreOptions,
+  openMenu,
+  pickStartAgain,
   skipOnboarding,
   switchSheetView,
   seeWhatIsThere,
@@ -197,7 +198,7 @@ test('in-place chart edits and cut page restructuring persist with highlights, b
 
   // Edit whole-song lyrics via PillSheet (Show lyrics stays disabled until lyrics exist)
   await expect(page.getByRole('button', { name: 'Show lyrics', exact: true })).toBeDisabled();
-  await moreAction(page, 'Edit lyrics');
+  await moreAction(page, /^(Add|Edit) lyrics/);
   await page
     .getByRole('dialog', { name: 'Edit lyrics' })
     .getByRole('textbox', { name: 'Song lyrics', exact: true })
@@ -263,7 +264,7 @@ test('lyrics on a chart are detected once and the chip stays off afterwards', as
   await createBlank(page);
   await expect(page.getByRole('heading', { name: 'Start your chart', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Auto-detect from lyrics' })).toHaveCount(0);
-  await moreAction(page, 'Edit lyrics');
+  await moreAction(page, /^(Add|Edit) lyrics/);
   await page
     .getByRole('dialog', { name: 'Edit lyrics' })
     .getByRole('textbox', { name: 'Song lyrics', exact: true })
@@ -272,27 +273,26 @@ test('lyrics on a chart are detected once and the chip stays off afterwards', as
   await expect(page.locator('.timeline-reading').getByText('Intro', { exact: true })).toBeVisible();
   await expect(page.locator('.timeline-reading').getByText(/Chorus/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Auto-detect from lyrics' })).toHaveCount(0);
-  const moreDialog = await openMoreOptions(page);
-  await expect(moreDialog.getByRole('button', { name: 'Re-detect with edits' })).toBeVisible();
+  const menu = await openMenu(page, 'Sections and lyrics');
+  await expect(menu.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: /^Add note for Intro/ }).click();
   await page.getByRole('dialog').getByLabel('Section notes').fill('My change');
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.timeline-reading').first()).toContainText('My change');
-  await moreAction(page, 'Re-detect with edits');
+  await (await pickStartAgain(page, 'Update estimates')).confirm.click();
   await expect(page.locator('.timeline-reading').first()).toContainText('My change');
-  await moreAction(page, 'Rebuild from current lyrics');
-  const reset = page.getByRole('dialog', { name: 'Rebuild sections?' });
-  await expect(reset).toContainText('pins the first lyric of each new section');
-  await reset.getByRole('button', { name: 'Rebuild sections' }).click();
+  const find = await pickStartAgain(page, 'Find sections again');
+  await expect(find.ledger).toContainText('2 sections, 1 section note, 2 pins');
+  await find.confirm.click();
   await expect(page.locator('.timeline-reading').first()).not.toContainText('My change');
   const pins = page.locator('.timeline-cue-lyric');
   await expect(pins).toHaveText(['Cold open', 'Sing it back']);
-  await moreAction(page, 'Unpin all lyrics');
+  await moreAction(page, /^Unpin all lyrics/);
   await expect(pins).toHaveCount(0);
-  const moreAfter = await openMoreOptions(page);
-  await expect(moreAfter.getByRole('button', { name: 'Unpin all lyrics' })).toHaveCount(0);
+  const moreAfter = await openMenu(page, 'Sections and lyrics');
+  await expect(moreAfter.getByRole('button', { name: /^Unpin all lyrics/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(pins).toHaveText(['Cold open', 'Sing it back']);

@@ -17,32 +17,22 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  Activity,
   ArrowLeftRight,
-  AudioWaveform,
-  Check,
   ChevronLeft,
-  FileText,
   Gauge,
   ListChecks,
   Maximize2,
   Minimize2,
   MoreHorizontal,
-  Music2,
-  NotebookPen,
   Pause,
   Pencil,
-  PinOff,
-  Play,
   Plus,
   Redo2,
-  RotateCcw,
   ScanText,
   Scissors,
   Search,
   SlidersVertical,
   Sun,
-  TextCursorInput,
   Type,
   Undo2,
   X,
@@ -57,7 +47,6 @@ import {
   SheetScaleBar,
   SheetScaleShelf,
   useChartMusic,
-  useMusicWarning,
 } from './sheet-music';
 import {
   allSheets,
@@ -72,10 +61,10 @@ import {
 } from '@/lib/drums';
 import { SectionLyricsReader } from './section-lyrics';
 import { lazyView } from '@/lib/lazy-view';
+import { canStartAgain } from '@/lib/start-again';
 import { analyzeInWorker } from '@/lib/analyze-client';
 import {
   contentHash,
-  contentSheetIds,
   lostSheetIds,
   duplicateChart,
   restoreChartSnapshot,
@@ -100,7 +89,6 @@ import { fadeViews, holdView } from '@/lib/view-fade';
 import {
   applySectionEditDraft,
   followedEditSummary,
-  redetectWithEdits,
   chartHasLyrics,
   chartRowPaddingPx,
   confirmAllUncertainBars,
@@ -192,6 +180,8 @@ import {
   standaloneGigHref,
   swipeDirection,
 } from '@/lib/setlists';
+import type { ChartActions } from './chart-actions';
+import { useStartAgain } from './use-start-again';
 import type { GigContext } from './gig';
 import { GigDockSlot } from './gig-pager';
 import { ChartTimeline } from './chart-timeline';
@@ -225,9 +215,9 @@ const LyricSizeControl = lazyView(() => import('./lyric-size').then((m) => m.Lyr
 import {
   applyDetectionOnOpen,
   applyFoundLyrics,
-  applyRedetectedSections,
   applySectionLyricsCopy,
   canonicalCueSlot,
+  extractPinnedLines,
   normalizeLyricCues,
   remapLyricsAndCues,
   removeLyricCue,
@@ -376,7 +366,6 @@ function ChartReader({
   );
   const [activeSection, setActiveSection] = useState<string | null>('song');
   const { past, setPast, future, setFuture } = useChartHistory(id, clearRecalcToast);
-  const { warn, confirmation } = useMusicWarning();
   const [sourceOpen, setSourceOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [lyricsEditOpen, setLyricsEditOpen] = useState(false);
@@ -923,6 +912,16 @@ function ChartReader({
   }, [editingLyricsCues]);
 
   const undoRef = useRef<(redo?: boolean) => void>(() => {});
+  const { startAgain, findSections } = useStartAgain({
+    chart,
+    duration: song?.duration,
+    change: (edit) => {
+      change(edit);
+      return silencedRef.current;
+    },
+    onUndo: () => undoRef.current(false),
+    onError: setError,
+  });
   const chartMusic = useChartMusic(
     id,
     song?.title ?? '',
@@ -1563,24 +1562,6 @@ function ChartReader({
       });
   }
 
-  function refreshEstimates() {
-    if (!chart) return;
-    const changed = change(
-      (current) => {
-        redetectWithEdits(current, song?.duration);
-      },
-      true,
-      { onlySectionChanges: true },
-    );
-    if (!changed) {
-      showToast('No changes to section labels or bar estimates');
-      return;
-    }
-    showToast(withSilenced('Updated estimates · kept your edits'), {
-      action: { label: 'Undo', onClick: () => undoRef.current(false) },
-    });
-  }
-
   function unpinAll() {
     change((current) => unpinAllLyrics(current));
     showToast('Unpinned all lyrics', {
@@ -1588,59 +1569,16 @@ function ChartReader({
     });
   }
 
-  /**
-   * Detects sections from the lyrics. `first` is the Auto-detect chip's first detection, which
-   * keeps cues written on the lyrics; Rebuild from current lyrics starts over. `showChart` then turns to the
-   * new chart.
-   */
-  async function redetect({ first = false, showChart = false } = {}) {
-    if (!chart!.source.lines.length) {
-      setSourceOpen(true);
-      return;
-    }
-    const key = sourceAnalysisKey(chart!.source);
-    const before = JSON.stringify(chart!.content);
-    try {
-      const sections = (await analyzeInWorker(chart!.source)).filter(
-        (section) => !section.candidate,
-      );
-      const latest = getLibrary().charts.find((item) => item.id === id);
-      if (
-        !latest ||
-        sourceAnalysisKey(latest.source) !== key ||
-        JSON.stringify(latest.content) !== before
-      ) {
-        showToast('Chart changed. Try detecting again.', { tone: 'notice' });
-        return;
-      }
-      change((current) => {
-        applyRedetectedSections(current, sections, key, { keepCues: first });
-        if (showChart) current.view = 'chart';
-        if (current.content.bpm != null) {
-          applyAutoTimingToChart(current, {
-            duration: song!.duration,
-            allowTempoAdjustment: current.content.bpmAuto === true,
-          });
-        }
-      });
-      if (!first && !contentSheetIds(chart!.content).length)
-        showToast('Sections rebuilt from current lyrics', {
-          action: { label: 'Undo', onClick: () => undoRef.current(false) },
-        });
-      setError('');
-      // The lyrics chip goes with the lyrics view, so hand focus to the new chart's first row.
-      if (showChart)
-        requestAnimationFrame(() =>
-          requestAnimationFrame(() => {
-            if (document.activeElement && document.activeElement !== document.body) return;
-            document
-              .querySelector<HTMLElement>('.timeline-row button')
-              ?.focus({ preventScroll: true });
-          }),
-        );
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Analysis failed.');
-    }
+  /** A chart's first detection, which keeps cues written on the lyrics. */
+  async function detectSections(showChart = false) {
+    if (!(await findSections({ first: true })) || !showChart) return;
+    // The lyrics chip goes with the lyrics view, so hand focus to the new chart's first row.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        document.querySelector<HTMLElement>('.timeline-row button')?.focus({ preventScroll: true });
+      }),
+    );
   }
 
   /**
@@ -1925,199 +1863,71 @@ function ChartReader({
   ) : null;
   const offerBarsPrompt =
     barsPrompt && !gig && !snapshot && !detectChip && !offerCutPrompt && !barsPromptDismissed;
-  const menuGroups = [
-    {
-      label: 'Chart',
-      items: [
-        ...(canEnterStandaloneGig
-          ? [
-              {
-                label: 'Gig mode',
-                icon: <Play size={15} aria-hidden="true" />,
-                value: 'Read-only',
-                placement: 'tile' as const,
-                onClick: () => router.push(standalonePlayHref),
-              },
-            ]
-          : []),
-        ...(song.hideSheetMusic ||
-        library.charts.some((c) => c.songId === song.id && allSheets(c.content).length)
-          ? [
-              {
-                label: song.hideSheetMusic ? 'Show sheet music' : 'Hide sheet music',
-                icon: <Music2 size={15} aria-hidden="true" />,
-                placement: 'primary' as const,
-                onClick: () => {
-                  const setHidden = (hidden: boolean) => {
-                    mutate((lib) => {
-                      const stored = lib.songs.find((s) => s.id === song.id);
-                      if (stored) stored.hideSheetMusic = hidden;
-                    });
-                  };
-                  const hidden = !song.hideSheetMusic;
-                  setHidden(hidden);
-                  showToast(hidden ? 'Sheet music hidden' : 'Sheet music shown', {
-                    action: { label: 'Undo', onClick: () => setHidden(!hidden) },
-                  });
-                },
-              },
-            ]
-          : []),
-        ...(toCheck.length > 0
-          ? [
-              {
-                label: 'Check sections',
-                icon: <ListChecks size={15} aria-hidden="true" />,
-                value: toCheck.length,
-                placement: 'primary' as const,
-                onClick: () => {
-                  if (view !== 'chart' && !paired) chooseView('chart');
-                  startCheck();
-                },
-              },
-            ]
-          : []),
-        ...(gig || snapshot
-          ? []
-          : [
-              {
-                label: 'Reference audio & video',
-                icon: <AudioWaveform size={15} aria-hidden="true" />,
-                value: reference.saved ? undefined : 'Add',
-                placement: 'primary' as const,
-                onClick: reference.openSheet,
-              },
-              {
-                label: 'Chart notes',
-                icon: <NotebookPen size={15} aria-hidden="true" />,
-                value: chart.content.notes.trim() ? undefined : 'Add',
-                onClick: () => setNotesOpen(true),
-              },
-              {
-                label: 'Quick input',
-                icon: <TextCursorInput size={15} aria-hidden="true" />,
-                value: 'Add sections',
-                onClick: () => router.push(`/charts/${id}/quick`),
-              },
-            ]),
-        ...(uncertainBarCount > 0
-          ? [
-              {
-                label: 'Confirm estimated bars',
-                icon: <Check size={15} aria-hidden="true" />,
-                value: uncertainBarCount,
-                placement: 'primary' as const,
-                onClick: () => {
-                  change((current) => {
-                    confirmAllUncertainBars(current.content.sections);
-                  });
-                  showToast(
-                    uncertainBarCount === 1
-                      ? 'Confirmed 1 bar count'
-                      : `Confirmed ${uncertainBarCount} bar counts`,
-                  );
-                },
-              },
-            ]
-          : []),
-      ],
+  const menuActions: ChartActions = {
+    check: toCheck.length
+      ? {
+          value: toCheck.length,
+          onClick: () => {
+            if (view !== 'chart' && !paired) chooseView('chart');
+            startCheck();
+          },
+        }
+      : undefined,
+    find:
+      chart.source.lines.length && !canStartAgain(chart)
+        ? { value: 'From lyrics', onClick: () => void detectSections(true) }
+        : undefined,
+    editLyrics: {
+      label: chart.source.lines.length ? undefined : 'Add lyrics',
+      value: chart.source.lines.length ? pluralize(chart.source.lines.length, 'line') : undefined,
+      onClick: () => setLyricsEditOpen(true),
     },
-    {
-      label: 'History',
-      items: [
-        ...(past.length
-          ? [
-              {
-                label: 'Undo',
-                icon: <Undo2 size={15} aria-hidden="true" />,
-                placement: 'primary' as const,
-                onClick: () => undo(),
-              },
-            ]
-          : []),
-        ...(future.length
-          ? [
-              {
-                label: 'Redo',
-                icon: <Redo2 size={15} aria-hidden="true" />,
-                placement: 'primary' as const,
-                onClick: () => undo(true),
-              },
-            ]
-          : []),
-      ],
+    notes: {
+      value: chart.content.notes.trim() ? undefined : 'Add',
+      onClick: () => setNotesOpen(true),
     },
-    {
-      label: 'Lyrics',
-      items: [
-        {
-          label: 'Edit lyrics',
-          icon: <FileText size={15} aria-hidden="true" />,
-          value: chart.source.lines.length
-            ? pluralize(chart.source.lines.length, 'line')
-            : 'Add lyrics',
-          placement: 'tile' as const,
-          onClick: () => setLyricsEditOpen(true),
-        },
-        {
-          label: 'Find lyrics',
-          icon: <Search size={15} aria-hidden="true" />,
-          onClick: () => setSourceOpen(true),
-        },
-        ...(hasPinnedLyrics && !gig && !snapshot
-          ? [
-              {
-                label: 'Unpin all lyrics',
-                icon: <PinOff size={15} aria-hidden="true" />,
-                onClick: unpinAll,
-              },
-            ]
-          : []),
-        ...(prefs.timingInspector && !gig && !snapshot
-          ? [
-              {
-                label: 'Timing inspector',
-                icon: <Activity size={15} aria-hidden="true" />,
-                onClick: () => setInspectorOpen(true),
-              },
-            ]
-          : []),
-        ...(chart.content.sections.some((s) => !s.candidate) && !isUntouchedLyricStart(chart)
-          ? [
-              {
-                label: 'Re-detect with edits',
-                icon: <ScanText size={15} aria-hidden="true" />,
-                onClick: refreshEstimates,
-              },
-              ...(chart.source.lines.length
-                ? [
-                    {
-                      label: 'Rebuild from current lyrics',
-                      destructive: true,
-                      icon: <RotateCcw size={15} aria-hidden="true" />,
-                      onClick: () =>
-                        warn(
-                          contentSheetIds(chart.content).length,
-                          'Rebuild sections',
-                          () => void redetect(),
-                          'Keeps your current whole-song lyrics, including edits. Rebuilding replaces cuts, section lyrics, section tempos, counts and notes, pins the first lyric of each new section, and clears other pins and cues.',
-                        ),
-                    },
-                  ]
-                : []),
-            ]
-          : chart.source.lines.length
-            ? [
-                {
-                  label: 'Detect from lyrics',
-                  icon: <ScanText size={15} aria-hidden="true" />,
-                  onClick: () => void redetect({ first: true, showChart: true }),
-                },
-              ]
-            : []),
-      ],
+    confirmBars: uncertainBarCount
+      ? {
+          value: uncertainBarCount,
+          onClick: () => {
+            change((current) => {
+              confirmAllUncertainBars(current.content.sections);
+            });
+            showToast(
+              uncertainBarCount === 1
+                ? 'Confirmed 1 bar count'
+                : `Confirmed ${uncertainBarCount} bar counts`,
+            );
+          },
+        }
+      : undefined,
+    quickInput: { value: 'Add sections', onClick: () => router.push(`/charts/${id}/quick`) },
+    sheetMusic:
+      song.hideSheetMusic ||
+      library.charts.some((c) => c.songId === song.id && allSheets(c.content).length)
+        ? {
+            checked: !song.hideSheetMusic,
+            onClick: () =>
+              mutate((lib) => {
+                const stored = lib.songs.find((s) => s.id === song.id);
+                if (stored) stored.hideSheetMusic = !stored.hideSheetMusic;
+              }),
+          }
+        : undefined,
+    findLyrics: { onClick: () => setSourceOpen(true) },
+    unpin: hasPinnedLyrics
+      ? { value: extractPinnedLines(chart).length, onClick: unpinAll }
+      : undefined,
+    gig: canEnterStandaloneGig
+      ? { value: 'Read-only', onClick: () => router.push(standalonePlayHref) }
+      : undefined,
+    tempo: { value: bpmLabel(chart.content, 'Not set'), onClick: () => setAudioDetails(true) },
+    inspector: prefs.timingInspector ? { onClick: () => setInspectorOpen(true) } : undefined,
+    reference: {
+      value: reference.saved ? undefined : 'Add',
+      onClick: reference.openSheet,
     },
-  ];
+  };
 
   const songCharts = chartsForSong(library.charts, song.id);
   const arrangementName =
@@ -2439,11 +2249,7 @@ function ChartReader({
               lyricCues={writtenCues}
               attribution={chart.source.attribution}
               canEdit={canEditLyricsCues && !focused}
-              onDetect={
-                detectInLyrics && !focused
-                  ? () => void redetect({ first: true, showChart: true })
-                  : undefined
-              }
+              onDetect={detectInLyrics && !focused ? () => void detectSections(true) : undefined}
               editing={lyricsCueEditActive}
               onToggleEdit={() => {
                 setDockMode('idle');
@@ -2467,11 +2273,7 @@ function ChartReader({
           ) : (
             <>
               {detectChip && !gig && chart.source.lines.length > 0 && (
-                <button
-                  type="button"
-                  className="detect-chip"
-                  onClick={() => void redetect({ first: true })}
-                >
+                <button type="button" className="detect-chip" onClick={() => void detectSections()}>
                   Auto-detect from lyrics
                 </button>
               )}
@@ -2763,7 +2565,6 @@ function ChartReader({
             onClose={() => setMoreOpen(false)}
             chart={chart}
             songTitle={song.title}
-            onPreviewOpen={() => setAudioDetails(true)}
             onLyricSizeChange={changeLyricSize}
             onMeterChange={(value) =>
               change((current) => {
@@ -2784,7 +2585,10 @@ function ChartReader({
               );
             }}
             onDelete={() => setDeleting(true)}
-            groups={menuGroups}
+            onUndo={past.length ? () => undo() : undefined}
+            onRedo={future.length ? () => undo(true) : undefined}
+            onStartAgain={startAgain}
+            actions={menuActions}
           />
         </Suspense>
       )}
@@ -2932,7 +2736,6 @@ function ChartReader({
           />
         </Suspense>
       )}
-      {confirmation}
       {sourceOpen && (
         <Suspense fallback={null}>
           <SourceImport

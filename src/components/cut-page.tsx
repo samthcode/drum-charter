@@ -51,7 +51,6 @@ import { artistLabel, bpmLabel, pluralize, removedCueMessage } from '@/lib/forma
 import { plainLyrics } from '@/lib/lyrics';
 import {
   restoreChartSnapshot,
-  contentSheetIds,
   lostSheetIds,
   roleLabel,
   type Chart,
@@ -88,7 +87,9 @@ import { Button, ErrorMessage, PillSheet, type PillSheetHandle } from './ui';
 import { useChartHistory, useWorkspaceActions } from './workspace';
 import { ROLE_TONES, SectionEditSheet, type SectionEditField } from './section-edit-sheet';
 import { EditLyricsSheet } from './edit-lyrics-sheet';
+import { StartAgainSheet } from './start-again-sheet';
 import { useArrange } from './use-arrange';
+import { useStartAgain } from './use-start-again';
 import styles from './cut-page.module.css';
 
 /** Crisp backslash-in-circle icon for removing a section heading while keeping its lyrics. */
@@ -256,6 +257,14 @@ export function CutPage({
     undoRef.current = undo;
   }, [undo]);
 
+  const [startingAgain, setStartingAgain] = useState(false);
+  const { startAgain } = useStartAgain({
+    chart,
+    duration: song.duration,
+    change,
+    onUndo: () => undoRef.current(false),
+    onError: setError,
+  });
   const arrange = useArrange({
     change,
     duration: song.duration,
@@ -443,16 +452,6 @@ export function CutPage({
     });
   }
 
-  function handleStartFresh() {
-    warn(contentSheetIds(chart.content).length, 'Start fresh', () => {
-      setStampQueueIds([]);
-      const said = change((current) => {
-        clearAllCuts(current);
-      });
-      if (!said) showToast('Cleared cuts — tap between lines to cut');
-    });
-  }
-
   /** Save a section's form. Returns the notice it showed, if there was one. */
   function handleSaveSectionMeta(sectionId: string, draft: SectionEditDraft) {
     let followed: string | null = null;
@@ -634,6 +633,16 @@ export function CutPage({
   return (
     <div className={`sheet-page ${styles.page}`} data-cut-page>
       {confirmation}
+      {startingAgain && (
+        <StartAgainSheet
+          chart={chart}
+          onChoose={(choice) => {
+            setStampQueueIds([]);
+            startAgain(choice);
+          }}
+          onClose={() => setStartingAgain(false)}
+        />
+      )}
       <header className="sheet-head">
         <div className="sheet-identity">
           <SongArt song={song} big />
@@ -689,9 +698,13 @@ export function CutPage({
             </p>
             {displayedRows.length > 0 && !nextStampSection && (
               <div className={styles.introActions}>
-                <button type="button" className={styles.subtleChip} onClick={handleStartFresh}>
+                <button
+                  type="button"
+                  className={styles.subtleChip}
+                  onClick={() => setStartingAgain(true)}
+                >
                   <RotateCcw size={13} aria-hidden="true" />
-                  Start fresh
+                  Start again
                 </button>
               </div>
             )}

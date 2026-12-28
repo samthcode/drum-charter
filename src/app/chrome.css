@@ -6908,11 +6908,6 @@ html[data-scroll-locked='true'] .sheet-head {
     text-align: left;
     transition: background-color var(--dur-instant) ease;
   }
-  /* Keeps labels aligned when a row has no icon. */
-  .pill-sheet-item-icon-gap {
-    flex: none;
-    width: 15px;
-  }
   .pill-sheet-item:hover:not(:disabled) {
     background: var(--selection-fill);
   }
@@ -6928,94 +6923,23 @@ html[data-scroll-locked='true'] .sheet-head {
   .pill-sheet-item.destructive {
     color: var(--danger);
   }
-  /* Two-sheet ChartActionsSheet (Option X short list + Option Y quick tiles) */
-  .chart-actions-tiles {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    margin-bottom: 8px;
-  }
-  .chart-actions-tile {
-    appearance: none;
+  .chart-actions-group {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
-    min-height: 68px;
-    padding: 11px 12px;
-    border: 1px solid var(--border-control);
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.03);
-    color: var(--text);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-    transition:
-      background-color var(--dur-instant) ease,
-      border-color var(--dur-instant) ease;
+    gap: 2px;
   }
-  .chart-actions-tile:hover {
-    background: var(--selection-fill);
-    border-color: rgba(255, 255, 255, 0.22);
+  .chart-actions-group + .chart-actions-group {
+    margin-top: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-subtle);
   }
-  .chart-actions-tile:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-  .chart-actions-tile-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--muted);
-  }
-  .chart-actions-tile-copy {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    min-width: 0;
-    width: 100%;
-  }
-  .chart-actions-tile-copy strong {
-    font-size: 13.5px;
-    font-weight: 560;
-    line-height: 1.2;
-    color: var(--text);
-  }
-  .chart-actions-tile-copy small {
-    font-size: 11.5px;
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  /* The divider sits above the row, outside it, so the row keeps the rounded shape of
-     every other sheet row for its hover fill and focus ring. */
-  .chart-actions-more-row {
-    position: relative;
-    margin-top: 10px;
-    color: var(--muted);
-  }
-  .chart-actions-more-row::before {
-    content: '';
-    position: absolute;
-    top: -5px;
-    left: 0;
-    right: 0;
-    height: 1px;
-    background: var(--border-subtle);
-    pointer-events: none;
-  }
-  /* The focus ring takes the divider's place rather than doubling it. */
-  .chart-actions-more-row:focus-visible::before {
-    opacity: 0;
-  }
-  .chart-actions-more-row:hover {
-    color: var(--text);
-  }
-  .chart-actions-more-chevron {
+  .chart-actions-chevron {
     margin-left: auto;
     color: var(--muted);
+  }
+  .pill-sheet-item > .prefs-switch-track {
+    flex: none;
+    margin-left: auto;
   }
   .pill-sheet-back-btn {
     appearance: none;
@@ -8511,12 +8435,12 @@ html[data-scroll-locked='true'] .sheet-head {
       background-color var(--dur-fast) ease;
   }
 
-  .prefs-switch[aria-checked='true'] .prefs-switch-track {
+  [role='switch'][aria-checked='true'] > .prefs-switch-track {
     background: rgba(185, 151, 232, 0.34);
     border-color: rgba(185, 151, 232, 0.72);
   }
 
-  .prefs-switch[aria-checked='true'] .prefs-switch-thumb {
+  [role='switch'][aria-checked='true'] > .prefs-switch-track > .prefs-switch-thumb {
     transform: translateX(18px);
     background: #ffffff;
   }

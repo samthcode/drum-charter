@@ -92,7 +92,7 @@ test('whole-song editing and the lyric-size slider save independently of section
     chart = fixture.library.charts.find((item) => item.songId === fixture.lyricSong.id)!;
   await importLibrary(page, fixture.library);
   await page.goto(`/charts/${chart.id}/edit`);
-  await moreAction(page, 'Edit lyrics');
+  await moreAction(page, /^(Add|Edit) lyrics/);
   const lyricsDialog = page.getByRole('dialog', { name: 'Edit lyrics', exact: true });
   const lyrics = lyricsDialog.getByRole('textbox', { name: 'Song lyrics', exact: true });
   await expect(lyrics).toBeEditable();

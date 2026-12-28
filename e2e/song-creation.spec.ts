@@ -96,7 +96,7 @@ test('catalog creation arrives sectioned, hides timecodes, allows another title 
   await expect(page.getByRole('region', { name: 'Selected lyrics' })).not.toContainText('[00:');
   await page.getByRole('button', { name: 'Use these lyrics' }).click();
   expect(lyricQueries.at(-1)).toBe('Alternate title');
-  await moreAction(page, 'Edit lyrics');
+  await moreAction(page, /^(Add|Edit) lyrics/);
   const editLyrics = page.getByRole('dialog', { name: 'Edit lyrics', exact: true });
   await editLyrics.getByRole('textbox', { name: 'Song lyrics', exact: true }).fill('Changed words');
   await editLyrics.getByRole('button', { name: 'Save lyrics', exact: true }).click();
