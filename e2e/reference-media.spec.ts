@@ -697,6 +697,8 @@ test('the stage resizes by drag, tap and keyboard, and keeps its height @safari'
   await expect(loop).toBeInViewport({ ratio: 1 });
   await drag(page, handle, { y: -12 });
   expect(await height()).toBe(128);
+  // Let the grip settle back under the controls before taking its position again.
+  await handle.hover();
   await drag(page, handle, { y: -30 });
   expect(await height()).toBe(88);
   await expect(loop).not.toBeVisible();
@@ -1220,6 +1222,36 @@ test('a recording is lined up by a beat further in, which holds as the chart cha
   await expect(rail).toHaveAttribute('aria-valuetext', '0:20, Verse 1');
   await rail.press('ArrowRight');
   await expect(rail).toHaveAttribute('aria-valuetext', '0:25, Chorus 1');
+});
+
+test('merging away the beat used to line up a recording on Cut keeps bar 1 in place', async ({
+  page,
+}) => {
+  const { chart } = await openWithAudio(page);
+  await closeSheet(page);
+  const rail = railOf(page);
+  await rail.press('Home');
+  for (let step = 0; step < 4; step++) await rail.press('ArrowRight');
+  await moreAction(page, /^Reference audio/);
+  await alignChorus(page);
+  await closeSheet(page);
+  await page.goto('/charts/' + chart.id + '/cut');
+  await handleOf(page).press('End');
+  await page.getByRole('button', { name: 'Edit Intro details' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: 'Bar count or expression' }).fill('8');
+  await page.keyboard.press('Tab');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  // The chorus is now 32 seconds into the chart, still 20 into the recording.
+  await page.getByRole('button', { name: 'Edit Verse 1 details' }).click();
+  await dialog.getByRole('button', { name: /^Arrange/ }).click();
+  await dialog.getByRole('button', { name: /^Merge/ }).click();
+  await expect(
+    page.getByRole('button', { name: 'Edit Chorus 1 details', includeHidden: true }),
+  ).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await stageOf(page).getByRole('button', { name: 'Reference settings' }).click();
+  await expect(sheetOf(page)).toContainText('−0:12.00');
 });
 
 test('moving a boundary on the waveform leaves a recording lined up by a later beat alone', async ({

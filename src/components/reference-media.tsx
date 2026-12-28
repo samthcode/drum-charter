@@ -42,13 +42,13 @@ import { formatElapsed, type FollowTimeline, type Tempo } from '@/lib/play-follo
 import { sectionTimings } from '@/lib/section-tempo';
 import type { Analysis } from '@/lib/reference-media/analysis';
 import { peakPyramid } from '@/lib/reference-media/peaks';
-import type { MediaSource, ReferencePlayer } from '@/lib/reference-media/player';
+import type { ReferencePlayer } from '@/lib/reference-media/player';
 import {
+  mostHere,
   HEIGHTS,
   nextHeight,
   readStage,
   settle,
-  tallest,
   writeStage,
   type StageLook,
 } from '@/lib/reference-media/stage';
@@ -1111,56 +1111,6 @@ function isNearFirstBoundary(
     return time <= offset + cap;
   }
   return Math.abs(time - offset) < Math.abs(time - firstSeam);
-}
-
-/** What the stage has besides the waveform or the video: its rail, its controls and its handle. */
-const FURNITURE = { audio: 25, youtube: 77 };
-/** Chart always left in view between the stage and the dock. */
-const CHART_ROOM = 96;
-/** The song's header under a stage, where it sticks there. It takes a moment to shrink to this. */
-const HEAD = 60;
-
-/** The tallest the waveform or the video can be on this screen, with some chart left below it. */
-function mostHere(source: MediaSource, stage?: HTMLElement) {
-  const head = document.querySelector('.sheet-head');
-  // Derive the resting dock top directly from `.pill-dock` minus any visible persistent
-  // `.pill-shelf-inner` (like `.play-transport`), never from `.pill-dock-stage`'s animated box,
-  // so opening, holding, or spring-closing a toast never moves the stage by even 1px.
-  const stageDock = document.querySelector('.pill-dock-stage');
-  const pillRect = stageDock?.querySelector('.pill-dock')?.getBoundingClientRect();
-  let dockTop = window.innerHeight;
-  if (pillRect?.height) {
-    dockTop = pillRect.top;
-    const shelf = stageDock?.querySelector('.pill-shelf:not([data-hidden="true"])');
-    const persistent = shelf?.querySelector('.pill-shelf-inner:not([hidden])');
-    const shelfRect = persistent?.getBoundingClientRect();
-    if (shelf && shelfRect?.height) {
-      const style = getComputedStyle(shelf);
-      const padTop = parseFloat(style.paddingTop) || 0;
-      const marginBottom = parseFloat(style.marginBottom) || 0;
-      dockTop -= shelfRect.height + padTop + marginBottom;
-    }
-  } else {
-    const stageRect = stageDock?.getBoundingClientRect();
-    if (stageRect?.height) dockTop = stageRect.top;
-  }
-  // While it is on its way in or out it sticks for that long only.
-  const sticks = head && !stage?.dataset.carrying && getComputedStyle(head).position === 'sticky';
-  const notch = stage ? parseFloat(getComputedStyle(stage).paddingTop) : 0;
-  const available =
-    dockTop -
-    (sticks ? Math.min(HEAD, head.getBoundingClientRect().height) : 0) -
-    notch -
-    FURNITURE[source];
-  // Keep the full 96px chart margin whenever the chips bar fits; on short landscape screens
-  // (~331–350px tall), allow the chips floor (128px) while still leaving >= 74px (one row + clearance).
-  const room =
-    source === 'audio' &&
-    available - CHART_ROOM < HEIGHTS.audio.chips &&
-    available - HEIGHTS.audio.chips >= 74
-      ? HEIGHTS.audio.chips
-      : available - CHART_ROOM;
-  return tallest(source, room);
 }
 
 /** How tall it is, and how much of the controls below the waveform that uncovers, from 0 to 1. */

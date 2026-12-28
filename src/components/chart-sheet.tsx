@@ -152,7 +152,7 @@ import {
 import { keepBeats } from '@/lib/reference-media/anchor';
 import { useReferenceMedia, type MovedStart } from './use-reference-media';
 import type { StageSplitControls } from './reference-media';
-import { ReferenceRestore } from './reference-restore';
+import { ReferenceRestore, RestoringStage } from './reference-restore';
 import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
 import { sectionStart } from '@/lib/section-tempo';
 import {
@@ -375,7 +375,8 @@ function ChartReader({
     [onGigFocus],
   );
   const [activeSection, setActiveSection] = useState<string | null>('song');
-  const { past, setPast, future, setFuture } = useChartHistory(id, clearRecalcToast);
+  const history = useChartHistory(id, clearRecalcToast);
+  const { past, setPast, future, setFuture } = history;
   const { warn, confirmation } = useMusicWarning();
   const [sourceOpen, setSourceOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -1174,8 +1175,9 @@ function ChartReader({
     fn: (chart: Chart) => void,
     remember = true,
     options?: { fromScaling?: boolean; onlySectionChanges?: boolean },
-  ): Chart | null {
-    if (gig || snapshot) return null;
+  ): { captured: Chart | null; notice: string } {
+    if (gig || snapshot) return { captured: null, notice: '' };
+    let notice = '';
     if (!options?.fromScaling && scalingSheetId) {
       scaleSessionRef.current = null;
       setScalingSheetId(null);
@@ -1200,9 +1202,9 @@ function ChartReader({
         setPast((history) => [...history.slice(-29), previous]);
       }
       setFuture([]);
-      announceRemovedMusic(previous, current, silencedRef.current);
+      notice = announceRemovedMusic(previous, current, silencedRef.current);
     });
-    return captured;
+    return { captured, notice };
   }
 
   function startScaling(target: DrumSheet) {
@@ -1245,7 +1247,7 @@ function ChartReader({
     if (gig || snapshot) return;
     const session = scaleSessionRef.current;
     const remember = session ? session.snapshot === null : true;
-    const captured = change(
+    const { captured } = change(
       (current) => {
         const sheet = allSheets(current.content).find((s) => s.id === target.id);
         if (!sheet) return;
@@ -1307,10 +1309,11 @@ function ChartReader({
     const said = [count && `${pluralize(count, 'sheet')} removed from chart`, silenced]
       .filter(Boolean)
       .join('. ');
-    if (!said) return;
+    if (!said) return '';
     recalcToastIdRef.current = showToast(said, {
       action: { label: 'Undo', onClick: () => undoRef.current(false) },
     });
+    return said;
   }
 
   function holdPlaces() {
@@ -1566,7 +1569,7 @@ function ChartReader({
 
   function refreshEstimates() {
     if (!chart) return;
-    const changed = change(
+    const { captured: changed } = change(
       (current) => {
         redetectWithEdits(current, song?.duration);
       },
@@ -1820,8 +1823,10 @@ function ChartReader({
     chooseView(nextView);
   };
 
-  const stage = referenceSession && (
-    <Suspense fallback={null}>
+  const reserved = reference.restoring ?? referenceSession?.from;
+  const placeholder = reserved && <RestoringStage source={reserved} />;
+  const stage = referenceSession ? (
+    <Suspense fallback={placeholder}>
       <ReferenceStage
         key={referenceSession.source}
         session={referenceSession}
@@ -1835,8 +1840,11 @@ function ChartReader({
         split={stageSplit}
       />
     </Suspense>
+  ) : (
+    placeholder
   );
-  const restore = (!referenceSession || referenceSession.leaving) &&
+  const restore = !reference.restoring &&
+    (!referenceSession || referenceSession.leaving) &&
     (reference.saved || (!gig && reference.enabled)) && <ReferenceRestore media={reference} />;
   const mediaSheet = reference.sheetOpen && !gig?.standby && !gig?.shared && !snapshot && (
     <Suspense fallback={null}>
@@ -1887,7 +1895,18 @@ function ChartReader({
           timing={timing}
           stage={stage}
           restore={restore}
-          onUndo={undo}
+          editor={{
+            history,
+            change: (edit) =>
+              change((current) => {
+                edit(current);
+                current.reviewed = true;
+              }).notice,
+            arrange: arrangeSection,
+            undo,
+            recalcToastIdRef,
+            clearRecalcToast,
+          }}
         />
         {mediaSheet}
       </Suspense>

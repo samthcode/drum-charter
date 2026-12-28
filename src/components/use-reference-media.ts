@@ -349,6 +349,7 @@ export function useReferenceMedia({
   function put(
     source: MediaSource,
     { id, offset, duration }: { id: string; offset: number; duration?: number },
+    restoring = false,
   ) {
     const next = createReferencePlayer({ source, offset });
     if (duration) next.setDuration(duration);
@@ -362,9 +363,10 @@ export function useReferenceMedia({
       if (!before.clock.atStart()) next.clock.seekSong(before.clock.songTime(performance.now()));
     }
     lastOut.set(songId, source);
-    if (remember) rememberRecording(songId, source, id, true);
+    if (remember && !restoring) rememberRecording(songId, source, id, true);
     if (source !== 'audio') setSplitMode(false);
-    const from = before && !latest.current!.leaving ? before.source : null;
+    // Replacing a reserved space of the same size needs no opening slide.
+    const from = restoring ? source : before && !latest.current!.leaving ? before.source : null;
     if (document.activeElement?.hasAttribute('data-reference-restore')) focusNext.current = 'stage';
     setCurrent({ songId, source, player: next, id, from, leaving: false });
   }
@@ -386,11 +388,19 @@ export function useReferenceMedia({
     () => enabled && songId && readRecordingChoice(songId),
     [enabled, songId],
   );
+  const restoring: MediaSource | null =
+    !remember || ready || session
+      ? null
+      : youtubeId && previous === `youtube:${youtubeId}`
+        ? 'youtube'
+        : previous && previous.startsWith('audio:')
+          ? 'audio'
+          : null;
   const restore = useEffectEvent((file: LocalAudio | null) => {
-    if (!remember || session) return;
-    if (file && previous === `audio:${file.id}`)
-      put('audio', { ...file, offset: offsetOf(file, played) });
-    if (youtubeId && previous === `youtube:${youtubeId}`) show('youtube');
+    if (restoring === 'audio' && file && previous === `audio:${file.id}`)
+      put('audio', { ...file, offset: offsetOf(file, played) }, true);
+    if (restoring === 'youtube' && youtubeId)
+      put('youtube', { offset: youtubeOffset, id: youtubeId }, true);
   });
 
   /** Stop it and let the stage close, which then calls `hidden`. */
@@ -650,7 +660,7 @@ export function useReferenceMedia({
   const out = session && !session.leaving ? session.source : null;
   const shownNotice = notice?.source && notice.source !== out ? null : notice;
 
-  const last = lastOut.get(songId) ?? previous;
+  const last = lastOut.get(songId) ?? (previous && previous.split(':')[0]);
   const saved: MediaSource | null =
     !enabled || standby
       ? null
@@ -662,6 +672,7 @@ export function useReferenceMedia({
 
   return {
     enabled,
+    restoring,
     session,
     /** What the chart follows while the recording is out. */
     clock: player && !alignment && !failed && !session?.leaving && !standby ? player.clock : null,

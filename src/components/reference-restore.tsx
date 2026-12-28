@@ -2,8 +2,24 @@
 
 import { useLayoutEffect, useRef } from 'react';
 import { AudioWaveform, Plus, SquarePlay } from 'lucide-react';
+import type { MediaSource } from '@/lib/reference-media/player';
+import { reservedHeight } from '@/lib/reference-media/stage';
 import type { ReferenceMedia } from './use-reference-media';
 import styles from './reference-media.module.css';
+
+/** Hold the header in place until IndexedDB and the lazy player have both arrived. */
+export function RestoringStage({ source }: { source: MediaSource }) {
+  const space = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = space.current!;
+    element.style.height = `${reservedHeight(source, element.parentElement!)}px`;
+  }, [source]);
+  return (
+    <div className={styles.stage} data-source={source} aria-hidden="true">
+      <div ref={space} />
+    </div>
+  );
+}
 
 /** The header's way into Reference audio & video, or back to a recording that isn't on stage. */
 export function ReferenceRestore({ media }: { media: ReferenceMedia }) {
