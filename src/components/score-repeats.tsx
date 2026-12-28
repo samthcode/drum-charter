@@ -4,6 +4,7 @@ import {
   Fragment,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -96,8 +97,8 @@ export function ScoreRepeats({
   player: ReturnType<typeof useEditorPlayer>;
   canUndo: boolean;
   canRedo: boolean;
-  /** Select the bars to start from. The sheet has already copied the editor to fade it out, so
-   * that never shows there. */
+  /** Select the bars to start from. By then the sheet has copied the editor to fade it out, so that
+   * never shows there. */
   onOpen: () => void;
   onSelect: (next: Range | undefined) => void;
   onClearNotice: () => void;
@@ -108,7 +109,8 @@ export function ScoreRepeats({
   close: () => void;
 }) {
   const start = useEffectEvent(onOpen);
-  useEffect(() => start(), []);
+  // Before anything can be pressed. The sheet's own layout effect, which copies, runs first.
+  useLayoutEffect(() => start(), []);
   const [picking, setPicking] = useState(false);
   const [chosen, setChosen] = useState<{ at: string; level: Level }>();
   const shelf = useRef<HTMLDivElement>(null);
