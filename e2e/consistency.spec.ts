@@ -280,7 +280,7 @@ test('Edit lyrics PillSheet exposes Find lyrics and saves edits cleanly', async 
   await importLibrary(page, fixture.library);
   await page.goto(`/charts/${fixture.first.chart.id}/edit`);
   await switchSheetView(page, 'Lyrics');
-  await moreAction(page, 'Edit lyrics');
+  await moreAction(page, /^(Add|Edit) lyrics/);
 
   const sheet = page.getByRole('dialog', { name: 'Edit lyrics', exact: true });
   await expect(sheet.getByRole('button', { name: /Find lyrics/ })).toBeVisible();

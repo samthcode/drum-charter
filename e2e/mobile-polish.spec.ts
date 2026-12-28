@@ -48,9 +48,7 @@ test('empty charts offer a first section, and custom titles retain their musical
   await importLibrary(page, fixture.library);
   await page.goto(`/charts/${chart.id}/edit`);
   await expect(page.getByRole('heading', { name: 'Start your chart', exact: true })).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Auto-detect from lyrics', exact: true }),
-  ).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Find sections', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Add first section', exact: true }).click();
   let sheet = page.getByRole('dialog');
   await sheet.getByRole('button', { name: 'Chorus', exact: true }).click();
@@ -92,7 +90,7 @@ test('whole-song editing and the lyric-size slider save independently of section
     chart = fixture.library.charts.find((item) => item.songId === fixture.lyricSong.id)!;
   await importLibrary(page, fixture.library);
   await page.goto(`/charts/${chart.id}/edit`);
-  await moreAction(page, 'Edit lyrics');
+  await moreAction(page, /^(Add|Edit) lyrics/);
   const lyricsDialog = page.getByRole('dialog', { name: 'Edit lyrics', exact: true });
   const lyrics = lyricsDialog.getByRole('textbox', { name: 'Song lyrics', exact: true });
   await expect(lyrics).toBeEditable();

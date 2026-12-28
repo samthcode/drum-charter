@@ -147,7 +147,7 @@ test('phone section cues persist independently and source edits preserve copied 
   await expect(page.locator('.timeline-row').nth(2)).toContainText('Keep the rhythm moving on');
   await switchSheetView(page, 'Lyrics');
   await expect(page.locator('.section-lyrics-reader')).toHaveCount(0);
-  await moreAction(page, 'Edit lyrics');
+  await moreAction(page, /^(Add|Edit) lyrics/);
   const editLyrics = page.getByRole('dialog', { name: 'Edit lyrics', exact: true });
   await editLyrics
     .getByRole('textbox', { name: 'Song lyrics', exact: true })

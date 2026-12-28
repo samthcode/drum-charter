@@ -5,7 +5,13 @@ import { buildLocalBackup } from '../src/lib/library-store';
 import { emptyLibrary, type Chart } from '../src/lib/model-core';
 import { linkedMusicCopy, newDrumSheet, type DrumSheet } from '../src/lib/drums';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
-import { moreAction, seeWhatIsThere, switchSheetView } from './pill-helpers';
+import {
+  moreAction,
+  openMenu,
+  pickStartAgain,
+  seeWhatIsThere,
+  switchSheetView,
+} from './pill-helpers';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -41,6 +47,15 @@ async function openSong(page: Page, setup?: (chart: Chart) => void, sheetMusic?:
   await page.goto(`/charts/${chart.id}/edit`);
   await expect(page.getByRole('heading', { name: 'Northbound', exact: true })).toBeVisible();
   return chart.id;
+}
+
+async function toggleSheetMusic(page: Page, shown: boolean) {
+  const menu = await openMenu(page, 'Sections and lyrics');
+  const toggle = menu.getByRole('switch', { name: 'Sheet music', exact: true });
+  await toggle.tap();
+  await expect(toggle).toBeChecked({ checked: shown });
+  await button(menu, 'Close dialog').tap();
+  await seeWhatIsThere(page);
 }
 
 async function nameScore(page: Page, name: string) {
@@ -85,13 +100,13 @@ test('a section groove keeps its counts, independent visibility and read-only gi
   await expect(open).toBeVisible();
   await expect(open.getByRole('img')).toHaveCount(0);
 
-  await moreAction(page, 'Hide sheet music');
+  await toggleSheetMusic(page, false);
   await expect(open).toHaveCount(0);
   await saved(page);
   await page.reload();
   await expect(row).toContainText('Keep it tight');
   await expect(open).toHaveCount(0);
-  await moreAction(page, 'Show sheet music');
+  await toggleSheetMusic(page, true);
   await open.tap();
   await button(preview, 'Show inline').tap();
   await expect(open.getByRole('img', { name: rhythm })).toBeVisible();
@@ -122,7 +137,7 @@ test('a music-only cue follows its words and its score survives deleting the son
   await button(cue, 'Add cue').tap();
   await seeWhatIsThere(page);
   await button(page, 'Done').tap();
-  await moreAction(page, 'Edit lyrics');
+  await moreAction(page, /^(Add|Edit) lyrics/);
   const lyrics = page.getByRole('dialog', { name: 'Edit lyrics', exact: true });
   await lyrics
     .getByRole('textbox', { name: 'Song lyrics', exact: true })
@@ -290,13 +305,12 @@ test('direct stave entry survives cancelling a reset and undoing a confirmed res
   await button(page, 'Save').tap();
   const preview = page.getByRole('button', { name: /^Preview Stave test · 1 bar · / });
   await expect(preview.getByRole('img')).toHaveAccessibleName(/2 of 3 Snare/);
-  await moreAction(page, 'Rebuild from current lyrics');
-  const warning = page.getByRole('dialog', { name: 'Rebuild sections?', exact: true });
-  await expect(warning).toContainText('1 sheet');
-  await button(warning, 'Cancel').tap();
+  const { sheet, ledger, confirm } = await pickStartAgain(page, 'Find sections again');
+  await expect(ledger).toContainText('1 score (kept in Sheet Music)');
+  await button(sheet, 'Cancel').tap();
   await expect(preview).toBeVisible();
-  await moreAction(page, 'Rebuild from current lyrics');
-  await button(warning, 'Rebuild sections').tap();
+  await pickStartAgain(page, 'Find sections again');
+  await confirm.tap();
   await expect(preview).toHaveCount(0);
   await button(page, 'Undo').tap();
   await expect(preview).toBeVisible();
@@ -463,11 +477,7 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
   await saved(page);
   await page.goto(`/charts/${id}/edit`);
   await expect(placed.getByRole('img')).toHaveAccessibleName(/Snare/);
-  await moreAction(page, 'Rebuild from current lyrics');
-  await button(
-    page.getByRole('dialog', { name: 'Rebuild sections?', exact: true }),
-    'Rebuild sections',
-  ).tap();
+  await (await pickStartAgain(page, 'Find sections again')).confirm.tap();
   await expect(placed).toHaveCount(0);
   await saved(page);
   await page.goto('/sheet-music');
@@ -634,7 +644,7 @@ test('adding a score keeps newer section fields and a later remote edit clears l
   await button(page, 'More chart actions').tap();
   await expect(
     page.getByRole('dialog').getByRole('button', { name: 'Undo', exact: true }),
-  ).toHaveCount(0);
+  ).toBeDisabled();
   await other.close();
 });
 

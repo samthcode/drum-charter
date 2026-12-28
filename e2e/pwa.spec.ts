@@ -102,7 +102,7 @@ test('the first tab can create a chart and detect sections offline', async ({ pa
   await page.getByRole('button', { name: 'Start from scratch' }).click();
   await page.getByLabel('Song name').fill('Offline draft');
   await page.getByRole('button', { name: 'Create chart', exact: true }).click();
-  await moreAction(page, 'Edit lyrics');
+  await moreAction(page, /^(Add|Edit) lyrics/);
   await page
     .getByRole('textbox', { name: 'Song lyrics', exact: true })
     .fill('[Intro]\nCold open\n\n[Chorus]\nSing it back\n');
