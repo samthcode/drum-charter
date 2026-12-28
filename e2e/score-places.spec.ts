@@ -643,8 +643,31 @@ test('Both view with long lyrics still follows down to the end of a looping sect
   await expect(page.locator('.timeline[data-paired="true"]')).toBeVisible();
 
   await page.locator('.pill-shelf').getByRole('button', { name: 'Play', exact: true }).click();
-  // Intro is 4s (2 bars); Verse 1 is 32s (16 bars). At 31s we are late in Verse 1 (bar 14).
-  await page.clock.runFor(31_000);
+  // Intro is 4s (2 bars); bar 6 of Verse 1 (~15s) sits inside the hold window before lyrics pass
+  // the groove. Scrolling away by hand and pressing Follow must bring the groove back immediately.
+  await page.clock.runFor(15_000);
+  await page.mouse.wheel(0, 600);
+  await page.clock.runFor(200);
+  await page.locator('.pill-shelf').getByRole('button', { name: 'Follow the song' }).click();
+  await page.clock.runFor(1_000);
+  const returned = await page
+    .locator(`[data-sheet-id="${groove.id}"] [data-score-playhead] [data-state]`)
+    .evaluate((el) => {
+      const head = el.getBoundingClientRect();
+      const header = document.querySelector<HTMLElement>('.sheet-page > .sheet-head');
+      const bandTop =
+        header && getComputedStyle(header).position === 'sticky'
+          ? header.getBoundingClientRect().bottom
+          : 0;
+      const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
+      const bandBottom = dock && dock.top > bandTop ? dock.top : window.innerHeight;
+      return { top: head.top, bottom: head.bottom, bandTop, bandBottom };
+    });
+  expect(returned.top).toBeGreaterThanOrEqual(returned.bandTop - 2);
+  expect(returned.bottom).toBeLessThanOrEqual(returned.bandBottom + 2);
+
+  // At 31s we are late in Verse 1 (bar 14): lyrics and spine playhead stay in the reading band.
+  await page.clock.runFor(15_000);
   const pos = await page.evaluate(() => {
     const head = document.querySelector('.timeline-follow-head')!.getBoundingClientRect();
     const header = document.querySelector<HTMLElement>('.sheet-page > .sheet-head');
@@ -658,6 +681,64 @@ test('Both view with long lyrics still follows down to the end of a looping sect
   });
   expect(pos.top).toBeGreaterThanOrEqual(pos.bandTop);
   expect(pos.bottom).toBeLessThanOrEqual(pos.bandBottom);
+});
+
+test('Both view glides smoothly without repeated smooth jumps when stacked scores outgrow lyrics', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.clock.install();
+  const groove = scoreOf('Groove', 2, '4/4', { bar: 1, loop: true });
+  const refs = [scoreOf('Ref 1', 8), scoreOf('Ref 2', 8), scoreOf('Ref 3', 8)];
+  const lyricLines = Array.from({ length: 14 }, (_, i) => ({
+    id: `m-line-${i}`,
+    text: `Medium verse lyric line ${i + 1}`,
+    stanza: Math.floor(i / 4),
+    time: null,
+  }));
+
+  await openChart(page, false, (chart) => {
+    chart.content.bpm = 120;
+    chart.content.bpmAuto = false;
+    chart.source.lines = lyricLines;
+    chart.source.raw = lyricLines.map((l) => l.text).join('\n');
+    Object.assign(chart.content.sections[0], { bars: 2, barsAuto: false, lines: [] });
+    Object.assign(chart.content.sections[1], {
+      bars: 16,
+      barsAuto: false,
+      lines: structuredClone(lyricLines),
+      lyricRange: { start: 0, end: lyricLines.length },
+      sheets: [groove, ...refs],
+    });
+    Object.assign(chart.content.sections[2], { bars: 4, barsAuto: false, lines: [] });
+  });
+  await page.evaluate(() => {
+    const key = 'drumcharter:prefs:v1';
+    const prefs = JSON.parse(localStorage.getItem(key) ?? '{}');
+    localStorage.setItem(key, JSON.stringify({ ...prefs, countInLength: 'none' }));
+  });
+  await page.reload();
+  await expect(page.locator('.timeline[data-paired="true"]')).toBeVisible();
+
+  await page.locator('.pill-shelf').getByRole('button', { name: 'Play', exact: true }).click();
+  // Advance into Verse 1 and let initial section entry settle, then count smooth scrollTo calls.
+  await page.clock.runFor(10_000);
+  await page.evaluate(() => {
+    const win = window as unknown as { __smoothScrolls: number };
+    win.__smoothScrolls = 0;
+    const orig = window.scrollTo.bind(window);
+    window.scrollTo = ((...args: unknown[]) => {
+      const opt = args[0];
+      if (opt && typeof opt === 'object' && (opt as ScrollToOptions).behavior === 'smooth')
+        win.__smoothScrolls++;
+      return (orig as (...a: unknown[]) => void)(...args);
+    }) as typeof window.scrollTo;
+  });
+  await page.clock.runFor(24_000);
+  const smoothScrolls = await page.evaluate(
+    () => (window as unknown as { __smoothScrolls: number }).__smoothScrolls,
+  );
+  expect(smoothScrolls).toBe(0);
 });
 
 test('Both view with short lyrics and stacked silent scores keeps the looping groove in view', async ({

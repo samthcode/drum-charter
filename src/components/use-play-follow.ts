@@ -504,13 +504,19 @@ export function usePlayFollow({
                 ? (lyrics.height / duration) * (media?.rate() ?? 1)
                 : 0;
           }
-          if (floor <= high) {
+          if (floor > high && lyricPoint !== null) {
+            // Once paired lyrics drive the scroll, check off-screen against the lyrics column so
+            // stacked silent scores in the left column never trigger repeated smooth jumps.
+            anchorPoint = lyricPoint;
+          } else {
             // In paired view with tall lyrics, hold rather than snapping back up for a loop just
-            // before the lyrics catch up and scroll down again.
-            const lyricsSoon =
-              Boolean(lyrics) &&
-              lyrics!.height > room &&
-              lyricPoint! + lyrics!.height * 0.15 - (bandTop + bandHeight * 0.65) > high;
+            // before the lyrics catch up — but never block an explicit Follow/Resume/seek or hold
+            // past where the lyrics are heading.
+            const soonFloor =
+              lyrics && lyrics.height > room
+                ? lyricPoint! + lyrics.height * 0.15 - (bandTop + bandHeight * 0.65)
+                : -Infinity;
+            const lyricsSoon = !reposition.current && soonFloor > high && s.pos <= soonFloor;
             const clippedTop = !lyricsSoon && keep.top < bandTop - 1;
             const clippedBottom = low <= high && keep.bottom > bandTop + bandHeight + 1;
             staveOffScreen = clippedTop || clippedBottom;
