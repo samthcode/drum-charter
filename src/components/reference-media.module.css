@@ -656,6 +656,10 @@ html:has(.stage:not([data-leaving])) {
   background: var(--muted);
   translate: -50% -50%;
 }
+/* Start the video grip at the edge of the controls row, matching the gap above the pills. */
+.stage[data-source='youtube'] .handle::before {
+  top: 50%;
+}
 .handle:focus-visible {
   outline: none;
 }

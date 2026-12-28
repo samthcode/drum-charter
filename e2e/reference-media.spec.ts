@@ -10,6 +10,7 @@ import {
   uid,
   type Library,
 } from '../src/lib/model';
+import { parseLyrics } from '../src/lib/sectioning';
 import { addChartsToSetlist } from '../src/lib/setlists';
 import { silentPreview } from './audio-fixture';
 import { moreAction, pillAtRest, seeWhatIsThere } from './pill-helpers';
@@ -1352,6 +1353,44 @@ test('a recording lined up between edits stays put as they are undone', async ({
   await expect(stageOf(page)).toBeVisible();
   await page.keyboard.press('ControlOrMeta+z');
   await expectHeld();
+});
+
+test('Cut headings stay against the video as different sections scroll past @safari', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockYouTube(page);
+  const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+  chart.source = parseLyrics(Array.from({ length: 40 }, (_, i) => `Step ${i + 1}`).join('\n'));
+  chart.content.sections.forEach((section, i) => {
+    section.lines = chart.source.lines.slice(i * 8, (i + 1) * 8);
+  });
+  await importLibrary(page, library);
+  await page.goto(`/charts/${chart.id}/cut`);
+  await page.getByRole('button', { name: 'Show YouTube video' }).click();
+  await expect(stageOf(page)).toBeVisible();
+
+  for (const role of ['intro', 'verse']) {
+    const section = page.locator(`section[data-role="${role}"]`);
+    const heading = section.locator('[data-sticky-lock]');
+    const gaps = await section.evaluate(async (el) => {
+      const player = document.querySelector('[data-reference-stage]')!;
+      const label = el.querySelector('[data-sticky-lock]')!;
+      const rect = el.getBoundingClientRect();
+      const start = window.scrollY + rect.top - player.getBoundingClientRect().bottom;
+      const gaps = [];
+      for (const fraction of [0.25, 0.4, 0.5, 0.35]) {
+        window.scrollTo(0, start + rect.height * fraction);
+        await new Promise(requestAnimationFrame);
+        gaps.push(label.getBoundingClientRect().top - player.getBoundingClientRect().bottom);
+      }
+      return gaps;
+    });
+    expect(gaps.every((gap) => Math.abs(gap) < 1)).toBe(true);
+    await heading.getByRole('button', { name: /bars/i }).click({ trial: true });
+    await handleOf(page).click();
+  }
 });
 
 test('Cut and Chart remember the open player per song, without starting playback', async ({

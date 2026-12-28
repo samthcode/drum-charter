@@ -28,11 +28,22 @@
   .page:has(> [data-reference-stage]) {
     --cut-head-offset: calc(var(--reference-stage, 0px) + var(--cut-carried-head, 0px));
   }
+  /* The player and the pinned section paint separately. Cover the seam if their
+     edges round apart during touch scrolling, without moving either hit area. */
+  .page > [data-reference-stage] {
+    box-shadow: 0 2px var(--canvas);
+  }
 }
 @media (max-height: 560px) and (min-width: 560px) {
   .page:has(> [data-reference-stage][data-source='youtube']) {
     --cut-head-offset: var(--cut-carried-head, 0px);
   }
+}
+
+/* Clip both axes to the Cut canvas. An unbounded vertical clip can make
+   sticky children jitter during scrolling in WebKit (webkit.org/b/247130). */
+.page > :global(.sheet-scroll) {
+  overflow: clip;
 }
 
 .introBar {
