@@ -22,6 +22,7 @@ import {
 } from './model';
 import {
   chartPlaysText,
+  defaultPlace,
   firstPlace,
   fitsBar,
   inPlayOrder,
@@ -143,6 +144,40 @@ describe('saying where scores play', () => {
     expect(firstPlace(score('Half'), [all], 8, true)).toEqual({ bar: 5, loop: true });
     expect(firstPlace(score('Long', 12), [all], 8, false)).toEqual({ bar: 1 });
     expect(firstPlace(fill, [all], null, false)).toEqual({ bar: 1 });
+  });
+
+  it('defaults placement when a new score matches or evenly divides the section', () => {
+    const four = score('Four', 4);
+    const three = score('Three', 3);
+    const repeated = { ...groove, passages: [{ start: 0, end: 0, plays: 3 }] }; // 4 played bars
+    const waltz = score('Waltz', 2, '3/4');
+
+    // Exact length match plays once from bar 1 (including 1-bar in 1-bar and repeats).
+    expect(defaultPlace(fill, [], common(1))).toEqual({ bar: 1 });
+    expect(defaultPlace(four, [], common(4))).toEqual({ bar: 1 });
+    expect(defaultPlace(repeated, [], common(4))).toEqual({ bar: 1 });
+
+    // Section is a multiple of the score length -> loops from bar 1.
+    expect(defaultPlace(fill, [], common(8))).toEqual({ bar: 1, loop: true });
+    expect(defaultPlace(groove, [], common(8))).toEqual({ bar: 1, loop: true });
+    expect(defaultPlace(repeated, [], common(8))).toEqual({ bar: 1, loop: true });
+
+    // Non-multiple, longer score, or unknown length -> left silent.
+    expect(defaultPlace(three, [], common(8))).toBeUndefined();
+    expect(defaultPlace(repeated, [], common(6))).toBeUndefined();
+    expect(defaultPlace(four, [], common(2))).toBeUndefined();
+    expect(defaultPlace(groove, [], null)).toBeUndefined();
+    expect(defaultPlace(groove, [], undefined)).toBeUndefined();
+
+    // Never clobbers an already-placed score, though existing silent scores don't block it.
+    expect(defaultPlace(fill, [at(groove, 1, true)], common(8))).toBeUndefined();
+    expect(defaultPlace(fill, [at(score('Other'), 8)], common(8))).toBeUndefined();
+    expect(defaultPlace(groove, [three], common(8))).toEqual({ bar: 1, loop: true });
+
+    // Incompatible bar 1 metre stays silent; compatible cut bars still place.
+    expect(defaultPlace(waltz, [], common(8))).toBeUndefined();
+    expect(defaultPlace(waltz, [], ['4/4', '3/4', '3/4', '4/4'])).toBeUndefined();
+    expect(defaultPlace(fill, [], ['4/4', '4/4', '4/4', '2/4'])).toEqual({ bar: 1, loop: true });
   });
 
   it('says why a placed score is not heard, and keeps where it was put', () => {

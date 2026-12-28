@@ -296,6 +296,74 @@ describe('using a score in other sections', () => {
     expect(linkReused(draft, sections, verse.id, never)).toBe(draft);
   });
 
+  it('re-evaluates untouched default placements per target section without clobbering existing grooves', () => {
+    const { verse, chorus, second, third, score, save } = setup();
+    const fourBar: DrumSheet = {
+      ...score,
+      name: 'New',
+      bars: Array.from({ length: 4 }, () => structuredClone(score.bars[0])),
+    };
+    const old: DrumSheet = {
+      ...linkedMusicCopy({ ...newDrumSheet('4/4'), name: 'Old' }),
+      playsFrom: { bar: 1, loop: true },
+    };
+    verse.bars = 4;
+    chorus.bars = 8; // empty multiple -> loops from bar 1
+    second.bars = 8;
+    second.sheets = [old]; // already has a placed groove -> arrives silent
+    third.bars = 6; // non-multiple -> arrives silent
+
+    const fresh: DrumSheet = { ...linkedMusicCopy(fourBar), playsFrom: { bar: 1 } };
+    verse.sheets = [];
+    save(
+      [fresh],
+      { [fresh.id]: { [chorus.id]: true, [second.id]: true, [third.id]: true } },
+      { barsText: '4', defaultedSheets: [fresh.id] },
+    );
+
+    expect(chorus.sheets![0].playsFrom).toEqual({ bar: 1, loop: true });
+    expect(second.sheets).toHaveLength(2);
+    expect(second.sheets![0].playsFrom).toEqual({ bar: 1, loop: true });
+    expect(second.sheets![1].playsFrom).toBeUndefined();
+    expect(third.sheets![0].playsFrom).toBeUndefined();
+  });
+
+  it('places a defaulted groove even when an explicit fill appears earlier in the same save', () => {
+    const { verse, chorus, score, save } = setup();
+    verse.bars = chorus.bars = 8;
+    const fill: DrumSheet = {
+      ...linkedMusicCopy({ ...newDrumSheet('4/4'), name: 'Fill' }),
+      playsFrom: { bar: 8 },
+    };
+    const groove: DrumSheet = {
+      ...linkedMusicCopy({
+        ...score,
+        name: 'Groove',
+        bars: [structuredClone(score.bars[0]), structuredClone(score.bars[0])],
+      }),
+      playsFrom: { bar: 1, loop: true },
+    };
+    const extra: DrumSheet = {
+      ...linkedMusicCopy({ ...newDrumSheet('4/4'), name: 'Extra' }),
+      playsFrom: { bar: 1, loop: true },
+    };
+    verse.sheets = [];
+    save(
+      [fill, groove, extra],
+      {
+        [fill.id]: { [chorus.id]: true },
+        [groove.id]: { [chorus.id]: true },
+        [extra.id]: { [chorus.id]: true },
+      },
+      { barsText: '8', defaultedSheets: [groove.id, extra.id] },
+    );
+    expect(chorus.sheets!.map((s) => [s.name, s.playsFrom])).toEqual([
+      ['Fill', { bar: 8 }],
+      ['Groove', { bar: 1, loop: true }],
+      ['Extra', undefined],
+    ]);
+  });
+
   it('groups where a score is used by song', () => {
     const place = (chartId: string, label: string) => ({
       chartId,

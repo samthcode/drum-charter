@@ -55,9 +55,18 @@ export function drawnAt(beats: Beats, at: number) {
 
 /** Where everything is on a score drawn `width` pixels wide, in ticks from its start. This reads
  * the engraving's own layout, so the playhead can never drift from the notes. */
-export function stageLines(sheet: DrumSheet, width: number): Line[] {
+export function stageLines(
+  sheet: DrumSheet,
+  width: number,
+  {
+    large = true,
+    scale = 1,
+    musicScale = 1,
+  }: { large?: boolean; scale?: number; musicScale?: number } = {},
+): Line[] {
   const starts = beatStarts(sheet);
-  return scoreLines(sheet, width, true).map((stave) => {
+  const clamped = Math.max(0.4, Math.min(1.2, musicScale));
+  return scoreLines(sheet, width, large, scale, clamped).map((stave) => {
     const meter = barMeter(sheet, stave.ranges[0].bar);
     const system = computeSystem(sheet.bars, meter, stave, false, false, sheet);
     const beats = drawnBeats(system, starts);
@@ -169,6 +178,81 @@ export function lightNotes(
 /** How long scrolling by hand holds the music back from scrolling itself. */
 const HANDS_OFF = 4000;
 
+type StaveBox = { left: number; top: number; width: number; scale: number };
+
+/** Measure every rendered stave SVG relative to `root`, pairing each with its layout line. */
+function measureStaves(
+  root: HTMLElement,
+  svgs: readonly SVGSVGElement[],
+  lines: readonly Line[],
+): StaveBox[] {
+  const base = root.getBoundingClientRect();
+  return svgs.map((svg, i) => {
+    const box = svg.getBoundingClientRect();
+    return {
+      left: box.left - base.left,
+      top: box.top - base.top,
+      width: box.width,
+      scale: box.width / (lines[i]?.width ?? 1),
+    };
+  });
+}
+
+function lineIndexAt(lines: readonly Line[], at: Position) {
+  return lines.findIndex((l) => at.from >= l.from - 1e-6 && at.from < l.to - 1e-6);
+}
+
+/** Position the playhead marker on the active stave line and optionally flash struck-note halos.
+ * Returns the active line index, or -1 if hidden. */
+function drawHead({
+  marker,
+  halos,
+  lines,
+  boxes,
+  at,
+  still,
+  opacity,
+  state,
+  flash,
+}: {
+  marker: HTMLSpanElement;
+  halos: HTMLSpanElement | null;
+  lines: readonly Line[];
+  boxes: readonly StaveBox[];
+  at: Position | null;
+  still: boolean;
+  opacity: string;
+  state: 'countin' | 'playing' | 'paused';
+  flash: boolean;
+}) {
+  const i = at ? lineIndexAt(lines, at) : -1;
+  const line = lines[i];
+  const box = boxes[i];
+  if (!at || !line || !box) {
+    marker.style.opacity = '0';
+    marker.dataset.state = 'hidden';
+    return -1;
+  }
+  const from = line.x(at.from);
+  const to = at.to < line.to - 1e-6 ? line.x(at.to) : line.width - 3;
+  // Without motion it steps from note to note.
+  const x = still ? from : from + (Math.max(from, to) - from) * at.share;
+  marker.style.opacity = opacity;
+  marker.dataset.state = state;
+  marker.style.height = `${line.height * box.scale}px`;
+  marker.style.transform = `translate(${box.left + x * box.scale}px, ${box.top}px)`;
+  if (flash && halos) {
+    const notes = line.notes
+      .filter((n) => Math.abs(n.tick - at.from) < 0.51)
+      .map((n) => ({
+        x: box.left + n.x * box.scale,
+        y: box.top + (n.y + line.above) * box.scale,
+      }));
+    lightNotes(halos, notes, 26 * box.scale);
+  }
+  return i;
+}
+
 /** Draws the playhead over a full-size score and keeps the line being played in view. */
 export function ScoreStage({
   sheet,
@@ -213,7 +297,7 @@ export function ScoreStage({
     };
     const still = prefersReducedMotion();
     let lines: Line[] = [];
-    let boxes: { left: number; top: number; width: number; scale: number }[] = [];
+    let boxes: StaveBox[] = [];
     let frame = 0;
     let lit = '';
     let lineShown = -1;
@@ -222,27 +306,8 @@ export function ScoreStage({
     const measure = () => {
       if (!score.clientWidth) return;
       lines = stageLines(sheet, score.clientWidth);
-      const base = root.getBoundingClientRect();
-      boxes = [...score.querySelectorAll('svg')].map((svg, i) => {
-        const box = svg.getBoundingClientRect();
-        return {
-          left: box.left - base.left,
-          top: box.top - base.top,
-          width: box.width,
-          scale: box.width / (lines[i]?.width ?? 1),
-        };
-      });
+      boxes = measureStaves(root, [...score.querySelectorAll('svg')], lines);
       lit = '';
-    };
-    const glow = (line: Line, box: (typeof boxes)[number], tick: number) => {
-      if (!halos.current) return;
-      const notes = line.notes
-        .filter((n) => Math.abs(n.tick - tick) < 0.51)
-        .map((n) => ({
-          x: box.left + n.x * box.scale,
-          y: box.top + (n.y + line.above) * box.scale,
-        }));
-      lightNotes(halos.current, notes, 26 * box.scale);
     };
     const reveal = (i: number) => {
       const box = boxes[i];
@@ -263,25 +328,21 @@ export function ScoreStage({
     };
     const draw = () => {
       const at = read.current();
-      const i = at ? lines.findIndex((l) => at.from >= l.from - 1e-6 && at.from < l.to - 1e-6) : -1;
-      const line = lines[i];
-      const box = boxes[i];
-      if (!at || !line || !box) {
-        marker.style.opacity = '0';
-        return;
-      }
-      const from = line.x(at.from);
-      const to = at.to < line.to - 1e-6 ? line.x(at.to) : line.width - 3;
-      // Without motion it steps from note to note.
-      const x = still ? from : from + (Math.max(from, to) - from) * at.share;
-      marker.style.opacity = at.count === undefined ? '1' : '0.5';
-      marker.style.height = `${line.height * box.scale}px`;
-      marker.style.transform = `translate(${box.left + x * box.scale}px, ${box.top}px)`;
-      const key = `${at.pass}:${at.from}:${at.time < 0.02}`;
-      if (key !== lit && at.count === undefined) {
-        if (moving) glow(line, box, at.from);
-        lit = key;
-      }
+      const key = at ? `${at.pass}:${at.from}:${at.time < 0.02}` : '';
+      const flash = Boolean(at && moving && at.count === undefined && key !== lit);
+      const i = drawHead({
+        marker,
+        halos: halos.current,
+        lines,
+        boxes,
+        at,
+        still,
+        opacity: at?.count === undefined ? '1' : '0.5',
+        state: at?.count !== undefined ? 'countin' : moving ? 'playing' : 'paused',
+        flash,
+      });
+      if (i < 0) return;
+      if (at && at.count === undefined) lit = key;
       if (i !== lineShown) {
         lineShown = i;
         reveal(i);
@@ -311,6 +372,7 @@ export function ScoreStage({
       scroller.removeEventListener('wheel', byHand);
       scroller.removeEventListener('touchmove', byHand);
       marker.style.opacity = '0';
+      marker.dataset.state = 'hidden';
     };
   }, [sheet, moving, shown]);
 
@@ -318,7 +380,172 @@ export function ScoreStage({
     <div ref={stage} className={styles.stage}>
       {children}
       <NoteLights ref={halos} />
-      <span ref={head} className={styles.playhead} aria-hidden="true" />
+      <span ref={head} className={styles.playhead} data-state="hidden" aria-hidden="true" />
     </div>
+  );
+}
+
+/** Vertical viewport rects to keep in view for a playing score, ordered most to least context
+ * (section title + score, bar label + score, score alone, active stave line). */
+export type ActiveScoreBounds = readonly { top: number; bottom: number }[];
+
+export type ChartScoreHead = {
+  /** Paint the playhead at `pos`, or hide it when `null`. */
+  paint: (pos: Position | null, status: 'countin' | 'playing' | 'paused') => void;
+  /** Viewport bounds of the whole score and the active stave line for `pos`, or null if hidden. */
+  bounds: (pos: Position) => ActiveScoreBounds | null;
+};
+
+export type ChartPlayheadController = {
+  /** True while Play & follow is counting in, playing or paused. */
+  active: boolean;
+  /** Register an inline score's playhead overlay; returns an unregister callback. */
+  register: (sheetId: string, head: ChartScoreHead) => () => void;
+  /** Request a single repaint (e.g. after resize or scale change while paused). */
+  repaint: () => void;
+  /** Viewport bounds of whichever placed score is active at `time`, for Play & follow scrolling. */
+  activeBox: (time: number, countIn: boolean) => ActiveScoreBounds | null;
+};
+
+/**
+ * Playhead and note lights drawn over an inline chart score while Play & follow runs.
+ * Lives inside `DrumScore`'s `.scaled` frame (`position: absolute; inset: 0`) so it adds
+ * zero layout height and never intercepts taps or scale-handle drags.
+ */
+export function InlineScorePlayhead({
+  sheet,
+  scale,
+  musicScale,
+  controller,
+}: {
+  sheet: DrumSheet;
+  scale: number;
+  musicScale: number;
+  controller: ChartPlayheadController;
+}) {
+  const overlay = useRef<HTMLSpanElement>(null);
+  const head = useRef<HTMLSpanElement>(null);
+  const halos = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const root = overlay.current;
+    const marker = head.current;
+    if (!root || !marker || !controller.active) return;
+    const score = root.closest<HTMLElement>('[role="img"]');
+    const scaled = root.parentElement;
+    if (!score || !scaled) return;
+    const still = prefersReducedMotion();
+    let lines: Line[] = [];
+    let boxes: StaveBox[] = [];
+    let svgs: SVGSVGElement[] = [];
+    let dirty = true;
+    let lit = '';
+    let pendingResize = 0;
+
+    const measure = () => {
+      if (!score.clientWidth) {
+        lines = [];
+        boxes = [];
+        svgs = [];
+        dirty = false;
+        return;
+      }
+      const nextSvgs = [...scaled.querySelectorAll('svg')];
+      const nextLines = stageLines(sheet, score.clientWidth, {
+        large: false,
+        scale,
+        musicScale,
+      });
+      // DrumScore may not have committed its new line wrap yet after a resize; wait for it.
+      if (nextSvgs.length !== nextLines.length) {
+        lines = [];
+        boxes = [];
+        svgs = [];
+        return;
+      }
+      svgs = nextSvgs;
+      lines = nextLines;
+      boxes = measureStaves(root, svgs, lines);
+      dirty = false;
+      lit = '';
+    };
+
+    const paint: ChartScoreHead['paint'] = (at, status) => {
+      if (!at) {
+        marker.style.opacity = '0';
+        marker.dataset.state = 'hidden';
+        lit = '';
+        return;
+      }
+      if (dirty) measure();
+      const key = `${at.pass}:${at.from}`;
+      const flash = status === 'playing' && at.count === undefined && key !== lit;
+      const state = at.count !== undefined ? 'countin' : status;
+      const opacity = state === 'countin' ? '0.5' : state === 'paused' ? '0.6' : '1';
+      const i = drawHead({
+        marker,
+        halos: halos.current,
+        lines,
+        boxes,
+        at,
+        still,
+        opacity,
+        state,
+        flash,
+      });
+      if (i >= 0 && at.count === undefined) lit = key;
+    };
+
+    const bounds: ChartScoreHead['bounds'] = (at) => {
+      if (dirty) measure();
+      if (!score.clientWidth || !lines.length) return null;
+      const i = lineIndexAt(lines, at);
+      const svg = svgs[i];
+      if (!svg) return null;
+      const scoreRect = score.getBoundingClientRect();
+      const lineRect = svg.getBoundingClientRect();
+      const frames: { top: number; bottom: number }[] = [];
+      const button = score.closest('button');
+      if (button && !button.previousElementSibling) {
+        const heading = button
+          .closest('.timeline-chart-row')
+          ?.querySelector<HTMLElement>('.timeline-reading')
+          ?.getBoundingClientRect();
+        if (heading && heading.height > 0)
+          frames.push({ top: Math.min(heading.top, scoreRect.top), bottom: scoreRect.bottom });
+      }
+      const label = score.previousElementSibling;
+      const labelRect = label instanceof HTMLElement ? label.getBoundingClientRect() : null;
+      if (labelRect && labelRect.height > 0)
+        frames.push({ top: Math.min(labelRect.top, scoreRect.top), bottom: scoreRect.bottom });
+      frames.push({ top: scoreRect.top, bottom: scoreRect.bottom });
+      frames.push({ top: lineRect.top, bottom: lineRect.bottom });
+      return frames;
+    };
+
+    const unregister = controller.register(sheet.id, { paint, bounds });
+    const observer = new ResizeObserver(() => {
+      dirty = true;
+      cancelAnimationFrame(pendingResize);
+      pendingResize = requestAnimationFrame(() => {
+        dirty = true;
+        controller.repaint();
+      });
+    });
+    observer.observe(score);
+    return () => {
+      unregister();
+      observer.disconnect();
+      cancelAnimationFrame(pendingResize);
+      marker.style.opacity = '0';
+      marker.dataset.state = 'hidden';
+    };
+  }, [sheet, scale, musicScale, controller]);
+
+  return (
+    <span ref={overlay} className={styles.overlay} data-score-playhead="" aria-hidden="true">
+      <NoteLights ref={halos} />
+      <span ref={head} className={styles.playhead} data-state="hidden" />
+    </span>
   );
 }

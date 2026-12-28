@@ -6,7 +6,11 @@ import { parseLyrics } from '../src/lib/sectioning';
 export async function openChart(
   page: Page,
   withBeats = true,
-  prepare?: (chart: ReturnType<typeof newChart>, song: ReturnType<typeof newSong>) => void,
+  prepare?: (
+    chart: ReturnType<typeof newChart>,
+    song: ReturnType<typeof newSong>,
+    library?: ReturnType<typeof emptyLibrary>,
+  ) => void,
   beatFailures = 0,
 ) {
   const song = newSong('Night Drive', 'Test band');
@@ -24,8 +28,8 @@ export async function openChart(
   chart.content.sections = chart.source.lines.map((line, i) =>
     newSection('Part ' + i, i ? 'verse' : 'intro', [line]),
   );
-  prepare?.(chart, song);
   const library = emptyLibrary();
+  prepare?.(chart, song, library);
   library.songs.push(song);
   library.charts.push(chart);
   await page.route('**/api/music?**', (route) => {

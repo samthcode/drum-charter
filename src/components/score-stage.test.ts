@@ -57,6 +57,24 @@ describe('the playhead', () => {
             `tick ${tick}`,
           ).toBe(true);
       });
+
+  it('matches inline chart scores across scales without skipping notes or lines', () => {
+    for (const width of [280, 540])
+      for (const musicScale of [0.5, 0.75, 1, 1.2]) {
+        const lines = stageLines(long, width, { large: false, scale: 1, musicScale });
+        expect(lines[0].from).toBe(0);
+        lines.slice(1).forEach((line, i) => expect(line.from).toBeCloseTo(lines[i].to, 6));
+        for (const line of lines) {
+          let last = -Infinity;
+          for (let tick = line.from; tick < line.to; tick += 6) {
+            const x = line.x(tick);
+            expect(x).toBeGreaterThanOrEqual(last - 1e-6);
+            expect(x).toBeLessThanOrEqual(line.width);
+            last = x;
+          }
+        }
+      }
+  });
 });
 
 describe('pickBars', () => {

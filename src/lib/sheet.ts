@@ -1,6 +1,12 @@
 import { parseBarCount, sectionBars } from './bar-count';
 import { pluralize } from './format';
-import { sectionTimings, vocalEntryLabel, vocalEntryText, vocalOffset } from './section-tempo';
+import {
+  barMeters,
+  sectionTimings,
+  vocalEntryLabel,
+  vocalEntryText,
+  vocalOffset,
+} from './section-tempo';
 import { timingOptions } from './song-tempo';
 import { sameTempo, tempoText, type Tempo, type TempoUnit } from './tempo-unit';
 import { syncChartRanges } from './cut';
@@ -465,6 +471,8 @@ export type SectionEditDraft = {
   /** Other sections to give these scores to, or take them from. */
   reuse?: ReuseChoices;
   began?: ScoresBegan;
+  /** Placement IDs whose `playsFrom` is still the automatic insert default. */
+  defaultedSheets?: readonly string[];
   /** Other sections whose out-of-date estimates the drummer chose to update. */
   updateIds?: string[];
 };
@@ -725,6 +733,17 @@ export function applySectionEditDraft(
     draft.reuse ?? {},
     draft.began,
     beforeUserEdit.content.sections.find((s) => s.id === sectionId),
+    draft.defaultedSheets?.length
+      ? {
+          defaulted: new Set(draft.defaultedSheets),
+          metersOf: (section) =>
+            barMeters(chart.content.sections, section.id, {
+              bpm: chart.content.bpm,
+              meter: chart.content.meter,
+              unit: chart.content.tempoUnit,
+            }),
+        }
+      : undefined,
   );
 
   const userChanged = contentHash(chart.content.sections) !== beforeHash;

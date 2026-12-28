@@ -609,7 +609,12 @@ const samePlace = ({ playsFrom: a }: DrumSheet, { playsFrom: b }: DrumSheet) =>
 /** The placements in an open section or cue form, and as they were before its own changes.
  * A linked edit made in the form reaches the stored chart at once, so it moves `original` on
  * too. Anything else that differs from it on Save came from another tab. */
-export type SheetsDraft = { sheets: DrumSheet[]; original: DrumSheet[] };
+export type SheetsDraft = {
+  sheets: DrumSheet[];
+  original: DrumSheet[];
+  /** Placement IDs whose `playsFrom` is still the automatic default from inserting. */
+  defaulted?: readonly string[];
+};
 
 export const sheetsDraft = (sheets: DrumSheet[] = []): SheetsDraft => ({
   sheets,
@@ -617,13 +622,17 @@ export const sheetsDraft = (sheets: DrumSheet[] = []): SheetsDraft => ({
 });
 
 export function updateLinkedDraft(
-  { sheets, original }: SheetsDraft,
+  { sheets, original, defaulted }: SheetsDraft,
   sourceId: string,
   music: DrumSheet,
 ): SheetsDraft {
   const follow = (sheet: DrumSheet) =>
     sheet.sourceId === sourceId ? placeMusic(sheet, music, sourceId) : sheet;
-  return { sheets: sheets.map(follow), original: original.map(follow) };
+  return {
+    sheets: sheets.map(follow),
+    original: original.map(follow),
+    ...(defaulted && { defaulted }),
+  };
 }
 
 /** Reconcile a section or cue draft with the placements now on disk. A hide, scale or

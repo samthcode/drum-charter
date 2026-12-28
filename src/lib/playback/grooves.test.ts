@@ -3,7 +3,7 @@ import type { Section } from '../model';
 import { buildSectionTimeline, songClicks } from '../play-follow';
 import { writeBars } from './demos';
 import { newDrumSheet, type DrumSheet } from '../drums';
-import { chartStrokes, strokesBetween } from './grooves';
+import { chartScoreTrack, chartStrokes, strokesBetween } from './grooves';
 
 const from = (sheet: DrumSheet, bar: number, loop = false): DrumSheet => ({
   ...sheet,
@@ -156,5 +156,81 @@ describe('scores under a chart', () => {
     expect(held.length).toBeGreaterThan(0);
     for (const { time, stroke, rate } of held)
       expect(time + stroke.length! / rate).toBeLessThanOrEqual(1 + 1e-9);
+  });
+});
+
+describe('chart score playhead track', () => {
+  it('follows looping grooves, fills, count-in and boundaries without leaking across bars', () => {
+    const sections = [
+      section('a', { bars: 4, sheets: [from(beat, 1, true), from(fill, 3)] }),
+      section('b', { bars: 2, sheets: [beat] }), // silent score
+    ];
+    const timeline = buildSectionTimeline(sections, { bpm: 120, meter: '4/4' })!;
+    const track = chartScoreTrack(timeline, sections, 2 / 3);
+
+    // Count-in parks dimmed on bar 1 beat 1 of section 1's opening score.
+    const ready = track.at(-0.5, true);
+    expect(ready?.sheetId).toBe(sections[0].sheets![0].id);
+    expect(ready?.position).toMatchObject({ bar: 0, from: 0, share: 0, count: 1 });
+    // Recording lead-in (t < 0, not count-in) stays hidden.
+    expect(track.at(-0.5, false)).toBeNull();
+
+    // At 120 BPM in 4/4, each bar is 2s, each beat is 0.5s.
+    const b1 = track.at(0.25)!;
+    expect(b1.sheetId).toBe(sections[0].sheets![0].id);
+    expect(b1.position).toMatchObject({ bar: 0, from: 0, to: 48 });
+    expect(b1.position.share).toBeCloseTo(0.5, 5);
+
+    // Right before bar 1 ends: never jumps early into bar 2.
+    const edge = track.at(2 - 1e-7)!;
+    expect(edge.sheetId).toBe(sections[0].sheets![0].id);
+    expect(edge.position.bar).toBe(0);
+    expect(edge.position.from).toBe(144);
+    expect(edge.position.to).toBe(192);
+
+    // Bar 2 plays bar 1 of the 2-bar groove (ticks 192..384, beat 2 at tick 240).
+    const b2 = track.at(2.5)!;
+    expect(b2.sheetId).toBe(sections[0].sheets![0].id);
+    expect(b2.position).toMatchObject({ bar: 1, from: 240 });
+
+    // Bar 3 hands off to the fill.
+    const b3 = track.at(4.5)!;
+    expect(b3.sheetId).toBe(sections[0].sheets![1].id);
+    expect(b3.position).toMatchObject({ bar: 0, from: 48 });
+
+    // Bar 4 returns to the groove in step (bar 2 of the groove, index 1).
+    const b4 = track.at(6.5)!;
+    expect(b4.sheetId).toBe(sections[0].sheets![0].id);
+    expect(b4.position).toMatchObject({ bar: 1, from: 240 });
+    expect(b4.position.pass).not.toBe(b2.position.pass);
+
+    // Section B only has a silent score -> no playhead.
+    expect(track.at(8.5)).toBeNull();
+    // Past the end of the timeline -> no playhead.
+    expect(track.at(timeline.total)).toBeNull();
+  });
+
+  it('tracks a 4/4 score cut short in a 2/4 bar at musical speed and omits count-in if bar 1 is silent', () => {
+    const sections = [
+      section('a', {
+        bars: 2,
+        changes: [change(2, '2/4')],
+        sheets: [from(fill, 2)],
+      }),
+    ];
+    const timeline = buildSectionTimeline(sections, { bpm: 120, meter: '4/4' })!;
+    const track = chartScoreTrack(timeline, sections, 2 / 3);
+    expect(track.at(-0.5, true)).toBeNull();
+    expect(track.at(1.0)).toBeNull();
+    // Bar 2 starts at t = 2s and is 2/4 (1s long, 2 beats of 0.5s).
+    const half = track.at(2.5)!;
+    expect(half.sheetId).toBe(sections[0].sheets![0].id);
+    expect(half.position).toMatchObject({ bar: 0, from: 48, to: 96 });
+    expect(half.position.share).toBeCloseTo(0, 5);
+    const nearEnd = track.at(2.999)!;
+    expect(nearEnd.position.from).toBe(48);
+    expect(nearEnd.position.to).toBe(96);
+    expect(nearEnd.position.share).toBeGreaterThan(0.99);
+    expect(track.at(3.0)).toBeNull();
   });
 });
