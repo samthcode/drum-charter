@@ -126,9 +126,7 @@ export function usePlayFollow({
   lineAnchors?: boolean;
   media?: MediaClock | null;
   /** Optional bounds of a playing inline score/line that Play & follow should keep in view. */
-  keepInView?: RefObject<
-    ((time: number, countIn: boolean) => { labeled?: Rect; score: Rect; line: Rect } | null) | null
-  >;
+  keepInView?: RefObject<((time: number, countIn: boolean) => readonly Rect[] | null) | null>;
 }) {
   const [state, setState] = useState<PlayFollowState>(IDLE);
   const [readout] = useState(createReadoutStore);
@@ -470,28 +468,27 @@ export function usePlayFollow({
           pace = ((to - from) / duration) * (media?.rate() ?? 1);
         anchorPoint = anchor.top + offset + position.progress * (anchor.bottom - anchor.top);
 
-        // Keep an actively playing score (with its bar label when it fits, else the score or its
-        // current stave line) inside the reading band so a looping groove never scrolls behind the
-        // header before its last bar finishes. In paired Both view, let the page scroll down once
-        // long lyrics need the band so the active lyrics and next section stay in view.
+        // Keep an actively playing score (with its section title / bar label when they fit, else
+        // the score or its current stave line) inside the reading band so a looping groove never
+        // scrolls behind the header before its last bar finishes. In paired Both view, let the page
+        // scroll down once long lyrics in the paired lyrics column need the band.
         const stave = keepInView?.current?.(t, status === 'countin') ?? null;
-        if (stave) {
+        if (stave?.length) {
           const margin = Math.min(16, bandHeight * 0.05);
           const room = bandHeight - margin * 2;
-          const keep =
-            stave.labeled && stave.labeled.bottom - stave.labeled.top <= room
-              ? stave.labeled
-              : stave.score.bottom - stave.score.top <= room
-                ? stave.score
-                : stave.line;
+          const keep = stave.find((box) => box.bottom - box.top <= room) ?? stave.at(-1)!;
           const docTop = keep.top + offset;
           const docBottom = keep.bottom + offset;
           const low = docBottom - (bandTop + bandHeight - margin);
           const high = docTop - (bandTop + margin);
-          const paired = Boolean(
-            rowOf(line.segments[position.index])?.closest('.timeline[data-paired="true"]'),
-          );
-          const floor = paired ? anchorPoint - (bandTop + bandHeight * 0.65) : -Infinity;
+          const lyrics = rowOf(line.segments[position.index])
+            ?.querySelector<HTMLElement>('.timeline-linked-lyrics')
+            ?.getBoundingClientRect();
+          const lyricPoint = lyrics
+            ? lyrics.top + offset + position.progress * lyrics.height
+            : null;
+          const floor =
+            lyricPoint !== null ? lyricPoint - (bandTop + bandHeight * 0.65) : -Infinity;
           const ceiling = Math.max(high, floor);
           const clamped = Math.max(
             0,
@@ -503,13 +500,24 @@ export function usePlayFollow({
           if (clamped !== target) {
             target = clamped;
             pace =
-              paired && floor > high && status === 'playing' && duration > 0
-                ? ((anchor.bottom - anchor.top) / duration) * (media?.rate() ?? 1)
+              lyrics && floor > high && status === 'playing' && duration > 0
+                ? (lyrics.height / duration) * (media?.rate() ?? 1)
                 : 0;
           }
           if (floor <= high) {
-            staveOffScreen =
-              keep.top < bandTop - 1 || (low <= high && keep.bottom > bandTop + bandHeight + 1);
+            // In paired view with tall lyrics, hold rather than snapping back up for a loop just
+            // before the lyrics catch up and scroll down again.
+            const lyricsSoon =
+              Boolean(lyrics) &&
+              lyrics!.height > room &&
+              lyricPoint! + lyrics!.height * 0.15 - (bandTop + bandHeight * 0.65) > high;
+            const clippedTop = !lyricsSoon && keep.top < bandTop - 1;
+            const clippedBottom = low <= high && keep.bottom > bandTop + bandHeight + 1;
+            staveOffScreen = clippedTop || clippedBottom;
+            if (lyricsSoon && target < s.pos) {
+              target = s.pos;
+              pace = 0;
+            }
           }
         }
       }

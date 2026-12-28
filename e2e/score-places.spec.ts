@@ -659,3 +659,63 @@ test('Both view with long lyrics still follows down to the end of a looping sect
   expect(pos.top).toBeGreaterThanOrEqual(pos.bandTop);
   expect(pos.bottom).toBeLessThanOrEqual(pos.bandBottom);
 });
+
+test('Both view with short lyrics and stacked silent scores keeps the looping groove in view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.clock.install();
+  const groove = scoreOf('Groove', 4, '4/4', { bar: 1, loop: true });
+  const ref1 = scoreOf('Reference 1', 8);
+  const ref2 = scoreOf('Reference 2', 8);
+  const line = { id: 'short-line', text: 'One short line', stanza: 0, time: null };
+
+  await openChart(page, false, (chart) => {
+    chart.content.bpm = 120;
+    chart.content.bpmAuto = false;
+    chart.source.lines = [line];
+    chart.source.raw = line.text;
+    Object.assign(chart.content.sections[0], { bars: 2, barsAuto: false, lines: [] });
+    Object.assign(chart.content.sections[1], {
+      bars: 16,
+      barsAuto: false,
+      lines: [structuredClone(line)],
+      lyricRange: { start: 0, end: 1 },
+      sheets: [groove, ref1, ref2],
+    });
+    Object.assign(chart.content.sections[2], { bars: 4, barsAuto: false, lines: [] });
+  });
+  await page.evaluate(() => {
+    const key = 'drumcharter:prefs:v1';
+    const prefs = JSON.parse(localStorage.getItem(key) ?? '{}');
+    localStorage.setItem(key, JSON.stringify({ ...prefs, countInLength: 'none' }));
+  });
+  await page.reload();
+  await expect(page.locator('.timeline[data-paired="true"]')).toBeVisible();
+
+  await page.locator('.pill-shelf').getByRole('button', { name: 'Play', exact: true }).click();
+  // Intro is 4s (2 bars); Verse 1 is 32s (16 bars). At 31s we are on bar 14 of Verse 1.
+  await page.clock.runFor(31_000);
+  const pos = await page
+    .locator(`[data-sheet-id="${groove.id}"] [data-score-playhead] [data-state]`)
+    .evaluate((el) => {
+      const head = el.getBoundingClientRect();
+      const header = document.querySelector<HTMLElement>('.sheet-page > .sheet-head');
+      const bandTop =
+        header && getComputedStyle(header).position === 'sticky'
+          ? header.getBoundingClientRect().bottom
+          : 0;
+      const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
+      const bandBottom = dock && dock.top > bandTop ? dock.top : window.innerHeight;
+      return {
+        state: el.getAttribute('data-state'),
+        top: head.top,
+        bottom: head.bottom,
+        bandTop,
+        bandBottom,
+      };
+    });
+  expect(pos.state).toBe('playing');
+  expect(pos.top).toBeGreaterThanOrEqual(pos.bandTop - 2);
+  expect(pos.bottom).toBeLessThanOrEqual(pos.bandBottom + 2);
+});

@@ -385,12 +385,9 @@ export function ScoreStage({
   );
 }
 
-/** Vertical viewport bounds of a playing inline score, its optional bar label, and its active stave line. */
-export type ActiveScoreBounds = {
-  labeled?: { top: number; bottom: number };
-  score: { top: number; bottom: number };
-  line: { top: number; bottom: number };
-};
+/** Vertical viewport rects to keep in view for a playing score, ordered most to least context
+ * (section title + score, bar label + score, score alone, active stave line). */
+export type ActiveScoreBounds = readonly { top: number; bottom: number }[];
 
 export type ChartScoreHead = {
   /** Paint the playhead at `pos`, or hide it when `null`. */
@@ -507,17 +504,23 @@ export function InlineScorePlayhead({
       if (!svg) return null;
       const scoreRect = score.getBoundingClientRect();
       const lineRect = svg.getBoundingClientRect();
+      const frames: { top: number; bottom: number }[] = [];
+      const button = score.closest('button');
+      if (button && !button.previousElementSibling) {
+        const heading = button
+          .closest('.timeline-chart-row')
+          ?.querySelector<HTMLElement>('.timeline-reading')
+          ?.getBoundingClientRect();
+        if (heading && heading.height > 0)
+          frames.push({ top: Math.min(heading.top, scoreRect.top), bottom: scoreRect.bottom });
+      }
       const label = score.previousElementSibling;
       const labelRect = label instanceof HTMLElement ? label.getBoundingClientRect() : null;
-      const labeled =
-        labelRect && labelRect.height > 0
-          ? { top: Math.min(labelRect.top, scoreRect.top), bottom: scoreRect.bottom }
-          : undefined;
-      return {
-        ...(labeled && { labeled }),
-        score: { top: scoreRect.top, bottom: scoreRect.bottom },
-        line: { top: lineRect.top, bottom: lineRect.bottom },
-      };
+      if (labelRect && labelRect.height > 0)
+        frames.push({ top: Math.min(labelRect.top, scoreRect.top), bottom: scoreRect.bottom });
+      frames.push({ top: scoreRect.top, bottom: scoreRect.bottom });
+      frames.push({ top: lineRect.top, bottom: lineRect.bottom });
+      return frames;
     };
 
     const unregister = controller.register(sheet.id, { paint, bounds });
