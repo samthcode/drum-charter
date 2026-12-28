@@ -2256,6 +2256,32 @@ test.describe('video in the phone score editor', () => {
   // WebKit's service worker can bypass the YouTube API fixture after navigation.
   test.use({ serviceWorkers: 'block' });
 
+  test('Repeats and Discard stay within the landscape score editor with video @safari', async ({
+    page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    await mockYouTube(page);
+    const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+    await importLibrary(page, library);
+    await page.goto(`/charts/${chart.id}/edit`);
+    await page.getByRole('button', { name: 'Show YouTube video' }).click();
+    const editor = await writeScore(page);
+    await editor.getByRole('button', { name: 'Kick', exact: true }).click();
+    await page.setViewportSize(LANDSCAPE);
+    await expect(editor.locator('iframe')).toBeInViewport({ ratio: 0.99 });
+    await editor.getByRole('button', { name: 'Repeats', exact: true }).click();
+    const repeats = page.getByRole('dialog', { name: 'Repeats', exact: true });
+    await pillAtRest(page);
+    await expect(repeats.getByRole('button', { name: 'Select', exact: true })).toBeInViewport({
+      ratio: 0.99,
+    });
+    await repeats.getByRole('button', { name: 'Back to the score' }).click();
+    await editor.getByRole('button', { name: 'Cancel sheet music' }).click();
+    const warning = page.getByRole('dialog', { name: 'Discard changes?' });
+    await warning.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(editor.locator('iframe')).toBeInViewport({ ratio: 0.99 });
+  });
+
   test('closing the score editor with video shrinks all the way to the dock', async ({ page }) => {
     await page.setViewportSize(PHONE);
     await mockYouTube(page);

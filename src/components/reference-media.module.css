@@ -736,8 +736,10 @@ html:has(.stage:not([data-leaving])) {
     :global(.pill-backdrop) {
     width: calc(100vw - var(--page-inset-left) - var(--page-inset-right) + 28px);
   }
-  :global(.app-shell):has(.stage[data-source='youtube']:not([data-standby]))
-    :global(.modal.pill-sheet):not(:has(.scoreVideo)) {
+  /* When the editor hosts the video, its child sheets and their outgoing copies
+     share the full viewport too. The chart's video column is already empty. */
+  :global(.app-shell):has(.stage[data-source='youtube']:not([data-standby])):not(:has(.scoreVideo))
+    :global(.modal.pill-sheet) {
     left: var(--page-inset-left);
     right: var(--page-inset-right);
   }
