@@ -32,6 +32,7 @@ import {
   dropAudio,
   isTemporary,
   keepAudio,
+  OPEN_RECORDING,
   readAudio,
   readAudioFile,
   refuseAudio,
@@ -82,14 +83,14 @@ const lastOut = new Map<string, MediaSource>();
 // Only reopen the exact recording the drummer left showing on this device.
 function readRecordingChoice(songId: string) {
   try {
-    return localStorage.getItem(`drumcharter:open-recording:v1:${songId}`);
+    return localStorage.getItem(OPEN_RECORDING + songId);
   } catch {
     return null;
   }
 }
 
 function rememberRecording(songId: string, source: MediaSource, id: string, open: boolean) {
-  const key = `drumcharter:open-recording:v1:${songId}`;
+  const key = OPEN_RECORDING + songId;
   const value = `${source}:${id}`;
   try {
     if (open) localStorage.setItem(key, value);
