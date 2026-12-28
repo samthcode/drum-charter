@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { newDrumSheet } from '../src/lib/drums';
 import { openChart } from './chart-fixture';
 import { moreAction } from './pill-helpers';
@@ -229,6 +229,26 @@ test('moving to the next section keeps scrolled notes above the keyboard', async
   await expect(notes).toBeInViewport({ ratio: 1 });
 });
 
+async function expectRowSpring(button: Locator) {
+  const path = await button.evaluate(async (button: HTMLElement) => {
+    const d = button.closest('dialog')!;
+    const top = () => d.getBoundingClientRect().top;
+    const positions = [top()];
+    button.click();
+    do {
+      await new Promise(requestAnimationFrame);
+      positions.push(top());
+    } while (d.style.height);
+    return positions;
+  });
+  // A disclosure can open while a previous spring is still travelling.
+  // The sheet should slow into its new size, never snap there on release.
+  const [low, high] = [path[0], path.at(-1)!].sort((a, b) => a - b);
+  expect(path.some((y) => y > low && y < high)).toBe(true);
+  const steps = path.slice(1).map((y, i) => Math.abs(y - path[i]));
+  expect(steps.at(-1)!).toBeLessThan(Math.max(...steps));
+}
+
 for (const action of ['Change metre', 'Clear tempo']) {
   test(`${action} springs to fit the new rows without changing pages`, async ({ page }) => {
     await page.setViewportSize({ width: 430, height: 932 });
@@ -247,21 +267,29 @@ for (const action of ['Change metre', 'Clear tempo']) {
     });
     await expect(button).toBeVisible();
     await expect.poll(() => sheet.evaluate((d) => !d.style.height)).toBe(true);
-    const path = await button.evaluate(async (button: HTMLButtonElement) => {
-      const d = button.closest('dialog')!;
-      const top = () => d.getBoundingClientRect().top;
-      const positions = [top()];
-      button.click();
-      do {
-        await new Promise(requestAnimationFrame);
-        positions.push(top());
-      } while (d.style.height);
-      return positions;
-    });
-    const [low, high] = [path[0], path.at(-1)!].sort((a, b) => a - b);
-    expect(path.some((y) => y > low && y < high)).toBe(true);
+    await expectRowSpring(button);
   });
 }
+
+test('Drum key expands during a Tempo change and collapses smoothly at rest', async ({ page }) => {
+  await openChart(page, false, (chart) => {
+    chart.content.sections[0].sheets = [{ ...newDrumSheet('4/4'), name: 'Groove' }];
+  });
+  await page
+    .getByRole('button', { name: /^Preview Groove/ })
+    .first()
+    .tap();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).not.toHaveAttribute('data-morphing');
+  const key = sheet.locator('summary', { hasText: 'Drum key' });
+  await page.clock.install();
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000));
+  await sheet.getByRole('button', { name: /^Tempo/ }).evaluate((b: HTMLButtonElement) => b.click());
+  await page.clock.runFor(64);
+  await page.clock.resume();
+  await expectRowSpring(key);
+  await expectRowSpring(key);
+});
 
 for (const direction of ['down', 'up'] as const) {
   test(`a swipe ${direction} takes over a changing sheet and holds it under the finger`, async ({

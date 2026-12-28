@@ -215,6 +215,7 @@ export function useSheetAudio({
   // The lookup's other pulse, in the beat this chart counts.
   const alternative = lookup.bpmAlt ? Math.round(lookedUpBpm(chart.content, lookup.bpmAlt)) : null;
   const unavailable = !preview.selected && !preview.finding;
+  const showRetry = unavailable || (preview.finding && preview.lookup.retrying);
   const clickTempo = timing.editingTempo ? numeric(draft) : bpm;
   const scrubberFill =
     preview.duration > 0 ? `${Math.min(100, (preview.time / preview.duration) * 100)}%` : '0%';
@@ -367,7 +368,7 @@ export function useSheetAudio({
             </span>
           </div>
           <ErrorMessage>{preview.error}</ErrorMessage>
-          {!preview.selected && song.provider !== 'demo' && (
+          {showRetry && song.provider !== 'demo' && (
             <Button
               kind="ghost"
               className="audio-retry"

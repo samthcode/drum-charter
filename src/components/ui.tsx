@@ -655,6 +655,14 @@ function unlockMorphSections(body: HTMLElement | null) {
   }
 }
 
+// Native <details> reveals existing rows by toggling open. Ignore other
+// attributes, including our own per-frame style writes.
+const sheetRowChanges: MutationObserverInit = {
+  childList: true,
+  subtree: true,
+  attributeFilter: ['open'],
+};
+
 // A responsive attachment first learns its width after the dialog opens or
 // changes page. Retarget the spring on reflow, without observing the spring itself.
 function observeSheetFit(
@@ -682,7 +690,7 @@ function observeSheetFit(
   for (const element of responsive) observer.observe(element);
   // A result or validation row can arrive before the opening spring lands.
   const rows = opening ? new MutationObserver(measure) : null;
-  rows?.observe(body, { childList: true, subtree: true });
+  rows?.observe(body, sheetRowChanges);
   return () => {
     observer.disconnect();
     rows?.disconnect();
@@ -2347,7 +2355,7 @@ export function PillSheet({
         return;
       resize(false);
     });
-    rows.observe(body, { childList: true, subtree: true });
+    rows.observe(body, sheetRowChanges);
     return () => rows.disconnect();
   }, [morphKey, pageKey, open, ref, heightSpringRef, interruptHeight]);
 
