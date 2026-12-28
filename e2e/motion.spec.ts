@@ -229,6 +229,113 @@ test('moving to the next section keeps scrolled notes above the keyboard', async
   await expect(notes).toBeInViewport({ ratio: 1 });
 });
 
+for (const action of ['Change metre', 'Clear tempo']) {
+  test(`${action} springs to fit the new rows without changing pages`, async ({ page }) => {
+    await page.setViewportSize({ width: 430, height: 932 });
+    await openChart(page, false);
+    const sheet = page.getByRole('dialog');
+    if (action === 'Change metre') {
+      await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
+      await sheet.getByRole('button', { name: /^Timing/ }).tap();
+    } else {
+      await page.getByRole('button', { name: /^Audio/ }).tap();
+      await page.getByRole('button', { name: /^Preview and tempo details/ }).tap();
+    }
+    const button = sheet.getByRole('button', {
+      name: action === 'Change metre' ? '3/4' : 'Clear',
+      exact: true,
+    });
+    await expect(button).toBeVisible();
+    await expect.poll(() => sheet.evaluate((d) => !d.style.height)).toBe(true);
+    const path = await button.evaluate(async (button: HTMLButtonElement) => {
+      const d = button.closest('dialog')!;
+      const top = () => d.getBoundingClientRect().top;
+      const positions = [top()];
+      button.click();
+      do {
+        await new Promise(requestAnimationFrame);
+        positions.push(top());
+      } while (d.style.height);
+      return positions;
+    });
+    const [low, high] = [path[0], path.at(-1)!].sort((a, b) => a - b);
+    expect(path.some((y) => y > low && y < high)).toBe(true);
+  });
+}
+
+for (const direction of ['down', 'up'] as const) {
+  test(`a swipe ${direction} takes over a changing sheet and holds it under the finger`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 430, height: 932 });
+    await openChart(page, false);
+    await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet).not.toHaveAttribute('data-morphing');
+    if (direction === 'up') {
+      await sheet.getByRole('button', { name: /All types/ }).tap();
+      await expect.poll(() => sheet.evaluate((d) => !d.style.height)).toBe(true);
+    }
+    const held = await sheet
+      .getByRole('button', { name: direction === 'down' ? /All types/ : /Compact/ })
+      .evaluate(
+        async (button: HTMLButtonElement, offset) => {
+          const d = button.closest('dialog')!;
+          const bar = d.querySelector('.pill-sheet-bar')!;
+          const top = () => d.getBoundingClientRect().top;
+          const y = bar.getBoundingClientRect().top;
+          const touch = (type: string, offset: number) => {
+            const point = new Touch({ identifier: 1, target: bar, clientY: y + offset });
+            bar.dispatchEvent(
+              new TouchEvent(type, {
+                bubbles: true,
+                cancelable: true,
+                touches: [point],
+                changedTouches: [point],
+              }),
+            );
+          };
+          const start = top();
+          button.click();
+          while (top() === start) await new Promise(requestAnimationFrame);
+          touch('touchstart', 0);
+          const before = top();
+          touch('touchmove', offset);
+          const resting = top();
+          await new Promise((r) => setTimeout(r, 500));
+          const end = top();
+          touch('touchcancel', offset);
+          return { followsFinger: (resting - before) * offset > 0, drift: Math.abs(end - resting) };
+        },
+        direction === 'down' ? 40 : -40,
+      );
+    expect(held.followsFinger).toBe(true);
+    expect(held.drift).toBeLessThan(1);
+  });
+}
+
+test('a suggestion row arriving mid-glide moves with the keyboard', async ({ page }) => {
+  await keyboardFixture(page);
+  await page.goto('/setlists');
+  await page.getByRole('button', { name: 'New setlist', exact: true }).first().tap();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('textbox').first()).toBeFocused();
+  await expect(sheet).not.toHaveAttribute('data-morphing');
+  await page.clock.install();
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000));
+  const bottom = () => sheet.evaluate((d) => d.getBoundingClientRect().bottom);
+  await showKeyboard(page, 552);
+  await page.clock.runFor(112);
+  const before = await bottom();
+  await showKeyboard(page, 508);
+  await page.clock.runFor(16);
+  const after = await bottom();
+  await page.clock.runFor(400);
+  const end = await bottom();
+  expect(before - after).toBeLessThan((before - end) / 2);
+  expect(end).toBeLessThanOrEqual(508);
+});
+
 test('switching keyboard layouts while typing glides from the current position', async ({
   page,
 }) => {

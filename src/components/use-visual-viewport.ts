@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type RefObject, type MouseEvent, type TouchEvent } from 'react';
-import { DUR_MED, prefersReducedMotion } from '@/lib/motion';
+import { DUR_FAST, DUR_MED, prefersReducedMotion } from '@/lib/motion';
 
 const KEYBOARD_THRESHOLD = 80;
 // Once a keyboard is present, even a suggestion row can move the action bar.
@@ -240,8 +240,13 @@ type Viewport = { height: number; top: number; progress: number };
 
 /** A single bounded motion for both edges. Expanding the sheet to full height
  * before its bottom descends sends the top (and the focused field) off screen. */
-export function glideViewport(from: Viewport, to: Viewport, elapsed: number): Viewport {
-  const remaining = Math.pow(1 - Math.min(1, Math.max(0, elapsed / DUR_MED)), 3);
+export function glideViewport(
+  from: Viewport,
+  to: Viewport,
+  elapsed: number,
+  duration = DUR_MED,
+): Viewport {
+  const remaining = Math.pow(1 - Math.min(1, Math.max(0, elapsed / duration)), 3);
   return {
     height: to.height + (from.height - to.height) * remaining,
     top: to.top + (from.top - to.top) * remaining,
@@ -285,8 +290,14 @@ export function useVisualViewport(
     let keyboard = false;
     let onKeyboardClose: (() => void) | undefined;
     let lastHeight = 0;
-    let glide: { from: Viewport; start: number; holdUntil: number; originHeight: number } | null =
-      null;
+    let lastFrame = 0;
+    let glide: {
+      from: Viewport;
+      start: number;
+      duration: number;
+      holdUntil: number;
+      originHeight: number;
+    } | null = null;
 
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(fit);
@@ -316,16 +327,23 @@ export function useVisualViewport(
       // or the animation restarts every frame. Follow small native steps directly.
       const switched = keyboardOpen !== keyboard;
       const step = Math.abs(height - lastHeight);
-      const jumped =
-        keyboardOpen && (step > KEYBOARD_THRESHOLD || (!glide && step > KEYBOARD_STEP));
+      const jumped = keyboardOpen && step > KEYBOARD_STEP;
       if (switched && keyboardOpen && !glide) onKeyboardClose = onKeyboardOpen?.(element, height);
       if (switched && !keyboardOpen) onKeyboardClose?.();
       if (switched || jumped) {
+        // Rebase a suggestion row or panel change on the last painted frame.
+        // Keep the original deadline where possible, leaving enough time for
+        // a late resize. Repeated reports must still advance the animation.
+        const continuing = !switched && glide && now - glide.start < glide.duration;
+        const start = continuing ? lastFrame : now;
+        const duration =
+          continuing && glide ? Math.max(DUR_FAST, glide.start + glide.duration - start) : DUR_MED;
         glide =
           current && (jumped || glide || Math.abs(height - current.height) > KEYBOARD_THRESHOLD)
             ? {
                 from: current,
-                start: now,
+                start,
+                duration,
                 holdUntil: !keyboardOpen ? now + 400 : 0,
                 originHeight: current.height,
               }
@@ -333,7 +351,9 @@ export function useVisualViewport(
         keyboard = keyboardOpen;
       }
       lastHeight = height;
-      if (glide && (zoomed || prefersReducedMotion() || now - glide.start >= DUR_MED)) glide = null;
+      lastFrame = now;
+      if (glide && (zoomed || prefersReducedMotion() || now - glide.start >= glide.duration))
+        glide = null;
       const target = { height, top, progress: keyboardOpen ? 1 : 0 };
       const raised = keyboardOpen || !!glide;
       // Re-read the fixed edge even during a glide. Safari may shift it a few
@@ -351,7 +371,9 @@ export function useVisualViewport(
           glide.start = now;
         }
       }
-      current = glide ? glideViewport(glide.from, target, now - glide.start) : target;
+      current = glide
+        ? glideViewport(glide.from, target, now - glide.start, glide.duration)
+        : target;
       const bottom = raised
         ? computeKeyboardBottomInset({
             fixedBottom,

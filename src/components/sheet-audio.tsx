@@ -367,8 +367,13 @@ export function useSheetAudio({
             </span>
           </div>
           <ErrorMessage>{preview.error}</ErrorMessage>
-          {unavailable && song.provider !== 'demo' && (
-            <Button kind="ghost" className="audio-retry" onClick={() => void preview.retry()}>
+          {!preview.selected && song.provider !== 'demo' && (
+            <Button
+              kind="ghost"
+              className="audio-retry"
+              disabled={preview.finding}
+              onClick={() => void preview.retry()}
+            >
               Retry preview search
             </Button>
           )}
