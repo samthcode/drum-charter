@@ -294,6 +294,8 @@ export function ScoreLanes({
     <div
       ref={root}
       className={styles.lanes}
+      // Dragging down over bars is never a pull on the sheet, which would close it.
+      data-sheet-gesture=""
       data-picking={picking || undefined}
       role="group"
       aria-label="Score"

@@ -1,6 +1,14 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   ChevronLeft,
   Combine,
@@ -70,6 +78,7 @@ export function ScoreRepeats({
   player,
   canUndo,
   canRedo,
+  onOpen,
   onSelect,
   onClearNotice,
   onApply,
@@ -87,6 +96,9 @@ export function ScoreRepeats({
   player: ReturnType<typeof useEditorPlayer>;
   canUndo: boolean;
   canRedo: boolean;
+  /** Select the bars to start from. The sheet has already copied the editor to fade it out, so
+   * that never shows there. */
+  onOpen: () => void;
   onSelect: (next: Range | undefined) => void;
   onClearNotice: () => void;
   onApply: (outcome: Outcome) => void;
@@ -95,6 +107,8 @@ export function ScoreRepeats({
   onOptions: () => void;
   close: () => void;
 }) {
+  const start = useEffectEvent(onOpen);
+  useEffect(() => start(), []);
   const [picking, setPicking] = useState(false);
   const [chosen, setChosen] = useState<{ at: string; level: Level }>();
   const shelf = useRef<HTMLDivElement>(null);

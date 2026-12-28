@@ -2300,12 +2300,6 @@ export function DrumEditor({
     kind === 'steps'
       ? [from, to]
       : [steps.findIndex((s) => s.index === from), steps.findLastIndex((s) => s.index === to)];
-  /** Open the Repeats page on what is selected, or on this bar. */
-  function openRepeats() {
-    setCovering(false);
-    selectWhole(selection ?? { kind: 'bars', from: barIndex, to: barIndex });
-    setRepeating(true);
-  }
   function selectWhole(next: Selection) {
     const whole = onPage(sheet, next);
     extend(startOf(sheet, whole), { kind: whole.kind, to: whole.to });
@@ -2356,7 +2350,7 @@ export function DrumEditor({
       if ('error' in swell) setNotice(swell.error);
       else keep(swell.sheet);
     } else if (action === 'repeat') {
-      if (fillsBars) openRepeats();
+      if (fillsBars) setRepeating(true);
       else apply(repeatSelection(sheet, selection));
     } else if (action === 'fill') keep(fillSelection(sheet, selection, drum, brush));
     else if (action === 'clear') keep(clearSelection(sheet, selection));
@@ -3479,7 +3473,7 @@ export function DrumEditor({
                     className={styles.barOp}
                     aria-haspopup="dialog"
                     title="See and change every repeat"
-                    onClick={openRepeats}
+                    onClick={() => setRepeating(true)}
                   >
                     <RefreshCw size={15} />
                     <small>Repeats</small>
@@ -4017,6 +4011,10 @@ export function DrumEditor({
           player={player}
           canUndo={!!past.length}
           canRedo={!!future.length}
+          onOpen={() => {
+            setCovering(false);
+            selectWhole(selection ?? { kind: 'bars', from: barIndex, to: barIndex });
+          }}
           onSelect={(next) =>
             next ? selectWhole({ kind: 'bars', from: next[0], to: next[1] }) : deselect()
           }

@@ -212,6 +212,29 @@ test('clearing from the keyboard keeps the place in a long score', async ({ page
 
 test.describe('touch', () => {
   test.use({ viewport: { width: 360, height: 780 }, hasTouch: true });
+  test('the editor fades out as it was when the page opens over it', async ({ page }) => {
+    const { editor, repeats } = await openRepeats(page, 9);
+    await button(repeats, 'Bar 6').click();
+    await button(repeats, 'Back to the score').click();
+    await expect(repeats).toHaveCount(0);
+    const tabs = editor.getByRole('group', { name: 'Bars', exact: true });
+    // Wait for the tabs to settle on bar 6.
+    await expect.poll(() => tabs.evaluate((el) => el.scrollLeft)).toBeGreaterThan(100);
+    await page.waitForTimeout(500);
+    const [before, after] = await button(editor, 'Repeats').evaluate(async (opener) => {
+      const look = (root: Element) => ({
+        scrolled: root.querySelector('[aria-label="Bars"]')!.scrollLeft,
+        actions: !!root.querySelector('[aria-label="Bar actions"]'),
+      });
+      const before = look(opener.closest('dialog')!);
+      (opener as HTMLElement).click();
+      await new Promise(requestAnimationFrame);
+      const leaving = [...document.querySelectorAll('.pill-sheet-swap-out')];
+      return [before, look(leaving.find((el) => el.querySelector('[aria-label="Bars"]'))!)];
+    });
+    expect(after).toEqual(before);
+    await selected(repeats, 'Bar 6');
+  });
   test('a drag along a line at the edge of the page takes nothing past it', async ({ page }) => {
     const { repeats } = await openRepeats(page, 16);
     const bar = button(repeats, 'Bar 9');
@@ -265,6 +288,13 @@ test.describe('touch', () => {
     const five = await middle(button(repeats, 'Bar 5'));
     await swipe([five, { x: five.x, y: five.y - 160 }]);
     await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(before);
+    await selected(repeats, 'Bars 1–6');
+    // At the top there is nothing to scroll to, and it must not pull the sheet closed.
+    await body.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
+    const first = await middle(button(repeats, 'Bar 1'));
+    await swipe([first, { x: first.x, y: first.y + 400 }]);
+    await page.waitForTimeout(400);
+    await expect(repeats).toBeVisible();
     await selected(repeats, 'Bars 1–6');
   });
 });

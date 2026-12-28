@@ -1194,6 +1194,9 @@ function swapSheetContent(
   const layer = (part: HTMLElement, edge: 'top' | 'footer' | 'bottom') => {
     const rect = part.getBoundingClientRect();
     const scrollTop = part.scrollTop;
+    const rails = [...part.querySelectorAll('*')].flatMap((rail) =>
+      rail.scrollLeft ? [{ rail, scrollLeft: rail.scrollLeft }] : [],
+    );
     const wrap = document.createElement('div');
     wrap.className = copy.ghost.className.replace('pill-sheet-ghost', 'pill-sheet-swap-out');
     wrap.setAttribute('aria-hidden', 'true');
@@ -1223,7 +1226,9 @@ function swapSheetContent(
     part.style.flex = 'none';
     wrap.append(part);
     dialog.append(wrap);
+    // Moving it put everything inside back to its start.
     part.scrollTop = scrollTop;
+    for (const { rail, scrollLeft } of rails) rail.scrollLeft = scrollLeft;
     return wrap;
   };
   const layers: HTMLElement[] = [];
