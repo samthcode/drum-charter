@@ -143,8 +143,8 @@ test('tap, inherit and explicit zero work without recording beats', async ({ pag
   await expect(bpm).toHaveAttribute('placeholder', '100');
 });
 
-test('keeping current timing leaves the chart unchanged', async ({ page }) => {
-  await openChart(page);
+test('keeping current timing leaves the chart unchanged and sticks on Cut', async ({ page }) => {
+  const id = await openChart(page);
   await moreAction(page, /^Tempo & preview/);
   await page
     .getByRole('dialog', { name: 'Preview & tempo' })
@@ -154,6 +154,27 @@ test('keeping current timing leaves the chart unchanged', async ({ page }) => {
   await expect(page.getByLabel('Tempo', { exact: true })).toHaveValue('100');
   await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
   await expect(page.locator('.timeline-bpm')).toHaveCount(0);
+  const beats = page.waitForResponse(/action=beats/);
+  await page.goto('/charts/' + id + '/cut');
+  await beats;
+  await expect(page.getByText('100 BPM · 4/4', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
+});
+
+test('an artistless song skips recording beats even with a MusicBrainz ID', async ({ page }) => {
+  const beats: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('action=beats')) beats.push(request.url());
+  });
+  await openChart(page, true, (_, song) => {
+    song.artist = ' ';
+    song.provider = 'musicbrainz';
+    song.providerId = '7fd935bc-b8b2-4850-9d53-b68792bb41e7';
+  });
+  await moreAction(page, /^Tempo & preview/);
+  await expect(page.getByLabel('Tempo', { exact: true })).toHaveValue('100');
+  expect(beats).toEqual([]);
+  await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
 });
 
 test('review is one tap from the chart and Cut, with Undo on Cut', async ({ page }) => {

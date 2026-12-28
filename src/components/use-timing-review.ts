@@ -45,7 +45,15 @@ export function useTimingReview(
     beats: BeatRecording | null;
     failed?: boolean;
   }>();
-  const [dismissed, setDismissed] = useState<string>();
+  const dismissalKey = chart && `drumcharter:timing-dismissed:v1:${chart.id}`;
+  const stored = useMemo(() => {
+    try {
+      return dismissalKey && localStorage.getItem(dismissalKey);
+    } catch {
+      return null;
+    }
+  }, [dismissalKey]);
+  const [dismissed, setDismissed] = useState<{ key: string; offer: string }>();
   const { title, artist, album, version, duration, provider, providerId } = song ?? {};
   const mbid = provider === 'musicbrainz' ? recordingId(providerId) : lookup.mbid;
   const enabled =
@@ -55,7 +63,7 @@ export function useTimingReview(
     prefs.autoFetchPreview &&
     (provider === 'itunes' || provider === 'musicbrainz') &&
     !!duration &&
-    !!(mbid || artist) &&
+    !!artist?.trim() &&
     (!checkingBpm || !!mbid || lookup.status === 'pending');
   const key = JSON.stringify([provider, providerId, title, artist, album, version, duration, mbid]);
   useEffect(() => {
@@ -102,7 +110,7 @@ export function useTimingReview(
   const checking = (checkingBpm && !recordingReview) || (enabled && result?.key !== key);
   const manual = !!chart && hasManualTempo(chart);
   const proposal = useMemo<TimingReview | null>(() => {
-    if (!chart || checking || editingTempo) return null;
+    if (!chart || checking || editingTempo || !artist?.trim()) return null;
     if (recordingReview) return recordingReview;
     // A typed tempo can also beat a slower scalar lookup when no beat map is available.
     const found = song?.bpm ?? lookup.bpm;
@@ -110,7 +118,17 @@ export function useTimingReview(
     return initial && manual && fallback && fallback !== chart.content.bpm
       ? { key: reviewKey(chart), bpm: fallback, sections: [] }
       : null;
-  }, [chart, checking, editingTempo, recordingReview, initial, manual, song?.bpm, lookup.bpm]);
+  }, [
+    chart,
+    checking,
+    editingTempo,
+    artist,
+    recordingReview,
+    initial,
+    manual,
+    song?.bpm,
+    lookup.bpm,
+  ]);
   // A chart with no tempo yet takes the recording's timing without asking.
   const untimed = !!chart && isUntimed(chart);
   const automatic = (initial && !manual) || (untimed && !!recordingReview);
@@ -165,11 +183,19 @@ export function useTimingReview(
   ]);
 
   // A notes edit changes the stale-review guard, but should not re-prompt for the same tempos.
-  const offer = review && JSON.stringify([key, chart?.id, review.bpm, review.sections]);
+  // Match the recording that answered, even when a cached lookup supplied its ID on one visit only.
+  const offer = review && JSON.stringify([review.recording?.mbid, review.bpm, review.sections]);
+  const kept = dismissed && dismissed.key === dismissalKey ? dismissed.offer : stored;
   return {
-    review: offer === dismissed ? null : review,
+    review: offer === kept ? null : review,
     dismiss: () => {
-      setDismissed(offer ?? undefined);
+      if (!offer || !dismissalKey) return;
+      setDismissed({ key: dismissalKey, offer });
+      try {
+        localStorage.setItem(dismissalKey, offer);
+      } catch {
+        // Keep the choice for this visit when storage is blocked.
+      }
       if (chart?.initialTimingPending)
         editChart(chart.id, (current) => {
           delete current.initialTimingPending;
