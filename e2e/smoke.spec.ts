@@ -263,7 +263,7 @@ test('lyrics on a chart are detected once and the chip stays off afterwards', as
   await page.goto('/');
   await createBlank(page);
   await expect(page.getByRole('heading', { name: 'Start your chart', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Auto-detect from lyrics' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Find sections' })).toHaveCount(0);
   await moreAction(page, /^(Add|Edit) lyrics/);
   await page
     .getByRole('dialog', { name: 'Edit lyrics' })
@@ -272,7 +272,7 @@ test('lyrics on a chart are detected once and the chip stays off afterwards', as
   await page.getByRole('button', { name: 'Save lyrics', exact: true }).click();
   await expect(page.locator('.timeline-reading').getByText('Intro', { exact: true })).toBeVisible();
   await expect(page.locator('.timeline-reading').getByText(/Chorus/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Auto-detect from lyrics' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Find sections' })).toHaveCount(0);
   const menu = await openMenu(page, 'Sections and lyrics');
   await expect(menu.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');

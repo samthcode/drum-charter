@@ -48,9 +48,7 @@ test('empty charts offer a first section, and custom titles retain their musical
   await importLibrary(page, fixture.library);
   await page.goto(`/charts/${chart.id}/edit`);
   await expect(page.getByRole('heading', { name: 'Start your chart', exact: true })).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Auto-detect from lyrics', exact: true }),
-  ).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Find sections', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Add first section', exact: true }).click();
   let sheet = page.getByRole('dialog');
   await sheet.getByRole('button', { name: 'Chorus', exact: true }).click();

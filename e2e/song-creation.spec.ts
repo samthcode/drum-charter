@@ -127,7 +127,9 @@ test('catalog creation leaves sections to the chart when Find sections is Never'
   await expect(page.locator('.timeline-row')).toHaveCount(0);
 });
 
-test('catalog creation waits for Auto-detect when Find sections is Ask', async ({ page }) => {
+test('catalog creation waits for the Find sections button when the setting is Ask', async ({
+  page,
+}) => {
   await page.route('**/api/music?**', async (route) => {
     const lyrics = new URL(route.request().url()).searchParams.get('action') === 'lyrics';
     await route.fulfill({ json: { data: lyrics ? [edition] : [song] } });
@@ -142,7 +144,7 @@ test('catalog creation waits for Auto-detect when Find sections is Ask', async (
   await page.getByRole('button', { name: /Morning Road/ }).click();
   await expect(page.locator('.lyric-sheet')).toContainText('Morning on the road');
   await expect(page.locator('.timeline-row')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Auto-detect sections', exact: true }).click();
+  await page.getByRole('button', { name: 'Find sections', exact: true }).click();
   await expect(page.locator('.timeline-row')).toHaveCount(2);
   await expect(page.locator('.timeline-row button').first()).toBeFocused();
 });

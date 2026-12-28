@@ -502,7 +502,7 @@ function ChartReader({
   useEffect(() => dismissTempoToast, [unavailableId, dismissTempoToast]);
 
   const sourceKey = chart ? sourceAnalysisKey(chart.source) : '';
-  // Only Automatically detects on its own; Ask leaves it to the Auto-detect chip.
+  // Only Automatically detects on its own; Ask leaves it to the Find sections chip.
   const canDetect = Boolean(
     prefs.autoDetectLyrics === 'auto' &&
     !gig &&
@@ -1037,7 +1037,7 @@ function ChartReader({
   }
   navigateGigRef.current = navigateGig;
   const detectChip = prefs.autoDetectLyrics !== 'manual' && showAutoDetect(chart);
-  // Ask offers Auto-detect in the lyrics too: a song with no sections has no chart view to offer it in.
+  // Ask offers Find sections in the lyrics too: a song with no sections has no chart view to offer it in.
   const detectInLyrics =
     prefs.autoDetectLyrics === 'chip' &&
     !gig &&
@@ -2274,7 +2274,7 @@ function ChartReader({
             <>
               {detectChip && !gig && chart.source.lines.length > 0 && (
                 <button type="button" className="detect-chip" onClick={() => void detectSections()}>
-                  Auto-detect from lyrics
+                  Find sections
                 </button>
               )}
               {offerCutPrompt && (
@@ -3259,7 +3259,7 @@ function LyricsSheet({
   lyricCues?: readonly LyricCue[];
   attribution: string;
   canEdit?: boolean;
-  /** Offers Auto-detect from these lyrics (Find sections: Ask). */
+  /** Offers Find sections on these lyrics (the setting is on Ask). */
   onDetect?: () => void;
   editing?: boolean;
   onToggleEdit?: () => void;
@@ -3307,7 +3307,7 @@ function LyricsSheet({
                   {onDetect && (
                     <button type="button" className="detect-chip" onClick={onDetect}>
                       <ScanText size={14} aria-hidden="true" />
-                      <span>Auto-detect sections</span>
+                      <span>Find sections</span>
                     </button>
                   )}
                   {canEdit && (

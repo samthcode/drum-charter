@@ -190,7 +190,7 @@ test('Find lyrics: a new arrangement opens on its own chart, and an instrumental
   await expect(page).not.toHaveURL(new RegExp(chart.id));
   await expect(sectionRows).toHaveCount(3);
   await expect(page.getByRole('button', { name: 'Show lyrics', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Auto-detect/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Find sections' })).toHaveCount(0);
 
   // An instrumental edition has no words to section from, so a chart keeps its sections, and a
   // new arrangement opens on its chart, saying which cues had nowhere to go.

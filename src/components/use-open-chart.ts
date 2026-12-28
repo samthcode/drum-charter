@@ -181,7 +181,7 @@ export function useOpenChart() {
           if (match) {
             chart.source = lyricsMod.matchSource(match);
             chart.originalSource = structuredClone(chart.source);
-            // Ask leaves detection to the chart's Auto-detect chip and Never to the person; the
+            // Ask leaves detection to the chart's Find sections chip and Never to the person; the
             // Default view setting picks the view.
             if (chart.source.lines.length && prefsRef.current.autoDetectLyrics === 'auto') {
               chart.content.sections = [

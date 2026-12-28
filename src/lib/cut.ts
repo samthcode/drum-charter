@@ -1181,7 +1181,7 @@ export function unpinAllLyrics(chart: Chart): void {
 /**
  * Replace chart sections with a fresh structure detection, clearing stale pinned lines and lyric
  * cues. Each new section's first lyric is pinned, as detection leaves it. `keepCues` is for a
- * first detection (the Auto-detect chip): written cues made on the lyrics beforehand still point
+ * first detection (the Find sections chip): written cues made on the lyrics beforehand still point
  * at the same source lines, so they stay.
  */
 export function applyRedetectedSections(
@@ -1205,7 +1205,7 @@ export function applyRedetectedSections(
 /**
  * The first detection on opening a chart under Find sections: Automatically. An untouched
  * bootstrap takes the analysis as its baseline; a chart with no sections is detected as the
- * Auto-detect chip does, keeping written cues but no older pins. Returns false, changing
+ * Find sections chip does, keeping written cues but no older pins. Returns false, changing
  * nothing, when the chart no longer waits for a detection of `sourceKey`.
  */
 export function applyDetectionOnOpen(
