@@ -312,14 +312,17 @@ test('a phone on its side keeps the chart in view beside either kind of recordin
   await expect(handleOf(page)).toHaveAttribute('aria-valuenow', '220');
 });
 
-/** Where things stand across the page on every frame while something is done. */
-async function watch(page: Page, act: () => Promise<void>) {
-  const watching = await page.evaluateHandle(() => {
+/**
+ * Where things stand across the page on every frame while something is done. A busy machine can
+ * miss most of the recording's slide, so with `slides` that is also held at set points on its way.
+ */
+async function watch(page: Page, act: () => Promise<void>, { slides = false } = {}) {
+  const watching = await page.evaluateHandle((slides) => {
     const seen: (Record<'row' | 'title' | 'dockRight' | 'header', number> &
       Record<'video' | 'sheet' | 'sheetRight', number | null>)[] = [];
     const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
     let on = true;
-    const look = () => {
+    const note = () => {
       const sheet = box('dialog.pill-sheet[open]:not([data-covered])');
       seen.push({
         video: box('[data-reference-video]')?.right ?? null,
@@ -335,17 +338,38 @@ async function watch(page: Page, act: () => Promise<void>) {
             Math.max(0, box('[data-reference-stage]:has([data-reference-tape])')?.bottom ?? 0),
         ),
       });
+    };
+    const look = () => {
+      note();
       // Once the frame has been laid out in full, as it is seen.
       if (on) requestAnimationFrame(() => setTimeout(look));
     };
     look();
+    // Told of the slide as it is set up, before its first frame.
+    const slide = new MutationObserver(() => {
+      if (!document.querySelector('[data-reference-stage][data-sliding]')) return;
+      const motions = document
+        .getAnimations()
+        .filter((motion) => !(motion instanceof CSSTransition || motion instanceof CSSAnimation));
+      for (const motion of motions) motion.pause();
+      for (const time of [40, 80, 120]) {
+        for (const motion of motions) motion.currentTime = time;
+        note();
+      }
+      for (const motion of motions) {
+        motion.currentTime = 0;
+        motion.play();
+      }
+    });
+    if (slides) slide.observe(document.body, { subtree: true, attributeFilter: ['data-sliding'] });
     return {
       stop: () => {
         on = false;
+        slide.disconnect();
         return seen;
       },
     };
-  });
+  }, slides);
   await act();
   await page.waitForTimeout(600);
   return watching.evaluate((watcher) => watcher.stop());
@@ -378,11 +402,15 @@ for (const width of [560, 667, 844])
     await pillAtRest(page);
 
     const right = width - 20;
-    const hiding = await watch(page, () =>
-      stageOf(page).getByRole('button', { name: 'Hide YouTube video' }).click(),
+    const hiding = await watch(
+      page,
+      () => stageOf(page).getByRole('button', { name: 'Hide YouTube video' }).click(),
+      { slides: true },
     );
-    const showing = await watch(page, () =>
-      page.getByRole('button', { name: 'Show YouTube video' }).click(),
+    const showing = await watch(
+      page,
+      () => page.getByRole('button', { name: 'Show YouTube video' }).click(),
+      { slides: true },
     );
     for (const seen of [hiding, showing]) {
       expect(Math.max(...seen.map(({ dockRight }) => dockRight))).toBeLessThan(right + 1);
@@ -431,9 +459,9 @@ for (const [source, name] of [
     const scroll = () => page.evaluate(() => window.scrollTo(0, 150));
 
     await scroll();
-    const hiding = await watch(page, () => hide.click());
+    const hiding = await watch(page, () => hide.click(), { slides: true });
     await scroll();
-    const showing = await watch(page, () => show.click());
+    const showing = await watch(page, () => show.click(), { slides: true });
     // Out of sight, then all there, and back, by way of everything between.
     const heights = [hiding, showing.toReversed()].map((seen) => seen.map(({ header }) => header));
     for (const seen of heights) {
