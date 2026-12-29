@@ -529,13 +529,6 @@ function useScoreMenu() {
         target.closest('[data-popup="note"],[data-popup="stave"]')
       )
         return;
-      // Closing the docked menu widens the scrollable row and can move a
-      // different bar under the finger. The tap or drag updates the menu itself.
-      if (
-        target.closest('[aria-label="Bars"] button') &&
-        target.closest('dialog')?.querySelector('[data-at-bars]:not([inert])')
-      )
-        return;
       menu();
     }
     document.addEventListener('pointerdown', dismiss, true);
@@ -795,13 +788,23 @@ function BeatPad({
         (x) =>
           Math.abs(x - middle) <= 36 && x >= half && x <= padSize.width - half && !at(x).length,
       );
-    // On solid rows leave only the obstructed control outside the notes.
-    const crowded = centre === undefined ? at(middle) : [];
+    // Shorten Split's hit area if the pedal lane is close. If even its
+    // icon won't fit, pair it with Clear above the notes, away from the counts.
+    const x = centre ?? middle;
+    const room = Math.min(24, ...at(x).map((r) => r.bottom - 3));
+    const pair = room < 16;
+    const offset = pair ? half + 2 : 0;
+    const top = Math.max(
+      -13,
+      Math.min(-3, ...[...at(x - offset), ...at(x + offset)].map((r) => r.top - 25)),
+    );
     return {
-      '--axis-x': centre === undefined ? '50%' : `${centre}px`,
+      '--axis-x': `${x}px`,
       '--axis-width': `${half * 2}px`,
-      '--clear-top': `${Math.max(-13, Math.min(-3, ...crowded.map((r) => r.top - 25)))}px`,
-      '--split-bottom': crowded.some((r) => r.bottom < 27) ? '-15px' : undefined,
+      '--axis-offset': `${offset}px`,
+      '--clear-top': `${top}px`,
+      '--split-top': pair ? `${top}px` : undefined,
+      '--split-height': pair ? undefined : `${room}px`,
     } as CSSProperties;
   }
   const gracePointer = useRef<{ hit: DrumHit; x: number; y: number } | null>(null);
@@ -1915,6 +1918,7 @@ export function DrumEditor({
   const undoBtn = useRef<HTMLButtonElement>(null);
   const redoBtn = useRef<HTMLButtonElement>(null);
   const [popup, menu] = useScoreMenu();
+  const [staveCrowded, setStaveCrowded] = useState(false);
   const clearBtn = useRef<HTMLButtonElement>(null);
   const refocusTool = useRef<Element | null>(null);
   const splitBtnRef = useRef<HTMLButtonElement>(null);
@@ -2078,7 +2082,7 @@ export function DrumEditor({
     // interrupt the animated move to the newly selected bar.
     const observer = new ResizeObserver(() => {
       const next = centre();
-      if (position === next) return;
+      if (position === next || draggingBars.current?.active) return;
       position = next;
       rail[watching ? 'scrollTop' : 'scrollLeft'] = position;
     });
@@ -3975,12 +3979,13 @@ export function DrumEditor({
       </button>
     </>
   );
-  const staveMenu = (
-    <ScorePopup kind="stave" open={popup === 'stave'}>
+  const staveActions = (
+    <>
       {selection && fillButton}
       {clipButtons}
-    </ScorePopup>
+    </>
   );
+  const staveOnPad = popup === 'stave' && !watching && staveCrowded;
   const padActions =
     focused || barLocked
       ? undefined
@@ -4008,9 +4013,12 @@ export function DrumEditor({
               {repeatBeatBtn}
             </>
           ),
-          show: popup === 'pad' || popup === 'note' || (watching && popup === 'stave'),
+          show:
+            popup === 'pad' || popup === 'note' || (watching && popup === 'stave') || staveOnPad,
           note: popup === 'note' ? drum + stepTick : undefined,
-          menu: (
+          menu: staveOnPad ? (
+            staveActions
+          ) : (
             <>
               {fillButton}
               <button
@@ -4638,14 +4646,27 @@ export function DrumEditor({
                 disabled={!hasNotes}
               />
 
-              {!watching && !focused && !covering && staveMenu}
+              {!watching && !focused && !covering && (
+                <ScorePopup
+                  kind="stave"
+                  open={popup === 'stave'}
+                  overflow={staveCrowded}
+                  onOverflow={setStaveCrowded}
+                >
+                  {staveActions}
+                </ScorePopup>
+              )}
             </div>
           </div>
 
           {/* Under a linked bar or multi-bar rest the controls only hide, so the sheet keeps its
               height and the bar controls stay under the finger. */}
           <div className={styles.controls} data-linked={barLocked || undefined}>
-            {watching && barLocked && staveMenu}
+            {barLocked && (watching || staveCrowded) && (
+              <ScorePopup kind="stave" open={popup === 'stave'}>
+                {staveActions}
+              </ScorePopup>
+            )}
             {activeRest && (
               <RestPanel
                 key={activeRest.bar}

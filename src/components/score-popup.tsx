@@ -88,7 +88,7 @@ function place(
   let best = Infinity;
   let chosen = { left: 0, top: 0, mask: false, fold: false, height: 30 };
   for (const fold of [false, true]) {
-    if (fold && (kind !== 'note' || popup.childElementCount < 4)) break;
+    if (fold && (kind !== 'note' || popup.childElementCount < 3)) break;
     popup.toggleAttribute('data-fold', fold);
     for (const height of [30, rowHeight]) {
       // A short stave often has its only free space above the clef.
@@ -181,22 +181,10 @@ function place(
       }
     }
   }
-  // A densely beamed bar can leave no clear space even for the smaller
-  // icons. Dock beside the scrollable bars instead of covering the music.
-  if (stave) {
-    const bars =
-      best >= 1000 &&
-      host.querySelector('[aria-label="Stave"]') &&
-      host.parentElement?.querySelector('[aria-label="Bars"]');
-    popup.toggleAttribute('data-at-bars', !!bars);
-    if (bars) {
-      const rail = local(bars);
-      chosen.left = rail.right + 4;
-      chosen.height = 30;
-      chosen.top = (rail.top + rail.bottom - chosen.height) / 2;
-    }
-    popup.style.setProperty('--tool-width', bars ? '30px' : chosen.height < 30 ? '26px' : '');
-  }
+  // Use the existing pad menu if the stave is full. Reserving space next
+  // to the tabs would move a different bar under a tap or a drag.
+  if (stave && best >= 1000 && host.querySelector('[aria-label="Stave"]')) return true;
+  if (stave) popup.style.setProperty('--tool-width', chosen.height < 30 ? '26px' : '');
   popup.style.setProperty('--action-h', chosen.height + 'px');
   popup.toggleAttribute('data-fold', chosen.fold);
   popup.toggleAttribute('data-mask', chosen.mask);
@@ -206,8 +194,11 @@ function place(
   // When the only safe gap sits on a staff line, interrupt just the line
   // beneath the icons. Keep the selection and the rest of the pad visible.
   if (!stave) {
-    const { top, left, height, fold } = chosen;
-    const right = left + popup.offsetWidth;
+    const { top, height, fold } = chosen;
+    // A short stub beside Fill can look like a minus sign.
+    const left = chosen.left < 12 ? 0 : chosen.left;
+    const end = chosen.left + popup.offsetWidth;
+    const right = host.clientWidth - end < 12 ? host.clientWidth : end;
     const gap = `linear-gradient(to right, black ${left}px, transparent ${left}px ${right}px, black ${right}px)`;
     host.querySelectorAll<HTMLElement>('.' + styles.staff).forEach((line, i) => {
       const dy = (i + 1.75) * lane - top - height / 2;
@@ -222,12 +213,16 @@ export function ScorePopup({
   note,
   children,
   open = true,
+  overflow = false,
+  onOverflow,
   dockedAt,
 }: {
   kind: 'count' | 'note' | 'stave';
   note?: string;
   children: ReactNode;
   open?: boolean;
+  overflow?: boolean;
+  onOverflow?: (crowded: boolean) => void;
   dockedAt?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -242,7 +237,10 @@ export function ScorePopup({
       el.style.left = dockedAt;
       return;
     }
-    const measure = () => place(host, el, kind, note);
+    const measure = () => {
+      const crowded = !!place(host, el, kind, note);
+      if (crowded !== overflow) onOverflow?.(crowded);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(host);
@@ -260,8 +258,8 @@ export function ScorePopup({
       className={dockedAt ? styles.countTools : styles.popup}
       data-count-tools={kind === 'count' || undefined}
       data-popup={dockedAt ? undefined : kind}
-      inert={!open}
-      aria-hidden={!open}
+      inert={!open || overflow}
+      aria-hidden={!open || overflow}
     >
       {children}
     </div>
@@ -287,23 +285,34 @@ export function PadNotice({
     // expires, don't announce the same hint all over again.
     const repeated = !event && lastHint.current === text;
     if (!event) lastHint.current = text;
-    chip.hidden = !text || repeated;
-    if (chip.hidden) return;
+    // Keep the live region mounted and empty between messages, so assistive
+    // technology can observe the text change even on the first notice.
+    chip.textContent = repeated ? '' : text;
+    if (!chip.textContent) return;
     const dismiss = () => {
-      chip.hidden = true;
+      chip.textContent = '';
       if (tone === 'alert') onDismiss('');
     };
+    // A pinned video or seek strip can hide the top of the scrolling pad.
+    const body = chip.closest('.pill-sheet-body');
+    const keepVisible = () => {
+      if (!body) return;
+      chip.style.translate = '';
+      const bounds = body.getBoundingClientRect();
+      const rect = chip.getBoundingClientRect();
+      const dy = Math.max(bounds.top + 4 - rect.top, Math.min(0, bounds.bottom - 4 - rect.bottom));
+      if (dy) chip.style.translate = `0 ${dy}px`;
+    };
+    keepVisible();
+    body?.addEventListener('scroll', keepVisible);
     const area = chip.closest('dialog');
     area?.addEventListener('pointerdown', dismiss);
     const timer = window.setTimeout(dismiss, tone === 'alert' ? 4000 : 2300);
     return () => {
       clearTimeout(timer);
+      body?.removeEventListener('scroll', keepVisible);
       area?.removeEventListener('pointerdown', dismiss);
     };
   }, [text, event, tone, onDismiss]);
-  return (
-    <div ref={ref} role="status" className={styles.statusChip} data-tone={tone}>
-      {text}
-    </div>
-  );
+  return <div ref={ref} role="status" className={styles.statusChip} data-tone={tone} />;
 }

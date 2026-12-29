@@ -246,16 +246,27 @@ test('a bar number selects the whole bar', async ({ page }) => {
 
 test.describe('touch', () => {
   test.use({ viewport: { width: 360, height: 780 }, hasTouch: true });
-  test('copying a bar keeps its neighbour under the finger in landscape', async ({ page }) => {
+  test('opening the clipboard keeps the same bars under the finger in landscape', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 667, height: 375 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     const editor = await newScore(page, 'Kick');
-    for (let i = 0; i < 3; i++) await button(editor, 'Duplicate bar').tap();
-    await button(editor, 'Bar 4').tap();
-    await button(editor, 'Copy bar 4').tap();
+    for (let i = 0; i < 5; i++) await button(editor, 'Duplicate bar').tap();
+    await button(editor, 'Bar 6').tap({ trial: true });
+    const last = await middle(button(editor, 'Bar 6'));
+    await page.touchscreen.tap(last.x, last.y);
+    await button(editor, 'Copy bar 6').tap();
     await expect(button(editor, 'Paste 1 bar')).toBeEnabled();
-    const neighbour = await middle(button(editor, 'Bar 3'));
+    // A repeat tap must deselect the bar, even when Paste becomes available.
+    await page.touchscreen.tap(last.x, last.y);
+    await expect(selected(editor, 'Bars')).toHaveCount(0);
+    await expect(button(editor, 'Bar 7')).toHaveCount(0);
+    const neighbour = await middle(button(editor, 'Bar 5'));
+    await page.touchscreen.tap(last.x, last.y);
+    await expect(button(editor, 'Copy bar 6')).toBeVisible();
     await page.touchscreen.tap(neighbour.x, neighbour.y);
-    await expect(button(editor, 'Bar 3')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button(editor, 'Bar 5')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('a flick scrolls the bars, and a held touch selects them past the edge', async ({
