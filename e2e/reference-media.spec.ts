@@ -2479,8 +2479,8 @@ test.describe('video in the phone score editor', () => {
     });
     await repeats.getByRole('button', { name: 'Back to the score' }).click();
     await pillAtRest(page);
-    await editor.getByRole('button', { name: 'Cancel sheet music' }).click();
-    const warning = page.getByRole('dialog', { name: 'Discard changes?' });
+    await editor.getByRole('button', { name: 'Close sheet music' }).click();
+    const warning = page.getByRole('dialog', { name: 'Keep this score?' });
     await pillAtRest(page);
     const box = (await warning.boundingBox())!;
     expect(Math.abs(box.x + box.width / 2 - LANDSCAPE.width / 2)).toBeLessThan(1);
@@ -2512,7 +2512,7 @@ test.describe('video in the phone score editor', () => {
       await page.setViewportSize(size);
       await pillAtRest(page);
 
-      await closeToDock(page, editor.getByRole('button', { name: 'Cancel sheet music' }));
+      await closeToDock(page, editor.getByRole('button', { name: 'Close sheet music' }));
       await expect(stageOf(page).locator('iframe')).toBeVisible();
     }
   });

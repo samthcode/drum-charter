@@ -26,6 +26,8 @@ export type ToastOptions = {
   dismissible?: boolean;
   /** `notice` explains why something didn't happen, with an info mark instead of a tick. */
   tone?: 'done' | 'notice';
+  /** Called once when the toast expires, is dismissed, or is replaced without its action running. */
+  onExpire?: () => void;
 };
 
 export type ToastItem = {
@@ -38,7 +40,7 @@ export type ToastItem = {
 
 type ToastContextValue = {
   showToast: (message: string, options?: ToastOptions) => number;
-  dismissToast: (id?: number) => void;
+  dismissToast: (id?: number, acted?: boolean) => void;
 };
 
 type ToastViewportContextValue = {
@@ -46,13 +48,13 @@ type ToastViewportContextValue = {
   closing: boolean;
   hasShelfHost: boolean;
   registerShelfHost: () => () => void;
-  dismissToast: (id?: number) => void;
+  dismissToast: (id?: number, acted?: boolean) => void;
   pauseTimer: () => void;
   resumeTimer: () => void;
 };
 
 const DEFAULT_TOAST_DURATION = 2800;
-const ACTION_TOAST_DURATION = 8000;
+export const ACTION_TOAST_DURATION = 8000;
 const RESUME_MIN_DURATION = 1500;
 
 const ToastContext = createContext<ToastContextValue>({
@@ -76,11 +78,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [shelfHostCount, setShelfHostCount] = useState(0);
   const nextIdRef = useRef(1);
   const activeIdRef = useRef<number | null>(null);
+  const expireRef = useRef<(() => void) | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const startedAtRef = useRef<number>(0);
   const remainingRef = useRef<number>(0);
   const pausedRef = useRef(false);
+
+  const fireExpire = useCallback(() => {
+    const fn = expireRef.current;
+    expireRef.current = null;
+    fn?.();
+  }, []);
 
   const registerShelfHost = useCallback(() => {
     setShelfHostCount((count) => count + 1);
@@ -96,19 +105,24 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     clearTimer.current = null;
   }, []);
 
-  const beginDismiss = useCallback(() => {
-    clearTimers();
-    // Reduced motion still gets a short cross-fade out rather than a hard cut.
-    setClosing(true);
-    clearTimer.current = setTimeout(
-      () => {
-        activeIdRef.current = null;
-        setToast(null);
-        setClosing(false);
-      },
-      prefersReducedMotion() ? DUR_INSTANT : DUR_FAST,
-    );
-  }, [clearTimers]);
+  const beginDismiss = useCallback(
+    (acted = false) => {
+      clearTimers();
+      if (acted) expireRef.current = null;
+      else fireExpire();
+      // Reduced motion still gets a short cross-fade out rather than a hard cut.
+      setClosing(true);
+      clearTimer.current = setTimeout(
+        () => {
+          activeIdRef.current = null;
+          setToast(null);
+          setClosing(false);
+        },
+        prefersReducedMotion() ? DUR_INSTANT : DUR_FAST,
+      );
+    },
+    [clearTimers, fireExpire],
+  );
 
   const scheduleHide = useCallback(
     (delay: number) => {
@@ -116,18 +130,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       startedAtRef.current = Date.now();
       remainingRef.current = delay;
       hideTimer.current = setTimeout(() => {
-        beginDismiss();
+        beginDismiss(false);
       }, delay);
     },
     [beginDismiss, clearTimers],
   );
 
   const dismissToast = useCallback(
-    (id?: number) => {
+    (id?: number, acted = false) => {
       if (activeIdRef.current === null) return;
       if (id !== undefined && activeIdRef.current !== id) return;
       pausedRef.current = false;
-      beginDismiss();
+      beginDismiss(acted);
     },
     [beginDismiss],
   );
@@ -136,8 +150,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (text: string, options?: ToastOptions): number => {
       const trimmed = text.trim();
       if (!trimmed) return 0;
+      // Never permanently expire an Undo toast that was replaced while hidden behind an open sheet.
+      if (pausedRef.current) expireRef.current = null;
+      else fireExpire();
       const id = nextIdRef.current++;
       activeIdRef.current = id;
+      expireRef.current = options?.onExpire ?? null;
       pausedRef.current = false;
       setClosing(false);
       setToast({
@@ -152,7 +170,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       scheduleHide(duration);
       return id;
     },
-    [scheduleHide],
+    [fireExpire, scheduleHide],
   );
 
   const pauseTimer = useCallback(() => {
@@ -198,7 +216,7 @@ export function useToastViewport() {
 type ToastBodyProps = {
   toast: ToastItem;
   closing: boolean;
-  dismissToast: (id?: number) => void;
+  dismissToast: (id?: number, acted?: boolean) => void;
   pauseTimer: () => void;
   resumeTimer: () => void;
 };
@@ -242,7 +260,7 @@ function ToastBody({
     if (answered.current === toast.id) return;
     answered.current = toast.id;
     const toastElement = bodyRef.current;
-    dismissToast(toast.id);
+    dismissToast(toast.id, Boolean(after));
     after?.();
     // Unless the action moved focus on purpose, return it instead of dropping it on the page.
     requestAnimationFrame(() => {

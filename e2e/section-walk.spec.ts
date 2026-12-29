@@ -462,9 +462,10 @@ test('Back still asks about a section after a score opened over it has closed', 
   await button(page, 'Add sheet music').click();
   const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
   await editor.getByRole('button', { name: 'Snare', exact: true }).click();
+  const keep = page.getByRole('dialog', { name: 'Keep this score?' });
   const ask = page.getByRole('dialog', { name: 'Discard changes?' });
   await page.evaluate(() => window.history.back());
-  await ask.getByRole('button', { name: 'Discard', exact: true }).click();
+  await keep.getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(editor).toHaveCount(0);
   await expect(page.getByLabel('Section notes')).toHaveValue('Cross-stick');
   await page.evaluate(() => window.history.back());

@@ -14,23 +14,6 @@ function write(key: string, text: string) {
   }
 }
 
-/**
- * Keep a copy that matters more than another kind does. If there is no room, those of the other
- * kind make way for it, oldest first. If it does not fit even then, they all stay.
- */
-export function keepCopyOver(lesser: string, key: string, copy: { at: string }) {
-  const text = JSON.stringify(copy);
-  if (write(key, text)) return true;
-  const moved: { key: string; text: string }[] = [];
-  for (const old of textsOf(lesser).sort((a, b) => a.at.localeCompare(b.at))) {
-    moved.push(old);
-    dropCopy(old.key);
-    if (write(key, text)) return true;
-  }
-  moved.forEach((old) => write(old.key, old.text));
-  return false;
-}
-
 export function dropCopy(key: string) {
   try {
     localStorage.removeItem(key);
@@ -48,13 +31,6 @@ function keysOf(prefix: string): string[] {
     return []; // Storage is blocked.
   }
 }
-
-/** Each copy of one kind as it is written. One that cannot be read has no `at`, so is the oldest. */
-const textsOf = (prefix: string) =>
-  keysOf(prefix).map((key) => {
-    const text = localStorage.getItem(key)!;
-    return { key, text, at: read(text)?.at ?? '' };
-  });
 
 function read<Copy extends { at: string }>(text: string | null): Copy | undefined {
   try {
@@ -77,6 +53,5 @@ export function clearCopies(prefix: string) {
 }
 
 export const DISMISSED_TIMING = 'drumcharter:timing-dismissed:v1:';
-export const SCORE_DRAFTS = 'drumcharter:score-draft:v1:';
-/** Asked by every page, so it lives apart from the drafts' own module, which knows about music. */
-export const hasScoreDrafts = () => keysOf(SCORE_DRAFTS).length > 0;
+/** Prefix of legacy score drafts from earlier versions, cleared on library delete. */
+export const LEGACY_SCORE_DRAFTS = 'drumcharter:score-draft:v1:';

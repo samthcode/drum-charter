@@ -42,7 +42,7 @@ import timingStyles from './tempo-controls.module.css';
 import { cueLabel, sheetsDraft } from '@/lib/drums';
 import { playedTempo } from '@/lib/playback/chart-tempo';
 import { pendingReuse, type ReuseChoices } from '@/lib/score-reuse';
-import { HoldChart, SheetAttachments, useHoldChart } from './sheet-music';
+import { HoldChart, SheetAttachments, useHoldChart, usePendingDiscard } from './sheet-music';
 import { DUR_MED, MOTION_EASE, prefersReducedMotion, SAVE_FLASH_MS } from '@/lib/motion';
 import { useDiscardGuard } from './discard-guard';
 import { SectionArrange, type HeadingMove } from './section-arrange';
@@ -195,6 +195,8 @@ export function SectionEditSheet({
 }) {
   // Hold the same draft across both the section fields and the Timing page.
   useHoldChart();
+  const [page, setPage] = useState<'section' | 'timing' | 'arrange'>('section');
+  const pendingDiscard = usePendingDiscard(page !== 'section');
   const { prefs } = usePreferences();
   const formId = useId();
   const sheetRef = useRef<PillSheetHandle>(null);
@@ -205,7 +207,6 @@ export function SectionEditSheet({
   const customInputRef = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [savedFlash, setSavedFlash] = useState(false);
-  const [page, setPage] = useState<'section' | 'timing' | 'arrange'>('section');
   const timingLink = useRef<HTMLButtonElement>(null);
   const arrangeLink = useRef<HTMLButtonElement>(null);
   function backToSection() {
@@ -554,6 +555,9 @@ export function SectionEditSheet({
     if (action.type === 'delete') {
       // What was asked for in other sections outlives this one.
       if (reused.length) onSave(saved());
+      // Let the section's Deleted Undo toast own the closing feedback; leave any pending discarded
+      // score safely in Recently deleted rather than replacing that toast.
+      pendingDiscard.defer();
       // The sheet leaves with the row still in it, then the row goes.
       sheetRef.current?.close({
         bump: false,
@@ -1072,6 +1076,8 @@ export function SectionEditSheet({
                 meter={start.meter}
                 tempo={playedTempo(start)}
                 label={isCue ? cueLabel(notes) : liveLabel}
+                target={{ kind: 'section', sectionId: section.id }}
+                discard={pendingDiscard}
                 meters={isCue ? undefined : meters}
                 reuse={{
                   sections: previewSections,

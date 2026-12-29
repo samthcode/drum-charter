@@ -56,8 +56,8 @@ function store(library: Library, { kind, id }: MixOwner, mix: Mix | null) {
 }
 
 /** Save a new score or a copy, with the mix that it was written with or copied from. */
-export function saveScore(library: Library, sheet: DrumSheet) {
-  const score = saveMusic(library, sheet);
+export function saveScore(library: Library, sheet: DrumSheet, replaceId?: string) {
+  const score = saveMusic(library, sheet, replaceId);
   const mix = held.get(`score:${sheet.id}`) ?? library.scoreMixes?.[sheet.id];
   if (mix) store(library, { kind: 'score', id: score.id }, structuredClone(mix));
   return score;
