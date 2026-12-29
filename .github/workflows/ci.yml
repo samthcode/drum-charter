@@ -27,6 +27,12 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci --no-audit --no-fund
+      # Both tools check file contents. Start fresh when tooling or its inputs change.
+      - uses: actions/cache@v4
+        with:
+          path: node_modules/.cache/checks
+          key: checks-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc.json', '.prettierignore', 'tsconfig.json') }}-${{ github.sha }}
+          restore-keys: checks-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc.json', '.prettierignore', 'tsconfig.json') }}-
       - run: npm run format:check
       # Route types (.next/types) let tsc check page and route exports as `next build` would;
       # the shards' builds skip that pass.
