@@ -9,7 +9,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { Minus, Plus } from 'lucide-react';
+import { AudioLines, Crosshair, Minus, Plus } from 'lucide-react';
 import type { TimingSpan, TimingWindow } from '@/lib/bar-detection';
 import { beatsPerBar } from '@/lib/count-in';
 import {
@@ -19,8 +19,9 @@ import {
   type SectionTimingDraft,
 } from '@/lib/sheet';
 import { pluralize } from '@/lib/format';
+import { parseSyncTime, preciseTime } from '@/lib/reference-media/sync';
 import { meterRelation, stateTempo } from '@/lib/section-meter';
-import { nextTempo, tempoUnitText, type Tempo } from '@/lib/tempo-unit';
+import { nextTempo, tempoText, tempoUnitText, type Tempo } from '@/lib/tempo-unit';
 import {
   MeterPicker,
   RelationChoice,
@@ -31,7 +32,7 @@ import {
 } from './section-meter';
 import { useTapTempo } from './tap-tempo';
 import { TempoControls } from './tempo-controls';
-import { numeric } from './ui';
+import { Switch, numeric } from './ui';
 import styles from './tempo-controls.module.css';
 
 /** How far the vocal can sit from the downbeat, either way. */
@@ -40,6 +41,21 @@ const MIN_OFFSET_BEATS = -MAX_OFFSET_BEATS;
 
 export type TimingLabel = { label: string; tone: string; bars: string };
 export type TimingPreview = TimingWindow & { labels: Readonly<Record<string, TimingLabel>> };
+
+export type FermataInfo = {
+  prevEnd: number;
+  prevLabel: string | null;
+  nextLabel: string | null;
+  nextOneBarSeconds: number | null;
+  nextBpmLabel: Tempo | null;
+};
+
+export type MediaTimePick = {
+  source: 'audio' | 'youtube';
+  offset: number;
+  currentTime: () => number | null;
+  onPick: (opts: { label: string; initialTime: number; timing: SectionTimingDraft }) => void;
+};
 
 const clamp = (beats: number) => Math.max(MIN_OFFSET_BEATS, Math.min(MAX_OFFSET_BEATS, beats));
 /** Narrowest gap, in pixels, that keeps two time labels apart. */
@@ -56,8 +72,28 @@ const readAnchor = (line: HTMLElement) => ({
 });
 
 export function formatClock(seconds: number) {
-  const minutes = Math.floor(seconds / 60);
-  return `${minutes}:${(seconds - minutes * 60).toFixed(1).padStart(4, '0')}`;
+  const minutes = Math.floor(Math.max(0, seconds) / 60);
+  return `${minutes}:${(Math.max(0, seconds) - minutes * 60).toFixed(1).padStart(4, '0')}`;
+}
+
+/** Parse either a clock timestamp (`1:50.2`) or a relative hold duration (`+8s`, `+7.5`). */
+export function parseFermataTime(
+  input: string,
+  prevEndDisplay: number,
+): { kind: 'empty' } | { kind: 'invalid' } | { kind: 'ok'; displayTime: number } {
+  const trimmed = input.trim();
+  if (!trimmed) return { kind: 'empty' };
+  if (trimmed.startsWith('+')) {
+    const raw = trimmed.slice(1).replace(/s$/i, '').trim();
+    const secs = Number(raw);
+    if (raw && Number.isFinite(secs) && secs > 0 && secs <= 86_400) {
+      return { kind: 'ok', displayTime: Math.round((prevEndDisplay + secs) * 1000) / 1000 };
+    }
+    return { kind: 'invalid' };
+  }
+  const parsed = parseSyncTime(trimmed);
+  if (parsed === null || parsed < 0 || parsed > 86_400) return { kind: 'invalid' };
+  return { kind: 'ok', displayTime: parsed };
 }
 
 export function SectionTiming({
@@ -67,6 +103,8 @@ export function SectionTiming({
   barsAt,
   preview,
   aside,
+  fermataInfo,
+  mediaPick,
   onDone,
   formId,
 }: {
@@ -82,9 +120,36 @@ export function SectionTiming({
   /** Shown above the controls, such as estimates this timing would change. Like `onDone`, it is
    * given nothing until something here changes: looking at the page must not alter a count. */
   aside?: (timing?: SectionTimingDraft) => ReactNode;
+  /** Known previous-section end and next-section context when editing a fermata. */
+  fermataInfo?: FermataInfo | null;
+  /** Active reference recording controls for capturing or picking a fermata's next timestamp. */
+  mediaPick?: MediaTimePick | null;
   onDone: (timing?: SectionTimingDraft) => void;
   formId: string;
 }) {
+  const [fermata, setFermata] = useState(Boolean(initial.fermata));
+  const [fermataUntil, setFermataUntil] = useState<number | undefined>(initial.fermataUntil);
+  const [fermataCountIn, setFermataCountIn] = useState(Boolean(initial.fermataCountIn));
+  const recordingOffset = mediaPick?.offset ?? 0;
+  const prevEndSong = fermataInfo?.prevEnd ?? 0;
+  const prevEndDisplay = Math.max(0, prevEndSong + recordingOffset);
+  const [untilText, setUntilText] = useState(() =>
+    initial.fermataUntil !== undefined
+      ? preciseTime(Math.max(0, initial.fermataUntil + recordingOffset), 1)
+      : '',
+  );
+  // Sync external updates (e.g. returning from waveform pick) into local text state.
+  const [seenUntil, setSeenUntil] = useState(initial.fermataUntil);
+  if (initial.fermataUntil !== seenUntil) {
+    setSeenUntil(initial.fermataUntil);
+    setFermataUntil(initial.fermataUntil);
+    setUntilText(
+      initial.fermataUntil !== undefined
+        ? preciseTime(Math.max(0, initial.fermataUntil + recordingOffset), 1)
+        : '',
+    );
+  }
+
   const [value, setValue] = useState(String(initial.bpm ?? ''));
   const [scope, setScope] = useState(initial.bpmScope ?? (initial.bpm ? 'following' : 'section'));
   const [meter, setMeter] = useState(initial.meter);
@@ -108,32 +173,58 @@ export function SectionTiming({
   const bpm = numeric(value);
   const { inherited } = stateTempo(before, { meter, bpm, relation });
   const start = { ...inherited, bpm: bpm ?? inherited.bpm };
-  const statedTempo = (value: number | null) => ({
-    bpm: value,
-    bpmScope: value ? scope : undefined,
+  const statedTempo = (val: number | null) => ({
+    bpm: val,
+    bpmScope: val ? scope : undefined,
     meter,
     meterScope: meter && meterScope === 'section' ? ('section' as const) : undefined,
     tempoUnit:
       // Timing from before units were stored keeps what it counted until its tempo or metre changes.
-      value === initial.bpm && meter === initial.meter && relation === undefined
+      val === initial.bpm && meter === initial.meter && relation === undefined
         ? initial.tempoUnit
-        : stateTempo(before, { meter, bpm: value, relation }).tempoUnit,
-    changes: changes.filter(saysSomething),
+        : stateTempo(before, { meter, bpm: val, relation }).tempoUnit,
+    changes: fermata ? [] : changes.filter(saysSomething),
     changeScope:
-      changeScope === 'section' && changes.some(changesTiming) ? ('section' as const) : undefined,
+      !fermata && changeScope === 'section' && changes.some(changesTiming)
+        ? ('section' as const)
+        : undefined,
+    fermata: fermata ? true : undefined,
+    fermataUntil: fermata ? fermataUntil : undefined,
+    fermataCountIn: fermata && fermataCountIn ? true : undefined,
   });
   const tempo = statedTempo(bpm);
-  const timing: SectionTimingDraft = { ...tempo, ...withVocalOffset(offset) };
+  const timing: SectionTimingDraft = {
+    ...tempo,
+    ...(fermata ? { pickupBeats: undefined, vocalDelayBeats: undefined } : withVocalOffset(offset)),
+  };
   const [opened] = useState(() => JSON.stringify(timing));
   const changed = JSON.stringify(timing) === opened ? undefined : timing;
-  const shown = preview(timing);
-  const auto = offset === undefined ? shown : preview({ ...tempo, ...withVocalOffset(undefined) });
+  const shown = fermata ? null : preview(timing);
+  const auto =
+    fermata || offset === undefined ? shown : preview({ ...tempo, ...withVocalOffset(undefined) });
   // Automatic timing places the downbeat itself: read back where it landed.
   const autoOffset = auto ? Math.round((auto.lyric.time - auto.current.start) / auto.beat) : 0;
   const effective = offset ?? autoOffset;
   const step = (beats: number) => setOffset(clamp(effective + beats));
   const counting = tempoUnitText(start.meter, start.unit, true);
   const entry = keepOne(vocalEntryLabel(effective, start.meter, start.unit));
+
+  const parsedUntil = parseFermataTime(untilText, prevEndDisplay);
+  const untilInvalid = fermata && parsedUntil.kind === 'invalid';
+  const untilOverlap = fermata && fermataUntil !== undefined && fermataUntil <= prevEndSong + 1e-6;
+  const fermataGap =
+    fermata && fermataUntil !== undefined ? Math.max(0, fermataUntil - prevEndSong) : null;
+
+  function setSongUntil(songSeconds: number | undefined) {
+    if (songSeconds === undefined) {
+      setFermataUntil(undefined);
+      setUntilText('');
+      return;
+    }
+    const clean = Math.max(0, Math.round(songSeconds * 1000) / 1000);
+    setFermataUntil(clean);
+    setUntilText(preciseTime(Math.max(0, clean + recordingOffset), 1));
+  }
 
   // A short screen's sheet scrolls instead of growing, so a list appearing above would
   // push the controls down. Scroll by however far they moved, so they stay put.
@@ -143,10 +234,10 @@ export function SectionTiming({
     const line = firstControl.current;
     const body = line?.closest<HTMLElement>('.pill-sheet-body');
     if (!line || !body) return;
-    const before = anchor.current;
+    const prev = anchor.current;
     const now = readAnchor(line);
-    if (before && before.offset !== now.offset && body.scrollHeight > body.clientHeight) {
-      body.scrollTop += now.top - before.top;
+    if (prev && prev.offset !== now.offset && body.scrollHeight > body.clientHeight) {
+      body.scrollTop += now.top - prev.top;
       anchor.current = readAnchor(line);
     } else anchor.current = now;
   });
@@ -169,6 +260,12 @@ export function SectionTiming({
     };
   }, []);
 
+  const prevLabel = fermataInfo?.prevLabel ?? 'Start';
+  const nextLabel = fermataInfo?.nextLabel ?? 'Next section';
+  const oneBarSec = fermataInfo?.nextOneBarSeconds ?? null;
+  const cueFits = fermataGap !== null && oneBarSec !== null && fermataGap >= oneBarSec - 1e-6;
+  const currentNow = mediaPick?.currentTime() ?? null;
+
   return (
     <form
       id={formId}
@@ -177,7 +274,7 @@ export function SectionTiming({
       onKeyDownCapture={trackAnchor}
       onSubmit={(event) => {
         event.preventDefault();
-        if (value.trim() && !bpm) {
+        if (untilInvalid || (value.trim() && !bpm)) {
           event.currentTarget.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
           return;
         }
@@ -187,112 +284,380 @@ export function SectionTiming({
       {/* The sheet grows upwards from the bar, so the list goes first: when it appears,
           the steppers and ruler below it stay under the finger. */}
       {aside?.(held ? held.changed : changed)}
-      <div ref={firstControl} className={styles.line}>
-        <span>Tempo · {counting}</span>
-        <button
-          type="button"
-          disabled={!value}
-          onClick={() => {
-            tap.reset();
-            setValue('');
-          }}
-        >
-          {inherited.bpm ? `Inherit · ${inherited.bpm}` : 'Clear tempo'}
+
+      <div
+        ref={firstControl}
+        className={styles.modeChoice}
+        role="group"
+        aria-label="Section timing mode"
+      >
+        <button type="button" aria-pressed={!fermata} onClick={() => setFermata(false)}>
+          Counted bars
+        </button>
+        <button type="button" aria-pressed={fermata} onClick={() => setFermata(true)}>
+          Fermata (no bars)
         </button>
       </div>
-      <TempoControls
-        label="Section BPM"
-        value={value}
-        onChange={setValue}
-        placeholder={inherited.bpm || null}
-        tap={tap}
-        barsAt={
-          barsAt &&
-          ((value) => {
-            const count = barsAt({ ...statedTempo(value), ...withVocalOffset(offset) });
-            return count ? pluralize(count, 'bar') : null;
-          })
-        }
-        counting={counting === 'BPM' ? undefined : counting}
-      />
-      <ScopeChoice label="Apply tempo to" value={scope} onChange={setScope} />
-      <div className={styles.block}>
-        <div className={styles.line}>
-          <span>Time signature</span>
-          <button type="button" disabled={!meter} onClick={() => setMeter('')}>
-            {`Inherit · ${before.meter}`}
-          </button>
-        </div>
-        <MeterPicker
-          value={meter}
-          inherited={before.meter}
-          onChange={(next) => setMeter(next === before.meter ? '' : next)}
-        />
-        {meter && !bpm && (
-          <RelationChoice before={before} meter={meter} value={relation} onChange={setRelation} />
-        )}
-        {meter && (
-          <ScopeChoice
-            label="Apply time signature to"
-            value={meterScope}
-            onChange={setMeterScope}
+
+      {fermata ? (
+        <div className={styles.fermataBlock}>
+          <FermataGapRuler
+            prevLabel={prevLabel}
+            nextLabel={nextLabel}
+            prevEndDisplay={prevEndDisplay}
+            untilDisplay={fermataUntil !== undefined ? fermataUntil + recordingOffset : null}
+            overlap={untilOverlap}
+            countIn={fermataCountIn}
+            oneBarSeconds={oneBarSec}
+            onScrub={(nextDisplay) => setSongUntil(Math.max(0, nextDisplay - recordingOffset))}
           />
-        )}
-      </div>
-      <SectionChanges
-        changes={changes}
-        // As stored, not as shown: a change takes its unit from the number it follows.
-        start={nextTempo(before, tempo)}
-        bars={bars}
-        onChange={setChanges}
-      />
-      {changes.some(changesTiming) && (
-        <ScopeChoice label="Apply these changes to" value={changeScope} onChange={setChangeScope} />
-      )}
-      <div className={styles.vocal}>
-        {shown && (
-          <TimingRuler
-            preview={shown}
-            meter={start.meter}
-            entry={entry}
-            value={effective}
-            onOffset={setOffset}
-            onHold={(down) => setHeld(down ? { changed } : null)}
-          />
-        )}
-        <div className={styles.readout}>
-          <button
-            type="button"
-            aria-label="Move the vocal one beat earlier"
-            disabled={effective <= MIN_OFFSET_BEATS}
-            onClick={() => step(-1)}
-          >
-            <Minus size={19} aria-hidden="true" />
-          </button>
-          <p aria-live="polite">
-            <strong>{entry}</strong>
-            {offset === undefined ? (
-              <span>Auto</span>
+
+          <div className={styles.fermataRow}>
+            <label className={styles.fermataField}>
+              <span>Next at</span>
+              <input
+                type="text"
+                inputMode="text"
+                placeholder="m:ss.t or +8s"
+                value={untilText}
+                aria-label={`Timestamp when ${nextLabel} starts, or +seconds`}
+                aria-invalid={untilInvalid || untilOverlap || undefined}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setUntilText(next);
+                  const res = parseFermataTime(next, prevEndDisplay);
+                  if (res.kind === 'empty') setFermataUntil(undefined);
+                  else if (res.kind === 'ok')
+                    setFermataUntil(
+                      Math.max(0, Math.round((res.displayTime - recordingOffset) * 1000) / 1000),
+                    );
+                }}
+              />
+            </label>
+            {mediaPick ? (
+              <button
+                type="button"
+                className={styles.pickBtn}
+                onClick={() =>
+                  mediaPick.onPick({
+                    label: fermataInfo?.nextLabel
+                      ? `Start of ${fermataInfo.nextLabel}`
+                      : 'End of fermata',
+                    initialTime:
+                      fermataUntil !== undefined
+                        ? Math.max(0, fermataUntil + recordingOffset)
+                        : prevEndDisplay + 4,
+                    timing,
+                  })
+                }
+              >
+                <Crosshair size={15} aria-hidden="true" />
+                {mediaPick.source === 'youtube' ? 'Pick in video' : 'Pick in waveform'}
+              </button>
             ) : (
-              <span>
-                Set by you ·
-                <button type="button" onClick={() => setOffset(undefined)}>
-                  Use auto
-                </button>
-              </span>
+              <button
+                type="button"
+                className={styles.clearFermataBtn}
+                disabled={fermataUntil === undefined && !untilText}
+                onClick={() => setSongUntil(undefined)}
+              >
+                Untimed
+              </button>
             )}
-          </p>
-          <button
-            type="button"
-            aria-label="Move the vocal one beat later"
-            disabled={effective >= MAX_OFFSET_BEATS}
-            onClick={() => step(1)}
+          </div>
+
+          {mediaPick && (
+            <div className={styles.fermataCaptureRow}>
+              <button
+                type="button"
+                className={styles.nowBtn}
+                disabled={currentNow === null}
+                onClick={() => {
+                  const now = mediaPick.currentTime();
+                  if (now !== null) setSongUntil(Math.max(0, now - recordingOffset));
+                }}
+              >
+                <AudioLines size={14} aria-hidden="true" />
+                {currentNow !== null
+                  ? `Use now · ${preciseTime(currentNow, 1)}`
+                  : 'Use current time'}
+              </button>
+              {fermataUntil !== undefined && (
+                <button
+                  type="button"
+                  className={styles.clearLink}
+                  onClick={() => setSongUntil(undefined)}
+                >
+                  Clear (untimed)
+                </button>
+              )}
+            </div>
+          )}
+
+          {fermataUntil !== undefined && (
+            <div
+              className={styles.fermataNudges}
+              role="group"
+              aria-label="Nudge next section timestamp"
+            >
+              {[
+                { by: -0.5, label: '−0.5s' },
+                { by: -0.1, label: '−0.1s' },
+                { by: 0.1, label: '+0.1s' },
+                { by: 0.5, label: '+0.5s' },
+              ].map(({ by, label }) => (
+                <button
+                  key={by}
+                  type="button"
+                  onClick={() => setSongUntil(Math.max(0, fermataUntil + by))}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {(untilInvalid || untilOverlap) && (
+            <p className={styles.fermataError} role="alert">
+              {untilInvalid
+                ? 'Write a timestamp like 1:50.2 or a duration like +8s.'
+                : `${prevLabel} ends at ${formatClock(prevEndDisplay)} — enter a later time or +seconds.`}
+            </p>
+          )}
+
+          <div className={styles.fermataCueRow}>
+            <div className={styles.fermataCueCopy}>
+              <span id={`${formId}-fermata-cue`}>1-bar count-in before {nextLabel}</span>
+              <small>
+                {fermataUntil === undefined
+                  ? 'Add a timestamp to time playback and count-in'
+                  : !fermataCountIn
+                    ? 'Off · click stays silent until beat 1'
+                    : cueFits && oneBarSec !== null
+                      ? `${oneBarSec.toFixed(1)}s${
+                          fermataInfo?.nextBpmLabel
+                            ? ` at ${tempoText(fermataInfo.nextBpmLabel)}`
+                            : ''
+                        } · shaded at end of hold`
+                      : oneBarSec !== null
+                        ? `Hold shorter than 1 bar (${oneBarSec.toFixed(1)}s) — count-in skips`
+                        : 'On · counts 1 bar when click is active'}
+              </small>
+            </div>
+            <Switch
+              checked={fermataCountIn}
+              aria-labelledby={`${formId}-fermata-cue`}
+              onChange={setFermataCountIn}
+            />
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className={styles.line}>
+            <span>Tempo · {counting}</span>
+            <button
+              type="button"
+              disabled={!value}
+              onClick={() => {
+                tap.reset();
+                setValue('');
+              }}
+            >
+              {inherited.bpm ? `Inherit · ${inherited.bpm}` : 'Clear tempo'}
+            </button>
+          </div>
+          <TempoControls
+            label="Section BPM"
+            value={value}
+            onChange={setValue}
+            placeholder={inherited.bpm || null}
+            tap={tap}
+            barsAt={
+              barsAt &&
+              ((val) => {
+                const count = barsAt({ ...statedTempo(val), ...withVocalOffset(offset) });
+                return count ? pluralize(count, 'bar') : null;
+              })
+            }
+            counting={counting === 'BPM' ? undefined : counting}
+          />
+          <ScopeChoice label="Apply tempo to" value={scope} onChange={setScope} />
+          <div className={styles.block}>
+            <div className={styles.line}>
+              <span>Time signature</span>
+              <button type="button" disabled={!meter} onClick={() => setMeter('')}>
+                {`Inherit · ${before.meter}`}
+              </button>
+            </div>
+            <MeterPicker
+              value={meter}
+              inherited={before.meter}
+              onChange={(next) => setMeter(next === before.meter ? '' : next)}
+            />
+            {meter && !bpm && (
+              <RelationChoice
+                before={before}
+                meter={meter}
+                value={relation}
+                onChange={setRelation}
+              />
+            )}
+            {meter && (
+              <ScopeChoice
+                label="Apply time signature to"
+                value={meterScope}
+                onChange={setMeterScope}
+              />
+            )}
+          </div>
+          <SectionChanges
+            changes={changes}
+            // As stored, not as shown: a change takes its unit from the number it follows.
+            start={nextTempo(before, tempo)}
+            bars={bars}
+            onChange={setChanges}
+          />
+          {changes.some(changesTiming) && (
+            <ScopeChoice
+              label="Apply these changes to"
+              value={changeScope}
+              onChange={setChangeScope}
+            />
+          )}
+          <div className={styles.vocal}>
+            {shown && (
+              <TimingRuler
+                preview={shown}
+                meter={start.meter}
+                entry={entry}
+                value={effective}
+                onOffset={setOffset}
+                onHold={(down) => setHeld(down ? { changed } : null)}
+              />
+            )}
+            <div className={styles.readout}>
+              <button
+                type="button"
+                aria-label="Move the vocal one beat earlier"
+                disabled={effective <= MIN_OFFSET_BEATS}
+                onClick={() => step(-1)}
+              >
+                <Minus size={19} aria-hidden="true" />
+              </button>
+              <p aria-live="polite">
+                <strong>{entry}</strong>
+                {offset === undefined ? (
+                  <span>Auto</span>
+                ) : (
+                  <span>
+                    Set by you ·
+                    <button type="button" onClick={() => setOffset(undefined)}>
+                      Use auto
+                    </button>
+                  </span>
+                )}
+              </p>
+              <button
+                type="button"
+                aria-label="Move the vocal one beat later"
+                disabled={effective >= MAX_OFFSET_BEATS}
+                onClick={() => step(1)}
+              >
+                <Plus size={19} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </form>
+  );
+}
+
+/** Proportional time-gap ruler bridging the previous section's known end to the next section's start. */
+function FermataGapRuler({
+  prevLabel,
+  nextLabel,
+  prevEndDisplay,
+  untilDisplay,
+  overlap,
+  countIn,
+  oneBarSeconds,
+  onScrub,
+}: {
+  prevLabel: string;
+  nextLabel: string;
+  prevEndDisplay: number;
+  untilDisplay: number | null;
+  overlap: boolean;
+  countIn: boolean;
+  oneBarSeconds: number | null;
+  onScrub: (nextDisplay: number) => void;
+}) {
+  const gap = untilDisplay !== null ? Math.max(0, untilDisplay - prevEndDisplay) : null;
+  const sliderMax = Math.max(prevEndDisplay + 20, (untilDisplay ?? prevEndDisplay) + 6);
+  const sliderVal = untilDisplay !== null ? Math.max(prevEndDisplay, untilDisplay) : prevEndDisplay;
+  const left = 24;
+  const pct =
+    gap === null || overlap ? 26 : Math.min(54, Math.max(20, (gap / Math.max(16, gap + 4)) * 54));
+  const cueFits =
+    countIn && !overlap && gap !== null && oneBarSeconds !== null && gap >= oneBarSeconds - 1e-6;
+  const cueW = cueFits
+    ? Math.min(pct * 0.44, Math.max(14, (oneBarSeconds! / Math.max(0.1, gap!)) * pct))
+    : 0;
+
+  return (
+    <div className={styles.gapRuler}>
+      <div className={styles.gapRail} aria-hidden="true">
+        <div className={`${styles.gapZone} ${styles.gapPrev}`} style={{ width: `${left}%` }}>
+          <span>{prevLabel}</span>
+        </div>
+        <div
+          className={`${styles.gapZone} ${styles.gapHold}`}
+          data-overlap={overlap ? 'true' : undefined}
+          style={{ left: `${left}%`, width: `${pct - cueW}%` }}
+        >
+          <span>
+            {overlap
+              ? 'Overlap'
+              : gap === null
+                ? 'Untimed'
+                : pct - cueW > 22
+                  ? `Hold · ${gap.toFixed(1)}s`
+                  : `${gap.toFixed(1)}s`}
+          </span>
+        </div>
+        {cueFits && (
+          <div
+            className={styles.gapCue}
+            style={{ left: `${left + pct - cueW}%`, width: `${cueW}%` }}
           >
-            <Plus size={19} aria-hidden="true" />
-          </button>
+            1·2·3·4
+          </div>
+        )}
+        <div
+          className={`${styles.gapZone} ${styles.gapNext}`}
+          style={{ left: `${left + pct}%`, width: `${100 - left - pct}%` }}
+        >
+          <span>{nextLabel}</span>
+        </div>
+        <div className={styles.gapTimes}>
+          <span style={{ left: `${left}%` }}>{formatClock(prevEndDisplay)}</span>
+          <span data-target="true" style={{ left: `${left + pct}%` }}>
+            {untilDisplay !== null ? formatClock(untilDisplay) : '—'}
+          </span>
         </div>
       </div>
-    </form>
+      <input
+        type="range"
+        className={styles.gapSlider}
+        min={prevEndDisplay}
+        max={sliderMax}
+        step={0.1}
+        value={Math.min(sliderMax, sliderVal)}
+        aria-label={`When ${nextLabel} starts`}
+        onChange={(event) => onScrub(Number(event.target.value))}
+      />
+    </div>
   );
 }
 
@@ -331,9 +696,9 @@ function TimingRuler({
     observer.observe(rail);
     return () => observer.disconnect();
   }, []);
-  const hold = (next: Domain | null) => {
-    setHeld(next);
-    onHold(!!next);
+  const hold = (nextDomain: Domain | null) => {
+    setHeld(nextDomain);
+    onHold(!!nextDomain);
   };
   const holdRef = useRef(onHold);
   useEffect(() => {

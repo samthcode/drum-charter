@@ -387,7 +387,7 @@ function makeSpottedSection(
 }
 
 export function canAutoUpdateBars(section: Section): boolean {
-  if (section.cue || section.candidate) return false;
+  if (section.cue || section.candidate || section.fermata) return false;
   if (section.expression !== undefined && section.expression !== '') return false;
   if (section.barsAuto === false) return false;
   return section.bars === null || section.barsAuto === true;

@@ -1,5 +1,5 @@
 import { sectionBars } from './bar-count';
-import type { Section } from './model-core';
+import type { Section, SectionChange } from './model-core';
 import {
   beatsPerBar,
   clicksPerBar,
@@ -13,13 +13,45 @@ import {
 } from './tempo-unit';
 
 export type { Tempo } from './tempo-unit';
-type Run = Tempo & { offset: number };
+
+export type Run = Tempo & {
+  offset: number;
+  /** Target BPM when this run is a gradual linear-BPM ramp; absent for a steady run. */
+  endBpm?: number;
+  /** 0-based bar offset where a gradual ramp finishes (arrival bar beat 1, or section end). */
+  endOffset?: number;
+  /** True when the ramp reaches `endBpm` at the end of the section, whatever its bar count is. */
+  rampToEnd?: boolean;
+};
+
 export type SectionTiming = { runs: Run[]; following: Tempo };
 
+export type TempoPiece = {
+  bars: number;
+  secondsPerBar: number;
+  endSecondsPerBar: number;
+  bpm: number;
+  endBpm: number;
+  beats: number;
+  meter: string;
+  unit?: TempoUnit;
+};
+
+/** Whether a change represents a gradual linear-BPM ramp rather than an instant step. */
+export function isGradualChange(
+  change: Pick<SectionChange, 'bar' | 'toBar' | 'bpm'>,
+): change is Pick<SectionChange, 'bar' | 'toBar' | 'bpm'> & {
+  toBar: number | 'end';
+  bpm: number;
+} {
+  if (change.toBar === undefined || !change.bpm) return false;
+  return change.toBar === 'end' || change.toBar > change.bar;
+}
+
 /**
- * Zero represents an unknown song BPM until a row supplies one. Cues carry changes too. A
- * section's tempo, its metre and the changes inside it each carry on unless they are for that
- * section only.
+ * Zero represents an unknown song BPM until a row supplies one. Cues and fermatas carry changes
+ * too. A section's tempo, its metre and the changes inside it each carry on unless they are for
+ * that section only.
  */
 export function sectionTimings(
   sections: readonly Section[],
@@ -31,15 +63,84 @@ export function sectionTimings(
   const result = new Map<string, SectionTiming>();
   for (const section of sections) {
     if (section.candidate) continue;
+    const limit = sectionBars(section);
     let current = nextTempo(previous, section);
-    const runs = [{ ...current, offset: 0 }];
-    for (const change of [...section.changes].sort((a, b) => a.bar - b.bar)) {
-      if (change.bar > (sectionBars(section) ?? Infinity)) break;
-      current = nextTempo(current, change);
-      const offset = change.bar - 1;
-      if (runs.at(-1)!.offset === offset) runs.pop();
-      runs.push({ ...current, offset });
+    const runs: Run[] = [{ ...current, offset: 0 }];
+    const ordered = [...section.changes].sort((a, b) => a.bar - b.bar);
+
+    for (const change of ordered) {
+      if (change.bar > (limit ?? Infinity)) break;
+      const startOff = change.bar - 1;
+      const last = runs.at(-1)!;
+
+      // Close or truncate any active ramp before starting a new change at `startOff`.
+      if (last.endBpm !== undefined) {
+        if (last.endOffset !== undefined && startOff < last.endOffset) {
+          if (startOff === last.offset) {
+            current = { bpm: last.bpm, meter: last.meter, ...(last.unit && { unit: last.unit }) };
+            runs.pop();
+          } else {
+            const frac = (startOff - last.offset) / (last.endOffset - last.offset);
+            const midBpm = last.bpm + (last.endBpm - last.bpm) * frac;
+            last.endBpm = midBpm;
+            last.endOffset = startOff;
+            current = { bpm: midBpm, meter: last.meter, ...(last.unit && { unit: last.unit }) };
+          }
+        } else if (last.endOffset !== undefined && startOff > last.endOffset) {
+          runs.push({ ...current, offset: last.endOffset });
+        } else if (last.rampToEnd) {
+          if (startOff === last.offset) {
+            current = { bpm: last.bpm, meter: last.meter, ...(last.unit && { unit: last.unit }) };
+            runs.pop();
+          } else {
+            last.endOffset = startOff;
+            delete last.rampToEnd;
+          }
+        }
+      } else if (last.offset === startOff) {
+        runs.pop();
+      }
+
+      if (isGradualChange(change) && current.bpm > 0) {
+        const startTempo = change.meter
+          ? nextTempo(current, { meter: change.meter, tempoUnit: change.tempoUnit })
+          : current;
+        const target = nextTempo(current, change);
+        const endOff =
+          change.toBar === 'end'
+            ? limit
+            : limit !== null
+              ? Math.min(limit, change.toBar - 1)
+              : change.toBar - 1;
+        if (endOff !== null && endOff <= startOff) {
+          current = target;
+          runs.push({ ...current, offset: startOff });
+        } else {
+          runs.push({
+            ...startTempo,
+            offset: startOff,
+            endBpm: target.bpm,
+            ...(endOff !== null ? { endOffset: endOff } : { rampToEnd: true }),
+          });
+          current = target;
+        }
+      } else {
+        current = nextTempo(current, change);
+        runs.push({ ...current, offset: startOff });
+      }
     }
+
+    // After a bounded ramp finishes before the section ends, hold the arrived tempo steady.
+    const tail = runs.at(-1);
+    if (
+      tail &&
+      tail.endBpm !== undefined &&
+      tail.endOffset !== undefined &&
+      (limit === null || tail.endOffset < limit)
+    ) {
+      runs.push({ ...current, offset: tail.endOffset });
+    }
+
     const inside = section.changeScope !== 'section';
     if (!inside) current = nextTempo(previous, section);
     const { meter: back } = previous;
@@ -88,36 +189,107 @@ export function barLength(tempo: Tempo) {
   return (60 * tempoBeats(tempo.meter, tempo.unit)) / tempo.bpm;
 }
 
-/** Integrate the same piecewise grid in either direction, including partial final bars. */
+/** Elapsed seconds from the start of a piece to fractional bar offset `barOffset` (0..piece.bars). */
+export function pieceTimeAtBar(piece: TempoPiece, barOffset: number): number {
+  const b = Math.max(0, barOffset);
+  if (b <= 0) return 0;
+  if (b > piece.bars) return pieceDuration(piece) + (b - piece.bars) * piece.endSecondsPerBar;
+  const delta = piece.endBpm - piece.bpm;
+  if (Math.abs(delta) < 1e-6 || piece.bars <= 0 || piece.bpm <= 0) return b * piece.secondsPerBar;
+  const barFactor = piece.bpm * piece.secondsPerBar;
+  const ratio = 1 + (delta / piece.bpm) * (b / piece.bars);
+  return ((barFactor * piece.bars) / delta) * Math.log(ratio);
+}
+
+/** Total duration of one piece in seconds (exact closed-form for linear-BPM ramps). */
+export function pieceDuration(piece: TempoPiece): number {
+  const delta = piece.endBpm - piece.bpm;
+  if (Math.abs(delta) < 1e-6 || piece.bars <= 0 || piece.bpm <= 0)
+    return piece.bars * piece.secondsPerBar;
+  const barFactor = piece.bpm * piece.secondsPerBar;
+  return ((barFactor * piece.bars) / delta) * Math.log(piece.endBpm / piece.bpm);
+}
+
+/** Inverse of `pieceTimeAtBar`: fractional bar offset (0..piece.bars) at `seconds` into the piece. */
+export function pieceBarAtTime(piece: TempoPiece, seconds: number): number {
+  if (seconds <= 0) return 0;
+  const total = pieceDuration(piece);
+  if (seconds >= total) return piece.bars;
+  const delta = piece.endBpm - piece.bpm;
+  if (Math.abs(delta) < 1e-6 || piece.bars <= 0 || piece.bpm <= 0)
+    return seconds / piece.secondsPerBar;
+  const barFactor = piece.bpm * piece.secondsPerBar;
+  return (
+    piece.bars * (piece.bpm / delta) * (Math.exp((seconds * delta) / (barFactor * piece.bars)) - 1)
+  );
+}
+
+/** Instantaneous BPM at `seconds` into a piece. */
+export function pieceBpmAtTime(piece: TempoPiece, seconds: number): number {
+  if (Math.abs(piece.endBpm - piece.bpm) < 1e-6 || piece.bars <= 0) return piece.bpm;
+  const b = pieceBarAtTime(piece, seconds);
+  return piece.bpm + ((piece.endBpm - piece.bpm) * b) / piece.bars;
+}
+
+/** Integrate the same piecewise (steady + linear-BPM ramp) grid from seconds to bars. */
 export function barsInSeconds(runs: readonly Run[], seconds: number) {
+  let remaining = seconds;
   for (let i = 0; i < runs.length; i++) {
     const run = runs[i];
-    const length = barLength(run);
-    const available = (runs[i + 1]?.offset ?? Infinity) - run.offset;
-    if (seconds <= available * length) return run.offset + seconds / length;
-    seconds -= available * length;
+    const nextOff = runs[i + 1]?.offset ?? run.endOffset ?? Infinity;
+    const available = nextOff - run.offset;
+    if (available <= 0) continue;
+    const startLen = barLength(run);
+    const endBpm = run.endBpm ?? run.bpm;
+    if (!Number.isFinite(available)) {
+      return run.offset + remaining / startLen;
+    }
+    const piece: TempoPiece = {
+      bars: available,
+      secondsPerBar: startLen,
+      endSecondsPerBar: barLength({ ...run, bpm: endBpm }),
+      bpm: run.bpm,
+      endBpm,
+      beats: clicksPerBar(run.meter, run.unit),
+      meter: run.meter,
+      ...(run.unit && { unit: run.unit }),
+    };
+    const dur = pieceDuration(piece);
+    if (remaining <= dur) return run.offset + pieceBarAtTime(piece, remaining);
+    remaining -= dur;
   }
   return 0;
 }
 
-export function tempoPieces(runs: readonly Run[], bars: number) {
+export function tempoPieces(runs: readonly Run[], bars: number): TempoPiece[] {
   return runs.flatMap((run, i) => {
-    const count = Math.min(bars, runs[i + 1]?.offset ?? Infinity) - run.offset;
-    return count > 0
-      ? [
-          {
-            bars: count,
-            secondsPerBar: barLength(run),
-            beats: clicksPerBar(run.meter, run.unit),
-            meter: run.meter,
-          },
-        ]
-      : [];
+    const nextOff = runs[i + 1]?.offset ?? (run.rampToEnd ? bars : (run.endOffset ?? Infinity));
+    const end = Math.min(bars, nextOff);
+    const count = end - run.offset;
+    if (count <= 0) return [];
+    let endBpm = run.endBpm ?? run.bpm;
+    // If a bounded ramp was cut short by `bars`, stop at the interpolated tempo at `end`.
+    if (run.endBpm !== undefined && run.endOffset !== undefined && end < run.endOffset) {
+      const span = run.endOffset - run.offset;
+      if (span > 0) endBpm = run.bpm + ((run.endBpm - run.bpm) * count) / span;
+    }
+    return [
+      {
+        bars: count,
+        secondsPerBar: barLength(run),
+        endSecondsPerBar: barLength({ ...run, bpm: endBpm }),
+        bpm: run.bpm,
+        endBpm,
+        beats: clicksPerBar(run.meter, run.unit),
+        meter: run.meter,
+        ...(run.unit && { unit: run.unit }),
+      },
+    ];
   });
 }
 
 export function secondsInBars(runs: readonly Run[], bars: number) {
-  return tempoPieces(runs, bars).reduce((sum, p) => sum + p.bars * p.secondsPerBar, 0);
+  return tempoPieces(runs, bars).reduce((sum, piece) => sum + pieceDuration(piece), 0);
 }
 
 /** Where the vocal comes in against the section's downbeat, in beats: negative

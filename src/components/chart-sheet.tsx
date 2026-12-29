@@ -2414,6 +2414,16 @@ function ChartReader({
                 arrange={arrangeSection}
                 checking={checking}
                 onCheckEnd={endCheck}
+                mediaPick={
+                  !gig && !snapshot && reference.session && !reference.session.leaving
+                    ? {
+                        source: reference.session.source,
+                        offset: reference.offset,
+                        currentTime: reference.currentTime,
+                        pickTime: reference.pickTime,
+                      }
+                    : null
+                }
                 paired={paired}
                 lyricControls={paired ? pairedSizeControl : undefined}
                 playheadRef={followTimeline ? playheadRef : undefined}

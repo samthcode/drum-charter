@@ -2428,6 +2428,26 @@ html[data-scroll-locked='true'] .sheet-head {
   border-radius: 2px;
   transform: translate(-50%, -50%) rotate(45deg);
 }
+.timeline-node[data-kind='fermata'] {
+  --node-size: 11px;
+  border-width: 1.5px;
+  border-style: dashed;
+}
+.timeline-node[data-kind='fermata']::after {
+  display: none;
+}
+.timeline-row[data-fermata='true']::before {
+  content: '';
+  position: absolute;
+  left: var(--timeline-spine-x);
+  translate: -50% 0;
+  top: calc(var(--row-pad, 7px) + 14px);
+  bottom: 0;
+  width: 3px;
+  pointer-events: none;
+  background: repeating-linear-gradient(to bottom, var(--canvas) 0 4px, transparent 4px 7px);
+  z-index: 1;
+}
 @media (min-width: 761px) {
   .timeline-node {
     --node-size: 10px;
@@ -2460,6 +2480,25 @@ html[data-scroll-locked='true'] .sheet-head {
 }
 .timeline-bars[data-uncertain='true'] {
   color: #e2bb75;
+}
+.timeline-bars[data-fermata='true'] {
+  color: var(--role-bridge, #d6c29b);
+  font-size: calc(12px * var(--reading-scale, 1));
+  font-weight: 600;
+}
+.timeline-tempo-dir {
+  color: var(--role-chorus, #b997e8);
+  margin-inline-end: 2px;
+}
+.timeline-fermata-hint {
+  color: var(--micro-label);
+  font-size: 0.88em;
+  font-variant-numeric: tabular-nums;
+}
+.timeline-fermata-overlap {
+  color: var(--danger);
+  font-size: 0.88em;
+  font-weight: 600;
 }
 .timeline-bars-uncertain {
   margin-left: 1px;
@@ -7163,6 +7202,7 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   /* Play transport: one line that shrinks its readout before anything else. */
   .play-transport {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -7171,6 +7211,27 @@ html[data-scroll-locked='true'] .sheet-head {
     font-size: 12px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+  }
+  .play-transport-fermata-prog {
+    position: absolute;
+    left: 0;
+    bottom: -4px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--role-bridge, #d6c29b);
+    pointer-events: none;
+  }
+  .play-transport-fermata-silent {
+    color: var(--role-bridge, #d6c29b);
+    font-size: 11px;
+    font-weight: 560;
+    flex: none;
+  }
+  .play-transport-live-bpm {
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 650;
+    flex: none;
   }
   .play-transport-primary,
   .play-transport-secondary {

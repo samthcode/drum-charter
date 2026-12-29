@@ -60,6 +60,9 @@ export type LyricSource = {
 export type SectionChange = {
   id: string;
   bar: number;
+  /** Optional v1 gradual ramp arrival target: bar number (reaches `bpm` on that bar's beat 1) or
+   * `'end'` (ramps continuously to the end of the section). Absent means an instant step change. */
+  toBar?: number | 'end';
   bpm: number | null;
   meter: string;
   tempoUnit?: TempoUnit;
@@ -92,6 +95,12 @@ export type Section = {
   changeScope?: 'section';
   /** What this section's tempo counts from here on, when that differs from the one before it. */
   tempoUnit?: TempoUnit;
+  /** Optional v1 opt-in free-time / held section with no bar count. */
+  fermata?: boolean;
+  /** Optional v1 song-clock timestamp (seconds) where the section after this fermata begins. */
+  fermataUntil?: number;
+  /** Optional v1 per-section toggle: count 1 bar at the next section's tempo at the end of the hold. */
+  fermataCountIn?: boolean;
   /** Early and late are mutually exclusive. Zero beats means no automatic correction. */
   pickupBeats?: number;
   vocalDelayBeats?: number;

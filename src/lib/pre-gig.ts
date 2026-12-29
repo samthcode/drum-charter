@@ -6,6 +6,7 @@ import type {
   Setlist,
   SetlistEntryRecord,
 } from './model-core';
+import { buildSectionTimeline } from './play-follow';
 import { barText, isUncertainBars, sheetLines } from './sheet';
 import { availableSongViews, resolveSetlistEntry } from './setlists';
 
@@ -20,7 +21,9 @@ export type GigIssue =
   | { kind: 'tempo' }
   | { kind: 'estimates'; sections: Section[] }
   /** Some sections have a bar count and these don't. A chart that uses none is left alone. */
-  | { kind: 'bars'; sections: Section[] };
+  | { kind: 'bars'; sections: Section[] }
+  /** A fermata's pinned next-section timestamp is now at or before the previous section's end. */
+  | { kind: 'fermata'; sections: Section[] };
 
 export type GigCheck = {
   entry: SetlistEntryRecord;
@@ -47,9 +50,22 @@ function chartIssues(chart: Chart): GigIssue[] {
     issues.push({ kind: 'tempo' });
   const estimates = sections.filter(isUncertainBars);
   if (estimates.length) issues.push({ kind: 'estimates', sections: estimates });
-  const blank = sections.filter((section) => !barText(section));
-  if (blank.length && blank.length < sections.length)
-    issues.push({ kind: 'bars', sections: blank });
+  const counted = sections.filter((section) => !section.fermata);
+  const blank = counted.filter((section) => !barText(section));
+  if (blank.length && blank.length < counted.length) issues.push({ kind: 'bars', sections: blank });
+  if (sections.some((section) => section.fermata && section.fermataUntil !== undefined)) {
+    const timeline = buildSectionTimeline(chart.content.sections, {
+      bpm: chart.content.bpm,
+      meter: chart.content.meter,
+      unit: chart.content.tempoUnit,
+      source: chart.source,
+    });
+    const overlappingIds = new Set(
+      (timeline?.segments ?? []).filter((seg) => seg.fermataOverlap).map((seg) => seg.id),
+    );
+    const overlapping = sections.filter((section) => overlappingIds.has(section.id));
+    if (overlapping.length) issues.push({ kind: 'fermata', sections: overlapping });
+  }
   return issues;
 }
 

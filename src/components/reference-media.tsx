@@ -2087,21 +2087,27 @@ export function ReferenceStage({
           <div className={styles.target}>
             <button
               type="button"
-              aria-label="Cancel sync"
+              aria-label={alignment.pick ? 'Cancel timestamp pick' : 'Cancel sync'}
               className={styles.close}
               onClick={() => media.finishAlignment(false)}
             >
               <X size={20} />
             </button>
             <h2>
-              {targetSection && (
-                <span className={styles.tone} data-role={roles.get(targetSection.id)}>
-                  {targetSection.label}
-                </span>
+              {alignment.pick ? (
+                <span>{alignment.pick.label}</span>
+              ) : (
+                <>
+                  {targetSection && (
+                    <span className={styles.tone} data-role={roles.get(targetSection.id)}>
+                      {targetSection.label}
+                    </span>
+                  )}
+                  <span>
+                    Bar {target?.bar ?? 1} · Beat {target?.beat ?? 1}
+                  </span>
+                </>
               )}
-              <span>
-                Bar {target?.bar ?? 1} · Beat {target?.beat ?? 1}
-              </span>
             </h2>
           </div>
         )}

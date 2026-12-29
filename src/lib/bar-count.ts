@@ -92,10 +92,14 @@ export function parseBarCount(text: string): number | null {
 }
 
 /**
- * How many bars a section lasts, or null when that is unknown. A written count wins over the
- * stored number, which older charts left at whatever it was before the text was typed.
+ * How many bars a section lasts, or null when that is unknown or the section is a fermata.
+ * A written count wins over the stored number, which older charts left at whatever it was before
+ * the text was typed.
  */
-export function sectionBars(section: Pick<Section, 'bars' | 'expression' | 'cue'>): number | null {
+export function sectionBars(
+  section: Pick<Section, 'bars' | 'expression' | 'cue' | 'fermata'>,
+): number | null {
+  if (section.fermata) return null;
   const written = !section.cue && section.expression?.trim();
   return written ? parseBarCount(written) : section.bars;
 }

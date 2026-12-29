@@ -34,10 +34,16 @@ import {
 import { pluralize } from '@/lib/format';
 import { canAutoUpdateBars, computeSectionBarSuggestions, timingWindow } from '@/lib/bar-detection';
 import { barMeters, sectionStart } from '@/lib/section-tempo';
+import { fermataContext } from '@/lib/play-follow';
 import { parseBarCount, sectionBars } from '@/lib/bar-count';
 import { carryDraft, type Carried } from '@/lib/score-moves';
 import { nextTempo, tempoText, type TempoUnit } from '@/lib/tempo-unit';
-import { SectionTiming, type TimingLabel, type TimingPreview } from './section-timing';
+import {
+  SectionTiming,
+  type MediaTimePick,
+  type TimingLabel,
+  type TimingPreview,
+} from './section-timing';
 import timingStyles from './tempo-controls.module.css';
 import { cueLabel, sheetsDraft } from '@/lib/drums';
 import { playedTempo } from '@/lib/playback/chart-tempo';
@@ -163,6 +169,9 @@ export function SectionEditSheet({
   meter = '4/4',
   tempoUnit,
   initialField = 'type',
+  initialPage = 'section',
+  initialTiming,
+  mediaPick,
   subtitle,
   allowCue = true,
   walk,
@@ -181,6 +190,12 @@ export function SectionEditSheet({
   duration?: number | null;
   source?: LyricSource;
   initialField?: SectionEditField;
+  /** Optional starting subpage (used when returning from picking a fermata timestamp in media). */
+  initialPage?: 'section' | 'timing';
+  /** Optional staged timing draft carried across a media timestamp-pick hand-off. */
+  initialTiming?: SectionTimingDraft;
+  /** Active reference recording bridge for picking or capturing a fermata timestamp. */
+  mediaPick?: MediaTimePick | null;
   subtitle?: string;
   allowCue?: boolean;
   walk: SectionWalk;
@@ -195,7 +210,7 @@ export function SectionEditSheet({
 }) {
   // Hold the same draft across both the section fields and the Timing page.
   useHoldChart();
-  const [page, setPage] = useState<'section' | 'timing' | 'arrange'>('section');
+  const [page, setPage] = useState<'section' | 'timing' | 'arrange'>(initialPage);
   const pendingDiscard = usePendingDiscard(page !== 'section');
   const { prefs } = usePreferences();
   const formId = useId();
@@ -217,7 +232,10 @@ export function SectionEditSheet({
 
   // One draft per section. Stepping to another starts it afresh in the same open sheet, so the
   // field being typed in, and the keyboard with it, stays put.
-  const [stored, setStored] = useState<Draft | null>(() => sectionDraft(section));
+  const [stored, setStored] = useState<Draft | null>(() => ({
+    ...sectionDraft(section),
+    ...(initialTiming && { timing: initialTiming }),
+  }));
   const draft = stored?.id === section.id ? stored : sectionDraft(section);
   if (draft !== stored) setStored(draft);
   const patch = useCallback(
@@ -226,6 +244,8 @@ export function SectionEditSheet({
   );
   const { timing, role, isCue, useCustomTitle, customTitle, notes, music, reuse, updates } = draft;
   const { restoreEstimate, barsConfirmed, barsTouched, manualBars } = draft;
+  const activeTiming = timing ?? section;
+  const isFermata = !isCue && Boolean(activeTiming.fermata);
   const reused = pendingReuse(sections, section.id, music.sheets, reuse, draft.carried.scores);
   // A linked score edited here is stored already, and only `original` has kept up with it.
   const untouched = { ...sectionDraft(section), music: { ...music, sheets: music.original } };
@@ -293,21 +313,51 @@ export function SectionEditSheet({
       barsTouched: true,
       manualBars: value,
       barsConfirmed: confirm,
+      ...(isFermata && {
+        timing: {
+          ...sectionTimingDraft(activeTiming),
+          fermata: undefined,
+          fermataUntil: undefined,
+          fermataCountIn: undefined,
+        },
+      }),
     });
   }
-  const count = parseBarCount(barsText);
-  const automaticCount = automatic || following;
-  // A cue drops its timing, and with it whatever that did to the scores.
-  const moved = isCue
-    ? carryDraft(music.sheets, draft.carried, sectionBars(section), false)
-    : carryDraft(music.sheets, draft.carried, count, automaticCount);
+  function selectFermata() {
+    setNeedsBars(false);
+    patch({
+      restoreEstimate: false,
+      barsTouched: true,
+      manualBars: '',
+      barsConfirmed: false,
+      timing: {
+        ...sectionTimingDraft(activeTiming),
+        fermata: true,
+        changes: [],
+        changeScope: undefined,
+        pickupBeats: undefined,
+        vocalDelayBeats: undefined,
+      },
+    });
+  }
+  const count = isFermata ? null : parseBarCount(barsText);
+  const automaticCount = !isFermata && (automatic || following);
+  // A cue or fermata drops its bar count, and with it whatever that did to the scores.
+  const moved =
+    isCue || isFermata
+      ? carryDraft(music.sheets, draft.carried, sectionBars(section), false)
+      : carryDraft(music.sheets, draft.carried, count, automaticCount);
   if (moved)
     setStored({ ...draft, music: { ...music, sheets: moved.sheets }, carried: moved.carried });
   const [typesExpanded, setTypesExpanded] = useState(initialField === 'type' && !walk.checking);
 
   const initialBars = barText(section);
   const showConfirmChip =
-    !isCue && isUncertainBars(section) && !barsConfirmed && barsText.trim() === initialBars;
+    !isCue &&
+    !isFermata &&
+    isUncertainBars(section) &&
+    !barsConfirmed &&
+    barsText.trim() === initialBars;
   const confirmCount = pluralize(Number(initialBars), 'bar');
 
   // Build live preview section state so header updates immediately as fields change.
@@ -315,6 +365,7 @@ export function SectionEditSheet({
     ...section,
     role,
     cue: isCue || undefined,
+    fermata: isFermata || undefined,
     name: useCustomTitle ? customTitle : section.name,
     titleMode: useCustomTitle && customTitle.trim() ? 'custom' : 'auto',
     highlight: draft.highlight,
@@ -334,7 +385,35 @@ export function SectionEditSheet({
           : undefined;
   const liveTone =
     highlightTone ?? (isCue ? '#ec8da6' : (ROLE_TONES[sheetDisplayRole(role)] ?? 'var(--text)'));
-  const nodeKind = isCue ? 'cue' : sheetDisplayRole(role) === 'chorus' ? 'chorus' : 'section';
+  const nodeKind = isCue
+    ? 'cue'
+    : isFermata
+      ? 'fermata'
+      : sheetDisplayRole(role) === 'chorus'
+        ? 'chorus'
+        : 'section';
+
+  const fermataInfo = useMemo(
+    () =>
+      fermataContext(previewSections, section.id, {
+        bpm: songBpm,
+        meter,
+        unit: tempoUnit,
+        source,
+        duration,
+        labelOf: (row) => sheetLabel(row, previewSections, prefs.sectionNumbering) ?? row.name,
+      }),
+    [
+      previewSections,
+      section.id,
+      songBpm,
+      meter,
+      tempoUnit,
+      source,
+      duration,
+      prefs.sectionNumbering,
+    ],
+  );
 
   const trimmedBars = barsText.trim();
 
@@ -534,7 +613,7 @@ export function SectionEditSheet({
   }
   function submitDraft() {
     if (savedFlash) return;
-    if (walk.checking && !isCue && !trimmedBars && !barsConfirmed) {
+    if (walk.checking && !isCue && !isFermata && !trimmedBars && !barsConfirmed) {
       // Leaving the count out is a choice of its own (Unset), not something to tap past.
       setNeedsBars(true);
       focusInPlace(document.getElementById(`${formId}-bars-input`));
@@ -704,9 +783,31 @@ export function SectionEditSheet({
             before={before}
             bars={count}
             barsAt={followsEstimates || automatic ? ownEstimate : undefined}
+            fermataInfo={fermataInfo}
+            mediaPick={
+              mediaPick && {
+                ...mediaPick,
+                onPick: (opts) => {
+                  sheetRef.current?.close({
+                    bump: false,
+                    onAfterClose: () => mediaPick.onPick(opts),
+                  });
+                },
+              }
+            }
             formId={formId}
             onDone={(next) => {
-              if (next) patch({ timing: next });
+              if (next) {
+                patch({
+                  timing: next,
+                  ...(next.fermata && {
+                    manualBars: '',
+                    restoreEstimate: false,
+                    barsTouched: true,
+                    barsConfirmed: false,
+                  }),
+                });
+              }
               backToSection();
             }}
           />
@@ -779,8 +880,16 @@ export function SectionEditSheet({
                       </button>
                     ) : (
                       !isCue && (
-                        <b data-empty={!trimmedBars || undefined}>
-                          {count ? pluralize(count, 'bar') : trimmedBars || 'No count'}
+                        <b data-empty={(!isFermata && !trimmedBars) || undefined}>
+                          {isFermata
+                            ? activeTiming.fermataUntil !== undefined && fermataInfo
+                              ? activeTiming.fermataUntil <= fermataInfo.prevEnd + 1e-6
+                                ? 'Fermata · overlap'
+                                : `Fermata · ${(activeTiming.fermataUntil - fermataInfo.prevEnd).toFixed(1)}s`
+                              : 'Fermata'
+                            : count
+                              ? pluralize(count, 'bar')
+                              : trimmedBars || 'No count'}
                         </b>
                       )
                     )}
@@ -943,38 +1052,40 @@ export function SectionEditSheet({
                     )}
                   </div>
                   <div className={styles.barsRow}>
-                    <div
-                      className={styles.barsStepper}
-                      role="group"
-                      aria-labelledby={`${formId}-bars`}
-                    >
-                      <button
-                        type="button"
-                        aria-label="One bar fewer"
-                        disabled={!count || count <= 1}
-                        onClick={() => count && setBarsText(String(count - 1), true)}
+                    {!isFermata && (
+                      <div
+                        className={styles.barsStepper}
+                        role="group"
+                        aria-labelledby={`${formId}-bars`}
                       >
-                        <Minus size={17} aria-hidden="true" />
-                      </button>
-                      <input
-                        id={`${formId}-bars-input`}
-                        className={styles.barsCustomInput}
-                        style={{ '--characters': barsText.length } as CSSProperties}
-                        aria-label="Bar count or expression"
-                        placeholder="—"
-                        value={barsText}
-                        maxLength={400}
-                        onChange={(event) => setBarsText(event.target.value)}
-                      />
-                      <button
-                        type="button"
-                        aria-label="One bar more"
-                        disabled={Boolean(trimmedBars && !count) || (count ?? 0) >= 999}
-                        onClick={() => setBarsText(String((count ?? 0) + 1), true)}
-                      >
-                        <Plus size={17} aria-hidden="true" />
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          aria-label="One bar fewer"
+                          disabled={!count || count <= 1}
+                          onClick={() => count && setBarsText(String(count - 1), true)}
+                        >
+                          <Minus size={17} aria-hidden="true" />
+                        </button>
+                        <input
+                          id={`${formId}-bars-input`}
+                          className={styles.barsCustomInput}
+                          style={{ '--characters': barsText.length } as CSSProperties}
+                          aria-label="Bar count or expression"
+                          placeholder="—"
+                          value={barsText}
+                          maxLength={400}
+                          onChange={(event) => setBarsText(event.target.value)}
+                        />
+                        <button
+                          type="button"
+                          aria-label="One bar more"
+                          disabled={Boolean(trimmedBars && !count) || (count ?? 0) >= 999}
+                          onClick={() => setBarsText(String((count ?? 0) + 1), true)}
+                        >
+                          <Plus size={17} aria-hidden="true" />
+                        </button>
+                      </div>
+                    )}
                     <div
                       ref={barsRail}
                       className={styles.barsRail}
@@ -986,7 +1097,7 @@ export function SectionEditSheet({
                           key={preset}
                           type="button"
                           className={`${styles.choiceChip} ${styles.barChip}`}
-                          aria-pressed={trimmedBars === preset}
+                          aria-pressed={!isFermata && trimmedBars === preset}
                           onClick={() => setBarsText(preset, true)}
                         >
                           {preset}
@@ -995,10 +1106,18 @@ export function SectionEditSheet({
                       <button
                         type="button"
                         className={styles.choiceChip}
-                        aria-pressed={trimmedBars === ''}
+                        aria-pressed={!isFermata && trimmedBars === ''}
                         onClick={() => setBarsText('', true)}
                       >
                         Unset
+                      </button>
+                      <button
+                        type="button"
+                        className={`${styles.choiceChip} ${styles.fermataChip}`}
+                        aria-pressed={isFermata}
+                        onClick={selectFermata}
+                      >
+                        Fermata
                       </button>
                     </div>
                   </div>
@@ -1022,8 +1141,12 @@ export function SectionEditSheet({
                 >
                   Timing
                   <span>
-                    {timingLabel(timing ?? section, start) ||
-                      (before.bpm ? `Inherit · ${tempoText(before)}` : 'Set tempo')}{' '}
+                    {timingLabel(
+                      timing ?? section,
+                      start,
+                      fermataInfo?.prevEnd,
+                      mediaPick?.offset ?? 0,
+                    ) || (before.bpm ? `Inherit · ${tempoText(before)}` : 'Set tempo')}{' '}
                     <ChevronRight size={15} aria-hidden="true" />
                   </span>
                 </button>

@@ -247,6 +247,7 @@ const TEMPO_UNITS = { 'dotted-quarter': 'd', quarter: 'q', eighth: 'e', half: 'h
 const changeFields = (at: Context): Fields<SectionChange> => ({
   id: unsent(at.id),
   bar: plain('b', 1),
+  toBar: plain('tb', undefined),
   bpm: plain('q', null),
   meter: plain('m', ''),
   tempoUnit: oneOf('u', undefined, TEMPO_UNITS),
@@ -294,6 +295,9 @@ const sectionFields = (at: Context): Fields<Section> => ({
   meterScope: oneOf('ms', undefined, { section: 's' }),
   changeScope: oneOf('gs', undefined, { section: 's' }),
   tempoUnit: oneOf('u', undefined, TEMPO_UNITS),
+  fermata: flag('fm', undefined),
+  fermataUntil: plain('fu', undefined),
+  fermataCountIn: flag('fc', undefined),
   pickupBeats: plain('pb', undefined),
   vocalDelayBeats: plain('vd', undefined),
   pickup: plain('pu', ''),

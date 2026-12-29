@@ -1,5 +1,6 @@
 import type { DrumSheet } from '../drums';
 import type { FollowTimeline } from '../play-follow';
+import { pieceDuration, pieceTimeAtBar } from '../section-tempo';
 import { quartersIn, scoresByBar, type HeardBar } from '../score-placement';
 import {
   perform,
@@ -47,12 +48,16 @@ function walkPlacedSegments(
     let at = segment.start;
     const bars = segment.pieces.flatMap((piece) => {
       const from = at;
-      at += piece.bars * piece.secondsPerBar;
-      return Array.from({ length: Math.ceil(piece.bars - 1e-6) }, (_, i) => ({
-        start: from + i * piece.secondsPerBar,
-        seconds: piece.secondsPerBar,
-        meter: piece.meter,
-      }));
+      at += pieceDuration(piece);
+      return Array.from({ length: Math.ceil(piece.bars - 1e-6) }, (_, i) => {
+        const barStart = pieceTimeAtBar(piece, i);
+        const barEnd = pieceTimeAtBar(piece, Math.min(piece.bars, i + 1));
+        return {
+          start: from + barStart,
+          seconds: barEnd - barStart,
+          meter: piece.meter,
+        };
+      });
     });
     const heard = scoresByBar(
       sheets,

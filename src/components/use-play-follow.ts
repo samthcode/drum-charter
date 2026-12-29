@@ -39,6 +39,14 @@ export type PlayReadout = {
   hereIndex: number;
   /** The beat of the count-in bar (1-based), while counting in. */
   countBeat: number | null;
+  /** Live instantaneous BPM during a gradual tempo ramp; null when steady or in a fermata. */
+  liveBpm: number | null;
+  /** Tenths of a second remaining in a timed fermata hold; null outside fermatas. */
+  fermataLeft: number | null;
+  /** 0–100 integer progress percentage through a timed fermata hold. */
+  fermataProgress: number | null;
+  /** 1-based beat of a fermata's optional 1-bar re-entry count-in; null otherwise. */
+  fermataCueBeat: number | null;
 };
 
 export type PlayReadoutStore = {
@@ -47,7 +55,17 @@ export type PlayReadoutStore = {
 };
 
 const IDLE: PlayFollowState = { status: 'idle', following: true };
-const START: PlayReadout = { index: 0, bar: null, seconds: 0, hereIndex: 0, countBeat: null };
+const START: PlayReadout = {
+  index: 0,
+  bar: null,
+  seconds: 0,
+  hereIndex: 0,
+  countBeat: null,
+  liveBpm: null,
+  fermataLeft: null,
+  fermataProgress: null,
+  fermataCueBeat: null,
+};
 
 function createReadoutStore() {
   let value = START;
@@ -64,7 +82,11 @@ function createReadoutStore() {
         next.bar === value.bar &&
         next.seconds === value.seconds &&
         next.hereIndex === value.hereIndex &&
-        next.countBeat === value.countBeat
+        next.countBeat === value.countBeat &&
+        next.liveBpm === value.liveBpm &&
+        next.fermataLeft === value.fermataLeft &&
+        next.fermataProgress === value.fermataProgress &&
+        next.fermataCueBeat === value.fermataCueBeat
       )
         return;
       value = next;
@@ -606,6 +628,16 @@ export function usePlayFollow({
           status === 'countin' && count
             ? count.labelOf(countInBeat(t, count.beats, count.beatSeconds) - 1)
             : null,
+        liveBpm: media && t < 0 ? null : position.bpm,
+        fermataLeft:
+          position.fermataLeft === null || (media && t < 0)
+            ? null
+            : Math.round(position.fermataLeft * 10) / 10,
+        fermataProgress:
+          position.fermataLeft === null || (media && t < 0)
+            ? null
+            : Math.round(position.progress * 100),
+        fermataCueBeat: media && t < 0 ? null : position.fermataCueBeat,
       });
       publish(status, following);
 

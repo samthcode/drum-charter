@@ -260,6 +260,13 @@ export function planTapSplit({
       );
 
       if (total === null) {
+        if (section.fermata) {
+          return {
+            kind: 'too-close',
+            reason: `${hit.label} is a fermata with no bar count; edit its Timing directly.`,
+            snappedTime: segmentStart,
+          };
+        }
         if (section.expression) {
           return {
             kind: 'too-close',

@@ -200,6 +200,8 @@ export function PreGigSheet({
             {fine('bars')}
           </>
         );
+      case 'fermata':
+        return open;
     }
   }
 
@@ -232,6 +234,11 @@ export function PreGigSheet({
       case 'bars':
         return {
           text: `${pluralize(issue.sections.length, 'section')} without a bar count.`,
+          detail: named(chart, issue.sections, false),
+        };
+      case 'fermata':
+        return {
+          text: `${pluralize(issue.sections.length, 'fermata')} overlaps the section before it.`,
           detail: named(chart, issue.sections, false),
         };
     }

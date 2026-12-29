@@ -66,6 +66,17 @@
   transform: rotate(45deg);
 }
 
+.liveNode[data-kind='fermata'] {
+  width: 12px;
+  height: 12px;
+  border-width: 1.5px;
+  border-style: dashed;
+}
+
+.liveNode[data-kind='fermata']::after {
+  display: none;
+}
+
 .liveCopy {
   display: flex;
   flex-direction: column;
@@ -453,6 +464,11 @@
   padding: 0 9px;
   font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace;
   font-variant-numeric: tabular-nums;
+}
+
+.fermataChip[aria-pressed='true'] {
+  border-color: var(--role-bridge, #d6c29b);
+  color: var(--role-bridge, #d6c29b);
 }
 
 .barsCustomInput {

@@ -50,7 +50,13 @@ export function startAgainOptions(chart: Chart): StartAgainOption[] {
     ...some(
       count(
         (s) =>
-          s.bpm || s.meter || s.tempoUnit || s.changes.length || s.pickupBeats || s.vocalDelayBeats,
+          s.bpm ||
+          s.meter ||
+          s.tempoUnit ||
+          s.changes.length ||
+          s.pickupBeats ||
+          s.vocalDelayBeats ||
+          s.fermata,
       ),
       'section timing',
     ),

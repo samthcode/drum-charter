@@ -20,6 +20,7 @@ import type { Preferences } from '@/lib/preferences';
 import { sectionBars } from '@/lib/bar-count';
 import { lyricCuesForSection } from '@/lib/cut';
 import { cueLyrics } from '@/lib/lyric-links';
+import { buildSectionTimeline } from '@/lib/play-follow';
 import { SectionEditSheetLazy as SectionEditSheet } from './chart-subviews';
 import { MOTION_SPRING, prefersReducedMotion } from '@/lib/motion';
 import {
@@ -32,13 +33,15 @@ import {
   sheetHighlight,
   sheetLabel,
   timelineTempoChanges,
+  type SectionTimingDraft,
   type TimelineTempo,
   type SectionEditDraft,
 } from '@/lib/sheet';
-import { tempoText, tempoWords, type Tempo, type TempoUnit } from '@/lib/tempo-unit';
+import { shownTempo, tempoText, tempoWords, type Tempo, type TempoUnit } from '@/lib/tempo-unit';
 import { InlineMusic, CueMusic } from './sheet-music';
 import { SectionLyrics } from './section-lyrics';
 import type { SectionEditField } from './section-edit-sheet';
+import type { MediaTimePick } from './section-timing';
 import type { Arrange } from './use-arrange';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
@@ -62,6 +65,7 @@ export function timelineRowAttributes(
   return {
     'data-role': section.cue ? undefined : sheetDisplayRole(section.role),
     'data-cue': section.cue || undefined,
+    'data-fermata': section.fermata || undefined,
     'data-highlight': highlight === 'none' ? section.highlight : highlight,
   };
 }
@@ -72,7 +76,13 @@ export function TimelineNode({ section, ref }: { section: Section; ref?: Ref<HTM
       ref={ref}
       className="timeline-node"
       data-kind={
-        section.cue ? 'cue' : sheetDisplayRole(section.role) === 'chorus' ? 'chorus' : 'section'
+        section.cue
+          ? 'cue'
+          : section.fermata
+            ? 'fermata'
+            : sheetDisplayRole(section.role) === 'chorus'
+              ? 'chorus'
+              : 'section'
       }
     />
   );
@@ -92,6 +102,44 @@ function TimelineBpm({ tempo }: { tempo: Tempo }) {
           <span className="sr-only">{tempoWords(tempo)}</span>
         </>
       )}
+    </span>
+  );
+}
+
+function TimelineRamp({
+  bar,
+  toBar,
+  from,
+  to,
+  direction,
+}: {
+  bar: number;
+  toBar: number | 'end';
+  from: Tempo;
+  to: Tempo;
+  direction?: 'up' | 'down';
+}) {
+  const fromShown = shownTempo(from).bpm;
+  const toText = tempoText(to);
+  const arrive = toBar === 'end' ? 'End' : String(toBar);
+  const arrow = direction === 'down' ? '↘' : '↗';
+  const words = `${direction === 'down' ? 'Slow down' : 'Speed up'} from ${tempoWords(from)} to ${tempoWords(to)}, bar ${bar} to ${toBar === 'end' ? 'end of section' : `bar ${toBar}`}`;
+  return (
+    <span className="timeline-ramp">
+      <span className="timeline-tempo-dir" aria-hidden="true">
+        {arrow}
+      </span>
+      <span aria-hidden="true">
+        Bar {bar} → {arrive} · {fromShown} →{' '}
+        {toText.endsWith(' BPM') ? (
+          <>
+            {toText.slice(0, -4)} <small>BPM</small>
+          </>
+        ) : (
+          toText
+        )}
+      </span>
+      <span className="sr-only">{words}</span>
     </span>
   );
 }
@@ -167,6 +215,7 @@ export function ChartTimeline({
   onQuickInput,
   lyricControls,
   playheadRef,
+  mediaPick,
 }: {
   sections: Section[];
   /** Show only these rows, numbered and timed as part of the whole chart. */
@@ -197,6 +246,18 @@ export function ChartTimeline({
   lyricControls?: ReactNode;
   /** Play and follow's spine playhead layer, moved by `usePlayFollow`. */
   playheadRef?: Ref<HTMLSpanElement>;
+  /** Reference media bridge for capturing or picking a fermata timestamp on the alignment stage. */
+  mediaPick?: {
+    source: 'audio' | 'youtube';
+    offset: number;
+    currentTime: () => number | null;
+    pickTime: (opts: {
+      label: string;
+      initialTime: number;
+      onConfirm: (seconds: number) => void;
+      onCancel: () => void;
+    }) => void;
+  } | null;
 }) {
   const { prefs } = usePreferences();
   const { showToast } = useToast();
@@ -204,6 +265,8 @@ export function ChartTimeline({
   const [editingTarget, setEditingTarget] = useState<{
     id: string;
     field: SectionEditField;
+    page?: 'section' | 'timing';
+    timing?: SectionTimingDraft;
   } | null>(null);
   const [notice, setNotice] = useState('');
 
@@ -211,6 +274,31 @@ export function ChartTimeline({
     () => timelineTempoChanges(sections, songBpm ?? null, meter, tempoUnit),
     [sections, songBpm, meter, tempoUnit],
   );
+  const fermataMeta = useMemo(() => {
+    const map = new Map<
+      string,
+      { duration: number; overlap: boolean; countIn: boolean; timed: boolean }
+    >();
+    if (!sections.some((s) => s.fermata)) return map;
+    const tl = buildSectionTimeline(sections, {
+      bpm: songBpm ?? null,
+      meter,
+      unit: tempoUnit,
+      source,
+      duration,
+    });
+    for (const seg of tl?.segments ?? []) {
+      if (seg.fermata) {
+        map.set(seg.id, {
+          duration: seg.duration,
+          overlap: Boolean(seg.fermataOverlap),
+          countIn: Boolean(seg.fermataCountIn),
+          timed: seg.fermataUntil !== undefined,
+        });
+      }
+    }
+    return map;
+  }, [sections, songBpm, meter, tempoUnit, source, duration]);
   const labelSignature = useMemo(
     () =>
       sections
@@ -239,7 +327,51 @@ export function ChartTimeline({
     editingTarget ?? (checking?.length ? { id: checking[0], field: 'type' as const } : null);
   const activeEdit =
     editable && target
-      ? { section: sections.find((item) => item.id === target.id), field: target.field }
+      ? {
+          section: sections.find((item) => item.id === target.id),
+          field: target.field,
+          page: target.page,
+          timing: target.timing,
+        }
+      : null;
+
+  const sheetMediaPick: MediaTimePick | null =
+    mediaPick && activeEdit?.section
+      ? {
+          source: mediaPick.source,
+          offset: mediaPick.offset,
+          currentTime: mediaPick.currentTime,
+          onPick: ({ label, initialTime, timing }) => {
+            const targetId = activeEdit.section!.id;
+            const targetField = activeEdit.field;
+            const offsetAtPick = mediaPick.offset;
+            setEditingTarget(null);
+            mediaPick.pickTime({
+              label,
+              initialTime,
+              onConfirm: (recordingSeconds) => {
+                const until = Math.max(
+                  0,
+                  Math.round((recordingSeconds - offsetAtPick) * 1000) / 1000,
+                );
+                setEditingTarget({
+                  id: targetId,
+                  field: targetField,
+                  page: 'timing',
+                  timing: { ...timing, fermata: true, fermataUntil: until },
+                });
+              },
+              onCancel: () => {
+                setEditingTarget({
+                  id: targetId,
+                  field: targetField,
+                  page: 'timing',
+                  timing,
+                });
+              },
+            });
+          },
+        }
       : null;
 
   function closeEdit() {
@@ -354,6 +486,7 @@ export function ChartTimeline({
                   key={section.id}
                   section={section}
                   tempos={tempos.get(section.id)}
+                  fermataMeta={fermataMeta.get(section.id)}
                   sections={sections}
                   source={source}
                   lyricCues={lyricCues}
@@ -401,6 +534,9 @@ export function ChartTimeline({
             source={source}
             meter={meter}
             initialField={activeEdit.field}
+            initialPage={activeEdit.page}
+            initialTiming={activeEdit.timing}
+            mediaPick={sheetMediaPick}
             subtitle={
               activeEdit.section.lines.find((line) => line.text.trim())?.text ??
               (activeEdit.section.cue ? 'Timeline cue' : undefined)
@@ -473,6 +609,7 @@ function useAutoCountFlash(bars: string, auto: boolean) {
 const TimelineRow = memo(function TimelineRow({
   section,
   tempos,
+  fermataMeta,
   sections,
   source,
   lyricCues,
@@ -491,6 +628,7 @@ const TimelineRow = memo(function TimelineRow({
 }: {
   section: Section;
   tempos?: TimelineTempo[];
+  fermataMeta?: { duration: number; overlap: boolean; countIn: boolean; timed: boolean };
   sections: Section[];
   source?: LyricSource;
   lyricCues?: readonly LyricCue[];
@@ -511,26 +649,64 @@ const TimelineRow = memo(function TimelineRow({
   const label = sheetLabel(section, sections, sectionNumbering);
   const displayLabel = label ?? (section.cue ? 'Cue' : 'Section');
   const highlight = sheetHighlight(section, defaultHighlights);
+  const isFermata = Boolean(!section.cue && section.fermata);
   const bars = barText(section);
   const notes = noteText(section);
   const barsRef = useAutoCountFlash(bars, !gig && section.barsAuto === true);
   const tempoId = useId();
+  const fermataHint =
+    isFermata && !gig && !compact && fermataMeta
+      ? fermataMeta.overlap
+        ? 'Overlap'
+        : fermataMeta.timed
+          ? `${fermataMeta.duration.toFixed(1)}s${fermataMeta.countIn ? ' · 1-bar cue' : ''}`
+          : ''
+      : '';
   const noteContent = (
     <>
       {tempos && (
         <span className="timeline-tempos" id={tempoId}>
-          {tempos.map(({ bar, tempo, meter, note }) => (
-            <span className="timeline-tempo" key={bar}>
-              {bar > 1 && `Bar ${bar} · `}
-              {meter && <span className="timeline-meter">{meter}</span>}
-              {meter && tempo && ' · '}
-              {tempo && <TimelineBpm tempo={tempo} />}
-              {note && `${meter || tempo ? ' · ' : ''}${note}`}{' '}
+          {tempos.map(({ bar, toBar, tempo, endTempo, direction, meter, note }) => (
+            <span className="timeline-tempo" key={`${bar}-${toBar ?? ''}`}>
+              {toBar !== undefined && tempo && endTempo ? (
+                <>
+                  {meter && (
+                    <>
+                      <span className="timeline-meter">{meter}</span>
+                      {' · '}
+                    </>
+                  )}
+                  <TimelineRamp
+                    bar={bar}
+                    toBar={toBar}
+                    from={tempo}
+                    to={endTempo}
+                    direction={direction}
+                  />
+                  {note && ` · ${note}`}{' '}
+                </>
+              ) : (
+                <>
+                  {bar > 1 && `Bar ${bar} · `}
+                  {meter && <span className="timeline-meter">{meter}</span>}
+                  {meter && tempo && ' · '}
+                  {tempo && <TimelineBpm tempo={tempo} />}
+                  {note && `${meter || tempo ? ' · ' : ''}${note}`}{' '}
+                </>
+              )}
             </span>
           ))}
         </span>
       )}
       {notes}
+      {fermataHint && (
+        <span
+          className={fermataMeta?.overlap ? 'timeline-fermata-overlap' : 'timeline-fermata-hint'}
+        >
+          {notes ? ' · ' : ''}
+          {fermataHint}
+        </span>
+      )}
     </>
   );
   const showUncertain = showEstimates && isUncertainBars(section);
@@ -595,16 +771,23 @@ const TimelineRow = memo(function TimelineRow({
                   ref={barsRef}
                   className="timeline-bars timeline-edit-cell"
                   data-field="bars"
-                  data-empty={!bars ? 'true' : undefined}
+                  data-empty={!isFermata && !bars ? 'true' : undefined}
+                  data-fermata={isFermata ? 'true' : undefined}
                   data-auto={!gig && section.barsAuto ? 'true' : undefined}
                   data-uncertain={showUncertain ? 'true' : undefined}
                   aria-label={
-                    bars ? `Edit ${displayLabel} bars: ${bars}` : `Add bars for ${displayLabel}`
+                    isFermata
+                      ? `Edit ${displayLabel} fermata`
+                      : bars
+                        ? `Edit ${displayLabel} bars: ${bars}`
+                        : `Add bars for ${displayLabel}`
                   }
                   title={showUncertain ? 'Estimated bar count — tap to confirm or edit' : undefined}
                   onClick={() => onOpenEdit(section.id, 'bars')}
                 >
-                  {bars ? (
+                  {isFermata ? (
+                    'Free'
+                  ) : bars ? (
                     <>
                       {bars}
                       {showUncertain && (
@@ -623,14 +806,14 @@ const TimelineRow = memo(function TimelineRow({
                   type="button"
                   className="timeline-notes timeline-edit-cell"
                   data-field="notes"
-                  data-empty={!notes && !tempos ? 'true' : undefined}
+                  data-empty={!notes && !tempos && !fermataHint ? 'true' : undefined}
                   aria-describedby={tempos ? tempoId : undefined}
                   aria-label={
                     notes ? `Edit ${displayLabel} notes: ${notes}` : `Add note for ${displayLabel}`
                   }
                   onClick={() => onOpenEdit(section.id, 'notes')}
                 >
-                  {notes || tempos ? (
+                  {notes || tempos || fermataHint ? (
                     noteContent
                   ) : (
                     <span className="timeline-empty-hint" aria-hidden="true">
@@ -671,13 +854,14 @@ const TimelineRow = memo(function TimelineRow({
                 <span
                   ref={barsRef}
                   className="timeline-bars"
+                  data-fermata={isFermata ? 'true' : undefined}
                   data-auto={!gig && section.barsAuto ? 'true' : undefined}
                   data-uncertain={showUncertain ? 'true' : undefined}
                   title={
                     showUncertain ? 'Estimated bar count — check against the recording' : undefined
                   }
                 >
-                  {bars}
+                  {isFermata ? 'Free' : bars}
                   {showUncertain && (
                     <span className="timeline-bars-uncertain" aria-label="uncertain">
                       ?

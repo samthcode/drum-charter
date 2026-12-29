@@ -149,27 +149,62 @@ export function PlayTransport({
       )}
       {status === 'playing' && !held && segment && (
         <>
+          {segment.fermata && readout.fermataProgress !== null && (
+            <span
+              className="play-transport-fermata-prog"
+              style={{ width: `${readout.fermataProgress}%` }}
+              aria-hidden="true"
+            />
+          )}
           <span className="play-transport-readout">
             <strong className="play-transport-name">{segment.label}</strong>
-            {segment.bars !== null && readout.bar !== null && (
-              <span className="play-transport-bar">
-                <span className="play-transport-dot" aria-hidden="true">
-                  ·
+            {segment.fermata ? (
+              readout.fermataCueBeat !== null ? (
+                <span className="play-transport-bar">
+                  <span className="play-transport-dot" aria-hidden="true">
+                    ·
+                  </span>
+                  <span>Count-in </span>
+                  <strong className="play-transport-beat">{readout.fermataCueBeat}</strong>
                 </span>
-                {segment.estimated && !segment.assumed && '~'}
-                <span className="play-transport-barword">bar </span>
-                {readout.bar}
-                {segment.assumed ? (
-                  <>
-                    <span aria-hidden="true"> of ?</span>
-                    <span className="sr-only"> of an unknown count</span>
-                  </>
-                ) : (
-                  <span className="play-transport-of"> of {segment.bars}</span>
-                )}
-              </span>
+              ) : (
+                <span className="play-transport-bar">
+                  <span className="play-transport-dot" aria-hidden="true">
+                    ·
+                  </span>
+                  {readout.fermataLeft !== null
+                    ? `${readout.fermataLeft.toFixed(1)}s left`
+                    : 'Hold'}
+                </span>
+              )
+            ) : (
+              segment.bars !== null &&
+              readout.bar !== null && (
+                <span className="play-transport-bar">
+                  <span className="play-transport-dot" aria-hidden="true">
+                    ·
+                  </span>
+                  {segment.estimated && !segment.assumed && '~'}
+                  <span className="play-transport-barword">bar </span>
+                  {readout.bar}
+                  {segment.assumed ? (
+                    <>
+                      <span aria-hidden="true"> of ?</span>
+                      <span className="sr-only"> of an unknown count</span>
+                    </>
+                  ) : (
+                    <span className="play-transport-of"> of {segment.bars}</span>
+                  )}
+                </span>
+              )
             )}
           </span>
+          {segment.fermata && readout.fermataCueBeat === null && (
+            <span className="play-transport-fermata-silent">Click off</span>
+          )}
+          {!segment.fermata && readout.liveBpm !== null && (
+            <strong className="play-transport-live-bpm">{readout.liveBpm} BPM</strong>
+          )}
           {meter && <strong className="play-transport-meter">{meter}</strong>}
           {!recording && <span className="play-transport-time">{time}</span>}
         </>

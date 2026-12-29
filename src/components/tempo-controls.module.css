@@ -508,3 +508,270 @@
     transition: none;
   }
 }
+
+/* Fermata mode (proportional time-gap ruler) */
+.modeChoice {
+  display: flex;
+  gap: 8px;
+}
+.modeChoice button {
+  appearance: none;
+  flex: 1;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--selection-radius);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.modeChoice button[aria-pressed='true'] {
+  background: var(--selection-fill);
+  border-color: var(--selection-ink);
+  color: var(--selection-ink);
+}
+.fermataBlock {
+  display: grid;
+  gap: 12px;
+}
+.gapRuler {
+  display: grid;
+  gap: 8px;
+}
+.gapRail {
+  position: relative;
+  height: 84px;
+  border: 1px solid var(--border-control);
+  border-radius: 12px;
+  background: #0d0d13;
+  overflow: hidden;
+  user-select: none;
+}
+.gapZone {
+  position: absolute;
+  top: 10px;
+  bottom: 28px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  font-size: 11.5px;
+  font-weight: 640;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.gapZone span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gapPrev {
+  left: 0;
+  background: rgba(185, 151, 232, 0.16);
+  color: var(--role-chorus, #b997e8);
+  border-right: 1.5px solid var(--role-chorus, #b997e8);
+}
+.gapHold {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(214, 194, 155, 0.08),
+    rgba(214, 194, 155, 0.08) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+  color: var(--role-bridge, #d6c29b);
+}
+.gapHold[data-overlap='true'] {
+  background: rgba(255, 180, 171, 0.14);
+  color: var(--danger);
+}
+.gapCue {
+  position: absolute;
+  top: 10px;
+  bottom: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(185, 151, 232, 0.22);
+  border-left: 1px dashed rgba(244, 244, 246, 0.55);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 700;
+  pointer-events: none;
+}
+.gapNext {
+  right: 0;
+  background: rgba(169, 197, 184, 0.16);
+  color: var(--role-verse, #a9c5b8);
+  border-left: 2px solid var(--text);
+}
+.gapTimes {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 6px;
+  height: 16px;
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  font-size: 11px;
+  color: var(--micro-label);
+  font-variant-numeric: tabular-nums;
+}
+.gapTimes span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.gapTimes span[data-target='true'] {
+  color: var(--text);
+  font-weight: 600;
+}
+.gapSlider {
+  width: 100%;
+  min-height: 28px;
+  margin: 0;
+  accent-color: var(--role-bridge, #d6c29b);
+}
+.fermataRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.fermataField {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border-control);
+  border-radius: 12px;
+  background: #0d0d13;
+}
+.fermataField span {
+  flex: none;
+  font-size: 12px;
+  color: var(--micro-label);
+}
+.fermataField input {
+  min-width: 0;
+  width: 100%;
+  min-height: 42px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  font-size: 16px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.fermataField input:focus,
+.fermataField input:focus-visible {
+  box-shadow: none;
+  outline: none;
+}
+.fermataField:has(input:focus) {
+  border-color: var(--text);
+}
+.fermataField:has(input:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.fermataField:has(input[aria-invalid='true']) {
+  border-color: var(--danger);
+}
+.pickBtn,
+.clearFermataBtn,
+.nowBtn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--selection-radius);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pickBtn {
+  border: 1px solid rgba(185, 151, 232, 0.48);
+  background: rgba(185, 151, 232, 0.1);
+  color: var(--role-chorus, #b997e8);
+}
+.clearFermataBtn {
+  border: 1px solid var(--border-control);
+  background: none;
+  color: var(--muted);
+}
+.fermataCaptureRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.nowBtn {
+  border: 1px solid var(--border-control);
+  background: var(--selection-fill);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.clearLink {
+  appearance: none;
+  border: 0;
+  background: none;
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 560;
+}
+.fermataNudges {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.fermataNudges button {
+  appearance: none;
+  min-height: 44px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--selection-radius);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.fermataNudges button:hover {
+  background: var(--selection-fill);
+  color: var(--text);
+}
+.fermataError {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--danger);
+}
+.fermataCueRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+.fermataCueCopy {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+  color: var(--text);
+}
+.fermataCueCopy small {
+  font-size: 11.5px;
+  color: var(--micro-label);
+}
