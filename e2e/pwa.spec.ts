@@ -4,6 +4,7 @@ import { makeShareLink } from '../src/lib/share/link';
 import { moreAction, skipOnboarding } from './pill-helpers';
 import { setlistFixture } from './setlist-fixture';
 
+test.use({ serviceWorkers: 'allow' });
 test.beforeEach(({ page }) => skipOnboarding(page));
 
 async function goOffline(page: Page) {

@@ -169,8 +169,6 @@ async function open(page: Page, name: string) {
 }
 const AT_ONCE = { player: { tempo: 160, countIn: 'none' } };
 
-// Downloads must be seen and blocked here, and a service worker can come between them and the test.
-test.use({ serviceWorkers: 'block' });
 test.beforeEach(({ page }) => listen(page));
 
 test.describe('phone', () => {

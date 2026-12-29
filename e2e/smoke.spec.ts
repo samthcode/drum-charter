@@ -9,6 +9,7 @@ import {
   seeWhatIsThere,
 } from './pill-helpers';
 
+test.use({ serviceWorkers: 'allow' });
 test.beforeEach(({ page }) => skipOnboarding(page));
 
 async function createBlank(page: Page) {
