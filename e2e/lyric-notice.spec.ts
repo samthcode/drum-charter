@@ -103,9 +103,13 @@ test('the first export with lyrics explains lyric rights, once', async ({ page }
 });
 
 test('Without lyrics saves a PDF made without them, and is not an acceptance', async ({ page }) => {
+  const pdfFontFetch = page.waitForResponse(
+    (res) => res.url().includes('/fonts/') && res.request().resourceType() === 'fetch' && res.ok(),
+  );
   await openLyricChart(page);
-  // The PDF with lyrics has been made by now, ready to hand over.
-  await page.waitForTimeout(1500);
+  // Wait for the background PDF build to load its typefaces and finish serialising.
+  await pdfFontFetch;
+  await page.waitForTimeout(400);
   await savePdf(page).click();
   const first = await download(page, () => press(page, 'Without lyrics'));
   await expect(preview(page)).toContainText('Verse 1');
@@ -226,12 +230,17 @@ test.describe('on a phone', () => {
         // Browsers refuse to share outside a tap; `window.event` is only set within one.
         navigator.share = async () => void shared.push(window.event?.type);
       });
+      const pdfFontFetch = page.waitForResponse(
+        (res) =>
+          res.url().includes('/fonts/') && res.request().resourceType() === 'fetch' && res.ok(),
+      );
       await openLyricChart(page);
-      // Each PDF is made in the background, with nothing on the page to say when it is ready.
-      await page.waitForTimeout(2000);
+      // Wait for the background PDF build to load pdf-lib and its typefaces, then finish writing.
+      await pdfFontFetch;
+      await page.waitForTimeout(500);
       await savePdf(page).click();
       await expect(notice(page)).toBeVisible();
-      if (choice === 'Without lyrics') await page.waitForTimeout(2000);
+      if (choice === 'Without lyrics') await page.waitForTimeout(1500);
       await press(page, choice);
       await expect
         .poll(() => page.evaluate(() => (window as unknown as { shared: unknown }).shared))

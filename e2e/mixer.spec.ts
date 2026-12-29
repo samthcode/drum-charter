@@ -123,14 +123,26 @@ test('a song follows the defaults until it is given a mix, then keeps it', async
   await page.mouse.move(180, 100);
   await page.mouse.wheel(0, 100);
   await button(page, 'Play from Verse 1').waitFor();
-  const onBeat = await page.evaluate(async () => {
+  const restartedAt = await page.evaluate(() => {
     const { struck } = window as unknown as { struck: Map<AudioNode, number> };
     const now = [...struck.keys()].at(-1)!.context.currentTime;
     struck.clear();
     document.querySelector<HTMLElement>('[aria-label="Play from Verse 1"]')!.click();
-    await new Promise((done) => setTimeout(done, 250));
-    return [...struck.values()].filter((at) => at < now + 0.2).length;
+    return now;
   });
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const { struck } = window as unknown as { struck: Map<AudioNode, number> };
+        return struck.size;
+      }),
+    )
+    .toBeGreaterThanOrEqual(2);
+  // At 150 BPM beat 2 is 0.4s away, so two hits before +0.35s prove beat 1 itself sounded.
+  const onBeat = await page.evaluate((now) => {
+    const { struck } = window as unknown as { struck: Map<AudioNode, number> };
+    return [...struck.values()].filter((at) => at < now + 0.35).length;
+  }, restartedAt);
   expect(onBeat).toBe(2);
   await page.setViewportSize(PHONE);
   await button(page, 'Mixer').click();
@@ -244,7 +256,7 @@ test('a recording starts alone, and the click and drums can join it', async ({ p
 
   // Sent to a downbeat as it plays, it has the drums on that beat.
   await button(mixer, 'Close mixer').click();
-  const onBeat = await page.evaluate(async () => {
+  const soughtAt = await page.evaluate(() => {
     const { struck, recording } = window as unknown as {
       struck: Map<AudioNode, number>;
       recording: GainNode;
@@ -254,9 +266,21 @@ test('a recording starts alone, and the click and drums can join it', async ({ p
     document
       .querySelector('[aria-label="Place in the recording"]')!
       .dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
-    await new Promise((done) => setTimeout(done, 200));
-    return [...struck.values()].filter((at) => at < now + 0.1).length;
+    return now;
   });
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const { struck } = window as unknown as { struck: Map<AudioNode, number> };
+        return struck.size;
+      }),
+    )
+    .toBeGreaterThanOrEqual(2);
+  // At 150 BPM beat 2 is 0.4s away, so two hits before +0.35s prove beat 1 itself sounded.
+  const onBeat = await page.evaluate((now) => {
+    const { struck } = window as unknown as { struck: Map<AudioNode, number> };
+    return [...struck.values()].filter((at) => at < now + 0.35).length;
+  }, soughtAt);
   expect(onBeat).toBe(2);
   await button(page, 'Mixer').click();
 
@@ -358,24 +382,33 @@ test('on a phone with a fixed volume, a recording turned down is heard from wher
   });
   type Heard = { peak: number; place: number };
   const hear = () => page.evaluate(() => (window as unknown as { hear: () => Heard }).hear());
-  /** Everything heard for a while, and where the rail said it was. */
-  const listen = (ms: number) =>
+  /** Wait for enough live readings of what sounds and where the rail says it is. */
+  const listen = (
+    samples = 12,
+    { maxMs = 5000, nearStart = false }: { maxMs?: number; nearStart?: boolean } = {},
+  ) =>
     page.evaluate(
-      (ms) =>
+      ({ samples, maxMs, nearStart }) =>
         new Promise<(Heard & { rail: number })[]>((done) => {
           const rail = document.querySelector('[aria-label="Place in the recording"]')!;
           const { hear } = window as unknown as { hear: () => Heard };
           const all: (Heard & { rail: number })[] = [];
-          const timer = setInterval(
-            () => all.push({ ...hear(), rail: Number(rail.getAttribute('aria-valuenow')) }),
-            25,
-          );
-          setTimeout(() => {
-            clearInterval(timer);
-            done(all.filter(({ peak }) => peak));
-          }, ms);
+          const deadline = performance.now() + maxMs;
+          let started = !nearStart;
+          const timer = setInterval(() => {
+            const sample = { ...hear(), rail: Number(rail.getAttribute('aria-valuenow')) };
+            if (sample.peak > 0) {
+              // Wait until the analyser has flushed audio from before a seek to the start.
+              if (!started && sample.rail < 2 && sample.place < 2) started = true;
+              if (started) all.push(sample);
+            }
+            if (all.length >= samples || performance.now() >= deadline) {
+              clearInterval(timer);
+              done(all);
+            }
+          }, 25);
         }),
-      ms,
+      { samples, maxMs, nearStart },
     );
   const expectInStep = (heard: Awaited<ReturnType<typeof listen>>) => {
     expect(heard.length).toBeGreaterThan(10);
@@ -412,7 +445,7 @@ test('on a phone with a fixed volume, a recording turned down is heard from wher
   await expect.poll(async () => (await hear()).peak).toBeLessThan(before * 0.8);
   await page.mouse.up();
   await button(mixerOf(page), 'Close mixer').click();
-  expectInStep(await listen(600));
+  expectInStep(await listen(12));
 
   // Moved while paused, it plays from there and nothing of where it was.
   const stage = page.locator('[data-reference-stage]');
@@ -422,22 +455,23 @@ test('on a phone with a fixed volume, a recording turned down is heard from wher
   await page.keyboard.press('End');
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('ArrowLeft');
-  const resumed = listen(1500);
+  const resumed = listen(12);
   await stage.getByRole('button', { name: /^Play/ }).click();
   expectInStep(await resumed);
   // And moved while playing.
-  const moved = listen(1500);
+  const moved = listen(12, { nearStart: true });
   await rail.focus();
   await page.keyboard.press('Home');
-  // The first few readings after the move still reach back to before it.
-  expectInStep((await moved).filter((heard) => heard.rail < 10).slice(4));
+  expectInStep(await moved);
   // At any speed, it keeps its pitch as well as its place.
   await page.getByRole('separator').click();
   const speed = stage.getByRole('slider', { name: 'Playback speed' });
   for (const key of ['End', 'Home']) {
     await speed.press(key);
-    await page.waitForTimeout(150);
-    expectInStep(await listen(1200));
+    // Let the stretched buffer swap finish before sampling pitch against the rail.
+    await expect.poll(async () => (await hear()).peak).toBeGreaterThan(0);
+    await page.waitForTimeout(200);
+    expectInStep(await listen(12));
   }
   // Dragged to its very end, it is over, at any speed.
   const dragToEnd = async () => {
@@ -465,7 +499,7 @@ test('on a phone with a fixed volume, a recording turned down is heard from wher
       state,
     );
     // Sound that says it runs is only found out once its clock has stood still for a while.
-    const returned = listen(2500);
+    const returned = listen(12, { maxMs: 7000 });
     await stage.getByRole('button', { name: /^Play/ }).click();
     expectInStep(await returned);
   }

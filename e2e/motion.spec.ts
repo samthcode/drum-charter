@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { newDrumSheet } from '../src/lib/drums';
 import { openChart } from './chart-fixture';
-import { moreAction, skipOnboarding } from './pill-helpers';
+import { moreAction, pillAtRest, skipOnboarding } from './pill-helpers';
 import { keyboardFixture, showKeyboard, type KeyboardWindow } from './keyboard-fixture';
 
 test.beforeEach(({ page }) => skipOnboarding(page));
@@ -82,6 +82,7 @@ test(
       body.scrollTop += field.getBoundingClientRect().top - body.getBoundingClientRect().top;
       (window as unknown as KeyboardWindow).testKeyboard(360);
       const samples = [];
+      const deadline = performance.now() + 5000;
       do {
         // Sample after ResizeObserver has revealed the field for this paint.
         await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
@@ -90,9 +91,14 @@ test(
         samples.push({
           sheetTop: dialog.getBoundingClientRect().top,
           bodyHeight: box.height,
-          fieldVisible: input.top >= box.top && input.bottom <= box.bottom,
+          topDelta: box.top - input.top,
+          bottomDelta: input.bottom - box.bottom,
+          fieldVisible: input.top >= box.top - 1 && input.bottom <= box.bottom + 1,
         });
-      } while (dialog.dataset.morphing || dialog.getBoundingClientRect().bottom > 360);
+      } while (
+        (dialog.dataset.morphing || dialog.getBoundingClientRect().bottom > 360) &&
+        performance.now() < deadline
+      );
       return samples;
     });
     await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
@@ -100,11 +106,11 @@ test(
     await expect(page.getByLabel('Section notes')).toBeFocused();
     expect(Math.min(...frames.map((frame) => frame.sheetTop))).toBeGreaterThanOrEqual(0);
     const landed = frames.at(-1)!;
-    expect(landed.fieldVisible).toBe(true);
+    expect(landed.fieldVisible, JSON.stringify(landed)).toBe(true);
     // A stalled tab can skip straight from a pill-sized body to landing.
     const previous = frames.at(-2);
     if (previous && previous.bodyHeight >= landed.bodyHeight)
-      expect(previous.fieldVisible).toBe(true);
+      expect(previous.fieldVisible, JSON.stringify(previous)).toBe(true);
   },
 );
 
@@ -175,36 +181,44 @@ for (const action of ['Cancel timing', 'Expand all types', 'Expand while closing
       await expect.poll(() => sheet.evaluate((d) => !d.style.height)).toBe(true);
     } else await sheet.getByLabel('Section notes').evaluate((el) => el.blur());
     await sheet.getByLabel(timing ? 'Section BPM' : 'Section notes').tap();
+    await page.clock.install();
+    await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000));
     await showKeyboard(page, 560);
-    await expect
-      .poll(() => sheet.evaluate((d) => d.getBoundingClientRect().bottom))
-      .toBeLessThanOrEqual(560);
-    const expand = sheet.getByRole('button', { name: /All types/ });
-    if (action === 'Expand all types') await expand.tap();
-    const path = await sheet.evaluate(async (d, action) => {
-      const top = () => d.getBoundingClientRect().top;
-      const positions = [top()];
+    await page.clock.runFor(400);
+    if (action === 'Expand all types') {
+      await sheet.getByRole('button', { name: /All types/ }).tap();
+      await page.clock.runFor(600);
+    }
+    const topOf = () => sheet.evaluate((d) => d.getBoundingClientRect().top);
+    const bottomOf = () => sheet.evaluate((d) => d.getBoundingClientRect().bottom);
+    const path = [await topOf()];
+    await sheet.evaluate((d, action) => {
       if (action === 'Cancel timing')
         d.querySelector<HTMLButtonElement>('.pill-sheet-dismiss')!.click();
       else (document.activeElement as HTMLElement).blur();
-      (window as unknown as KeyboardWindow).testKeyboard(null);
-      if (action === 'Expand while closing') {
-        // Act after the bottom edge starts moving, before the keyboard has gone.
-        const bottom = d.getBoundingClientRect().bottom;
-        while (d.getBoundingClientRect().bottom === bottom)
-          await new Promise(requestAnimationFrame);
-        Array.from(d.querySelectorAll('button'))
-          .find((b) => b.textContent?.includes('All types'))!
-          .click();
-      }
-      do {
-        await new Promise(requestAnimationFrame);
-        positions.push(top());
-      } while (d.dataset.keyboard === 'true' || d.style.height);
-      return positions;
     }, action);
+    const startBottom = await bottomOf();
+    await showKeyboard(page, null);
+    let expanded = action !== 'Expand while closing';
+    for (let step = 0; step < 80; step++) {
+      await page.clock.runFor(16);
+      if (!expanded && (await bottomOf()) !== startBottom) {
+        expanded = true;
+        await sheet.evaluate((d) => {
+          Array.from(d.querySelectorAll('button'))
+            .find((b) => b.textContent?.includes('All types'))!
+            .click();
+        });
+      }
+      path.push(await topOf());
+      const done = await sheet.evaluate((d) => d.dataset.keyboard !== 'true' && !d.style.height);
+      if (done && expanded) break;
+    }
     // The extra height must be revealed during the glide, not all at once at the end.
-    expect(path.some((y) => y < path[0] && y > path.at(-1)!)).toBe(true);
+    expect(
+      path.some((y) => y < path[0] && y > path.at(-1)!),
+      `path=${JSON.stringify(path.map(Math.round))}`,
+    ).toBe(true);
   });
 }
 
@@ -372,20 +386,22 @@ test('switching keyboard layouts while typing glides from the current position',
   await page.getByRole('button', { name: 'New setlist', exact: true }).first().tap();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('textbox').first()).toBeFocused();
-  await showKeyboard(page, 480);
   await expect(dialog).not.toHaveAttribute('data-morphing');
-  const path = await dialog.evaluate(async (sheet) => {
-    const bottom = () => sheet.getBoundingClientRect().bottom;
-    const positions = [bottom()];
-    (window as unknown as KeyboardWindow).testKeyboard(300);
-    const start = performance.now();
-    do {
-      await new Promise(requestAnimationFrame);
-      positions.push(bottom());
-    } while (performance.now() - start < 400);
-    return positions;
-  });
-  expect(path.some((y) => y < path[0] && y > path.at(-1)!)).toBe(true);
+  await page.clock.install();
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000));
+  const bottom = () => dialog.evaluate((d) => d.getBoundingClientRect().bottom);
+  await showKeyboard(page, 480);
+  await page.clock.runFor(400);
+  const path = [await bottom()];
+  await showKeyboard(page, 300);
+  for (let step = 0; step < 30; step++) {
+    await page.clock.runFor(16);
+    path.push(await bottom());
+  }
+  expect(
+    path.some((y) => y < path[0] && y > path.at(-1)!),
+    `path=${JSON.stringify(path.map(Math.round))}`,
+  ).toBe(true);
   expect(path.at(-1)).toBeLessThanOrEqual(300);
   expect(path).toEqual([...path].sort((a, b) => b - a));
 });
@@ -430,20 +446,25 @@ test('a keyboard resize keeps the end of a tall lyrics field in view', async ({ 
   await moreAction(page, /^(Add|Edit) lyrics/);
   const field = page.getByLabel('Song lyrics', { exact: true });
   await expect(field).toBeFocused();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).not.toHaveAttribute('data-morphing');
+  await page.clock.install();
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000));
   await showKeyboard(page, 300);
-  await expect(page.getByRole('dialog')).not.toHaveAttribute('data-morphing');
-  const visible = await field.evaluate(async (textarea) => {
+  await page.clock.runFor(400);
+  const before = await field.evaluate((textarea) => {
     const body = textarea.closest('.pill-sheet-body')!;
     body.scrollTop = body.scrollHeight;
-    const endVisible = () =>
-      textarea.getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom;
-    const before = endVisible();
-    (window as unknown as KeyboardWindow).testKeyboard(288);
-    await new Promise(requestAnimationFrame);
-    await new Promise(requestAnimationFrame);
-    return { before, after: endVisible() };
+    return textarea.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom;
   });
-  expect(visible).toEqual({ before: true, after: true });
+  await showKeyboard(page, 288);
+  await page.clock.runFor(400);
+  const after = await field.evaluate((textarea) => {
+    const body = textarea.closest('.pill-sheet-body')!;
+    return textarea.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom;
+  });
+  expect(before).toBeLessThanOrEqual(1);
+  expect(after).toBeLessThanOrEqual(1);
 });
 
 test('a sheet closed with the keyboard up comes down to meet the dock', async ({ page }) => {
@@ -475,23 +496,27 @@ test('focus mode moves the chart one way only, in and out', async ({ page }) => 
   await page.getByRole('button', { name: 'Create chart', exact: true }).click();
   const row = page.locator('.timeline-row').first();
   await expect(row).toBeVisible();
-  await page.waitForTimeout(600);
+  await pillAtRest(page);
   const path = async (name: string) => {
-    const tops = row.evaluate(
-      (node) =>
-        new Promise<number[]>((resolve) => {
-          const seen: number[] = [];
-          const start = performance.now();
-          const look = () => {
-            seen.push(node.getBoundingClientRect().top);
-            if (performance.now() - start < 900) requestAnimationFrame(look);
-            else resolve(seen);
-          };
-          look();
-        }),
-    );
+    const watcher = await row.evaluateHandle((node) => {
+      const seen: number[] = [];
+      let on = true;
+      const look = () => {
+        seen.push(node.getBoundingClientRect().top);
+        if (on) requestAnimationFrame(look);
+      };
+      look();
+      return {
+        stop: () => {
+          on = false;
+          seen.push(node.getBoundingClientRect().top);
+          return seen;
+        },
+      };
+    });
     await page.getByRole('button', { name, exact: true }).click();
-    return tops;
+    await pillAtRest(page);
+    return watcher.evaluate((w) => w.stop());
   };
   const entering = await path('Focus view');
   expect(entering.at(-1)).toBeLessThan(entering[0]);

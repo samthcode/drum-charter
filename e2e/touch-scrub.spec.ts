@@ -42,6 +42,19 @@ async function valueOf(slider: Locator) {
   return Number(await slider.getAttribute('aria-valuenow'));
 }
 
+async function scrollAtRest(page: Page) {
+  await page.evaluate(async () => {
+    let last = window.scrollY;
+    let still = 0;
+    while (still < 3) {
+      await new Promise(requestAnimationFrame);
+      const now = window.scrollY;
+      still = now === last ? still + 1 : 0;
+      last = now;
+    }
+  });
+}
+
 test('Settings scrub tiles keep a sideways drag that sets off diagonally, and let a vertical one scroll', async ({
   page,
 }) => {
@@ -52,6 +65,7 @@ test('Settings scrub tiles keep a sideways drag that sets off diagonally, and le
     const before = await valueOf(tile);
     await touchDrag(page, tile, STRAIGHT_UP);
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await scrollAtRest(page);
     expect(await valueOf(tile)).toBe(before);
     await tile.scrollIntoViewIfNeeded();
     await touchDrag(page, tile, DIAGONAL_START);
@@ -120,15 +134,16 @@ test('playback speed lets vertical swipes scroll and responds to sideways drags 
   await expect(page.locator('[data-reference-stage]')).not.toHaveAttribute('data-sliding');
   await touchDrag(page, speed, STRAIGHT_UP);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await scrollAtRest(page);
   expect(await valueOf(speed)).toBe(1);
   await touchDrag(page, speed, [
     [-10, 1],
     [-25, 2],
     [-45, 3],
   ]);
-  expect(await valueOf(speed)).toBe(0.5);
+  await expect.poll(() => valueOf(speed)).toBe(0.5);
   await speed.tap();
-  expect(await valueOf(speed)).toBe(1.5);
+  await expect.poll(() => valueOf(speed)).toBe(1.5);
 });
 
 test('the shelf Aa chip keeps a sideways drag that sets off diagonally', async ({ page }) => {

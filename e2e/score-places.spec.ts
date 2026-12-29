@@ -616,19 +616,31 @@ for (const [label, viewport] of [
 
     // Bar 3 (4–6s): Groove (and its bar label) stay visible in the reading band on its second loop.
     await page.clock.runFor(4_600);
-    const loop2 = await headBounds(groove.id);
-    expect(loop2.state).toBe('playing');
-    expect(loop2.labelTop).toBeGreaterThanOrEqual(loop2.bandTop - 2);
-    expect(loop2.top).toBeGreaterThanOrEqual(loop2.bandTop - 2);
-    expect(loop2.bottom).toBeLessThanOrEqual(loop2.bandBottom + 2);
+    await expect
+      .poll(async () => {
+        const b = await headBounds(groove.id);
+        return (
+          b.state === 'playing' &&
+          b.labelTop >= b.bandTop - 2 &&
+          b.top >= b.bandTop - 2 &&
+          b.bottom <= b.bandBottom + 2
+        );
+      })
+      .toBe(true);
 
     // Bar 4 (6–8s): Fill playhead and its bar label are brought into the reading band too.
     await page.clock.runFor(2_200);
-    const bar4 = await headBounds(fill.id);
-    expect(bar4.state).toBe('playing');
-    expect(bar4.labelTop).toBeGreaterThanOrEqual(bar4.bandTop - 2);
-    expect(bar4.top).toBeGreaterThanOrEqual(bar4.bandTop - 2);
-    expect(bar4.bottom).toBeLessThanOrEqual(bar4.bandBottom + 2);
+    await expect
+      .poll(async () => {
+        const b = await headBounds(fill.id);
+        return (
+          b.state === 'playing' &&
+          b.labelTop >= b.bandTop - 2 &&
+          b.top >= b.bandTop - 2 &&
+          b.bottom <= b.bandBottom + 2
+        );
+      })
+      .toBe(true);
   });
 }
 
@@ -676,37 +688,42 @@ test('Both view with long lyrics still follows down to the end of a looping sect
   await page.clock.runFor(200);
   await page.locator('.pill-shelf').getByRole('button', { name: 'Follow the song' }).click();
   await page.clock.runFor(1_000);
-  const returned = await page
-    .locator(`[data-sheet-id="${groove.id}"] [data-score-playhead] [data-state]`)
-    .evaluate((el) => {
-      const head = el.getBoundingClientRect();
-      const header = document.querySelector<HTMLElement>('.sheet-page > .sheet-head');
-      const bandTop =
-        header && getComputedStyle(header).position === 'sticky'
-          ? header.getBoundingClientRect().bottom
-          : 0;
-      const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
-      const bandBottom = dock && dock.top > bandTop ? dock.top : window.innerHeight;
-      return { top: head.top, bottom: head.bottom, bandTop, bandBottom };
-    });
-  expect(returned.top).toBeGreaterThanOrEqual(returned.bandTop - 2);
-  expect(returned.bottom).toBeLessThanOrEqual(returned.bandBottom + 2);
+  // Native smooth scroll runs on Chromium's real compositor clock, not page.clock.
+  await expect
+    .poll(() =>
+      page
+        .locator(`[data-sheet-id="${groove.id}"] [data-score-playhead] [data-state]`)
+        .evaluate((el) => {
+          const head = el.getBoundingClientRect();
+          const header = document.querySelector<HTMLElement>('.sheet-page > .sheet-head');
+          const bandTop =
+            header && getComputedStyle(header).position === 'sticky'
+              ? header.getBoundingClientRect().bottom
+              : 0;
+          const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
+          const bandBottom = dock && dock.top > bandTop ? dock.top : window.innerHeight;
+          return head.top >= bandTop - 2 && head.bottom <= bandBottom + 2;
+        }),
+    )
+    .toBe(true);
 
   // At 31s we are late in Verse 1 (bar 14): lyrics and spine playhead stay in the reading band.
   await page.clock.runFor(15_000);
-  const pos = await page.evaluate(() => {
-    const head = document.querySelector('.timeline-follow-head')!.getBoundingClientRect();
-    const header = document.querySelector<HTMLElement>('.sheet-page > .sheet-head');
-    const bandTop =
-      header && getComputedStyle(header).position === 'sticky'
-        ? header.getBoundingClientRect().bottom
-        : 0;
-    const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
-    const bandBottom = dock && dock.top > bandTop ? dock.top : window.innerHeight;
-    return { top: head.top, bottom: head.bottom, bandTop, bandBottom };
-  });
-  expect(pos.top).toBeGreaterThanOrEqual(pos.bandTop);
-  expect(pos.bottom).toBeLessThanOrEqual(pos.bandBottom);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const head = document.querySelector('.timeline-follow-head')!.getBoundingClientRect();
+        const header = document.querySelector<HTMLElement>('.sheet-page > .sheet-head');
+        const bandTop =
+          header && getComputedStyle(header).position === 'sticky'
+            ? header.getBoundingClientRect().bottom
+            : 0;
+        const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
+        const bandBottom = dock && dock.top > bandTop ? dock.top : window.innerHeight;
+        return head.top >= bandTop && head.bottom <= bandBottom;
+      }),
+    )
+    .toBe(true);
 });
 
 test('Both view glides smoothly without repeated smooth jumps when stacked scores outgrow lyrics', async ({

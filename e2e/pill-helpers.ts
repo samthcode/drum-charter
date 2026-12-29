@@ -56,6 +56,8 @@ export async function pickStartAgain(
   await menu.getByRole('button', { name: 'Start again', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Start again', exact: true });
   await sheet.getByRole('radio', { name: choice }).check();
+  await expect(sheet).not.toHaveAttribute('data-morphing');
+  await pillAtRest(page);
   await seeWhatIsThere(page);
   // Each choice's ledger holds its place; only the picked one shows.
   const ledger = sheet.locator('dl[data-shown="true"]');
@@ -79,12 +81,18 @@ export async function pillAtRest(page: Page) {
             animation.playState === 'running' &&
             animation.effect?.getComputedTiming().endTime !== Infinity,
         );
+    const springing = () =>
+      [...document.querySelectorAll<HTMLElement>('dialog.pill-sheet[open]')].some(
+        (dialog) => dialog.hasAttribute('data-morphing') || dialog.style.height !== '',
+      );
     const quietFor = 150;
     let quietSince = performance.now();
     while (performance.now() - quietSince < quietFor) {
       const busy = running();
       if (busy.length) {
         await Promise.all(busy.map((animation) => animation.finished.catch(() => undefined)));
+        quietSince = performance.now();
+      } else if (springing()) {
         quietSince = performance.now();
       }
       await new Promise(requestAnimationFrame);

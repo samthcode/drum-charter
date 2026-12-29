@@ -87,6 +87,7 @@ test('a section groove keeps its counts, independent visibility and read-only gi
   await button(editor, 'Redo hit or change').tap();
   await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'true');
   await button(editor, 'Insert + Save to Sheet Music').tap();
+  await seeWhatIsThere(page);
   await button(section, 'Save').tap();
   await expect(row).toContainText('Keep it tight');
 
@@ -303,6 +304,7 @@ test('direct stave entry survives cancelling a reset and undoing a confirmed res
   await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'true');
   await button(editor, 'Insert + Save to Sheet Music').tap();
   await expect(editor).toBeHidden();
+  await seeWhatIsThere(page);
   await button(page, 'Save').tap();
   const preview = page.getByRole('button', { name: /^Preview Stave test · 1 bar · / });
   await expect(preview.getByRole('img')).toHaveAccessibleName(/2 of 3 Snare/);
@@ -536,6 +538,7 @@ test('editing a merged lyric gap preserves both imported scores', async ({ page 
   await expect(dialog.getByRole('button', { name: /^Gap two/ })).toBeVisible();
   await dialog.getByLabel('Cue note').fill('Together');
   await button(dialog, 'Save cue').tap();
+  await seeWhatIsThere(page);
   await button(page, 'Done').tap();
   await saved(page);
   await page.reload();
@@ -634,6 +637,7 @@ test('adding a score keeps newer section fields and a later remote edit clears l
   await saved(page);
   await write('From the tablet');
   await button(editor, 'Insert + Save to Sheet Music').tap();
+  await seeWhatIsThere(page);
   await button(page, 'Save').tap();
   await expect(notes(page)).toContainText('From the tablet');
   await expect(page.locator('.timeline-row').first()).toContainText('17');
@@ -1163,6 +1167,7 @@ test.describe('linked scores edited from an open form', () => {
     const editor = await nameScore(page, to);
     await button(editor, 'Done').tap();
     await expect(editor).toBeHidden();
+    await seeWhatIsThere(page);
   }
 
   for (const change of ['copy', 'remove'] as const) {
@@ -1182,6 +1187,7 @@ test.describe('linked scores edited from an open form', () => {
       await expect(prompt(page)).toContainText('1 other place in this chart');
       await button(prompt(page), 'Update linked').tap();
       await expect(prompt(page)).toBeHidden();
+      await seeWhatIsThere(page);
       await button(page, 'Save').tap();
       await expect(previews(page, 'Louder')).toHaveCount(1);
       await expect(previews(page, 'Pocket')).toHaveCount(change === 'copy' ? 1 : 0);
@@ -1202,6 +1208,7 @@ test.describe('linked scores edited from an open form', () => {
     await expect(editor.getByLabel('Sheet name')).toHaveValue('Louder');
     await nameScore(page, 'Loudest');
     await button(editor, 'Done').tap();
+    await seeWhatIsThere(page);
     await button(prompt(page), 'Update linked').tap();
     await expect(prompt(page)).toBeHidden();
     await expect(rows(page, 'Loudest')).toHaveCount(2);
@@ -1247,6 +1254,7 @@ test.describe('linked scores edited from an open form', () => {
     await rename(page, 'Pocket', 'First tab');
     await button(prompt(page), 'Update linked').tap();
     await expect(page.getByText('Score changed elsewhere. Saved a copy.')).toBeVisible();
+    await seeWhatIsThere(page);
     await button(page, 'Save').tap();
     await expect(previews(page, 'Second tab')).toHaveCount(1);
     await expect(previews(page, 'First tab')).toHaveCount(1);
@@ -1278,6 +1286,7 @@ test.describe('linked scores edited from an open form', () => {
     await expect(prompt(page)).toContainText('1 other place in this chart');
     await button(prompt(page), 'Update linked').tap();
     await expect(prompt(page)).toBeHidden();
+    await seeWhatIsThere(page);
     await button(form, 'Save').tap();
     await expect(form).toHaveCount(0);
     // The section pasted before the edit followed it. One pasted after it holds the older take.
@@ -1310,6 +1319,7 @@ test.describe('linked scores edited from an open form', () => {
       await rename(page, from, to);
       await button(prompt(page), 'Update linked').tap();
       await expect(prompt(page)).toBeHidden();
+      await seeWhatIsThere(page);
     };
     await notes(page).tap();
     await update('Pocket', 'Louder');

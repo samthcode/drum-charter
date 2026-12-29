@@ -8,6 +8,7 @@ async function newScore(page: Page) {
   await page.goto('/sheet-music');
   await button(page, 'New score').first().click();
   const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
+  await expect(editor).not.toHaveAttribute('data-morphing');
   await button(editor, 'Hi-hat').click();
   return editor;
 }
@@ -305,10 +306,17 @@ test.describe('touch', () => {
       await button(editor, 'More brushes').tap();
       const menu = page.getByRole('menu');
       await expect(menu).toBeVisible();
-      const inner = (await menu.boundingBox())!;
-      const outer = (await editor.boundingBox())!;
-      expect(inner.x).toBeGreaterThanOrEqual(outer.x);
-      expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+      await expect
+        .poll(async () => {
+          const inner = await menu.boundingBox();
+          const outer = await editor.boundingBox();
+          return (
+            Boolean(inner && outer) &&
+            inner!.x >= outer!.x &&
+            inner!.x + inner!.width <= outer!.x + outer!.width
+          );
+        })
+        .toBe(true);
 
       const title = editor.getByRole('heading').first();
       await dragDown(title, [8, 16, 24, 16, 0]);

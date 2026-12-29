@@ -497,16 +497,26 @@ test('a tall waveform opens to the height it keeps, and a jump while paused show
     await stageOf(page).getByRole('button', { name: 'Hide reference audio' }).click();
     await expect(stageOf(page)).toHaveCount(0);
     await page.evaluate(() => window.scrollTo(0, 0));
-    /** The height it takes on the very first frame as it opens. */
+    /** The height it takes as soon as it opens, before the slide finishes. */
     const aim = page.evaluate(
       () =>
         new Promise<number>((done) => {
-          const look = () => {
+          const read = () => {
             const stage = document.querySelector('[data-reference-stage]');
-            if (stage?.getAnimations().length) done(stage.getBoundingClientRect().height);
-            else requestAnimationFrame(look);
+            if (!stage) return false;
+            done(stage.getBoundingClientRect().height);
+            return true;
           };
-          look();
+          if (read()) return;
+          const observer = new MutationObserver(() => {
+            if (read()) observer.disconnect();
+          });
+          observer.observe(document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['data-sliding'],
+          });
         }),
     );
     await page.getByRole('button', { name: 'Show reference audio' }).click();
@@ -552,48 +562,75 @@ test('the stage closes and opens again under the keyboard', async ({ page }) => 
   const hide = stageOf(page).getByRole('button', { name: 'Hide reference audio' });
   const show = page.getByRole('button', { name: 'Show reference audio' });
   const play = stageOf(page).getByRole('button', { name: 'Play the recording' });
-  /** The visible bottom edge (and layout height) the stage passes through until it stops. */
-  const edges = () =>
-    page.evaluate(
-      () =>
-        new Promise<{ bottoms: number[]; heights: number[] }>((done) => {
-          const bottoms: number[] = [];
-          const heights: number[] = [];
-          let still = 0;
-          const look = () => {
-            const rect = document.querySelector('[data-reference-stage]')?.getBoundingClientRect();
-            const bottom = rect ? Math.max(0, Math.round(rect.bottom)) : 0;
-            still = bottom === bottoms.at(-1) ? still + 1 : 0;
-            bottoms.push(bottom);
-            if (rect) heights.push(Math.round(rect.height));
-            if (still > 30) done({ bottoms, heights });
-            else requestAnimationFrame(look);
-          };
-          look();
-        }),
-    );
+  /** The visible bottom edge (and layout height) the stage passes through while moving. */
+  const edges = async (act: () => Promise<void>, { slides = false, closing = false } = {}) => {
+    const watching = await page.evaluateHandle((slides) => {
+      const bottoms: number[] = [];
+      const heights: number[] = [];
+      let on = true;
+      const note = () => {
+        const rect = document.querySelector('[data-reference-stage]')?.getBoundingClientRect();
+        bottoms.push(rect ? Math.max(0, Math.round(rect.bottom)) : 0);
+        if (rect) heights.push(Math.round(rect.height));
+      };
+      const look = () => {
+        note();
+        if (on) requestAnimationFrame(look);
+      };
+      look();
+      // Hold the slide at set points on its way so a busy runner can't miss every part-way frame.
+      const slide = new MutationObserver(() => {
+        if (!document.querySelector('[data-reference-stage][data-sliding]')) return;
+        const motions = document
+          .getAnimations()
+          .filter((motion) => !(motion instanceof CSSTransition || motion instanceof CSSAnimation));
+        for (const motion of motions) motion.pause();
+        for (const time of [40, 80, 120]) {
+          for (const motion of motions) motion.currentTime = time;
+          note();
+        }
+        for (const motion of motions) {
+          motion.currentTime = 0;
+          motion.play();
+        }
+      });
+      if (slides)
+        slide.observe(document.body, { subtree: true, attributeFilter: ['data-sliding'] });
+      return {
+        stop: () => {
+          on = false;
+          slide.disconnect();
+          note();
+          return { bottoms, heights };
+        },
+      };
+    }, slides);
+    await act();
+    if (closing) await expect(stageOf(page)).toHaveCount(0);
+    else {
+      await expect(stageOf(page)).toBeVisible();
+      await expect(stageOf(page)).not.toHaveAttribute('data-sliding');
+    }
+    await pillAtRest(page);
+    return watching.evaluate((watcher) => watcher.stop());
+  };
   const resting = await heightOf(stageOf(page));
   const between = (seen: number[]) =>
     seen.filter((bottom) => bottom > 3 && bottom < resting - 3).length;
   await hide.focus();
-  const closing = edges();
-  await hide.press('Enter');
-  const closed = await closing;
+  const closed = await edges(() => hide.press('Enter'), { slides: true, closing: true });
   expect(between(closed.bottoms)).toBeGreaterThan(0);
   expect(new Set(closed.heights).size).toBe(1);
   await expect(show).toBeFocused();
-  const opening = edges();
-  await show.press('Enter');
-  const opened = await opening;
+  const opened = await edges(() => show.press('Enter'), { slides: true });
   expect(between(opened.bottoms)).toBeGreaterThan(0);
   expect(new Set(opened.heights).size).toBe(1);
   await expect(play).toBeFocused();
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await hide.focus();
-  const atOnce = edges();
-  await hide.press('Enter');
-  expect(between((await atOnce).bottoms)).toBe(0);
+  const atOnce = await edges(() => hide.press('Enter'), { closing: true });
+  expect(between(atOnce.bottoms)).toBe(0);
   await expect(show).toBeFocused();
 });
 
@@ -1434,19 +1471,24 @@ test('Cut headings stay against the video as different sections scroll past @saf
     const gaps = await section.evaluate(async (el) => {
       const player = document.querySelector('[data-reference-stage]')!;
       const label = el.querySelector('[data-sticky-lock]')!;
+      // Let any stage resize and its ResizeObserver finish laying out before measuring.
+      await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
       const rect = el.getBoundingClientRect();
       const start = window.scrollY + rect.top - player.getBoundingClientRect().bottom;
       const gaps = [];
       for (const fraction of [0.25, 0.4, 0.5, 0.35]) {
         window.scrollTo(0, start + rect.height * fraction);
-        await new Promise(requestAnimationFrame);
+        await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
         gaps.push(label.getBoundingClientRect().top - player.getBoundingClientRect().bottom);
       }
       return gaps;
     });
-    expect(gaps.every((gap) => Math.abs(gap) < 1)).toBe(true);
+    for (const gap of gaps)
+      expect(Math.abs(gap), `section=${role} gaps=${JSON.stringify(gaps)}`).toBeLessThan(1);
     await heading.getByRole('button', { name: /bars/i }).click({ trial: true });
+    const previousHeight = await heightOf(stageOf(page));
     await handleOf(page).click();
+    await expect.poll(() => heightOf(stageOf(page))).not.toBe(previousHeight);
   }
 });
 
@@ -1812,11 +1854,13 @@ test('leaving the chart stops the recording, and gig mode can open it cleanly on
       () =>
         new Promise<number[]>((resolve) => {
           const xs: number[] = [];
-          const until = performance.now() + 650;
+          const deadline = performance.now() + 5000;
           const look = () => {
             const row = document.querySelector('.gig-page:not([data-standby]) [data-section-id]');
             if (row) xs.push(Math.round(row.getBoundingClientRect().x));
-            if (performance.now() < until) requestAnimationFrame(look);
+            const turning = document.querySelector('.gig-page[data-standby]') !== null;
+            if ((turning || xs.length === 0) && performance.now() < deadline)
+              requestAnimationFrame(look);
             else resolve(xs);
           };
           requestAnimationFrame(look);
@@ -2104,14 +2148,24 @@ test('a song with both can switch between them', async ({ page }) => {
 
   // Hidden is chosen at once, not when the stage has finished closing.
   const hidden = sheet.getByRole('button', { name: 'Hidden', exact: true });
-  const during = await hidden.evaluate(async (button: HTMLElement) => {
-    button.click();
-    await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
-    return {
-      stage: document.querySelector('[data-reference-stage]') !== null,
-      chosen: [...button.parentElement!.children].map((item) => item.getAttribute('aria-pressed')),
-    };
-  });
+  const during = await hidden.evaluate(
+    (button: HTMLElement) =>
+      new Promise<{ stage: boolean; chosen: (string | null)[] }>((resolve) => {
+        const read = () => ({
+          stage: document.querySelector('[data-reference-stage]') !== null,
+          chosen: [...button.parentElement!.children].map((item) =>
+            item.getAttribute('aria-pressed'),
+          ),
+        });
+        const observer = new MutationObserver(() => {
+          if (button.getAttribute('aria-pressed') !== 'true') return;
+          observer.disconnect();
+          resolve(read());
+        });
+        observer.observe(button, { attributes: true, attributeFilter: ['aria-pressed'] });
+        button.click();
+      }),
+  );
   expect(during).toEqual({ stage: true, chosen: ['false', 'false', 'true'] });
 
   // The one hidden last is the one the header brings back.
@@ -2145,13 +2199,21 @@ test('with reduced motion the tape turns like a page under a moving needle', asy
     const canvas = element as HTMLCanvasElement;
     const read = () =>
       canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data.slice();
+    const diff = (first: Uint8ClampedArray, second: Uint8ClampedArray) => {
+      const columns = new Set<number>();
+      for (let i = 0; i < first.length; i++)
+        if (first[i] !== second[i]) columns.add(((i / 4) | 0) % canvas.width);
+      return columns.size / canvas.width;
+    };
     const first = read();
-    await new Promise((done) => setTimeout(done, 400));
-    const second = read();
-    const columns = new Set<number>();
-    for (let i = 0; i < first.length; i++)
-      if (first[i] !== second[i]) columns.add(((i / 4) | 0) % canvas.width);
-    return columns.size / canvas.width;
+    const deadline = performance.now() + 2000;
+    let share = 0;
+    while (performance.now() < deadline) {
+      await new Promise((done) => setTimeout(done, 150));
+      share = diff(first, read());
+      if (share > 0) break;
+    }
+    return share;
   });
   expect(changed).toBeGreaterThan(0);
   expect(changed).toBeLessThan(0.1);
@@ -2435,28 +2497,52 @@ test.describe('video in the phone score editor', () => {
     await openLandscapeSection(page);
     // Watch before clicking so the pull catches the very first frame of the slide.
     await Promise.all([
-      page.waitForFunction(() => {
-        const sheet = document.querySelector('dialog[data-morphing="true"]:not([data-covered])');
-        const bar = sheet?.querySelector('.pill-sheet-bar');
-        if (!sheet || !bar || sheet.getBoundingClientRect().left <= innerWidth / 4) return false;
-        const touch = (type: string, clientY: number) => {
-          const point = new Touch({ identifier: 1, target: bar, clientY });
-          bar.dispatchEvent(
-            new TouchEvent(type, {
-              bubbles: true,
-              cancelable: true,
-              touches: [point],
-              changedTouches: [point],
-            }),
-          );
-        };
-        const y = bar.getBoundingClientRect().top;
-        touch('touchstart', y);
-        touch('touchmove', y + 12);
-        const grabbed = sheet.hasAttribute('data-dragging');
-        touch('touchcancel', y + 12);
-        return grabbed;
-      }),
+      page.evaluate(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            const deadline = setTimeout(
+              () => reject(new Error('Opening slide did not start in time')),
+              10_000,
+            );
+            const tryGrab = () => {
+              const sheet = document.querySelector(
+                'dialog[data-morphing="true"]:not([data-covered])',
+              );
+              const bar = sheet?.querySelector('.pill-sheet-bar');
+              if (!sheet || !bar || sheet.getBoundingClientRect().left <= innerWidth / 4)
+                return false;
+              const touch = (type: string, clientY: number) => {
+                const point = new Touch({ identifier: 1, target: bar, clientY });
+                bar.dispatchEvent(
+                  new TouchEvent(type, {
+                    bubbles: true,
+                    cancelable: true,
+                    touches: [point],
+                    changedTouches: [point],
+                  }),
+                );
+              };
+              const y = bar.getBoundingClientRect().top;
+              touch('touchstart', y);
+              touch('touchmove', y + 12);
+              const grabbed = sheet.hasAttribute('data-dragging');
+              touch('touchcancel', y + 12);
+              return grabbed;
+            };
+            const observer = new MutationObserver(() => {
+              if (!tryGrab()) return;
+              clearTimeout(deadline);
+              observer.disconnect();
+              resolve();
+            });
+            observer.observe(document.body, {
+              childList: true,
+              subtree: true,
+              attributes: true,
+              attributeFilter: ['data-morphing', 'data-covered'],
+            });
+          }),
+      ),
       page.getByRole('button', { name: 'Add sheet music', exact: true }).click(),
     ]);
     const editor = page.getByRole('dialog', { name: 'Write sheet music' });
@@ -2477,16 +2563,23 @@ test.describe('video in the phone score editor', () => {
     // The section sits beside the video. The editor takes it in and centres itself.
     // The surface must travel between the two positions without jumping or clipping.
     const swap = async (button: Locator) => {
-      const frames = await watch(page, () => button.click());
+      const frames = await watch(page, async () => {
+        await button.click();
+        await pillAtRest(page);
+      });
       const bounds = frames.flatMap(({ sheet, sheetRight }) =>
         sheet === null || sheetRight === null ? [] : [{ left: sheet, right: sheetRight }],
       );
+      expect(bounds.length).toBeGreaterThan(0);
       expect(Math.min(...bounds.map((b) => b.left))).toBeGreaterThanOrEqual(0);
       expect(Math.max(...bounds.map((b) => b.right))).toBeLessThanOrEqual(LANDSCAPE.width);
       const centres = bounds.map((b) => (b.left + b.right) / 2);
       const distance = Math.max(...centres) - Math.min(...centres);
+      expect(distance).toBeGreaterThan(20);
       const steps = centres.slice(1).map((x, i) => Math.abs(x - centres[i]));
-      expect(Math.max(...steps)).toBeLessThan(distance * 0.75);
+      expect(Math.max(...steps), `centres=${JSON.stringify(centres.map(Math.round))}`).toBeLessThan(
+        distance * 0.75,
+      );
     };
     const add = page.getByRole('button', { name: 'Add sheet music', exact: true });
     await swap(add);
@@ -2586,11 +2679,11 @@ test.describe('video in the phone score editor', () => {
     await expect(frame).toBeHidden();
     await expect.poll(async () => (await youTubeCalls(page)).at(-1)).toBe('pause');
     await expect(editor.getByText(/^Bar 2, beat 1,/)).toContainText('Kick');
-    expect(await pad.boundingBox()).toEqual(before);
+    await expect.poll(() => pad.boundingBox()).toEqual(before);
     await button('Play the recording').click();
     await expect(frame).toBeVisible();
     await expect(button('Pause the recording')).toBeVisible();
     await expect(button('Bar 2')).toHaveAttribute('aria-pressed', 'true');
-    expect(await pad.boundingBox()).toEqual(before);
+    await expect.poll(() => pad.boundingBox()).toEqual(before);
   });
 });

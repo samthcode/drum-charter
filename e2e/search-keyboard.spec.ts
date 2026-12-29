@@ -300,8 +300,24 @@ test.describe('touch with the keyboard up', () => {
       await sheet.getByRole('button', { name, exact: true }).tap({ trial: true });
       return middle(name);
     };
-    const movedFrom = (name: string, y: number) =>
-      expect.poll(async () => Math.abs((await middle(name)).y - y)).toBeGreaterThan(40);
+    const movedFrom = async (name: string, y: number) => {
+      // Wait inside the browser on every rAF so the touch doesn't outlast the 500ms long-press guard.
+      await sheet.getByRole('button', { name, exact: true }).evaluate(
+        (button, startY) =>
+          new Promise<void>((resolve, reject) => {
+            const deadline = performance.now() + 3000;
+            const check = () => {
+              const box = button.getBoundingClientRect();
+              if (Math.abs(box.top + box.height / 2 - startY) > 40) return resolve();
+              if (performance.now() > deadline)
+                return reject(new Error(`Button did not move >40px from ${startY}`));
+              requestAnimationFrame(check);
+            };
+            requestAnimationFrame(check);
+          }),
+        y,
+      );
+    };
 
     // The keyboard comes up between finger down and finger up.
     await bars.tap();

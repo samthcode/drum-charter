@@ -89,6 +89,7 @@ test('multi-bar rest editor holds height steady on narrow phone viewport', async
   await page.goto('/sheet-music');
   await button(page, 'New score').first().click();
   const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
+  await expect(editor).not.toHaveAttribute('data-morphing');
 
   await button(editor, 'Kick').click();
   const stave = editor.getByRole('group', { name: 'Stave' });

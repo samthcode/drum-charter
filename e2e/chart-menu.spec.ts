@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { openChart } from './chart-fixture';
-import { openMenu, pickStartAgain, seeWhatIsThere, sideways } from './pill-helpers';
+import { openMenu, pickStartAgain, pillAtRest, seeWhatIsThere, sideways } from './pill-helpers';
 
 test.use({ viewport: { width: 360, height: 780 } });
 
@@ -53,6 +53,7 @@ test('Start again says what goes, clears the chart for good, and undoes in one s
   await expect(ledger).toContainText(
     /Keeps3 lyric lines, 100 BPMClears3 sections,.* 1 section note, 1 pin$/,
   );
+  await pillAtRest(page);
   expect(await sideways(page)).toEqual([0]);
   expect((await new AxeBuilder({ page }).include('dialog[open]').analyze()).violations).toEqual([]);
 
