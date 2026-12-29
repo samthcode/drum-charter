@@ -16,6 +16,8 @@ export async function openMenu(page: Page, submenu?: (typeof SUBMENUS)[number]) 
   await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
   const menu = page.getByRole('dialog', { name: 'More chart actions', exact: true });
   await expect(menu.getByRole('button', { name: SUBMENUS[0], exact: true })).toBeVisible();
+  // A sheet holds its scroll at the top until it has opened, so nothing lower down can be pressed.
+  await expect(menu).not.toHaveAttribute('data-morphing');
   if (submenu) {
     await menu.getByRole('button', { name: submenu, exact: true }).click();
     await expect(menu.getByRole('heading', { name: submenu, exact: true })).toBeVisible();
