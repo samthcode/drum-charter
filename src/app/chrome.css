@@ -9664,6 +9664,11 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
       font-size: 13px;
     }
   }
+  @media (max-width: 340px) {
+    .new-chart-sheet .pill-hero svg {
+      display: none;
+    }
+  }
   .new-chart-hero-quick {
     background: var(--role-verse) !important;
     color: #0b1411 !important;

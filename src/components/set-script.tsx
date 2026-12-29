@@ -2,14 +2,9 @@
 
 import { Code2 } from 'lucide-react';
 import { Fragment } from 'react';
-import type { Script } from '@/lib/quick-input';
+import type { Script, TimingScopeBadge } from '@/lib/quick-input';
 import { sheetDisplayRole } from '@/lib/sheet';
 import styles from './quick-input.module.css';
-
-export type TimingScopeBadge = {
-  label: string;
-  value: string;
-};
 
 /** The script itself, with what was understood marked behind the text. */
 export function SetScript({
@@ -95,7 +90,7 @@ export function SetScript({
         </div>
       </div>
       {scopes.length > 0 && (
-        <div className={styles.scriptScopes} aria-label="Timing scope">
+        <div className={styles.scriptScopes} role="group" aria-label="Timing scope">
           {scopes.map((scope, index) => (
             <span key={`${scope.label}-${scope.value}-${index}`} className={styles.scopeBadge}>
               {scope.label} <strong>{scope.value}</strong>
