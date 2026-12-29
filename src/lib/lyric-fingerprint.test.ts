@@ -41,6 +41,16 @@ describe('line hashes', () => {
 });
 
 describe('alignment', () => {
+  it('keeps every occurrence in place when the record is unchanged', () => {
+    const lines = [1, 2, 3, 2, 3];
+    expect(alignHashes(lines, [...lines])).toEqual({
+      to: [0, 1, 2, 3, 4],
+      same: [true, true, true, true, true],
+    });
+    expect(alignHashes([], [])).toEqual({ to: [], same: [] });
+    expect(alignHashes(lines, [...lines, 4]).to).toEqual([0, 1, 2, 3, 4]);
+    expect(alignHashes([...lines, 4], lines).to).toEqual([0, 1, 2, 3, 4, null]);
+  });
   it('drops a missing repeat as a block instead of scattering it', () => {
     const chorus = [7, 8, 9];
     const before = [1, 2, ...chorus, ...chorus, 3, 4];

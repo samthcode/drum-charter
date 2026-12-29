@@ -70,6 +70,11 @@ const MAX_REWORDED = 2;
  * between the same neighbours, the new ones are taken as corrections of the old.
  */
 export function alignHashes(before: readonly number[], after: readonly number[]): LineAlignment {
+  // The original record needs no search, even if whole passages repeat.
+  if (before.length === after.length && before.every((hash, i) => hash === after[i])) {
+    return { to: before.map((_, i) => i), same: Array(before.length).fill(true) };
+  }
+
   const width = after.length + 1;
   // best[1] scores the rest of both lists straight after a matched pair (or at the very start).
   const best = [0, 1].map(() => new Int32Array((before.length + 1) * width));

@@ -110,8 +110,9 @@ function lrclib(...records: LyricsMatch[]) {
 /** Through JSON, as a share link would carry it. */
 const send = (chart: Chart): DehydratedChart =>
   JSON.parse(JSON.stringify(dehydrateChartLyrics(chart)));
-const hydrate = (chart: Chart, ...records: LyricsMatch[]) =>
-  hydrateChartLyrics(send(chart), song, { fetcher: lrclib(...records) });
+const receive = (sent: DehydratedChart, ...records: LyricsMatch[]) =>
+  hydrateChartLyrics(sent, song, { fetcher: lrclib(...records) });
+const hydrate = (chart: Chart, ...records: LyricsMatch[]) => receive(send(chart), ...records);
 
 /** Everything about a section that is not its words. */
 const music = ({ lines, cueIds, lyricRange, ...rest }: Section) => {
@@ -996,9 +997,10 @@ describe('random charts', () => {
       const lines = randomLines(seed);
       const chart = randomChart(seed, lines);
       // Edits add only words of their own, so none of the record's may be sent with them.
-      const payload = JSON.stringify(send(chart));
+      const sent = send(chart);
+      const payload = JSON.stringify(sent);
       expect([...NOUNS, ...VERBS].filter((word) => payload.includes(word))).toEqual([]);
-      const { status, chart: back, changes } = await hydrate(chart, record(lines));
+      const { status, chart: back, changes } = await receive(sent, record(lines));
       expect(status, `seed ${seed}`).toBe('exact');
       expect(changes, `seed ${seed}`).toEqual({
         movedCues: 0,
@@ -1048,12 +1050,13 @@ describe('random charts', () => {
         const [section] = chart.content.sections;
         applySectionLyricsCopy(chart, section.id, editLyricCopy(section, retyped.join('\n')));
       } else remapLyricsAndCues(chart, parseLyrics(retyped.join('\n'), 'lrclib'));
-      const payload = JSON.stringify(send(chart)).toLowerCase();
+      const sent = send(chart);
+      const payload = JSON.stringify(sent).toLowerCase();
       expect(
         [...NOUNS, ...VERBS].filter((word) => payload.includes(word)),
         `seed ${seed}`,
       ).toEqual([]);
-      const { status, chart: back } = await hydrate(chart, record(lines));
+      const { status, chart: back } = await receive(sent, record(lines));
       expect(status).toBe('exact');
       expect(texts(back.source.lines)).toEqual(texts(chart.source.lines));
       expect(texts(back.content.sections[0].lines)).toEqual(texts(chart.content.sections[0].lines));
@@ -1081,10 +1084,11 @@ describe('random charts', () => {
       });
       const text = retyped.filter(Boolean);
       const chart = retypedCopy(lines, text);
-      for (const piece of typedPieces(send(chart)))
+      const sent = send(chart);
+      for (const piece of typedPieces(sent))
         for (let at = 0; at + 4 <= piece.length; at++)
           expect(lines.join('\n'), `seed ${seed}`).not.toContain(piece.slice(at, at + 4));
-      const { chart: back } = await hydrate(chart, record(lines));
+      const { chart: back } = await receive(sent, record(lines));
       expect(texts(back.content.sections[0].lines), `seed ${seed}`).toEqual(text);
     }
   });
