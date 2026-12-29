@@ -28,11 +28,6 @@
   .page:has(> [data-reference-stage]) {
     --cut-head-offset: calc(var(--reference-stage, 0px) + var(--cut-carried-head, 0px));
   }
-  /* The player and the pinned section paint separately. Cover the seam if their
-     edges round apart during touch scrolling, without moving either hit area. */
-  .page > [data-reference-stage] {
-    box-shadow: 0 2px var(--canvas);
-  }
 }
 @media (max-height: 560px) and (min-width: 560px) {
   .page:has(> [data-reference-stage][data-source='youtube']) {
@@ -40,8 +35,15 @@
   }
 }
 
-/* Clip both axes to the Cut canvas. An unbounded vertical clip can make
-   sticky children jitter during scrolling in WebKit (webkit.org/b/247130). */
+/* The pinned section paints separately from the player or song header above it.
+   Cover the seam if their edges round apart without moving either hit area. */
+.page > [data-reference-stage],
+.page > :global(.sheet-head) {
+  box-shadow: 0 2px var(--canvas);
+}
+
+/* Bound the clip on both axes as a precaution against the sticky jitter
+   seen in older versions of WebKit (webkit.org/b/247130). */
 .page > :global(.sheet-scroll) {
   overflow: clip;
 }
@@ -232,9 +234,10 @@
   background: rgba(255, 255, 255, 0.045);
 }
 
-.summaryNameBtn:focus-visible {
+.summaryNameBtn:focus-visible,
+.cueSummary:focus-visible {
   outline: 2px solid var(--text);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .cueSummary {
@@ -471,9 +474,12 @@
   .sectionSummary {
     gap: 5px;
   }
+  .summaryName {
+    gap: 1px;
+  }
   .summaryNameBtn {
     grid-template-columns: calc(var(--cut-text-col) - 6px) auto;
-    padding-right: 2px;
+    padding-right: 4px;
   }
   .sectionName {
     font-size: 14.5px;
