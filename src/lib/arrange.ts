@@ -360,26 +360,55 @@ export function splitSection(
   for (const change of first.changes.filter((item) => item.bar <= bars)) {
     if (change.toBar !== undefined && change.bpm) {
       const startOff = change.bar - 1;
-      const endOff = change.toBar === 'end' ? total : Math.min(total, change.toBar - 1);
-      if (endOff > bars) {
-        const rampRun = runs.find((run) => run.offset === startOff && run.endBpm !== undefined);
-        const startBpm = rampRun?.bpm ?? at.bpm;
-        const frac = (bars - startOff) / Math.max(1, endOff - startOff);
-        const midBpm = Math.round((startBpm + (change.bpm - startBpm) * frac) * 10) / 10;
-        firstChanges.push({ ...change, bpm: midBpm, toBar: 'end' });
-        second.changes.unshift({
-          ...structuredClone(change),
-          id: uid(),
-          bar: 1,
-          toBar: change.toBar === 'end' ? 'end' : Math.max(2, endOff - bars + 1),
-          meter: '',
-          note: '',
-        });
-        continue;
-      }
-      if (endOff === bars) {
-        firstChanges.push({ ...change, toBar: 'end' });
-        continue;
+      const startIdx = runs.findIndex((run) => run.offset === startOff && run.endBpm !== undefined);
+      if (startIdx >= 0) {
+        // Follow any metre-split continuation runs to find the ramp's real resolved end.
+        let lastIdx = startIdx;
+        while (runs[lastIdx + 1]?.rampContinue) lastIdx++;
+        const finalRun = runs[lastIdx];
+        const endOff = finalRun.endOffset ?? total;
+        if (endOff > bars) {
+          // Interpolate within the specific run covering the split seam.
+          let coverIdx = startIdx;
+          while (coverIdx < lastIdx && (runs[coverIdx].endOffset ?? total) <= bars) coverIdx++;
+          const cover = runs[coverIdx];
+          const coverEnd = cover.endOffset ?? total;
+          const frac = (bars - cover.offset) / Math.max(1, coverEnd - cover.offset);
+          const midBpm = Math.round((cover.bpm + (cover.endBpm! - cover.bpm) * frac) * 10) / 10;
+          firstChanges.push({ ...change, bpm: midBpm, toBar: 'end' });
+          second.changes.unshift({
+            ...structuredClone(change),
+            id: uid(),
+            bar: 1,
+            bpm: Math.round(finalRun.endBpm! * 10) / 10,
+            toBar: change.toBar === 'end' ? 'end' : Math.max(2, endOff - bars + 1),
+            meter: '',
+            note: '',
+            ...(finalRun.unit && { tempoUnit: finalRun.unit }),
+          });
+          continue;
+        }
+        if (endOff === bars) {
+          firstChanges.push({
+            ...change,
+            bpm: Math.round(finalRun.endBpm! * 10) / 10,
+            toBar: 'end',
+          });
+          continue;
+        }
+        // If a later change truncated this ramp before the split, pin its resolved arrival so
+        // shortening `first` to `bars` doesn't change the ramp's slope before that truncation.
+        if (
+          change.toBar === 'end' ||
+          (typeof change.toBar === 'number' && change.toBar - 1 > endOff)
+        ) {
+          firstChanges.push({
+            ...change,
+            bpm: Math.round(finalRun.endBpm! * 10) / 10,
+            toBar: endOff + 1,
+          });
+          continue;
+        }
       }
     }
     firstChanges.push(change);
@@ -486,9 +515,13 @@ export function mergeWithNext(chart: Chart, id: string): boolean {
   const { following } = timingsOf(chart).get(second.id)!;
   const [own, taken] = [wanted.get(first.id)!, wanted.get(second.id)!];
 
-  first.changes = changes[0].map((item) =>
-    item.toBar === 'end' && bars !== null ? { ...item, toBar: Math.min(LAST_BAR, bars + 1) } : item,
-  );
+  first.changes = changes[0].map((item) => {
+    if (bars === null || item.toBar === undefined) return item;
+    if (item.toBar === 'end' || (typeof item.toBar === 'number' && item.toBar > bars + 1)) {
+      return { ...item, toBar: Math.min(LAST_BAR, bars + 1) };
+    }
+    return item;
+  });
   if (bars !== null) {
     const lastOwn = own.at(-1)!;
     const end: Tempo = { ...lastOwn, bpm: lastOwn.endBpm ?? lastOwn.bpm };

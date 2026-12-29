@@ -1120,7 +1120,12 @@ function alignBoundariesToBarGrid(
     const first = visible[runStart];
     const firstSpan = spans.get(first.id);
     const firstTiming = timings.get(first.id);
-    if (!firstSpan || !firstTiming?.runs[0].bpm || firstTiming.runs.length > 1) {
+    if (
+      !firstSpan ||
+      !firstTiming?.runs[0].bpm ||
+      firstTiming.runs.length > 1 ||
+      firstTiming.runs[0].endBpm !== undefined
+    ) {
       runStart++;
       continue;
     }
@@ -1139,6 +1144,7 @@ function alignBoundariesToBarGrid(
         prevSpan.end !== currSpan.start ||
         !currTiming?.runs[0].bpm ||
         currTiming.runs.length > 1 ||
+        currTiming.runs[0].endBpm !== undefined ||
         Math.abs(barLength(currTiming.runs[0]) - barSec) > 1e-4
       ) {
         break;

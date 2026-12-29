@@ -33,15 +33,13 @@ import {
   sheetHighlight,
   sheetLabel,
   timelineTempoChanges,
-  type SectionTimingDraft,
   type TimelineTempo,
   type SectionEditDraft,
 } from '@/lib/sheet';
 import { shownTempo, tempoText, tempoWords, type Tempo, type TempoUnit } from '@/lib/tempo-unit';
 import { InlineMusic, CueMusic } from './sheet-music';
 import { SectionLyrics } from './section-lyrics';
-import type { SectionEditField } from './section-edit-sheet';
-import type { MediaTimePick } from './section-timing';
+import type { SectionEditField, SectionSheetDraft, SheetMediaTimePick } from './section-edit-sheet';
 import type { Arrange } from './use-arrange';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
@@ -126,11 +124,13 @@ function TimelineRamp({
   const words = `${direction === 'down' ? 'Slow down' : 'Speed up'} from ${tempoWords(from)} to ${tempoWords(to)}, bar ${bar} to ${toBar === 'end' ? 'end of section' : `bar ${toBar}`}`;
   return (
     <span className="timeline-ramp">
-      <span className="timeline-tempo-dir" aria-hidden="true">
-        {arrow}
+      <span className="timeline-ramp-part" aria-hidden="true">
+        <span className="timeline-tempo-dir">{arrow}</span>
+        Bar {bar} → {arrive}
       </span>
-      <span aria-hidden="true">
-        Bar {bar} → {arrive} · {fromShown} →{' '}
+      <span aria-hidden="true"> · </span>
+      <span className="timeline-ramp-part" aria-hidden="true">
+        {fromShown} →{' '}
         {toText.endsWith(' BPM') ? (
           <>
             {toText.slice(0, -4)} <small>BPM</small>
@@ -266,7 +266,7 @@ export function ChartTimeline({
     id: string;
     field: SectionEditField;
     page?: 'section' | 'timing';
-    timing?: SectionTimingDraft;
+    draft?: SectionSheetDraft;
   } | null>(null);
   const [notice, setNotice] = useState('');
 
@@ -331,17 +331,17 @@ export function ChartTimeline({
           section: sections.find((item) => item.id === target.id),
           field: target.field,
           page: target.page,
-          timing: target.timing,
+          draft: target.draft,
         }
       : null;
 
-  const sheetMediaPick: MediaTimePick | null =
+  const sheetMediaPick: SheetMediaTimePick | null =
     mediaPick && activeEdit?.section
       ? {
           source: mediaPick.source,
           offset: mediaPick.offset,
           currentTime: mediaPick.currentTime,
-          onPick: ({ label, initialTime, timing }) => {
+          onPick: ({ label, initialTime, timing, draft }) => {
             const targetId = activeEdit.section!.id;
             const targetField = activeEdit.field;
             const offsetAtPick = mediaPick.offset;
@@ -358,7 +358,15 @@ export function ChartTimeline({
                   id: targetId,
                   field: targetField,
                   page: 'timing',
-                  timing: { ...timing, fermata: true, fermataUntil: until },
+                  draft: {
+                    ...draft,
+                    timing: { ...timing, fermata: true, fermataUntil: until },
+                    manualBars: '',
+                    restoreEstimate: false,
+                    barsTouched: true,
+                    barsConfirmed: false,
+                    fermataOnRecording: true,
+                  },
                 });
               },
               onCancel: () => {
@@ -366,7 +374,7 @@ export function ChartTimeline({
                   id: targetId,
                   field: targetField,
                   page: 'timing',
-                  timing,
+                  draft: { ...draft, timing },
                 });
               },
             });
@@ -535,7 +543,7 @@ export function ChartTimeline({
             meter={meter}
             initialField={activeEdit.field}
             initialPage={activeEdit.page}
-            initialTiming={activeEdit.timing}
+            initialDraft={activeEdit.draft}
             mediaPick={sheetMediaPick}
             subtitle={
               activeEdit.section.lines.find((line) => line.text.trim())?.text ??

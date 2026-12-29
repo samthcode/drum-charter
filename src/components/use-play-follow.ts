@@ -18,6 +18,7 @@ import {
   stepFollow,
   type FollowSegment,
   type FollowTimeline,
+  type Tempo,
 } from '@/lib/play-follow';
 import type { MediaClock } from '@/lib/reference-media/player';
 
@@ -39,8 +40,8 @@ export type PlayReadout = {
   hereIndex: number;
   /** The beat of the count-in bar (1-based), while counting in. */
   countBeat: number | null;
-  /** Live instantaneous BPM during a gradual tempo ramp; null when steady or in a fermata. */
-  liveBpm: number | null;
+  /** Live instantaneous tempo during a gradual tempo ramp; null when steady or in a fermata. */
+  liveTempo: Tempo | null;
   /** Tenths of a second remaining in a timed fermata hold; null outside fermatas. */
   fermataLeft: number | null;
   /** 0–100 integer progress percentage through a timed fermata hold. */
@@ -61,7 +62,7 @@ const START: PlayReadout = {
   seconds: 0,
   hereIndex: 0,
   countBeat: null,
-  liveBpm: null,
+  liveTempo: null,
   fermataLeft: null,
   fermataProgress: null,
   fermataCueBeat: null,
@@ -83,7 +84,9 @@ function createReadoutStore() {
         next.seconds === value.seconds &&
         next.hereIndex === value.hereIndex &&
         next.countBeat === value.countBeat &&
-        next.liveBpm === value.liveBpm &&
+        next.liveTempo?.bpm === value.liveTempo?.bpm &&
+        next.liveTempo?.meter === value.liveTempo?.meter &&
+        next.liveTempo?.unit === value.liveTempo?.unit &&
         next.fermataLeft === value.fermataLeft &&
         next.fermataProgress === value.fermataProgress &&
         next.fermataCueBeat === value.fermataCueBeat
@@ -628,7 +631,7 @@ export function usePlayFollow({
           status === 'countin' && count
             ? count.labelOf(countInBeat(t, count.beats, count.beatSeconds) - 1)
             : null,
-        liveBpm: media && t < 0 ? null : position.bpm,
+        liveTempo: media && t < 0 ? null : position.tempo,
         fermataLeft:
           position.fermataLeft === null || (media && t < 0)
             ? null

@@ -3,6 +3,7 @@
 import { useRef } from 'react';
 import { LocateFixed, Pause, Play, RotateCcw, X } from 'lucide-react';
 import { formatElapsed, meterAt, type FollowTimeline } from '@/lib/play-follow';
+import { tempoText } from '@/lib/tempo-unit';
 import { usePlayReadout, type PlayFollowState, type PlayReadoutStore } from './use-play-follow';
 
 /**
@@ -202,8 +203,8 @@ export function PlayTransport({
           {segment.fermata && readout.fermataCueBeat === null && (
             <span className="play-transport-fermata-silent">Click off</span>
           )}
-          {!segment.fermata && readout.liveBpm !== null && (
-            <strong className="play-transport-live-bpm">{readout.liveBpm} BPM</strong>
+          {!segment.fermata && readout.liveTempo !== null && (
+            <strong className="play-transport-live-bpm">{tempoText(readout.liveTempo)}</strong>
           )}
           {meter && <strong className="play-transport-meter">{meter}</strong>}
           {!recording && <span className="play-transport-time">{time}</span>}

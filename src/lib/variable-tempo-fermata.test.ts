@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { duplicateSection, mergeTarget, mergeWithNext, splitSection } from './arrange';
 import { sectionBars } from './bar-count';
-import { canAutoUpdateBars } from './bar-detection';
+import { canAutoUpdateBars, computeSectionSpans } from './bar-detection';
+import { copySectionMetadata, pasteSectionMetadata } from './cut';
 import { newDrumSheet } from './drums';
 import { ChartSchema, newChart, newSection, newSong, type Section } from './model';
 import { buildSectionTimeline, fermataContext, positionAt, songClicks } from './play-follow';
@@ -9,7 +10,8 @@ import { chartStrokes } from './playback/grooves';
 import { checkSetlist } from './pre-gig';
 import { unprintable } from './print/fonts';
 import { layoutChart } from './print/layout';
-import { beatTime } from './reference-media/anchor';
+import { beatTime, keepBeats, offsetOf, syncAt } from './reference-media/anchor';
+import { adjustSectionBoundary, boundaryAdjustRefusal } from './reference-media/tap-split';
 import { buildRenderDocument } from './render';
 import {
   barsInSeconds,
@@ -23,6 +25,7 @@ import {
 } from './section-tempo';
 import { decodeShare, encodeShare } from './share/codec';
 import { sectionDoubt, timelineTempoChanges, timingLabel } from './sheet';
+import { convertTempoUnit } from './song-tempo';
 import { startAgainOptions } from './start-again';
 
 function makeSection(name: string, bars: number | null, extra: Partial<Section> = {}): Section {
@@ -405,5 +408,227 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     const legacy = newChart(song.id);
     legacy.content.sections = [makeSection('Intro', 4)];
     expect(() => ChartSchema.parse(legacy)).not.toThrow();
+  });
+
+  it('preserves active ramps across note-only and metre-only changes, and converts mixed-unit ramps (C1, C4, C5, C7)', () => {
+    // C1: Note-only change inside a ramp must not cut off the ramp.
+    const noted = makeSection('Build', 8, {
+      changes: [
+        { id: 'r1', bar: 1, toBar: 9, bpm: 140, meter: '', note: '' },
+        { id: 'n1', bar: 4, bpm: null, meter: '', note: 'Fill' },
+      ],
+    });
+    const afterNoted = makeSection('Drop', 4);
+    const tNoted = sectionTimings([noted, afterNoted], 100, '4/4');
+    expect(tNoted.get(afterNoted.id)!.runs[0].bpm).toBe(140);
+    const notedLabels = timelineTempoChanges([noted, afterNoted], 100, '4/4').get(noted.id)!;
+    expect(notedLabels[0]).toMatchObject({ bar: 1, toBar: 'end', endTempo: { bpm: 140 } });
+    expect(notedLabels[1]).toMatchObject({ bar: 4, note: 'Fill' });
+
+    // C1: Metre-only change inside a ramp splits cleanly and keeps the original target BPM.
+    const metred = makeSection('Odd Build', 8, {
+      changes: [
+        { id: 'r1', bar: 1, toBar: 9, bpm: 140, meter: '', note: '' },
+        { id: 'm1', bar: 4, bpm: null, meter: '2/4', note: '' },
+      ],
+    });
+    const afterMetred = makeSection('After', 4);
+    const tMetred = sectionTimings([metred, afterMetred], 100, '4/4');
+    const metredRuns = tMetred.get(metred.id)!.runs;
+    expect(metredRuns).toHaveLength(2);
+    expect(metredRuns[0]).toMatchObject({
+      offset: 0,
+      endOffset: 3,
+      bpm: 100,
+      endBpm: 115,
+      meter: '4/4',
+    });
+    expect(metredRuns[1]).toMatchObject({
+      offset: 3,
+      endOffset: 8,
+      bpm: 115,
+      endBpm: 140,
+      meter: '2/4',
+    });
+    expect(tMetred.get(afterMetred.id)!.runs[0]).toMatchObject({ bpm: 140, meter: '2/4' });
+
+    // C4: convertTempoUnit converts ramp targets into the new tempo unit.
+    const song = newSong('Compound', 'Band');
+    const compoundChart = newChart(song.id);
+    compoundChart.content.bpm = 180;
+    compoundChart.content.meter = '6/8';
+    compoundChart.content.tempoUnit = 'eighth';
+    compoundChart.content.sections = [
+      makeSection('Bridge', 8, {
+        changes: [{ id: 'r1', bar: 1, toBar: 'end', bpm: 240, meter: '', note: '' }],
+      }),
+    ];
+    convertTempoUnit(compoundChart.content, 'dotted-quarter');
+    expect(compoundChart.content.bpm).toBe(60);
+    expect(compoundChart.content.sections[0].changes[0].bpm).toBe(80);
+
+    // C5: Mixed-unit ramp converts start speed into target's unit instead of playing backwards.
+    const mixed = makeSection('Mixed', 4, {
+      changes: [
+        {
+          id: 'r1',
+          bar: 1,
+          toBar: 'end',
+          bpm: 100,
+          meter: '',
+          tempoUnit: 'dotted-quarter',
+          note: '',
+        },
+      ],
+    });
+    const tMixed = sectionTimings([mixed], 120, '6/8', 'quarter');
+    const mixedRun = tMixed.get(mixed.id)!.runs[0];
+    expect(mixedRun).toMatchObject({ bpm: 80, endBpm: 100, unit: 'dotted-quarter' });
+
+    // C7: barsInSeconds continues at the final tempo past the end of a whole-section ramp.
+    const wholeRamp = makeSection('Ramp', 8, {
+      changes: [{ id: 'r1', bar: 1, toBar: 'end', bpm: 140, meter: '', note: '' }],
+    });
+    const wholeRuns = sectionTimings([wholeRamp], 100, '4/4').get(wholeRamp.id)!.runs;
+    const totalSec = secondsInBars(wholeRuns, 8);
+    expect(barsInSeconds(wholeRuns, totalSec + 2)).toBeGreaterThan(8);
+  });
+
+  it('guards seam moves on ramps, fixes arrange split/merge edge cases, cut copy/paste, anchor keepBeats, and bar-grid alignment (C2, C8, C9, C10, C11, U4, U12)', () => {
+    const song = newSong('Edits', 'Band');
+    const chart = newChart(song.id);
+    chart.content.bpm = 100;
+    const a = makeSection('A', 8, {
+      changes: [{ id: 'r1', bar: 1, toBar: 'end', bpm: 140, meter: '', note: '' }],
+    });
+    const b = makeSection('B', 8);
+    chart.content.sections = [a, b];
+
+    // C2: Seam move refuses sections with gradual ramps without mutating chart.
+    expect(boundaryAdjustRefusal(chart, a.id, -2)).toMatch(/gradual tempo ramp/i);
+    const seamRes = adjustSectionBoundary(chart, a.id, -2);
+    expect(seamRes.ok).toBe(false);
+    expect(chart.content.sections[0].changes[0]).toMatchObject({ bar: 1, toBar: 'end', bpm: 140 });
+
+    // C9 (split): Truncated ramp must not revive after a later jump.
+    const splitChart = newChart(song.id);
+    splitChart.content.bpm = 100;
+    const s = makeSection('Mixed', 8, {
+      changes: [
+        { id: 'r1', bar: 1, toBar: 9, bpm: 140, meter: '', note: '' },
+        { id: 'j1', bar: 5, bpm: 90, meter: '', note: '' },
+      ],
+    });
+    splitChart.content.sections = [s];
+    const beforeDur = buildSectionTimeline(splitChart.content.sections, {
+      bpm: 100,
+      meter: '4/4',
+    })!.total;
+    const secondId = splitSection(splitChart, s.id, 6)!;
+    const afterDur = buildSectionTimeline(splitChart.content.sections, {
+      bpm: 100,
+      meter: '4/4',
+    })!.total;
+    expect(afterDur).toBeCloseTo(beforeDur, 4);
+    expect(splitChart.content.sections.find((x) => x.id === secondId)!.changes).toEqual([]);
+
+    // C9 (merge): Numeric toBar past first section's bar count clamps to bars + 1.
+    const mergeChart = newChart(song.id);
+    mergeChart.content.bpm = 100;
+    const m1 = makeSection('M1', 4, {
+      changes: [{ id: 'r1', bar: 1, toBar: 8, bpm: 140, meter: '', note: '' }],
+    });
+    const m2 = makeSection('M2', 4);
+    mergeChart.content.sections = [m1, m2];
+    const mergeBefore = buildSectionTimeline(mergeChart.content.sections, {
+      bpm: 100,
+      meter: '4/4',
+    })!.total;
+    expect(mergeWithNext(mergeChart, m1.id)).toBe(true);
+    const mergeAfter = buildSectionTimeline(mergeChart.content.sections, {
+      bpm: 100,
+      meter: '4/4',
+    })!.total;
+    expect(mergeAfter).toBeCloseTo(mergeBefore, 4);
+
+    // C10: Cut copy/paste copies fermata & count-in (omits fermataUntil) and clears when pasting counted.
+    const hold = makeSection('Hold', null, {
+      fermata: true,
+      fermataUntil: 25,
+      fermataCountIn: true,
+    });
+    const counted = makeSection('Counted', 8);
+    const holdClip = copySectionMetadata(hold, 'Hold');
+    pasteSectionMetadata(counted, holdClip);
+    expect(counted).toMatchObject({ fermata: true, fermataCountIn: true, bars: null });
+    expect(counted.fermataUntil).toBeUndefined();
+    const countedClip = copySectionMetadata(makeSection('Ref', 8), 'Ref');
+    pasteSectionMetadata(counted, countedClip);
+    expect(counted.fermata).toBeUndefined();
+    expect(counted.fermataCountIn).toBeUndefined();
+    expect(counted.bars).toBe(8);
+
+    // C8: keepBeats with onRecording: true keeps bar 1 fixed when SyncAnchor is after a fermata.
+    const verse = makeSection('Verse', 8); // 16s at 120 BPM
+    const ferm = makeSection('Hold', null, { fermata: true, fermataUntil: 24 }); // 8s -> chorus at 24s
+    const chorus = makeSection('Chorus', 4);
+    const beforeTl = buildSectionTimeline([verse, ferm, chorus], { bpm: 120, meter: '4/4' })!;
+    // Anchor Chorus bar 1 at recording 30s -> bar 1 offset is 6s.
+    const sync = syncAt(beforeTl, { section: chorus.id, bar: 1, beat: 1 }, 30);
+    expect(sync.offset).toBeCloseTo(6, 4);
+    const fermChart = newChart(song.id);
+    const afterTl = buildSectionTimeline([verse, { ...ferm, fermataUntil: 25 }, chorus], {
+      bpm: 120,
+      meter: '4/4',
+    })!;
+    keepBeats(
+      fermChart,
+      [sync],
+      { timeline: beforeTl, beats: fermChart.heardBeats },
+      afterTl,
+      true,
+    );
+    const newOffset = offsetOf(sync, { timeline: afterTl, beats: fermChart.heardBeats });
+    expect(newOffset).toBeCloseTo(6, 4);
+    expect(newOffset + beatTime(afterTl, { section: chorus.id, bar: 1, beat: 1 })!).toBeCloseTo(
+      31,
+      4,
+    );
+
+    // C11: Bar-grid alignment skips whole-section ramps (even with a single run).
+    const rampSec = makeSection('Ramp', 8, {
+      lyricRange: { start: 0, end: 1 },
+      changes: [{ id: 'r1', bar: 1, toBar: 'end', bpm: 140, meter: '', note: '' }],
+    });
+    const nextSec = makeSection('Next', 8, {
+      lyricRange: { start: 1, end: 2 },
+    });
+    const spans = computeSectionSpans(
+      [rampSec, nextSec],
+      {
+        ...newChart(song.id).source,
+        raw: 'Line one\nLine two',
+        lines: [
+          { id: 'l1', text: 'Line one', stanza: 0, time: 0.4 },
+          { id: 'l2', text: 'Line two', stanza: 1, time: 16.5 },
+        ],
+        timing: { raw: '[00:00.40]Line one\n[00:16.50]Line two', duration: 32, emptyTimes: [] },
+      },
+      { bpm: 100, meter: '4/4', duration: 32 },
+    );
+    expect(spans.get(rampSec.id)?.start).toBeCloseTo(0.4, 2);
+
+    // U4 & U12: Overlapping ramp rounds display BPM & uses real arrival bar; timingLabel omits stray dot.
+    const overlapRamp = makeSection('Build', 8, {
+      changes: [
+        { id: 'r1', bar: 2, toBar: 5, bpm: 128, meter: '', note: '' },
+        { id: 'r2', bar: 3, toBar: 6, bpm: 140, meter: '', note: '' },
+      ],
+    });
+    const labels = timelineTempoChanges([overlapRamp], 96, '4/4').get(overlapRamp.id)!;
+    expect(labels[0]).toMatchObject({ bar: 2, toBar: 3, endTempo: { bpm: 106.7 } });
+    expect(timingLabel({ ...ferm, fermataUntil: 22 }, undefined, 16)).toBe(
+      'Fermata · 6.0s → 0:22.0',
+    );
   });
 });

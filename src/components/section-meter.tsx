@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Minus, Plus, X } from 'lucide-react';
 import { prefersReducedMotion } from '@/lib/motion';
 import { uid, validMeter, type SectionChange } from '@/lib/model-core';
 import { COMMON_METERS, meterRelation, stateTempo, type MeterRelation } from '@/lib/section-meter';
-import { isGradualChange, pieceDuration, tempoPieces, type Run } from '@/lib/section-tempo';
+import { buildSectionRuns, pieceDuration, tempoPieces } from '@/lib/section-tempo';
 import {
   beatUnitFor,
   nextTempo,
@@ -174,61 +174,10 @@ function changeSummary(change: SectionChange, before: Tempo) {
   const tempo = nextTempo(before, { meter, bpm, tempoUnit });
   const bpmPart = bpm
     ? change.toBar !== undefined
-      ? `Gradual to ${tempoText(tempo)}`
+      ? `→ ${tempoText(tempo)}`
       : tempoText(tempo)
     : '';
   return [meter, bpmPart, note.trim()].filter(Boolean).join(' · ');
-}
-
-/** Build preview runs for a section's current draft changes, for the contour graph. */
-function previewRuns(start: Tempo, changes: readonly SectionChange[], bars: number): Run[] {
-  let current = start;
-  const runs: Run[] = [{ ...current, offset: 0 }];
-  for (const change of [...changes].sort((a, b) => a.bar - b.bar)) {
-    if (change.bar > bars) break;
-    const startOff = change.bar - 1;
-    const last = runs.at(-1)!;
-    if (last.endBpm !== undefined) {
-      if (last.endOffset !== undefined && startOff < last.endOffset) {
-        if (startOff === last.offset) {
-          current = { bpm: last.bpm, meter: last.meter, ...(last.unit && { unit: last.unit }) };
-          runs.pop();
-        } else {
-          const frac = (startOff - last.offset) / (last.endOffset - last.offset);
-          const midBpm = last.bpm + (last.endBpm - last.bpm) * frac;
-          last.endBpm = midBpm;
-          last.endOffset = startOff;
-          current = { bpm: midBpm, meter: last.meter, ...(last.unit && { unit: last.unit }) };
-        }
-      } else if (last.endOffset !== undefined && startOff > last.endOffset) {
-        runs.push({ ...current, offset: last.endOffset });
-      }
-    } else if (last.offset === startOff) {
-      runs.pop();
-    }
-    if (isGradualChange(change) && current.bpm > 0) {
-      const startTempo = change.meter
-        ? nextTempo(current, { meter: change.meter, tempoUnit: change.tempoUnit })
-        : current;
-      const target = nextTempo(current, change);
-      const endOff = change.toBar === 'end' ? bars : Math.min(bars, change.toBar - 1);
-      if (endOff <= startOff) {
-        current = target;
-        runs.push({ ...current, offset: startOff });
-      } else {
-        runs.push({ ...startTempo, offset: startOff, endBpm: target.bpm, endOffset: endOff });
-        current = target;
-      }
-    } else {
-      current = nextTempo(current, change);
-      runs.push({ ...current, offset: startOff });
-    }
-  }
-  const tail = runs.at(-1);
-  if (tail && tail.endBpm !== undefined && tail.endOffset !== undefined && tail.endOffset < bars) {
-    runs.push({ ...current, offset: tail.endOffset });
-  }
-  return runs;
 }
 
 /** Live tempo contour graph with start and end tempos marked directly on the graph. */
@@ -241,8 +190,20 @@ function TempoContour({
   changes: readonly SectionChange[];
   bars: number;
 }) {
+  const [svgWidth, setSvgWidth] = useState(300);
+  const measure = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    if (node.clientWidth > 0) setSvgWidth(node.clientWidth);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (node.clientWidth > 0) setSvgWidth(node.clientWidth);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
   const { points, totalSeconds, startBpm, endBpm } = useMemo(() => {
-    const runs = previewRuns(start, changes, bars);
+    const { runs } = buildSectionRuns(start, changes, bars);
     const pieces = tempoPieces(runs, bars);
     const pts: { x: number; bpm: number }[] = [];
     let off = 0;
@@ -266,13 +227,15 @@ function TempoContour({
     };
   }, [start, changes, bars]);
 
+  const width = Math.max(200, Math.round(svgWidth));
+  const padX = 12;
   const bpms = points.map((p) => p.bpm);
   const lo = Math.min(...bpms);
   const hi = Math.max(...bpms);
   const pad = Math.max(8, (hi - lo) * 0.25);
   const minB = lo - pad;
   const maxB = hi + pad;
-  const xOf = (b: number) => 12 + (b / Math.max(1, bars)) * 276;
+  const xOf = (b: number) => padX + (b / Math.max(1, bars)) * (width - padX * 2);
   const yOf = (bpm: number) => 56 - ((bpm - minB) / Math.max(1, maxB - minB)) * 34;
 
   const d = points
@@ -290,10 +253,10 @@ function TempoContour({
   const lastY = yOf(last.bpm);
 
   return (
-    <div className={styles.contour}>
+    <div ref={measure} className={styles.contour}>
       <svg
         className={styles.contourSvg}
-        viewBox="0 0 300 66"
+        viewBox={`0 0 ${width} 66`}
         role="img"
         aria-label={`Tempo contour from ${startBpm} to ${endBpm} BPM across ${bars} bars`}
       >
@@ -376,12 +339,18 @@ export function SectionChanges({
     onChange(changes.map((change) => (change.id === id ? { ...change, ...patch } : change)));
   const free = () => {
     const used = new Set(changes.map((change) => change.bar));
-    for (let bar = Math.max(2, (ordered.at(-1)?.bar ?? 1) + 1); bar <= max; bar++)
-      if (!used.has(bar)) return bar;
+    const lastChange = ordered.at(-1);
+    const afterLast = lastChange
+      ? typeof lastChange.toBar === 'number'
+        ? lastChange.toBar
+        : lastChange.bar + 1
+      : 2;
+    for (let bar = Math.max(2, afterLast); bar <= max; bar++) if (!used.has(bar)) return bar;
     for (let bar = 1; bar <= max; bar++) if (!used.has(bar)) return bar;
     return null;
   };
-  const showContour = start.bpm > 0 && changes.some((c) => Boolean(c.bpm));
+  // Reserve the contour as soon as a change exists so typing the first BPM digit never shifts focus.
+  const showContour = start.bpm > 0 && changes.length > 0;
   const contourBars =
     bars ?? Math.max(8, ...changes.map((c) => (typeof c.toBar === 'number' ? c.toBar : c.bar)));
 
@@ -520,6 +489,7 @@ function ChangeFields({
   };
 
   const arriveLabel = change.toBar === 'end' ? 'End' : `Bar ${change.toBar}`;
+  const arriveShort = change.toBar === 'end' ? 'To end' : `To ${change.toBar}`;
   const invalid = !!bpm.trim() && !numeric(bpm);
   const unitLabel = tempoUnitText(inherited.meter, inherited.unit);
 
@@ -579,7 +549,7 @@ function ChangeFields({
             >
               <Minus size={16} aria-hidden="true" />
             </button>
-            <span aria-live="polite">At {arriveLabel}</span>
+            <span aria-live="polite">{arriveShort}</span>
             <button
               type="button"
               aria-label="Arrive one bar later"

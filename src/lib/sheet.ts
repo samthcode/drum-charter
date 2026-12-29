@@ -2,7 +2,6 @@ import { parseBarCount, sectionBars } from './bar-count';
 import { pluralize } from './format';
 import {
   barMeters,
-  isGradualChange,
   sectionTimings,
   vocalEntryLabel,
   vocalEntryText,
@@ -345,26 +344,29 @@ export function sectionTimingDraft(section: SectionTimingDraft): SectionTimingDr
 }
 
 function timingKey(s: SectionTimingDraft) {
+  const fermata = Boolean(s.fermata);
   return JSON.stringify([
     s.bpm,
     s.bpm ? (s.bpmScope ?? 'following') : null,
     s.meter,
     s.meter ? (s.meterScope ?? 'following') : null,
     s.tempoUnit,
-    s.changes.some((change) => change.bpm || change.meter) ? s.changeScope : null,
-    s.changes.map(({ bar, toBar, bpm, meter, tempoUnit, note }) => [
-      bar,
-      toBar ?? null,
-      bpm,
-      meter,
-      tempoUnit,
-      note,
-    ]),
-    s.pickupBeats,
-    s.vocalDelayBeats,
-    Boolean(s.fermata),
-    s.fermata ? (s.fermataUntil ?? null) : null,
-    s.fermata ? Boolean(s.fermataCountIn) : false,
+    !fermata && s.changes.some((change) => change.bpm || change.meter) ? s.changeScope : null,
+    fermata
+      ? []
+      : s.changes.map(({ bar, toBar, bpm, meter, tempoUnit, note }) => [
+          bar,
+          toBar ?? null,
+          bpm,
+          meter,
+          tempoUnit,
+          note,
+        ]),
+    fermata ? undefined : s.pickupBeats,
+    fermata ? undefined : s.vocalDelayBeats,
+    fermata,
+    fermata ? (s.fermataUntil ?? null) : null,
+    fermata ? Boolean(s.fermataCountIn) : false,
   ]);
 }
 
@@ -381,6 +383,12 @@ export type TimelineTempo = {
   meter?: string;
   note?: string;
 };
+
+/** Round an interpolated ramp BPM cleanly for display (whole when close, else 1 decimal). */
+function displayBpm(bpm: number) {
+  const whole = Math.round(bpm);
+  return Math.abs(bpm - whole) < 0.05 ? whole : Math.round(bpm * 10) / 10;
+}
 
 /** Each effective tempo or metre change, compared with what was last played, so the return
  * after a section-only override is marked too. A metre that a change inside one section leaves
@@ -401,44 +409,50 @@ export function timelineTempoChanges(
     if (!timing || section.cue) continue;
     const labels = new Map<number, TimelineTempo>();
     const bars = sectionBars(section) ?? Infinity;
-    const gradualByBar = new Map(
-      section.changes
-        .filter((c) => c.bar <= bars && isGradualChange(c))
-        .map((c) => [c.bar, c] as const),
-    );
     const rampArrivals = new Set<number>();
 
-    for (const run of timing.runs) {
+    for (let i = 0; i < timing.runs.length; i++) {
+      const run = timing.runs[i];
       const bar = run.offset + 1;
+
+      if (run.rampContinue) {
+        const prevRun = timing.runs[i - 1];
+        if (prevRun && run.meter !== prevRun.meter) {
+          labels.set(bar, { bar, ...labels.get(bar), meter: run.meter });
+        }
+        continue;
+      }
+
       const runTempo: Tempo = {
-        bpm: run.bpm,
+        bpm: displayBpm(run.bpm),
         meter: run.meter,
         ...(run.unit && { unit: run.unit }),
       };
 
       if (run.endBpm !== undefined && Math.abs(run.endBpm - run.bpm) >= 1e-6) {
+        let lastIdx = i;
+        while (timing.runs[lastIdx + 1]?.rampContinue) lastIdx++;
+        const finalRun = timing.runs[lastIdx];
         const endTempo: Tempo = {
-          bpm: run.endBpm,
-          meter: run.meter,
-          ...(run.unit && { unit: run.unit }),
+          bpm: displayBpm(finalRun.endBpm!),
+          meter: finalRun.meter,
+          ...(finalRun.unit && { unit: finalRun.unit }),
         };
-        const sourceChange = gradualByBar.get(bar);
         const toBar: number | 'end' =
-          sourceChange?.toBar ??
-          (run.rampToEnd || (Number.isFinite(bars) && run.endOffset === bars)
+          finalRun.rampToEnd || (Number.isFinite(bars) && finalRun.endOffset === bars)
             ? 'end'
-            : (run.endOffset ?? run.offset) + 1);
+            : (finalRun.endOffset ?? finalRun.offset) + 1;
         const label: TimelineTempo = {
           bar,
           toBar,
           tempo: runTempo,
           endTempo,
-          direction: run.endBpm > run.bpm ? 'up' : 'down',
+          direction: finalRun.endBpm! > run.bpm ? 'up' : 'down',
         };
         if (run.meter !== previous.meter || (!run.offset && run.meter !== row))
           label.meter = run.meter;
         labels.set(bar, label);
-        if (run.endOffset !== undefined) rampArrivals.add(run.endOffset);
+        if (finalRun.endOffset !== undefined) rampArrivals.add(finalRun.endOffset);
         previous = endTempo;
         continue;
       }
@@ -494,8 +508,9 @@ export function timingLabel(
     if (fermataPrevEnd != null && section.fermataUntil <= fermataPrevEnd + 1e-6)
       return `Fermata · overlap (${clockShort(shownUntil)})`;
     const hold =
-      fermataPrevEnd != null ? `${(section.fermataUntil - fermataPrevEnd).toFixed(1)}s` : undefined;
-    return ['Fermata', hold, `→ ${clockShort(shownUntil)}`].filter(Boolean).join(' · ');
+      fermataPrevEnd != null ? `${(section.fermataUntil - fermataPrevEnd).toFixed(1)}s` : '';
+    const arrow = hold ? `${hold} → ${clockShort(shownUntil)}` : `→ ${clockShort(shownUntil)}`;
+    return `Fermata · ${arrow}`;
   }
   const offset = vocalOffset(section);
   return [
@@ -578,6 +593,8 @@ export type SectionEditDraft = {
   defaultedSheets?: readonly string[];
   /** Other sections whose out-of-date estimates the drummer chose to update. */
   updateIds?: string[];
+  /** True when a fermata timestamp was captured or picked against the recording (keeps bar 1 fixed). */
+  onRecording?: boolean;
 };
 
 export type SectionEditResult = {
@@ -775,6 +792,10 @@ export function applySectionEditDraft(
         target.expression = undefined;
         target.barsAuto = false;
         target.barsConfident = undefined;
+        target.changes = [];
+        target.changeScope = undefined;
+        target.pickupBeats = undefined;
+        target.vocalDelayBeats = undefined;
       } else {
         delete target.fermata;
         delete target.fermataUntil;

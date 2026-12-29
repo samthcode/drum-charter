@@ -14,6 +14,7 @@ import { LAST_BAR, scorePlaces, silencedNote, splitNote } from '../score-moves';
 import {
   barLength,
   barsInSeconds,
+  isGradualChange,
   sectionTimings,
   secondsInBars,
   type SectionTiming,
@@ -565,6 +566,9 @@ export function boundaryAdjustRefusal(
   if (leftCount === null || rightCount === null) {
     return 'Both sections need a bar count to adjust their boundary.';
   }
+  if (left.changes.some(isGradualChange) || right.changes.some(isGradualChange)) {
+    return 'Edit gradual tempo ramps in Timing before moving this boundary.';
+  }
   const nextLeft = leftCount + deltaBars;
   const nextRight = rightCount - deltaBars;
   if (nextLeft < 1 || nextRight < 1 || nextLeft > LAST_BAR || nextRight > LAST_BAR) {
@@ -719,6 +723,14 @@ export function adjustSectionBoundary(
       leftBars: leftCount,
       rightBars: rightCount,
       message: 'Both sections need a bar count to adjust their boundary.',
+    };
+  }
+  if (left.changes.some(isGradualChange) || right.changes.some(isGradualChange)) {
+    return {
+      ok: false,
+      leftBars: leftCount,
+      rightBars: rightCount,
+      message: 'Edit gradual tempo ramps in Timing before moving this boundary.',
     };
   }
 

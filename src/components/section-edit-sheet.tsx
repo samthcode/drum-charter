@@ -104,9 +104,21 @@ function sectionDraft(section: Section) {
     highlightTouched: false,
     /** Estimates elsewhere that this edit would change. Offered, never applied unasked. */
     updates: new Set<string>() as ReadonlySet<string>,
+    /** True when the fermata timestamp was picked or captured against the active recording. */
+    fermataOnRecording: false,
   };
 }
-type Draft = ReturnType<typeof sectionDraft>;
+export type SectionSheetDraft = ReturnType<typeof sectionDraft>;
+type Draft = SectionSheetDraft;
+
+export type SheetMediaTimePick = Omit<MediaTimePick, 'onPick'> & {
+  onPick: (opts: {
+    label: string;
+    initialTime: number;
+    timing: SectionTimingDraft;
+    draft: SectionSheetDraft;
+  }) => void;
+};
 /** What the drummer has entered, leaving out what only tracks how. */
 const entered = ({ music, ...draft }: Draft, reused: readonly string[] = []) =>
   JSON.stringify([
@@ -170,7 +182,7 @@ export function SectionEditSheet({
   tempoUnit,
   initialField = 'type',
   initialPage = 'section',
-  initialTiming,
+  initialDraft,
   mediaPick,
   subtitle,
   allowCue = true,
@@ -192,10 +204,10 @@ export function SectionEditSheet({
   initialField?: SectionEditField;
   /** Optional starting subpage (used when returning from picking a fermata timestamp in media). */
   initialPage?: 'section' | 'timing';
-  /** Optional staged timing draft carried across a media timestamp-pick hand-off. */
-  initialTiming?: SectionTimingDraft;
+  /** Optional unsaved sheet draft carried across a media timestamp-pick hand-off. */
+  initialDraft?: SectionSheetDraft;
   /** Active reference recording bridge for picking or capturing a fermata timestamp. */
-  mediaPick?: MediaTimePick | null;
+  mediaPick?: SheetMediaTimePick | null;
   subtitle?: string;
   allowCue?: boolean;
   walk: SectionWalk;
@@ -232,10 +244,9 @@ export function SectionEditSheet({
 
   // One draft per section. Stepping to another starts it afresh in the same open sheet, so the
   // field being typed in, and the keyboard with it, stays put.
-  const [stored, setStored] = useState<Draft | null>(() => ({
-    ...sectionDraft(section),
-    ...(initialTiming && { timing: initialTiming }),
-  }));
+  const [stored, setStored] = useState<Draft | null>(() =>
+    initialDraft && initialDraft.id === section.id ? initialDraft : sectionDraft(section),
+  );
   const draft = stored?.id === section.id ? stored : sectionDraft(section);
   if (draft !== stored) setStored(draft);
   const patch = useCallback(
@@ -314,6 +325,7 @@ export function SectionEditSheet({
       manualBars: value,
       barsConfirmed: confirm,
       ...(isFermata && {
+        fermataOnRecording: false,
         timing: {
           ...sectionTimingDraft(activeTiming),
           fermata: undefined,
@@ -330,13 +342,11 @@ export function SectionEditSheet({
       barsTouched: true,
       manualBars: '',
       barsConfirmed: false,
+      // Keep existing changes and vocal entry in the draft until Save, so tapping a bar chip
+      // back out of Fermata restores them untouched.
       timing: {
         ...sectionTimingDraft(activeTiming),
         fermata: true,
-        changes: [],
-        changeScope: undefined,
-        pickupBeats: undefined,
-        vocalDelayBeats: undefined,
       },
     });
   }
@@ -393,27 +403,41 @@ export function SectionEditSheet({
         ? 'chorus'
         : 'section';
 
-  const fermataInfo = useMemo(
-    () =>
-      fermataContext(previewSections, section.id, {
-        bpm: songBpm,
-        meter,
-        unit: tempoUnit,
-        source,
-        duration,
-        labelOf: (row) => sheetLabel(row, previewSections, prefs.sectionNumbering) ?? row.name,
-      }),
-    [
-      previewSections,
-      section.id,
-      songBpm,
+  const fermataInfo = useMemo(() => {
+    const ctx = fermataContext(previewSections, section.id, {
+      bpm: songBpm,
       meter,
-      tempoUnit,
+      unit: tempoUnit,
       source,
       duration,
-      prefs.sectionNumbering,
-    ],
-  );
+      labelOf: (row) => sheetLabel(row, previewSections, prefs.sectionNumbering) ?? row.name,
+    });
+    if (!ctx) return null;
+    const toneOf = (id: string | null) => {
+      const row = id ? previewSections.find((item) => item.id === id) : undefined;
+      if (!row) return undefined;
+      const hl = sheetHighlight(row, prefs.defaultHighlights);
+      if (hl === 'purple') return '#b997e8';
+      if (hl === 'amber') return '#e2bb75';
+      if (hl === 'crimson') return '#ec8da6';
+      return ROLE_TONES[sheetDisplayRole(row.role)];
+    };
+    return {
+      ...ctx,
+      prevTone: toneOf(ctx.prevId),
+      nextTone: toneOf(ctx.nextId),
+    };
+  }, [
+    previewSections,
+    section.id,
+    songBpm,
+    meter,
+    tempoUnit,
+    source,
+    duration,
+    prefs.sectionNumbering,
+    prefs.defaultHighlights,
+  ]);
 
   const trimmedBars = barsText.trim();
 
@@ -568,6 +592,7 @@ export function SectionEditSheet({
     highlight: draft.highlight,
     highlightTouched: draft.highlightTouched,
     updateIds: changes.filter((change) => updates.has(change.id)).map((change) => change.id),
+    ...(isFermata && draft.fermataOnRecording && { onRecording: true }),
   });
 
   const at = walk.ids.indexOf(section.id);
@@ -788,25 +813,31 @@ export function SectionEditSheet({
               mediaPick && {
                 ...mediaPick,
                 onPick: (opts) => {
+                  const carriedDraft: SectionSheetDraft = { ...draft, timing: opts.timing };
                   sheetRef.current?.close({
                     bump: false,
-                    onAfterClose: () => mediaPick.onPick(opts),
+                    onAfterClose: () => mediaPick.onPick({ ...opts, draft: carriedDraft }),
                   });
                 },
               }
             }
             formId={formId}
-            onDone={(next) => {
+            onDone={(next, options) => {
               if (next) {
                 patch({
                   timing: next,
-                  ...(next.fermata && {
-                    manualBars: '',
-                    restoreEstimate: false,
-                    barsTouched: true,
-                    barsConfirmed: false,
-                  }),
+                  ...(next.fermata
+                    ? {
+                        manualBars: '',
+                        restoreEstimate: false,
+                        barsTouched: true,
+                        barsConfirmed: false,
+                        ...(options?.fromMedia && { fermataOnRecording: true }),
+                      }
+                    : { fermataOnRecording: false }),
                 });
+              } else if (options?.fromMedia) {
+                patch({ fermataOnRecording: true });
               }
               backToSection();
             }}
@@ -893,7 +924,12 @@ export function SectionEditSheet({
                         </b>
                       )
                     )}
-                    <span>{[position, subtitle].filter(Boolean).join(' · ')}</span>
+                    {position && <span className={styles.livePosition}>{position}</span>}
+                    {subtitle && (
+                      <span className={styles.liveSubtitleText}>
+                        {position ? `· ${subtitle}` : subtitle}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1039,7 +1075,7 @@ export function SectionEditSheet({
                     <p className={styles.fieldLabel} id={`${formId}-bars`}>
                       Bars
                     </p>
-                    {estimate !== undefined && (
+                    {!isFermata && estimate !== undefined && (
                       <button
                         type="button"
                         className={styles.confirmBarsChip}

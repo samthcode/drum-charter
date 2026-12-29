@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { openChart } from './chart-fixture';
-import { seeWhatIsThere } from './pill-helpers';
+import { moreAction, pillAtRest, seeWhatIsThere } from './pill-helpers';
+import { drumWav } from './reference-fixture';
 
 test('author gradual speed-up inside a section, view contour graph, and read in Chart & Gig mode', async ({
   page,
@@ -96,6 +97,32 @@ test('author a Fermata section with +seconds and 1-bar count-in, verify Gig & Pl
   const gigHold = page.locator('.timeline-row[data-fermata="true"]');
   await expect(gigHold.locator('.timeline-bars')).toHaveText('Free');
   await expect(gigHold).not.toContainText('6.0s · 1-bar cue');
+
+  // Verify the Play transport hold progress hairline sits inside the visible shelf above the dock (U1).
+  await page.goto('/charts/' + id + '/edit');
+  await openChart(page, false, (chart) => {
+    chart.content.bpm = 120;
+    chart.content.bpmAuto = false;
+    const [first, second] = chart.content.sections;
+    Object.assign(first, {
+      role: 'breakdown',
+      bars: null,
+      barsAuto: false,
+      fermata: true,
+      fermataUntil: 10,
+    });
+    Object.assign(second, { role: 'chorus', bars: 4, barsAuto: false });
+  });
+  await page.getByRole('button', { name: /^Play/ }).click();
+  const hairline = page.locator('.play-transport-fermata-prog');
+  await expect(hairline).toBeVisible({ timeout: 10_000 });
+  const boxes = await page.evaluate(() => {
+    const h = document.querySelector('.play-transport-fermata-prog')?.getBoundingClientRect();
+    const d = document.querySelector('.pill-dock')?.getBoundingClientRect();
+    return { hBottom: h?.bottom ?? 9999, dTop: d?.top ?? 0, hHeight: h?.height ?? 0 };
+  });
+  expect(boxes.hHeight).toBeGreaterThan(0);
+  expect(boxes.hBottom).toBeLessThanOrEqual(boxes.dTop + 1);
 });
 
 test('fermata warns cleanly on overlap when an earlier section grows past the pinned timestamp', async ({
@@ -123,4 +150,55 @@ test('fermata warns cleanly on overlap when an earlier section grows past the pi
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: /^Timing/ }).click();
   await expect(dialog.getByRole('alert')).toContainText('ends at 0:16.0');
+});
+
+test('Pick in waveform preserves unsaved section draft fields and saves both timestamp and notes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await openChart(page, false, (chart) => {
+    chart.content.bpm = 120;
+    chart.content.bpmAuto = false;
+    const [first, second, third] = chart.content.sections;
+    Object.assign(first, { role: 'verse', bars: 4, barsAuto: false }); // 8s
+    Object.assign(second, { role: 'breakdown', bars: 4, barsAuto: false, notes: '' });
+    if (third) Object.assign(third, { role: 'chorus', bars: 4, barsAuto: false });
+  });
+
+  // Attach a synthetic reference recording so Pick in waveform is available.
+  await moreAction(page, /^Reference audio/);
+  const refSheet = page.getByRole('dialog', { name: 'Reference audio & video' });
+  const wav = drumWav({ bpm: 120, seconds: 25 });
+  await refSheet.getByLabel('Audio file').setInputFiles(wav);
+  await expect(refSheet.getByText('rehearsal take.wav')).toBeVisible({ timeout: 15_000 });
+  await refSheet.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(refSheet).toHaveCount(0);
+  await pillAtRest(page);
+  await expect(page.locator('[data-reference-stage]')).toBeVisible();
+
+  // Open Breakdown, type an unsaved note, switch to Fermata, pick a timestamp in waveform, confirm, and save.
+  await page.getByRole('button', { name: 'Edit Breakdown bars: 4' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Section notes').fill('Crash ring-out then snare flam');
+  await dialog.getByRole('button', { name: 'Fermata', exact: true }).click();
+  await dialog.getByRole('button', { name: /^Timing/ }).click();
+
+  await dialog.getByRole('button', { name: 'Pick in waveform' }).click();
+  const setHere = page.getByRole('button', { name: 'Set here' });
+  await expect(setHere).toBeVisible();
+  await setHere.click();
+
+  // Back on Timing with the picked timestamp; Done returns to section with our unsaved note intact.
+  const backDialog = page.getByRole('dialog');
+  await backDialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await seeWhatIsThere(page);
+  await expect(backDialog.getByLabel('Section notes')).toHaveValue(
+    'Crash ring-out then snare flam',
+  );
+  await backDialog.getByRole('button', { name: 'Save', exact: true }).click();
+
+  const holdRow = page.locator('.timeline-row[data-fermata="true"]');
+  await expect(holdRow).toBeVisible();
+  await expect(holdRow.locator('.timeline-bars')).toHaveText('Free');
+  await expect(holdRow).toContainText('Crash ring-out then snare flam');
 });

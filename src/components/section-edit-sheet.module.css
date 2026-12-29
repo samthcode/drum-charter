@@ -116,7 +116,13 @@
   color: var(--muted);
 }
 
-.liveSubtitle span {
+.livePosition {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.liveSubtitleText {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }

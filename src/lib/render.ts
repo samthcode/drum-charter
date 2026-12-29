@@ -83,16 +83,39 @@ function vocalEntryLabel(section: Section, { meter, unit }: Tempo) {
     .join(' · ');
 }
 
+/** Round an interpolated ramp BPM cleanly for display (whole when close, else 1 decimal). */
+function displayBpm(bpm: number) {
+  const whole = Math.round(bpm);
+  return Math.abs(bpm - whole) < 0.05 ? whole : Math.round(bpm * 10) / 10;
+}
+
+/** Resolve a gradual change's actual start/end runs (following metre-split continuations). */
+function resolvedRamp(change: SectionChange, runs: readonly Run[]) {
+  const startIdx = runs.findIndex(
+    (item) => item.offset === change.bar - 1 && item.endBpm !== undefined,
+  );
+  if (startIdx < 0) return null;
+  let lastIdx = startIdx;
+  while (runs[lastIdx + 1]?.rampContinue) lastIdx++;
+  return { start: runs[startIdx], end: runs[lastIdx] };
+}
+
 /** A change inside a section prints the tempo (or gradual ramp) it starts, in the unit in force there. */
 function changeTempo(change: SectionChange, runs: readonly Run[]) {
   if (change.bpm === null) return '';
   if (isGradualChange(change)) {
-    const ramp = runs.find((item) => item.offset === change.bar - 1 && item.endBpm !== undefined);
-    const startTempo = ramp ?? runs.findLast((item) => item.offset < change.bar) ?? runs[0];
-    const targetTempo: Tempo = { ...startTempo, bpm: change.bpm };
-    if (startTempo.bpm && startTempo.bpm !== change.bpm) {
-      const verb = change.bpm > startTempo.bpm ? 'Speed up' : 'Slow down';
-      return `${verb} ${shownTempo(startTempo).bpm} to ${tempoWords(targetTempo)}`;
+    const resolved = resolvedRamp(change, runs);
+    const startTempo =
+      resolved?.start ?? runs.findLast((item) => item.offset < change.bar) ?? runs[0];
+    const targetBpm = displayBpm(resolved?.end.endBpm ?? change.bpm);
+    const targetTempo: Tempo = {
+      ...(resolved?.end ?? startTempo),
+      bpm: targetBpm,
+    };
+    const startBpm = displayBpm(shownTempo(startTempo).bpm);
+    if (startBpm && startBpm !== shownTempo(targetTempo).bpm) {
+      const verb = shownTempo(targetTempo).bpm > startBpm ? 'Speed up' : 'Slow down';
+      return `${verb} ${startBpm} to ${tempoWords(targetTempo)}`;
     }
     return `Gradual to ${tempoWords(targetTempo)}`;
   }
@@ -210,9 +233,18 @@ export function buildRenderDocument(
       .map((c) => {
         if (bars !== null && c.bar > bars)
           warnings.push(`${s.name}: change at bar ${c.bar} is outside its bar count.`);
-        const barLabel = isGradualChange(c)
-          ? `Bar ${c.bar} to ${c.toBar === 'end' ? 'End' : `Bar ${c.toBar}`}`
-          : `Bar ${c.bar}`;
+        const resolved = isGradualChange(c) ? resolvedRamp(c, runs) : null;
+        const resolvedToBar: number | 'end' | null = resolved
+          ? resolved.end.rampToEnd || (bars !== null && resolved.end.endOffset === bars)
+            ? 'end'
+            : (resolved.end.endOffset ?? c.bar) + 1
+          : isGradualChange(c)
+            ? c.toBar
+            : null;
+        const barLabel =
+          resolvedToBar !== null
+            ? `Bar ${c.bar} to ${resolvedToBar === 'end' ? 'End' : `Bar ${resolvedToBar}`}`
+            : `Bar ${c.bar}`;
         return {
           bar: barLabel,
           text: [changeTempo(c, runs), c.meter, c.note].filter(Boolean).join(' · '),

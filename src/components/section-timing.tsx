@@ -45,7 +45,9 @@ export type TimingPreview = TimingWindow & { labels: Readonly<Record<string, Tim
 export type FermataInfo = {
   prevEnd: number;
   prevLabel: string | null;
+  prevTone?: string;
   nextLabel: string | null;
+  nextTone?: string;
   nextOneBarSeconds: number | null;
   nextBpmLabel: Tempo | null;
 };
@@ -124,12 +126,13 @@ export function SectionTiming({
   fermataInfo?: FermataInfo | null;
   /** Active reference recording controls for capturing or picking a fermata's next timestamp. */
   mediaPick?: MediaTimePick | null;
-  onDone: (timing?: SectionTimingDraft) => void;
+  onDone: (timing?: SectionTimingDraft, options?: { fromMedia?: boolean }) => void;
   formId: string;
 }) {
   const [fermata, setFermata] = useState(Boolean(initial.fermata));
   const [fermataUntil, setFermataUntil] = useState<number | undefined>(initial.fermataUntil);
   const [fermataCountIn, setFermataCountIn] = useState(Boolean(initial.fermataCountIn));
+  const [capturedFromMedia, setCapturedFromMedia] = useState(false);
   const recordingOffset = mediaPick?.offset ?? 0;
   const prevEndSong = fermataInfo?.prevEnd ?? 0;
   const prevEndDisplay = Math.max(0, prevEndSong + recordingOffset);
@@ -138,6 +141,24 @@ export function SectionTiming({
       ? preciseTime(Math.max(0, initial.fermataUntil + recordingOffset), 1)
       : '',
   );
+  // Poll the recording clock while Fermata mode is open so "Use now" stays live during playback.
+  const [currentNow, setCurrentNow] = useState<number | null>(
+    () => mediaPick?.currentTime() ?? null,
+  );
+  useEffect(() => {
+    if (!fermata || !mediaPick) return;
+    const sync = () => {
+      const next = mediaPick.currentTime();
+      setCurrentNow((prev) =>
+        prev === next || (prev !== null && next !== null && Math.abs(prev - next) < 0.04)
+          ? prev
+          : next,
+      );
+    };
+    sync();
+    const timer = window.setInterval(sync, 150);
+    return () => window.clearInterval(timer);
+  }, [fermata, mediaPick]);
   // Sync external updates (e.g. returning from waveform pick) into local text state.
   const [seenUntil, setSeenUntil] = useState(initial.fermataUntil);
   if (initial.fermataUntil !== seenUntil) {
@@ -183,11 +204,9 @@ export function SectionTiming({
       val === initial.bpm && meter === initial.meter && relation === undefined
         ? initial.tempoUnit
         : stateTempo(before, { meter, bpm: val, relation }).tempoUnit,
-    changes: fermata ? [] : changes.filter(saysSomething),
+    changes: changes.filter(saysSomething),
     changeScope:
-      !fermata && changeScope === 'section' && changes.some(changesTiming)
-        ? ('section' as const)
-        : undefined,
+      changeScope === 'section' && changes.some(changesTiming) ? ('section' as const) : undefined,
     fermata: fermata ? true : undefined,
     fermataUntil: fermata ? fermataUntil : undefined,
     fermataCountIn: fermata && fermataCountIn ? true : undefined,
@@ -195,7 +214,7 @@ export function SectionTiming({
   const tempo = statedTempo(bpm);
   const timing: SectionTimingDraft = {
     ...tempo,
-    ...(fermata ? { pickupBeats: undefined, vocalDelayBeats: undefined } : withVocalOffset(offset)),
+    ...withVocalOffset(offset),
   };
   const [opened] = useState(() => JSON.stringify(timing));
   const changed = JSON.stringify(timing) === opened ? undefined : timing;
@@ -264,7 +283,6 @@ export function SectionTiming({
   const nextLabel = fermataInfo?.nextLabel ?? 'Next section';
   const oneBarSec = fermataInfo?.nextOneBarSeconds ?? null;
   const cueFits = fermataGap !== null && oneBarSec !== null && fermataGap >= oneBarSec - 1e-6;
-  const currentNow = mediaPick?.currentTime() ?? null;
 
   return (
     <form
@@ -278,7 +296,7 @@ export function SectionTiming({
           event.currentTarget.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
           return;
         }
-        onDone(changed);
+        onDone(changed, { fromMedia: fermata && capturedFromMedia });
       }}
     >
       {/* The sheet grows upwards from the bar, so the list goes first: when it appears,
@@ -303,13 +321,21 @@ export function SectionTiming({
         <div className={styles.fermataBlock}>
           <FermataGapRuler
             prevLabel={prevLabel}
+            prevTone={fermataInfo?.prevTone}
             nextLabel={nextLabel}
+            nextTone={fermataInfo?.nextTone}
             prevEndDisplay={prevEndDisplay}
-            untilDisplay={fermataUntil !== undefined ? fermataUntil + recordingOffset : null}
-            overlap={untilOverlap}
+            untilDisplay={
+              !untilInvalid && fermataUntil !== undefined ? fermataUntil + recordingOffset : null
+            }
+            invalid={untilInvalid}
+            overlap={!untilInvalid && untilOverlap}
             countIn={fermataCountIn}
             oneBarSeconds={oneBarSec}
-            onScrub={(nextDisplay) => setSongUntil(Math.max(0, nextDisplay - recordingOffset))}
+            onScrub={(nextDisplay) => {
+              setCapturedFromMedia(Boolean(mediaPick));
+              setSongUntil(Math.max(0, nextDisplay - recordingOffset));
+            }}
           />
 
           <div className={styles.fermataRow}>
@@ -327,10 +353,12 @@ export function SectionTiming({
                   setUntilText(next);
                   const res = parseFermataTime(next, prevEndDisplay);
                   if (res.kind === 'empty') setFermataUntil(undefined);
-                  else if (res.kind === 'ok')
+                  else if (res.kind === 'ok') {
+                    setCapturedFromMedia(Boolean(mediaPick));
                     setFermataUntil(
                       Math.max(0, Math.round((res.displayTime - recordingOffset) * 1000) / 1000),
                     );
+                  }
                 }}
               />
             </label>
@@ -374,7 +402,10 @@ export function SectionTiming({
                 disabled={currentNow === null}
                 onClick={() => {
                   const now = mediaPick.currentTime();
-                  if (now !== null) setSongUntil(Math.max(0, now - recordingOffset));
+                  if (now !== null) {
+                    setCapturedFromMedia(true);
+                    setSongUntil(Math.max(0, now - recordingOffset));
+                  }
                 }}
               >
                 <AudioLines size={14} aria-hidden="true" />
@@ -386,7 +417,10 @@ export function SectionTiming({
                 <button
                   type="button"
                   className={styles.clearLink}
-                  onClick={() => setSongUntil(undefined)}
+                  onClick={() => {
+                    setCapturedFromMedia(false);
+                    setSongUntil(undefined);
+                  }}
                 >
                   Clear (untimed)
                 </button>
@@ -394,7 +428,7 @@ export function SectionTiming({
             </div>
           )}
 
-          {fermataUntil !== undefined && (
+          {fermataUntil !== undefined && !untilInvalid && (
             <div
               className={styles.fermataNudges}
               role="group"
@@ -409,7 +443,10 @@ export function SectionTiming({
                 <button
                   key={by}
                   type="button"
-                  onClick={() => setSongUntil(Math.max(0, fermataUntil + by))}
+                  onClick={() => {
+                    setCapturedFromMedia(Boolean(mediaPick));
+                    setSongUntil(Math.max(0, fermataUntil + by));
+                  }}
                 >
                   {label}
                 </button>
@@ -576,87 +613,202 @@ export function SectionTiming({
 /** Proportional time-gap ruler bridging the previous section's known end to the next section's start. */
 function FermataGapRuler({
   prevLabel,
+  prevTone,
   nextLabel,
+  nextTone,
   prevEndDisplay,
   untilDisplay,
+  invalid,
   overlap,
   countIn,
   oneBarSeconds,
   onScrub,
 }: {
   prevLabel: string;
+  prevTone?: string;
   nextLabel: string;
+  nextTone?: string;
   prevEndDisplay: number;
   untilDisplay: number | null;
+  invalid: boolean;
   overlap: boolean;
   countIn: boolean;
   oneBarSeconds: number | null;
   onScrub: (nextDisplay: number) => void;
 }) {
-  const gap = untilDisplay !== null ? Math.max(0, untilDisplay - prevEndDisplay) : null;
-  const sliderMax = Math.max(prevEndDisplay + 20, (untilDisplay ?? prevEndDisplay) + 6);
-  const sliderVal = untilDisplay !== null ? Math.max(prevEndDisplay, untilDisplay) : prevEndDisplay;
-  const left = 24;
-  const pct =
-    gap === null || overlap ? 26 : Math.min(54, Math.max(20, (gap / Math.max(16, gap + 4)) * 54));
+  const [railWidth, setRailWidth] = useState(320);
+  const measure = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    if (node.clientWidth > 0) setRailWidth(node.clientWidth);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (node.clientWidth > 0) setRailWidth(node.clientWidth);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  // Keep a steady linear scale between ruler and slider; expand smoothly for long holds.
+  const [lockedMax, setLockedMax] = useState<number | null>(null);
+  const rawMax = Math.max(prevEndDisplay + 20, Math.ceil((untilDisplay ?? prevEndDisplay) + 6));
+  const sliderMax = lockedMax ?? rawMax;
+  const spanSec = Math.max(1, sliderMax - prevEndDisplay);
+
+  const gap =
+    !invalid && !overlap && untilDisplay !== null
+      ? Math.max(0, untilDisplay - prevEndDisplay)
+      : null;
+  const sliderVal =
+    !invalid && untilDisplay !== null ? Math.max(prevEndDisplay, untilDisplay) : prevEndDisplay;
+
+  // Previous section occupies 0..22%, the linear hold range maps 22%..82%, next section takes 82%..100%.
+  const PREV_PCT = 22;
+  const MAX_PCT = 82;
+  const RANGE_PCT = MAX_PCT - PREV_PCT;
+
+  const targetPct =
+    invalid || untilDisplay === null
+      ? PREV_PCT + RANGE_PCT * 0.25
+      : overlap
+        ? Math.max(6, PREV_PCT - Math.min(16, ((prevEndDisplay - untilDisplay) / 10) * 16))
+        : PREV_PCT +
+          Math.min(1, Math.max(0, (untilDisplay - prevEndDisplay) / spanSec)) * RANGE_PCT;
+
+  const holdPct = !invalid && !overlap ? Math.max(0, targetPct - PREV_PCT) : 0;
   const cueFits =
-    countIn && !overlap && gap !== null && oneBarSeconds !== null && gap >= oneBarSeconds - 1e-6;
-  const cueW = cueFits
-    ? Math.min(pct * 0.44, Math.max(14, (oneBarSeconds! / Math.max(0.1, gap!)) * pct))
-    : 0;
+    countIn &&
+    !invalid &&
+    !overlap &&
+    gap !== null &&
+    oneBarSeconds !== null &&
+    gap >= oneBarSeconds - 1e-6;
+  const cuePct = cueFits ? Math.min(holdPct, (oneBarSeconds! / Math.max(0.01, gap!)) * holdPct) : 0;
+
+  const holdPx = (holdPct / 100) * railWidth;
+  const cuePx = (cuePct / 100) * railWidth;
+  const silentPx = Math.max(0, holdPx - cuePx);
+  const prevPx = (PREV_PCT / 100) * railWidth;
+  const targetPx = (targetPct / 100) * railWidth;
+  const labelsClose = Math.abs(targetPx - prevPx) < 52;
+
+  const summaryText = invalid
+    ? 'Invalid time'
+    : overlap
+      ? `Overlap · ${(prevEndDisplay - untilDisplay!).toFixed(1)}s early`
+      : gap === null
+        ? 'Untimed hold'
+        : `Hold · ${gap.toFixed(1)}s`;
+
+  const prevStyle = {
+    width: `${PREV_PCT}%`,
+    '--zone-tone': prevTone ?? 'var(--role-chorus, #b997e8)',
+  } as CSSProperties;
+  const nextStyle = {
+    left: `${overlap ? PREV_PCT : targetPct}%`,
+    width: `${100 - (overlap ? PREV_PCT : targetPct)}%`,
+    '--zone-tone': nextTone ?? 'var(--role-verse, #a9c5b8)',
+  } as CSSProperties;
 
   return (
     <div className={styles.gapRuler}>
-      <div className={styles.gapRail} aria-hidden="true">
-        <div className={`${styles.gapZone} ${styles.gapPrev}`} style={{ width: `${left}%` }}>
-          <span>{prevLabel}</span>
+      <div className={styles.gapSummary} data-overlap={overlap ? 'true' : undefined}>
+        <span>{summaryText}</span>
+        {cueFits && oneBarSeconds !== null && (
+          <span className={styles.gapSummaryCue}>1-bar cue · {oneBarSeconds.toFixed(1)}s</span>
+        )}
+      </div>
+      <div ref={measure} className={styles.gapRail} aria-hidden="true">
+        <div className={`${styles.gapZone} ${styles.gapPrev}`} style={prevStyle}>
+          {prevPx >= 48 && <span>{prevLabel}</span>}
         </div>
-        <div
-          className={`${styles.gapZone} ${styles.gapHold}`}
-          data-overlap={overlap ? 'true' : undefined}
-          style={{ left: `${left}%`, width: `${pct - cueW}%` }}
-        >
-          <span>
-            {overlap
-              ? 'Overlap'
-              : gap === null
-                ? 'Untimed'
-                : pct - cueW > 22
-                  ? `Hold · ${gap.toFixed(1)}s`
-                  : `${gap.toFixed(1)}s`}
-          </span>
-        </div>
+        {overlap && !invalid ? (
+          <div
+            className={`${styles.gapZone} ${styles.gapHold}`}
+            data-overlap="true"
+            style={{ left: `${targetPct}%`, width: `${PREV_PCT - targetPct}%` }}
+          />
+        ) : (
+          <div
+            className={`${styles.gapZone} ${styles.gapHold}`}
+            data-invalid={invalid ? 'true' : undefined}
+            style={{
+              left: `${PREV_PCT}%`,
+              width: `${Math.max(0, targetPct - PREV_PCT - cuePct)}%`,
+            }}
+          >
+            {!invalid && gap !== null && silentPx >= 54 && (
+              <span>{silentPx >= 86 ? `Hold · ${gap.toFixed(1)}s` : `${gap.toFixed(1)}s`}</span>
+            )}
+          </div>
+        )}
         {cueFits && (
           <div
             className={styles.gapCue}
-            style={{ left: `${left + pct - cueW}%`, width: `${cueW}%` }}
+            style={
+              {
+                left: `${targetPct - cuePct}%`,
+                width: `${cuePct}%`,
+                '--zone-tone': nextTone ?? 'var(--role-chorus, #b997e8)',
+              } as CSSProperties
+            }
           >
-            1·2·3·4
+            {cuePx >= 48 ? (
+              <span>1·2·3·4</span>
+            ) : cuePx >= 30 ? (
+              <span>1 bar</span>
+            ) : (
+              <span className={styles.gapCueTicks} />
+            )}
           </div>
         )}
-        <div
-          className={`${styles.gapZone} ${styles.gapNext}`}
-          style={{ left: `${left + pct}%`, width: `${100 - left - pct}%` }}
-        >
-          <span>{nextLabel}</span>
+        <div className={`${styles.gapZone} ${styles.gapNext}`} style={nextStyle}>
+          {railWidth - (overlap ? prevPx : targetPx) >= 48 && <span>{nextLabel}</span>}
         </div>
+        {overlap && !invalid && (
+          <span className={styles.gapOverlapLine} style={{ left: `${targetPct}%` }} />
+        )}
         <div className={styles.gapTimes}>
-          <span style={{ left: `${left}%` }}>{formatClock(prevEndDisplay)}</span>
-          <span data-target="true" style={{ left: `${left + pct}%` }}>
-            {untilDisplay !== null ? formatClock(untilDisplay) : '—'}
+          <span
+            data-align={labelsClose ? (overlap ? 'right' : 'left') : 'center'}
+            style={{ left: `${PREV_PCT}%` }}
+          >
+            {formatClock(prevEndDisplay)}
+          </span>
+          <span
+            data-target="true"
+            data-overlap={overlap ? 'true' : undefined}
+            data-align={
+              overlap && targetPx < 48
+                ? 'edge-left'
+                : labelsClose
+                  ? overlap
+                    ? 'left'
+                    : 'right'
+                  : 'center'
+            }
+            style={{ left: overlap && targetPx < 48 ? '6px' : `${targetPct}%` }}
+          >
+            {!invalid && untilDisplay !== null ? formatClock(untilDisplay) : '—'}
           </span>
         </div>
       </div>
-      <input
-        type="range"
-        className={styles.gapSlider}
-        min={prevEndDisplay}
-        max={sliderMax}
-        step={0.1}
-        value={Math.min(sliderMax, sliderVal)}
-        aria-label={`When ${nextLabel} starts`}
-        onChange={(event) => onScrub(Number(event.target.value))}
-      />
+      <div className={styles.gapSliderTrack}>
+        <input
+          type="range"
+          className={styles.gapSlider}
+          style={{ marginLeft: `${PREV_PCT}%`, width: `${RANGE_PCT}%` }}
+          min={prevEndDisplay}
+          max={sliderMax}
+          step={0.1}
+          value={Math.min(sliderMax, sliderVal)}
+          aria-label={`When ${nextLabel} starts`}
+          onPointerDown={() => setLockedMax(rawMax)}
+          onPointerUp={() => setLockedMax(null)}
+          onPointerCancel={() => setLockedMax(null)}
+          onBlur={() => setLockedMax(null)}
+          onChange={(event) => onScrub(Number(event.target.value))}
+        />
+      </div>
     </div>
   );
 }

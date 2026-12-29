@@ -71,6 +71,8 @@ export type FollowPosition = {
   bar: number | null;
   /** Live instantaneous BPM when currently inside a gradual tempo ramp; null otherwise. */
   bpm: number | null;
+  /** Live instantaneous tempo (including metre & unit) inside a gradual ramp; null otherwise. */
+  tempo: Tempo | null;
   /** Seconds remaining inside a timed fermata hold; null outside fermatas. */
   fermataLeft: number | null;
   /** 1-based count-in beat inside a fermata's 1-bar re-entry cue; null otherwise. */
@@ -273,6 +275,7 @@ export function positionAt(timeline: FollowTimeline, seconds: number): FollowPos
       progress,
       bar: null,
       bpm: null,
+      tempo: null,
       fermataLeft: left,
       fermataCueBeat,
       ended,
@@ -285,6 +288,7 @@ export function positionAt(timeline: FollowTimeline, seconds: number): FollowPos
     progress,
     bar: place.bar,
     bpm: place.bpm,
+    tempo: place.tempo,
     fermataLeft: null,
     fermataCueBeat: null,
     ended,
@@ -294,7 +298,7 @@ export function positionAt(timeline: FollowTimeline, seconds: number): FollowPos
 function placeWithin(
   segment: FollowSegment,
   offset: number,
-): { bar: number | null; bpm: number | null } {
+): { bar: number | null; bpm: number | null; tempo: Tempo | null } {
   let bar = 0;
   let remaining = offset;
   for (const piece of segment.pieces) {
@@ -302,18 +306,28 @@ function placeWithin(
     if (remaining < length) {
       const ramping = Math.abs(piece.endBpm - piece.bpm) >= 1e-6;
       const barPos = pieceBarAtTime(piece, remaining);
+      const bpm = ramping ? Math.round(pieceBpmAtTime(piece, remaining)) : null;
       return {
         bar: segment.bars === null ? null : Math.min(segment.bars, bar + Math.floor(barPos) + 1),
-        bpm: ramping ? Math.round(pieceBpmAtTime(piece, remaining)) : null,
+        bpm,
+        tempo:
+          bpm !== null
+            ? { bpm, meter: piece.meter, ...(piece.unit && { unit: piece.unit }) }
+            : null,
       };
     }
     remaining -= length;
     bar += piece.bars;
   }
   const last = segment.pieces.at(-1);
+  const endBpm = last && Math.abs(last.endBpm - last.bpm) >= 1e-6 ? Math.round(last.endBpm) : null;
   return {
     bar: segment.bars,
-    bpm: last && Math.abs(last.endBpm - last.bpm) >= 1e-6 ? Math.round(last.endBpm) : null,
+    bpm: endBpm,
+    tempo:
+      endBpm !== null && last
+        ? { bpm: endBpm, meter: last.meter, ...(last.unit && { unit: last.unit }) }
+        : null,
   };
 }
 
@@ -398,7 +412,9 @@ export function fermataContext(
 ): {
   prevEnd: number;
   prevLabel: string | null;
+  prevId: string | null;
   nextLabel: string | null;
+  nextId: string | null;
   nextOneBarSeconds: number | null;
   nextBpmLabel: Tempo | null;
 } | null {
@@ -413,7 +429,9 @@ export function fermataContext(
   return {
     prevEnd: seg.start,
     prevLabel: prev?.label ?? null,
+    prevId: prev?.id ?? null,
     nextLabel: next?.label ?? null,
+    nextId: next?.id ?? null,
     nextOneBarSeconds: nextTempo?.bpm ? barLength(nextTempo) : null,
     nextBpmLabel: nextTempo?.bpm ? nextTempo : null,
   };

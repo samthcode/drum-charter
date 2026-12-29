@@ -1,5 +1,5 @@
 import type { ChartContent } from './model-core';
-import { sectionTimings } from './section-tempo';
+import { isGradualChange, sectionTimings } from './section-tempo';
 import {
   convertBpm,
   defaultTempoUnit,
@@ -124,7 +124,14 @@ export function convertTempoUnit(content: ChartContent, unit: TempoUnit) {
     for (const change of section.changes) {
       const was = old.find((run) => run.offset === change.bar - 1);
       const now = at(section.id).find((run) => run.offset === change.bar - 1);
-      if (was?.bpm && now && !near(speed(now), speed(was))) change.bpm = convertBpm(was, now.unit);
+      if (!was || !now) continue;
+      if (isGradualChange(change) && was.endBpm !== undefined) {
+        const wasEnd: Tempo = { ...was, bpm: was.endBpm };
+        const nowEnd: Tempo = { ...now, bpm: now.endBpm ?? now.bpm };
+        if (!near(speed(nowEnd), speed(wasEnd))) change.bpm = convertBpm(wasEnd, now.unit);
+      } else if (was.bpm && !near(speed(now), speed(was))) {
+        change.bpm = convertBpm(was, now.unit);
+      }
     }
   }
 }

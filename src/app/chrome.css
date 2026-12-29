@@ -2441,7 +2441,7 @@ html[data-scroll-locked='true'] .sheet-head {
   position: absolute;
   left: var(--timeline-spine-x);
   translate: -50% 0;
-  top: calc(var(--row-pad, 7px) + 14px);
+  top: 0;
   bottom: 0;
   width: 3px;
   pointer-events: none;
@@ -2489,6 +2489,9 @@ html[data-scroll-locked='true'] .sheet-head {
 .timeline-tempo-dir {
   color: var(--role-chorus, #b997e8);
   margin-inline-end: 2px;
+}
+.timeline-ramp-part {
+  white-space: nowrap;
 }
 .timeline-fermata-hint {
   color: var(--micro-label);
@@ -7215,7 +7218,7 @@ html[data-scroll-locked='true'] .sheet-head {
   .play-transport-fermata-prog {
     position: absolute;
     left: 0;
-    bottom: -4px;
+    bottom: 1px;
     height: 2px;
     border-radius: 1px;
     background: var(--role-bridge, #d6c29b);

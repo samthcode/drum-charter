@@ -3,6 +3,7 @@ import type { Section, SectionChange } from './model-core';
 import {
   beatsPerBar,
   clicksPerBar,
+  convertBpm,
   isCompound,
   nextTempo,
   relatedUnit,
@@ -22,6 +23,8 @@ export type Run = Tempo & {
   endOffset?: number;
   /** True when the ramp reaches `endBpm` at the end of the section, whatever its bar count is. */
   rampToEnd?: boolean;
+  /** True when this run continues an earlier gradual ramp across a metre-only change. */
+  rampContinue?: boolean;
 };
 
 export type SectionTiming = { runs: Run[]; following: Tempo };
@@ -48,6 +51,170 @@ export function isGradualChange(
   return change.toBar === 'end' || change.toBar > change.bar;
 }
 
+/** Re-express a tempo across a metre-only or unit-only change without losing its speed. */
+function reunitTempo(tempo: Tempo, change: Pick<SectionChange, 'meter' | 'tempoUnit'>): Tempo {
+  if (change.meter) return nextTempo(tempo, { meter: change.meter, tempoUnit: change.tempoUnit });
+  if (change.tempoUnit) {
+    return {
+      ...tempo,
+      unit: change.tempoUnit,
+      bpm: convertBpm(tempo, change.tempoUnit),
+    };
+  }
+  return tempo;
+}
+
+/**
+ * Build the piecewise tempo runs for one section from its starting tempo, internal changes and
+ * bar limit (null when the section's length is unknown). Shared by `sectionTimings` and UI previews.
+ */
+export function buildSectionRuns(
+  start: Tempo,
+  changes: readonly SectionChange[],
+  limit: number | null,
+): { runs: Run[]; end: Tempo } {
+  let current = start;
+  const runs: Run[] = [{ ...current, offset: 0 }];
+  const ordered = [...changes].sort((a, b) => a.bar - b.bar);
+
+  for (const change of ordered) {
+    if (change.bar > (limit ?? Infinity)) break;
+    // Note-only changes never alter tempo or cut off an active ramp.
+    if (!change.bpm && !change.meter && !change.tempoUnit) continue;
+
+    const startOff = change.bar - 1;
+    const last = runs.at(-1)!;
+    const activeRamp =
+      last.endBpm !== undefined &&
+      (last.rampToEnd || (last.endOffset !== undefined && startOff < last.endOffset));
+
+    // A metre-only (or unit-only) change inside an active ramp splits the ramp cleanly while
+    // keeping its original target BPM and arrival bar.
+    if (!change.bpm && activeRamp) {
+      const origEndBpm = last.endBpm!;
+      const origEndOffset = last.endOffset;
+      const origMeter = last.meter;
+      const origUnit = last.unit;
+      const origStart: Tempo = {
+        bpm: last.bpm,
+        meter: origMeter,
+        ...(origUnit && { unit: origUnit }),
+      };
+      const origTarget: Tempo = {
+        bpm: origEndBpm,
+        meter: origMeter,
+        ...(origUnit && { unit: origUnit }),
+      };
+      if (startOff === last.offset) {
+        runs.pop();
+        const newStart = reunitTempo(origStart, change);
+        const newTarget = reunitTempo(origTarget, change);
+        runs.push({
+          ...newStart,
+          offset: startOff,
+          endBpm: newTarget.bpm,
+          ...(origEndOffset !== undefined ? { endOffset: origEndOffset } : { rampToEnd: true }),
+          ...(last.rampContinue && { rampContinue: true }),
+        });
+        current = newTarget;
+      } else {
+        const midBpm =
+          origEndOffset !== undefined
+            ? last.bpm +
+              ((origEndBpm - last.bpm) * (startOff - last.offset)) / (origEndOffset - last.offset)
+            : (last.bpm + origEndBpm) / 2;
+        last.endBpm = midBpm;
+        last.endOffset = startOff;
+        delete last.rampToEnd;
+        const midStart = reunitTempo(
+          { bpm: midBpm, meter: origMeter, ...(origUnit && { unit: origUnit }) },
+          change,
+        );
+        const newTarget = reunitTempo(origTarget, change);
+        runs.push({
+          ...midStart,
+          offset: startOff,
+          endBpm: newTarget.bpm,
+          ...(origEndOffset !== undefined ? { endOffset: origEndOffset } : { rampToEnd: true }),
+          rampContinue: true,
+        });
+        current = newTarget;
+      }
+      continue;
+    }
+
+    // Close or truncate any active ramp before starting a new BPM change (or after a ramp ended).
+    if (last.endBpm !== undefined) {
+      if (last.endOffset !== undefined && startOff < last.endOffset) {
+        if (startOff === last.offset) {
+          current = { bpm: last.bpm, meter: last.meter, ...(last.unit && { unit: last.unit }) };
+          runs.pop();
+        } else {
+          const frac = (startOff - last.offset) / (last.endOffset - last.offset);
+          const midBpm = last.bpm + (last.endBpm - last.bpm) * frac;
+          last.endBpm = midBpm;
+          last.endOffset = startOff;
+          current = { bpm: midBpm, meter: last.meter, ...(last.unit && { unit: last.unit }) };
+        }
+      } else if (last.endOffset !== undefined && startOff > last.endOffset) {
+        runs.push({ ...current, offset: last.endOffset });
+      } else if (last.rampToEnd) {
+        if (startOff === last.offset) {
+          current = { bpm: last.bpm, meter: last.meter, ...(last.unit && { unit: last.unit }) };
+          runs.pop();
+        } else {
+          last.endOffset = startOff;
+          delete last.rampToEnd;
+        }
+      }
+    } else if (last.offset === startOff) {
+      runs.pop();
+    }
+
+    if (isGradualChange(change) && current.bpm > 0) {
+      const target = nextTempo(current, change);
+      // Express the start speed in the target's unit unless a metre change already re-units it.
+      const startTempo = change.meter
+        ? nextTempo(current, { meter: change.meter, tempoUnit: change.tempoUnit })
+        : { ...target, bpm: convertBpm(current, target.unit) };
+      const endOff =
+        change.toBar === 'end'
+          ? limit
+          : limit !== null
+            ? Math.min(limit, change.toBar - 1)
+            : change.toBar - 1;
+      if (endOff !== null && endOff <= startOff) {
+        current = target;
+        runs.push({ ...current, offset: startOff });
+      } else {
+        runs.push({
+          ...startTempo,
+          offset: startOff,
+          endBpm: target.bpm,
+          ...(endOff !== null ? { endOffset: endOff } : { rampToEnd: true }),
+        });
+        current = target;
+      }
+    } else {
+      current = nextTempo(current, change);
+      runs.push({ ...current, offset: startOff });
+    }
+  }
+
+  // After a bounded ramp finishes before the section ends, hold the arrived tempo steady.
+  const tail = runs.at(-1);
+  if (
+    tail &&
+    tail.endBpm !== undefined &&
+    tail.endOffset !== undefined &&
+    (limit === null || tail.endOffset < limit)
+  ) {
+    runs.push({ ...current, offset: tail.endOffset });
+  }
+
+  return { runs, end: current };
+}
+
 /**
  * Zero represents an unknown song BPM until a row supplies one. Cues and fermatas carry changes
  * too. A section's tempo, its metre and the changes inside it each carry on unless they are for
@@ -64,82 +231,10 @@ export function sectionTimings(
   for (const section of sections) {
     if (section.candidate) continue;
     const limit = sectionBars(section);
-    let current = nextTempo(previous, section);
-    const runs: Run[] = [{ ...current, offset: 0 }];
-    const ordered = [...section.changes].sort((a, b) => a.bar - b.bar);
-
-    for (const change of ordered) {
-      if (change.bar > (limit ?? Infinity)) break;
-      const startOff = change.bar - 1;
-      const last = runs.at(-1)!;
-
-      // Close or truncate any active ramp before starting a new change at `startOff`.
-      if (last.endBpm !== undefined) {
-        if (last.endOffset !== undefined && startOff < last.endOffset) {
-          if (startOff === last.offset) {
-            current = { bpm: last.bpm, meter: last.meter, ...(last.unit && { unit: last.unit }) };
-            runs.pop();
-          } else {
-            const frac = (startOff - last.offset) / (last.endOffset - last.offset);
-            const midBpm = last.bpm + (last.endBpm - last.bpm) * frac;
-            last.endBpm = midBpm;
-            last.endOffset = startOff;
-            current = { bpm: midBpm, meter: last.meter, ...(last.unit && { unit: last.unit }) };
-          }
-        } else if (last.endOffset !== undefined && startOff > last.endOffset) {
-          runs.push({ ...current, offset: last.endOffset });
-        } else if (last.rampToEnd) {
-          if (startOff === last.offset) {
-            current = { bpm: last.bpm, meter: last.meter, ...(last.unit && { unit: last.unit }) };
-            runs.pop();
-          } else {
-            last.endOffset = startOff;
-            delete last.rampToEnd;
-          }
-        }
-      } else if (last.offset === startOff) {
-        runs.pop();
-      }
-
-      if (isGradualChange(change) && current.bpm > 0) {
-        const startTempo = change.meter
-          ? nextTempo(current, { meter: change.meter, tempoUnit: change.tempoUnit })
-          : current;
-        const target = nextTempo(current, change);
-        const endOff =
-          change.toBar === 'end'
-            ? limit
-            : limit !== null
-              ? Math.min(limit, change.toBar - 1)
-              : change.toBar - 1;
-        if (endOff !== null && endOff <= startOff) {
-          current = target;
-          runs.push({ ...current, offset: startOff });
-        } else {
-          runs.push({
-            ...startTempo,
-            offset: startOff,
-            endBpm: target.bpm,
-            ...(endOff !== null ? { endOffset: endOff } : { rampToEnd: true }),
-          });
-          current = target;
-        }
-      } else {
-        current = nextTempo(current, change);
-        runs.push({ ...current, offset: startOff });
-      }
-    }
-
-    // After a bounded ramp finishes before the section ends, hold the arrived tempo steady.
-    const tail = runs.at(-1);
-    if (
-      tail &&
-      tail.endBpm !== undefined &&
-      tail.endOffset !== undefined &&
-      (limit === null || tail.endOffset < limit)
-    ) {
-      runs.push({ ...current, offset: tail.endOffset });
-    }
+    const start = nextTempo(previous, section);
+    const built = buildSectionRuns(start, section.changes, limit);
+    const { runs } = built;
+    let current = built.end;
 
     const inside = section.changeScope !== 'section';
     if (!inside) current = nextTempo(previous, section);
@@ -258,7 +353,10 @@ export function barsInSeconds(runs: readonly Run[], seconds: number) {
     if (remaining <= dur) return run.offset + pieceBarAtTime(piece, remaining);
     remaining -= dur;
   }
-  return 0;
+  const last = runs.at(-1);
+  if (!last) return 0;
+  const tailOffset = last.endOffset ?? last.offset;
+  return tailOffset + remaining / barLength({ ...last, bpm: last.endBpm ?? last.bpm });
 }
 
 export function tempoPieces(runs: readonly Run[], bars: number): TempoPiece[] {
