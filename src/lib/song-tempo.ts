@@ -108,23 +108,24 @@ export function convertTempoUnit(content: ChartContent, unit: TempoUnit) {
   if (content.bpm !== null) content.bpm = convertBpm(songTempo(content), unit);
   content.tempoUnit = unit;
   const near = (a: number, b: number) => Math.abs(a - b) <= b * 0.01;
-  const at = (id: string) =>
+  const timingOf = (id: string) =>
     sectionTimings(content.sections, content.bpm, content.meter || '4/4', content.tempoUnit).get(
       id,
-    )!.runs;
+    )!;
   for (const section of content.sections) {
-    const old = before.get(section.id)?.runs;
-    if (!old) continue;
-    const start = at(section.id)[0];
-    if (old[0].bpm && !near(speed(start), speed(old[0]))) {
-      section.bpm = convertBpm(old[0], start.unit);
+    const oldTiming = before.get(section.id);
+    if (!oldTiming) continue;
+    const old = oldTiming.runs;
+    const start = timingOf(section.id).start;
+    if (oldTiming.start.bpm && !near(speed(start), speed(oldTiming.start))) {
+      section.bpm = convertBpm(oldTiming.start, start.unit);
       // A bare restatement keeps the reach the tempo had: whatever was in force carried on.
       section.bpmScope ??= 'following';
     }
     for (const change of section.changes) {
       const wasIdx = old.findIndex((run) => run.offset === change.bar - 1);
       const was = wasIdx >= 0 ? old[wasIdx] : undefined;
-      const now = at(section.id).find((run) => run.offset === change.bar - 1);
+      const now = timingOf(section.id).runs.find((run) => run.offset === change.bar - 1);
       if (!was || !now || was.rampContinue) continue;
       if (isGradualChange(change)) {
         const wasAuthored: Tempo = { ...was, bpm: change.bpm };

@@ -81,22 +81,20 @@ export function keepTempos(chart: Chart, wanted: SectionRuns) {
       if (!before || (offset > 0 && before.rampContinue)) return;
       const read = () => runAt(runs.get(section.id)!, offset);
       if (matches(read(), before)) return;
-      let wrote = false;
-      if (read().meter !== before.meter) {
-        at.meter = before.meter;
-        wrote = true;
+      if (read().meter !== before.meter) at.meter = before.meter;
+      if (offset > 0 && read().bpm !== before.bpm && before.bpm) at.bpm = before.bpm;
+      runs = sectionRuns(chart);
+      if (counts(read()) !== counts(before)) {
+        const unit = before.unit ?? writtenUnit(before.meter);
+        if (unit) at.tempoUnit = unit;
+        else delete at.tempoUnit;
+        runs = sectionRuns(chart);
       }
-      if (read().bpm !== before.bpm && before.bpm) {
+      if (offset === 0 && before.bpm && !matches(read(), before)) {
         at.bpm = before.bpm;
-        wrote = true;
+        if (before.unit) at.tempoUnit = before.unit;
+        runs = sectionRuns(chart);
       }
-      if (offset === 0 && wrote && before.unit) at.tempoUnit = before.unit;
-      runs = sectionRuns(chart);
-      if (counts(read()) === counts(before)) return;
-      const unit = before.unit ?? writtenUnit(before.meter);
-      if (unit) at.tempoUnit = unit;
-      else delete at.tempoUnit;
-      runs = sectionRuns(chart);
     };
     restate(section, 0);
     const bars = sectionBars(section) ?? Infinity;

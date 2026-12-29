@@ -152,7 +152,7 @@ test('fermata warns cleanly on overlap when an earlier section grows past the pi
   await seeWhatIsThere(page);
   await expect(dialog.getByRole('alert')).toContainText('ends at 0:16.0');
 
-  // F1 stability check: slider, nudge buttons, and count-in switch hold their vertical position
+  // Stability check: slider, nudge buttons, and count-in switch hold their vertical position
   // across typing valid/overlap/invalid times and tapping controls right after typing (no swallowed taps).
   const slider = dialog.getByRole('slider', { name: /When .* starts/ });
   const plusHalf = dialog.getByRole('button', { name: '+0.5s' });
@@ -228,4 +228,55 @@ test('Pick in waveform preserves unsaved section draft fields and saves both tim
   await expect(holdRow).toBeVisible();
   await expect(holdRow.locator('.timeline-bars')).toHaveText('Free');
   await expect(holdRow).toContainText('Crash ring-out then snare flam');
+});
+
+test('ramp text wraps cleanly inside the sheet at 360px with long section names and enlarged text', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const id = await openChart(page, false, (chart) => {
+    chart.content.bpm = 128;
+    chart.content.bpmAuto = false;
+    chart.content.chartSize = 24; // 133% scale
+    const [first, second] = chart.content.sections;
+    Object.assign(first, {
+      name: 'Extremely long pre-chorus lift',
+      titleMode: 'custom',
+      bars: 12,
+      barsAuto: false,
+      changes: [{ id: 'r1', bar: 10, toBar: 'end', bpm: 102.5, meter: '', note: '' }],
+    });
+    Object.assign(second, { role: 'chorus', bars: 8, barsAuto: false });
+  });
+
+  const assertRampContained = async () => {
+    const ramp = page.locator('.timeline-ramp').first();
+    await expect(ramp).toBeVisible();
+    const geom = await page.evaluate(() => {
+      const sheet = document.querySelector('.sheet-scroll')!.getBoundingClientRect();
+      const rampEl = document.querySelector('.timeline-ramp')!;
+      const parts = [...rampEl.querySelectorAll('.timeline-ramp-part, small')];
+      const maxRight = Math.max(
+        rampEl.getBoundingClientRect().right,
+        ...parts.map((el) => el.getBoundingClientRect().right),
+      );
+      const lyricsBtn = rampEl
+        .closest('.timeline-row')
+        ?.querySelector('.timeline-lyrics-btn')
+        ?.getBoundingClientRect();
+      return {
+        maxRight,
+        sheetRight: sheet.right,
+        lyricsLeft: lyricsBtn?.left ?? null,
+      };
+    });
+    expect(geom.maxRight).toBeLessThanOrEqual(geom.sheetRight + 1);
+    if (geom.lyricsLeft !== null) {
+      expect(geom.maxRight).toBeLessThanOrEqual(geom.lyricsLeft + 1);
+    }
+  };
+
+  await assertRampContained();
+  await page.goto('/charts/' + id + '/play');
+  await assertRampContained();
 });

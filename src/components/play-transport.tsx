@@ -172,7 +172,9 @@ export function PlayTransport({
                     </span>
                     {readout.fermataLeft !== null ? (
                       <>
-                        {readout.fermataLeft.toFixed(1)}s
+                        <span className="play-transport-fermata-sec">
+                          {readout.fermataLeft.toFixed(1)}s
+                        </span>
                         <span className="play-transport-of"> left</span>
                       </>
                     ) : (

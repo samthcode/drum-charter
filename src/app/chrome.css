@@ -2488,10 +2488,16 @@ html[data-scroll-locked='true'] .sheet-head {
 }
 .timeline-tempo-dir {
   color: var(--role-chorus, #b997e8);
+  font-size: 0.88em;
   margin-inline-end: 2px;
 }
-.timeline-ramp-part {
-  white-space: nowrap;
+.timeline-ramp {
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.timeline-ramp small {
+  font-size: 0.74em;
+  letter-spacing: 0.02em;
 }
 .timeline-fermata-hint {
   color: var(--micro-label);
@@ -7239,6 +7245,11 @@ html[data-scroll-locked='true'] .sheet-head {
   .play-transport-fermata-layer[data-hidden='true'] {
     visibility: hidden;
     pointer-events: none;
+  }
+  .play-transport-fermata-sec {
+    display: inline-block;
+    min-width: 5ch;
+    text-align: right;
   }
   .play-transport-fermata-silent {
     color: var(--role-bridge, #d6c29b);

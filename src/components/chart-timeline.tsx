@@ -119,24 +119,30 @@ function TimelineRamp({
 }) {
   const fromShown = shownTempo(from).bpm;
   const toText = tempoText(to);
+  const toBpm = toText.endsWith(' BPM') ? toText.slice(0, -4) : null;
   const arrive = toBar === 'end' ? 'End' : String(toBar);
   const arrow = direction === 'down' ? '↘' : '↗';
   const words = `${direction === 'down' ? 'Slow down' : 'Speed up'} from ${tempoWords(from)} to ${tempoWords(to)}, bar ${bar} to ${toBar === 'end' ? 'end of section' : `bar ${toBar}`}`;
   return (
     <span className="timeline-ramp">
       <span className="timeline-ramp-part" aria-hidden="true">
-        <span className="timeline-tempo-dir">{arrow}</span>
-        Bar {bar} → {arrive}
-      </span>
-      <span aria-hidden="true"> · </span>
+        <span className="timeline-tempo-dir">{arrow}</span>Bar{'\u00a0'}
+        {bar} →{'\u00a0'}
+        {arrive}
+        {'\u00a0'}·
+      </span>{' '}
       <span className="timeline-ramp-part" aria-hidden="true">
-        {fromShown} →{' '}
-        {toText.endsWith(' BPM') ? (
+        {fromShown}{' '}
+        {toBpm ? (
           <>
-            {toText.slice(0, -4)} <small>BPM</small>
+            →{'\u00a0'}
+            {toBpm} <small>BPM</small>
           </>
         ) : (
-          toText
+          <>
+            →{'\u00a0'}
+            {toText}
+          </>
         )}
       </span>
       <span className="sr-only">{words}</span>
@@ -667,7 +673,7 @@ const TimelineRow = memo(function TimelineRow({
       ? fermataMeta.overlap
         ? 'Overlap'
         : fermataMeta.timed
-          ? `${fermataMeta.duration.toFixed(1)}s${fermataMeta.countIn ? ' · 1-bar cue' : ''}`
+          ? `${fermataMeta.duration.toFixed(1)}s${fermataMeta.countIn ? ' · 1-bar\u00a0cue' : ''}`
           : ''
       : '';
   const noteContent = (

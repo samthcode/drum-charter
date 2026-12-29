@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { duplicateSection, mergeTarget, mergeWithNext, splitSection } from './arrange';
+import {
+  duplicateSection,
+  mergeTarget,
+  mergeWithNext,
+  removeSection,
+  splitSection,
+} from './arrange';
 import { sectionBars } from './bar-count';
 import {
   canAutoUpdateBars,
@@ -414,8 +420,7 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     expect(() => ChartSchema.parse(legacy)).not.toThrow();
   });
 
-  it('preserves active ramps across note-only and metre-only changes, and converts mixed-unit ramps (C1, C4, C5, C7)', () => {
-    // C1: Note-only change inside a ramp must not cut off the ramp.
+  it('preserves active ramps across note-only and metre-only changes', () => {
     const noted = makeSection('Build', 8, {
       changes: [
         { id: 'r1', bar: 1, toBar: 9, bpm: 140, meter: '', note: '' },
@@ -429,7 +434,6 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     expect(notedLabels[0]).toMatchObject({ bar: 1, toBar: 'end', endTempo: { bpm: 140 } });
     expect(notedLabels[1]).toMatchObject({ bar: 4, note: 'Fill' });
 
-    // C1: Metre-only change inside a ramp splits cleanly and keeps the original target BPM.
     const metred = makeSection('Odd Build', 8, {
       changes: [
         { id: 'r1', bar: 1, toBar: 9, bpm: 140, meter: '', note: '' },
@@ -455,8 +459,9 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
       meter: '2/4',
     });
     expect(tMetred.get(afterMetred.id)!.runs[0]).toMatchObject({ bpm: 140, meter: '2/4' });
+  });
 
-    // C4: convertTempoUnit converts ramp targets into the new tempo unit (plain, jump-interrupted, and metre-interrupted).
+  it('converts song tempo units accurately for plain, interrupted, and metre-changing ramps', () => {
     const song = newSong('Compound', 'Band');
     const compoundChart = newChart(song.id);
     compoundChart.content.bpm = 180;
@@ -471,7 +476,7 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     expect(compoundChart.content.bpm).toBe(60);
     expect(compoundChart.content.sections[0].changes[0].bpm).toBe(80);
 
-    // R2-1: Jump-interrupted ramp keeps its authored target BPM on unit conversion.
+    // Jump-interrupted ramp keeps its authored target BPM on unit conversion.
     const jumpChart = newChart(song.id);
     jumpChart.content.bpm = 80;
     jumpChart.content.meter = '6/8';
@@ -499,7 +504,7 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     })!.total;
     expect(jumpAfter).toBeCloseTo(jumpBefore, 3);
 
-    // R2-1 & R3-1: Metre-interrupted ramp (with stored tempoUnit as authored in UI) keeps speed and never assigns a BPM to the metre-only change.
+    // Metre-interrupted ramp keeps speed and never assigns a BPM to the metre-only change.
     const metreChart = newChart(song.id);
     metreChart.content.bpm = 80;
     metreChart.content.meter = '6/8';
@@ -530,7 +535,34 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     })!.total;
     expect(metreAfter).toBeCloseTo(metreBefore, 3);
 
-    // C5 & R4-1: Mixed-unit ramp and metre-changing ramp both start at the real carried speed in the target's unit.
+    // Bar-1 ramp that also changes metre converts the section's own BPM from SectionTiming.start.
+    const barOneMetreChart = newChart(song.id);
+    barOneMetreChart.content.bpm = 111;
+    barOneMetreChart.content.meter = '6/8';
+    barOneMetreChart.content.tempoUnit = 'dotted-quarter';
+    barOneMetreChart.content.sections = [
+      makeSection('Shift', 4, {
+        bpm: 130,
+        changes: [{ id: 'r1', bar: 1, toBar: 'end', bpm: 73, meter: '2/4', note: '' }],
+      }),
+    ];
+    const barOneBefore = buildSectionTimeline(barOneMetreChart.content.sections, {
+      bpm: barOneMetreChart.content.bpm,
+      meter: barOneMetreChart.content.meter,
+      unit: barOneMetreChart.content.tempoUnit,
+    })!.total;
+    convertTempoUnit(barOneMetreChart.content, 'eighth');
+    expect(barOneMetreChart.content.sections[0].bpm).toBe(390);
+    const barOneAfter = buildSectionTimeline(barOneMetreChart.content.sections, {
+      bpm: barOneMetreChart.content.bpm,
+      meter: barOneMetreChart.content.meter,
+      unit: barOneMetreChart.content.tempoUnit,
+    })!.total;
+    expect(barOneAfter).toBeCloseTo(barOneBefore, 3);
+  });
+
+  it('starts mixed-unit and metre-changing ramps at the real carried speed in the target unit', () => {
+    const song = newSong('Mixed', 'Band');
     const mixed = makeSection('Mixed', 4, {
       changes: [
         {
@@ -581,8 +613,10 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
       unit: metreRampChart.content.tempoUnit,
     })!.total;
     expect(mrAfter).toBeCloseTo(mrBefore, 3);
+  });
 
-    // C7 & R2-2: barsInSeconds continues past bounded ramps and solves unbounded 'end' ramps exactly.
+  it('solves barsInSeconds and automatic bar suggestions accurately for end-of-section ramps', () => {
+    const song = newSong('Estimate', 'Band');
     const wholeRamp = makeSection('Ramp', 8, {
       changes: [{ id: 'r1', bar: 1, toBar: 'end', bpm: 140, meter: '', note: '' }],
     });
@@ -598,7 +632,6 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     const estBars = barsInSeconds(openRuns, 24);
     expect(secondsInBars(openRuns, estBars)).toBeCloseTo(24, 6);
 
-    // R2-2: Repeated automatic bar suggestions for an 'end' ramp do not depend on the previous count.
     const rampSource: Chart['source'] = {
       ...newChart(song.id).source,
       raw: 'Build line\nNext line',
@@ -622,7 +655,7 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     expect(estNull).toBe(16);
     expect(estWithOld).toBe(16);
 
-    // R3-3: Automatic bar suggestion for an 'end' ramp interrupted by a later metre or tempo change stays exact.
+    // End ramp interrupted by a later metre change resolves exact bar count without relying on old bars.
     const interruptedRamp = makeSection('Interrupted', null, {
       lyricRange: { start: 0, end: 1 },
       changes: [
@@ -651,7 +684,7 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     expect(interruptedEst).toBe(12);
   });
 
-  it('guards seam moves on ramps, fixes arrange split/merge edge cases, cut copy/paste, anchor keepBeats, and bar-grid alignment (C2, C8, C9, C10, C11, U4, U12)', () => {
+  it('keeps total duration invariant across ramp splits, merges, removes, and seam guards', () => {
     const song = newSong('Edits', 'Band');
     const chart = newChart(song.id);
     chart.content.bpm = 100;
@@ -661,13 +694,13 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     const b = makeSection('B', 8);
     chart.content.sections = [a, b];
 
-    // C2: Seam move refuses sections with gradual ramps without mutating chart.
+    // Waveform seam adjustment refuses sections with gradual ramps without mutating chart.
     expect(boundaryAdjustRefusal(chart, a.id, -2)).toMatch(/gradual tempo ramp/i);
     const seamRes = adjustSectionBoundary(chart, a.id, -2);
     expect(seamRes.ok).toBe(false);
     expect(chart.content.sections[0].changes[0]).toMatchObject({ bar: 1, toBar: 'end', bpm: 140 });
 
-    // C9 & R2-3 (split): Truncated ramp must not revive or change slope, and split before a later metre change keeps cover unit.
+    // Truncated ramp does not revive after a split past the truncating jump.
     const splitChart = newChart(song.id);
     splitChart.content.bpm = 100;
     const s = makeSection('Mixed', 8, {
@@ -689,7 +722,7 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     expect(afterDur).toBeCloseTo(beforeDur, 4);
     expect(splitChart.content.sections.find((x) => x.id === secondId)!.changes).toEqual([]);
 
-    // R2-3: Split at bar 4 inside 120->160 'end' ramp with jump at bar 7 preserves slope (peaks at 150, not 145).
+    // Split inside an 'end' ramp before a later jump preserves slope.
     const slopeChart = newChart(song.id);
     slopeChart.content.bpm = 120;
     const slopeSec = makeSection('Slope', 8, {
@@ -710,7 +743,7 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     })!.total;
     expect(slopeAfter).toBeCloseTo(slopeBefore, 3);
 
-    // R2-3 & R3-2: Split inside uneven ramp before a later metre-only change preserves the continuation without restating BPM.
+    // Split inside an uneven ramp before a later metre-only change preserves the continuation.
     const unitSplitChart = newChart(song.id);
     unitSplitChart.content.bpm = 120;
     const unitSplitSec = makeSection('UnitSplit', 11, {
@@ -733,7 +766,7 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     })!.total;
     expect(unitSplitAfter).toBeCloseTo(unitSplitBefore, 2);
 
-    // R4-2: Splitting after a metre change inside a ramp preserves bpmScope: 'section' start tempo.
+    // Section-scoped splits preserve start tempo and compound-metre tempoUnit.
     const bpmScopeChart = newChart(song.id);
     bpmScopeChart.content.bpm = 120;
     const bpmScopeSec = makeSection('BpmScoped', 13, {
@@ -756,7 +789,6 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     })!.total;
     expect(bpmScopeAfter).toBeCloseTo(bpmScopeBefore, 2);
 
-    // R4-3: Splitting a changeScope: 'section' ramp in 6/8 preserves dotted-quarter tempoUnit on second half.
     const changeScopeChart = newChart(song.id);
     changeScopeChart.content.bpm = 180;
     const changeScopeSec = makeSection('ChangeScoped', 8, {
@@ -778,7 +810,37 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     })!.total;
     expect(changeScopeAfter).toBeCloseTo(changeScopeBefore, 2);
 
-    // C9 (merge): Numeric toBar past first section's bar count clamps to bars + 1.
+    // Removing a preceding 6/8 "Same quavers" section keeps a following bar-1 ramp speeding up 80->100.
+    const removeChart = newChart(song.id);
+    removeChart.content.bpm = 120;
+    removeChart.content.meter = '4/4';
+    const v68 = makeSection('Verse', 4, { meter: '6/8', tempoUnit: 'quarter' });
+    const cRamp = makeSection('Chorus', 8, {
+      changes: [
+        {
+          id: 'r1',
+          bar: 1,
+          toBar: 'end',
+          bpm: 100,
+          meter: '',
+          tempoUnit: 'dotted-quarter',
+          note: '',
+        },
+      ],
+    });
+    removeChart.content.sections = [v68, cRamp];
+    const chorusDurBefore = buildSectionTimeline(removeChart.content.sections, {
+      bpm: 120,
+      meter: '4/4',
+    })!.segments[1].duration;
+    removeSection(removeChart, v68.id);
+    const chorusDurAfter = buildSectionTimeline(removeChart.content.sections, {
+      bpm: 120,
+      meter: '4/4',
+    })!.segments[0].duration;
+    expect(chorusDurAfter).toBeCloseTo(chorusDurBefore, 2);
+
+    // Merge clamps numeric toBar past the first section's bar count.
     const mergeChart = newChart(song.id);
     mergeChart.content.bpm = 100;
     const m1 = makeSection('M1', 4, {
@@ -796,8 +858,10 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
       meter: '4/4',
     })!.total;
     expect(mergeAfter).toBeCloseTo(mergeBefore, 4);
+  });
 
-    // C10: Cut copy/paste copies fermata & count-in (omits fermataUntil) and clears when pasting counted.
+  it('handles cut copy/paste for fermatas, post-fermata recording anchors, bar-grid ramp skipping, and display formatting', () => {
+    const song = newSong('Sync', 'Band');
     const hold = makeSection('Hold', null, {
       fermata: true,
       fermataUntil: 25,
@@ -814,12 +878,11 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     expect(counted.fermataCountIn).toBeUndefined();
     expect(counted.bars).toBe(8);
 
-    // C8: keepBeats with onRecording: true keeps bar 1 fixed when SyncAnchor is after a fermata.
-    const verse = makeSection('Verse', 8); // 16s at 120 BPM
-    const ferm = makeSection('Hold', null, { fermata: true, fermataUntil: 24 }); // 8s -> chorus at 24s
+    // Recording-captured fermata keeps bar 1 fixed even when SyncAnchor sits after the fermata.
+    const verse = makeSection('Verse', 8);
+    const ferm = makeSection('Hold', null, { fermata: true, fermataUntil: 24 });
     const chorus = makeSection('Chorus', 4);
     const beforeTl = buildSectionTimeline([verse, ferm, chorus], { bpm: 120, meter: '4/4' })!;
-    // Anchor Chorus bar 1 at recording 30s -> bar 1 offset is 6s.
     const sync = syncAt(beforeTl, { section: chorus.id, bar: 1, beat: 1 }, 30);
     expect(sync.offset).toBeCloseTo(6, 4);
     const fermChart = newChart(song.id);
@@ -841,7 +904,7 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
       4,
     );
 
-    // C11: Bar-grid alignment skips whole-section ramps (even with a single run).
+    // Bar-grid alignment skips whole-section ramps.
     const rampSec = makeSection('Ramp', 8, {
       lyricRange: { start: 0, end: 1 },
       changes: [{ id: 'r1', bar: 1, toBar: 'end', bpm: 140, meter: '', note: '' }],
@@ -864,7 +927,7 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     );
     expect(spans.get(rampSec.id)?.start).toBeCloseTo(0.4, 2);
 
-    // U4 & U12: Overlapping ramp rounds display BPM & uses real arrival bar; timingLabel omits stray dot.
+    // Overlapping ramp rounds displayed BPM and labels its real arrival bar; fermata timingLabel omits stray dot.
     const overlapRamp = makeSection('Build', 8, {
       changes: [
         { id: 'r1', bar: 2, toBar: 5, bpm: 128, meter: '', note: '' },

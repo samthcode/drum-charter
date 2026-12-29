@@ -450,17 +450,22 @@ function ChangeFields({
       behavior: prefersReducedMotion() ? 'instant' : 'smooth',
     });
   }, []);
+  const gradual = change.toBar !== undefined;
   // A typed BPM stores its own unit, so the choice is kept here for when it is cleared.
   const [relation, setRelation] = useState(() =>
     change.bpm ? undefined : meterRelation(before, change.meter, change.tempoUnit),
   );
-  const { inherited } = stateTempo(before, { meter: change.meter, bpm: null, relation });
-  const state = (meter: string, value: number | null, holds = relation) => {
+  const effectiveRelation = gradual ? undefined : relation;
+  const { inherited } = stateTempo(before, {
+    meter: change.meter,
+    bpm: null,
+    relation: effectiveRelation,
+  });
+  const state = (meter: string, value: number | null, holds = effectiveRelation) => {
     const { tempoUnit } = stateTempo(before, { meter, bpm: value, relation: holds });
     onChange({ meter, bpm: value, tempoUnit });
   };
 
-  const gradual = change.toBar !== undefined;
   const minStartBar = gradual ? 1 : 2;
   const stepStart = (delta: number) => {
     let bar = change.bar + delta;
@@ -607,7 +612,7 @@ function ChangeFields({
         label={`Time signature from bar ${change.bar}`}
         onChange={(meter) => state(meter === before.meter ? '' : meter, change.bpm)}
       />
-      {change.meter && !change.bpm && (
+      {!gradual && change.meter && !change.bpm && (
         <RelationChoice
           before={before}
           meter={change.meter}
