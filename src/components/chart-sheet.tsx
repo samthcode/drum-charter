@@ -780,6 +780,17 @@ function ChartReader({
     lineAnchors: Boolean(chartSource?.lines.length),
     keepInView: keepInViewRef,
   });
+  // An editor opened over a closed stage has its own clock. Keep the chart's
+  // timer and its paused position, stopping it only when that recording plays.
+  const borrowed = referenceSession?.returnTo === null ? referenceSession.player : null;
+  const pauseChart = follow.pause;
+  useEffect(
+    () =>
+      borrowed?.subscribe((event) => {
+        if (event === 'start') pauseChart();
+      }),
+    [borrowed, pauseChart],
+  );
   usePlayClick({
     status: follow.status,
     run: follow.run,
@@ -1843,7 +1854,7 @@ function ChartReader({
               player: referenceSession?.leaving ? undefined : referenceSession?.player,
               mount: setScoreHost,
               transport: setScoreTransport,
-              openVideo: reference.openVideo,
+              switchRecording: reference.switchRecording,
             }
           : null
       }

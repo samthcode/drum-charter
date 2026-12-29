@@ -40,6 +40,29 @@ async function dragStave(
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
+  test('a second hi-hat and the first kick reach the pad with a beat ready to paste', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    const editor = await newScore(page);
+    const tapLane = async (name: string, fraction: number) => {
+      const pad = (await editor.locator('[data-sheet-gesture="pad"]').boundingBox())!;
+      const lane = (await editor.getByText(name, { exact: true }).boundingBox())!;
+      await page.touchscreen.tap(pad.x + pad.width * fraction, lane.y + lane.height / 2);
+    };
+    await button(editor, 'Snare').tap();
+    await button(editor, 'Copy beat 1').tap();
+    await button(editor, 'Beat 2').tap();
+    await tapLane('HH', 1 / 4);
+    await expect(button(editor, 'Fill bar · Hi-hat')).toBeVisible();
+    await tapLane('HH', 3 / 4);
+    await expect(editor.locator('svg[data-note^="hat"]')).toHaveCount(2);
+    await button(editor, 'Beat 3').tap();
+    await button(editor, '1/16').tap();
+    await tapLane('KK', 1 / 8);
+    await written(editor, /beat 3, 1 of 4 Kick/);
+  });
+
   test('note and count actions share a busy beat without covering the note', async ({ page }) => {
     const editor = await newScore(page);
     await button(editor, '1/32').tap();
@@ -194,6 +217,17 @@ test('a new metre keeps what the drummer chooses, over the bars they choose', as
   await button(editor, 'Undo hit or change').click();
   await expect(button(editor, 'Bar 3')).toHaveCount(0);
   await expect(metre).toHaveValue('4/4');
+});
+
+test('Space activates a popup button reached by Tab', async ({ page }) => {
+  const editor = await newScore(page);
+  await button(editor, 'Kick').click();
+  await button(editor, 'Fill bar · Kick').focus();
+  await page.keyboard.press('Tab');
+  const lock = button(editor, 'Lock instrument · Kick');
+  await expect(lock).toBeFocused();
+  await page.keyboard.press('Space', { delay: 100 });
+  await expect(lock).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('a groove can be written from the keyboard', async ({ page }) => {

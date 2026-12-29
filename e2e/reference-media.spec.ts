@@ -2353,11 +2353,43 @@ test('the score editor borrows closed audio without reopening it on the chart', 
   await closeSheet(page);
   await stageOf(page).getByRole('button', { name: 'Hide reference audio' }).click();
   await expect(stageOf(page)).toHaveCount(0);
+  const shelf = (name: string) => transportOf(page).getByRole('button', { name, exact: true });
+  await shelf('Play').click();
+  await shelf('Pause').click();
+  await expect(shelf('Resume')).toBeVisible();
   const editor = await writeScore(page);
   await expect(editor.locator('[data-reference-tape] canvas')).toBeVisible();
   await editor.getByRole('button', { name: 'Close sheet music' }).click();
   await expect(stageOf(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Show reference audio' })).toBeVisible();
+  await page
+    .getByRole('dialog', { name: 'Intro' })
+    .getByRole('button', { name: 'Cancel', exact: true })
+    .click();
+  await expect(shelf('Resume')).toBeVisible();
+});
+
+test('switching recordings in the score editor leaves the chart on its own source', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await mockYouTube(page);
+  await openWithAudio(page, { extra: { youtubeId: VIDEO } });
+  await closeSheet(page);
+  const editor = await writeScore(page);
+  const choose = async (name: string) => {
+    await editor.getByRole('button', { name: /^Score details/ }).click();
+    await editor.getByRole('button', { name, exact: true }).click();
+    await expect(editor.getByRole('button', { name: /^Score details/ })).toBeFocused();
+  };
+  await choose('Video');
+  await expect(editor.locator('iframe')).toBeVisible();
+  await choose('Audio');
+  await expect(editor.locator('[data-reference-tape] canvas')).toBeVisible();
+  await choose('Video');
+  await editor.getByRole('button', { name: 'Close sheet music' }).click();
+  await expect(stageOf(page)).toHaveAttribute('data-source', 'audio');
+  await expect(page.locator('iframe')).toHaveCount(0);
 });
 
 test('a closed video waits for a tap in the score editor', async ({ page }) => {

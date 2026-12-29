@@ -735,8 +735,8 @@
   font-size: 11px;
   font-weight: 580;
   background: color-mix(in srgb, var(--border) 72%, transparent);
-  backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 }
 .statusChip[data-tone='alert'] {
   color: var(--warning);
@@ -1001,10 +1001,14 @@
 }
 .popup {
   width: max-content;
+  pointer-events: none;
   transition:
     opacity 140ms var(--ease-out),
     translate 160ms var(--ease-out);
-  gap: 0;
+  gap: 3px 6px;
+}
+.popup:not([inert]) button:enabled {
+  pointer-events: auto;
 }
 .popup[inert] {
   opacity: 0;
@@ -1026,8 +1030,8 @@
 }
 .body .popup button,
 .body .countTools button {
-  width: 34px;
-  height: 30px;
+  width: var(--tool-width, 34px);
+  height: var(--action-h, 30px);
   min-width: 0;
   min-height: 0;
   padding: 0;
@@ -1037,7 +1041,7 @@
   flex-direction: row;
 }
 .body .popup [data-fam] {
-  width: 40px;
+  width: var(--tool-width, 40px);
 }
 .popup button small {
   font-size: 11px;
@@ -1870,7 +1874,7 @@
   }
 }
 
-/* The header always owns the same space, including while the name is being edited. */
+/* Reserve the transport height unless the closed video title needs to wrap. */
 .top[data-recording] {
   container-type: inline-size;
   height: 44px;
@@ -1878,6 +1882,10 @@
   gap: 2px;
   position: relative;
   top: -2px;
+}
+.editor .body .top:has(.name[data-wrap]) {
+  height: auto;
+  min-height: 44px;
 }
 .recording {
   flex: 1;

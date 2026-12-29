@@ -16,6 +16,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  AudioLines,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -792,6 +793,9 @@ function BeatPad({
           className={styles.pad}
           data-sheet-gesture="pad"
           aria-hidden="true"
+          // Make the pad a click target too. Otherwise touch browsers can retarget
+          // an accurate pointer tap to a nearby popup button, including Paste.
+          onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => {
             if (!e.isPrimary || e.button !== 0 || pointer.current !== null) return;
             const node = (e.target as Element).closest<SVGElement>('[data-note]');
@@ -872,10 +876,10 @@ function BeatPad({
           {[0, 1, 2, 3, 4].map((y) => (
             <span key={y} className={styles.staff} style={{ top: ((y + 1.75) / 7) * 100 + '%' }} />
           ))}
-          <div ref={layerRef} className={styles.padLayer}>
+          <div ref={layerRef} data-pad-layer="" className={styles.padLayer}>
             {!focus &&
               Array.from({ length: n }, (_, i) => (
-                <span key={i} className={styles.guide} style={{ left: cx(i) }} />
+                <span key={i} data-guide="" className={styles.guide} style={{ left: cx(i) }} />
               ))}
             {!focus &&
               counter?.barlines.map((at) => (
@@ -1770,7 +1774,7 @@ export function DrumEditor({
     player: referencePlayer,
     mount,
     transport,
-    openVideo: showVideo,
+    switchRecording,
   } = useContext(ScoreRecording) ?? {};
   const fullScreen = usePlayingPath();
   const video = referencePlayer?.source === 'youtube';
@@ -1788,6 +1792,7 @@ export function DrumEditor({
   }, [video]);
   const compactVideo = video && phoneVideo;
   const [details, setDetails] = useState(false);
+  const wrapTitle = !!switchRecording && !video && (!referencePlayer || details);
   const detailsButton = useRef<HTMLButtonElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const modal = useRef<PillSheetHandle>(null);
@@ -3389,7 +3394,18 @@ export function DrumEditor({
       return true;
     }
     if (event.ctrlKey || event.metaKey) return false;
-    if (!event.repeat && (key.length === 1 || key === 'Backspace' || key === 'Delete')) menu();
+    if (key === ' ') return false;
+    if (!event.repeat && (key.length === 1 || key === 'Backspace' || key === 'Delete')) {
+      if (event.target instanceof Element && event.target.closest('[data-popup]')) {
+        focusSoon(
+          () =>
+            controls.current?.querySelector<HTMLButtonElement>(
+              '[aria-label="Count"] [aria-pressed="true"]',
+            ) ?? beatBtns.current[beatIndex],
+        );
+      }
+      menu();
+    }
     const bars = { '[': -1, ']': 1, PageUp: -1, PageDown: 1 }[event.key] as -1 | 1 | undefined;
     if (bars) travel('bars', bars);
     else if (event.repeat) return /^(\S|Backspace|Delete)$/.test(key);
@@ -3561,7 +3577,7 @@ export function DrumEditor({
           : group && !rhythm
             ? `Grouped ${group}`
             : '');
-  const statusChip = <PadNotice text={statusText} tone={statusTone} />;
+  const statusChip = <PadNotice text={statusText} tone={statusTone} onDismiss={setNotice} />;
   const rangeOff = new Set<RangeAction>();
   if (selection) {
     if (!hasSelectedHits(sheet, selection))
@@ -4049,10 +4065,7 @@ export function DrumEditor({
           className={styles.body}
           ref={controls}
           // Hold still under a finger, so a hit goes where it was aimed.
-          onPointerDownCapture={() => {
-            setFollowed(undefined);
-            if (notice) setNotice('');
-          }}
+          onPointerDownCapture={() => setFollowed(undefined)}
           data-video-view={compactVideo ? (watching ? 'video' : 'score') : undefined}
           data-kit-side={sideMode || undefined}
           data-kit-slim={slimMode || undefined}
@@ -4089,13 +4102,8 @@ export function DrumEditor({
                 data-score-recording
               />
             )}
-            <label
-              className={styles.name}
-              data-wrap={(!!showVideo && !referencePlayer) || undefined}
-            >
-              {showVideo && !referencePlayer && (
-                <span aria-hidden="true">{name || 'Name this score'}</span>
-              )}
+            <label className={styles.name} data-wrap={wrapTitle || undefined}>
+              {wrapTitle && <span aria-hidden="true">{name || 'Name this score'}</span>}
               <input
                 ref={nameInput}
                 type="text"
@@ -4113,18 +4121,18 @@ export function DrumEditor({
                 onChange={(e) => setName(e.target.value)}
               />
             </label>
-            {showVideo && (!referencePlayer || details) && (
+            {switchRecording && (!referencePlayer || details) && (
               <button
                 type="button"
                 className={styles.videoSwitch}
                 onClick={() => {
-                  setDetails(false);
-                  openVideo();
-                  showVideo();
+                  closeDetails();
+                  if (!video) openVideo();
+                  switchRecording();
                 }}
               >
-                <Video size={16} />
-                Video
+                {video ? <AudioLines size={16} /> : <Video size={16} />}
+                {video ? 'Audio' : 'Video'}
               </button>
             )}
             {compactVideo && !details && (
@@ -4394,7 +4402,7 @@ export function DrumEditor({
                       type="button"
                       className={styles.addRhythm}
                       style={{
-                        left: `calc(${(view.boxes[0].left / view.viewBoxWidth) * 100}% - 36px)`,
+                        left: `max(calc(-2px - var(--gutter)), ${(view.boxes[0].left / view.viewBoxWidth) * 100}% - 36px)`,
                       }}
                       aria-label={
                         over ? 'Done' : `Add a rhythm over ${describeSpan(sheet, target)}`

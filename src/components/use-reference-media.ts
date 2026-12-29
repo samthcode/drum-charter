@@ -57,7 +57,7 @@ import { useWorkspaceActions } from './workspace';
 /** The chart stage can put a second set of controls in its open score editor. */
 export const ScoreRecording = createContext<{
   player?: ReferencePlayer;
-  openVideo?: () => void;
+  switchRecording?: () => void;
   transport: (element: HTMLDivElement | null) => void;
   mount: (element: HTMLDivElement | null) => void;
 } | null>(null);
@@ -73,7 +73,8 @@ export type ReferenceSession = {
   from: MediaSource | null;
   /** On its way off the stage, already stopped. */
   leaving: boolean;
-  editorOnly?: boolean;
+  /** A temporary editor choice restores this chart source on close. Null means closed. */
+  returnTo?: MediaSource | null;
 };
 type YouTubeLink = Pick<Song, 'youtubeId' | 'youtubeOffset' | 'youtubeAnchor'>;
 /** How each of a song's recordings is lined up, by the file or video it was set for. */
@@ -364,15 +365,14 @@ export function useReferenceMedia({
     return () => abort.abort();
   }, [needsAnalysis, audioLength, fileId, songId]);
 
-  function put(
+  function prepare(
     source: MediaSource,
     { id, offset, duration }: { id: string; offset: number; duration?: number },
-    restoring = false,
-    editorOnly = false,
-  ) {
+    before: ReferencePlayer | null,
+    from: MediaSource | null,
+  ): ReferenceSession {
     const next = createReferencePlayer({ source, offset });
     if (duration) next.setDuration(duration);
-    const before = latest.current?.songId === songId ? latest.current.player : null;
     if (before) {
       // The other recording of the same song carries on from the same place in it.
       const { rate, loop } = before.get();
@@ -381,13 +381,21 @@ export function useReferenceMedia({
       next.setLoop(loop);
       if (!before.clock.atStart()) next.clock.seekSong(before.clock.songTime(performance.now()));
     }
-    if (!editorOnly) lastOut.set(songId, source);
-    if (!editorOnly && remember && !restoring) rememberRecording(songId, source, id, true);
+    return { songId, source, player: next, id, from, leaving: false };
+  }
+  function put(
+    source: MediaSource,
+    recording: { id: string; offset: number; duration?: number },
+    restoring = false,
+  ) {
+    const before = latest.current?.songId === songId ? latest.current.player : null;
+    lastOut.set(songId, source);
+    if (remember && !restoring) rememberRecording(songId, source, recording.id, true);
     if (source !== 'audio') setSplitMode(false);
     // Replacing a reserved space of the same size needs no opening slide.
     const from = restoring ? source : before && !latest.current!.leaving ? before.source : null;
     if (document.activeElement?.hasAttribute('data-reference-restore')) focusNext.current = 'stage';
-    setCurrent({ songId, source, player: next, id, from, leaving: false, editorOnly });
+    setCurrent(prepare(source, recording, before, from));
   }
   function show(source: MediaSource) {
     if (session?.source === source) {
@@ -426,21 +434,18 @@ export function useReferenceMedia({
       put('youtube', { offset: youtubeOffset, id: youtubeId }, true);
   });
 
-  // Borrow the stage for an editor opened over a closed chart player. Never
-  // change the remembered recording or fetch a video without an explicit tap.
-  if (!editingScore && session?.editorOnly) setCurrent(null);
+  // Editor-only source switches follow the same song time without changing the
+  // chart's remembered source. The outgoing engine is released as usual.
+  const video = youtubeId ? { id: youtubeId, offset: youtubeOffset } : null;
+  const alternate = session?.source === 'youtube' ? 'audio' : 'youtube';
+  const other = alternate === 'audio' ? audio : video;
+  if (!editingScore && session?.returnTo !== undefined) {
+    const source = session.returnTo;
+    const recording = source === 'audio' ? audio : video;
+    setCurrent(source && recording ? prepare(source, recording, session.player, source) : null);
+  }
   if (editingScore && ready && !session && audio) {
-    const player = createReferencePlayer({ source: 'audio', offset: audio.offset });
-    if (audio.duration) player.setDuration(audio.duration);
-    setCurrent({
-      songId,
-      source: 'audio',
-      player,
-      id: audio.id,
-      from: null,
-      leaving: false,
-      editorOnly: true,
-    });
+    setCurrent({ ...prepare('audio', audio, null, null), returnTo: null });
   }
 
   /** Stop it and let the stage close, which then calls `hidden`. */
@@ -751,20 +756,23 @@ export function useReferenceMedia({
     restoring,
     session,
     /** What the chart follows while the recording is out. */
-    clock: player && !alignment && !failed && !session?.leaving && !standby ? player.clock : null,
+    clock:
+      player && session?.returnTo !== null && !alignment && !failed && !session?.leaving && !standby
+        ? player.clock
+        : null,
     audio,
     youtubeId,
     /** The one to bring out first. */
     saved,
-    openVideo:
-      enabled && youtubeId && out !== 'youtube'
-        ? () =>
-            put(
-              'youtube',
-              { offset: youtubeOffset, id: youtubeId },
-              false,
-              !out || session?.editorOnly,
-            )
+    switchRecording:
+      enabled && other
+        ? () => {
+            const original = session?.returnTo === undefined ? out : session.returnTo;
+            setCurrent({
+              ...prepare(alternate, other, player, out),
+              returnTo: original === alternate ? undefined : original,
+            });
+          }
         : undefined,
     /** True once local audio lookup has settled for the current song. */
     ready,
