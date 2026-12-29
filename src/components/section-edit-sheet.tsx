@@ -555,6 +555,9 @@ export function SectionEditSheet({
     if (action.type === 'delete') {
       // What was asked for in other sections outlives this one.
       if (reused.length) onSave(saved());
+      // Let the section's Deleted Undo toast own the closing feedback; leave any pending discarded
+      // score safely in Recently deleted rather than replacing that toast.
+      pendingDiscard.defer();
       // The sheet leaves with the row still in it, then the row goes.
       sheetRef.current?.close({
         bump: false,

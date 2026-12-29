@@ -628,6 +628,9 @@ test('adding a score keeps newer section fields and a later remote edit clears l
   await button(page, 'Add sheet music').tap();
   const editor = await nameScore(page, 'Attached from phone');
   await button(editor, 'Snare').tap();
+  await expect(
+    other.getByRole('button', { name: /^Preview Attached from phone · 1 bar · / }),
+  ).toBeVisible();
   await saved(page);
   await write('From the tablet');
   await button(editor, 'Insert + Save to Sheet Music').tap();

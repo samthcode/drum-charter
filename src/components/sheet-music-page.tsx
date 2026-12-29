@@ -84,6 +84,8 @@ export function SheetMusicView() {
   const [sharing, setSharing] = useState<DrumSheet | null>(null);
   const [previewing, setPreviewing] = useState<DrumSheet | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const emptyNewBtnRef = useRef<HTMLButtonElement>(null);
+  const dockNewBtnRef = useRef<HTMLButtonElement>(null);
   // A score's sheet morphs into it, so it must be ready to take over.
   useEffect(() => void ShareSheet.preload(), []);
   const all = library.sheetMusic ?? [];
@@ -281,10 +283,18 @@ export function SheetMusicView() {
     const session = newSessionRef.current;
     newSessionRef.current = null;
     if (!session) return;
+    const restoreEmptyFocus = () => {
+      requestAnimationFrame(() => {
+        if (!document.activeElement || document.activeElement === document.body) {
+          (emptyNewBtnRef.current ?? dockNewBtnRef.current)?.focus({ preventScroll: true });
+        }
+      });
+    };
     if (emptyOnly) {
       mutate((lib) => {
         removeLibraryScoreIfUnchanged(lib, session.scoreId, session.lastWritten);
       });
+      restoreEmptyFocus();
       return;
     }
     let deletedId: string | undefined;
@@ -294,6 +304,7 @@ export function SheetMusicView() {
         deletedId = moveToDeleted(lib, 'score', session.scoreId);
       }
     });
+    restoreEmptyFocus();
     if (!deletedId) return;
     const id = deletedId;
     showToast('Score discarded', {
@@ -724,7 +735,7 @@ export function SheetMusicView() {
           icon={<Music size={24} aria-hidden="true" />}
           title="Your sheet music starts here"
           action={
-            <Button kind="primary" onClick={startNew}>
+            <Button ref={emptyNewBtnRef} kind="primary" onClick={startNew}>
               <Plus size={16} aria-hidden="true" /> New score
             </Button>
           }
@@ -785,7 +796,12 @@ export function SheetMusicView() {
             >
               <SlidersHorizontal size={17} />
             </PillIconCell>
-            <PillHeroButton className="pill-hero-squeeze" aria-label="New score" onClick={startNew}>
+            <PillHeroButton
+              ref={dockNewBtnRef}
+              className="pill-hero-squeeze"
+              aria-label="New score"
+              onClick={startNew}
+            >
               <Plus size={15} aria-hidden="true" />
               <span className="pill-hero-words">New</span>
             </PillHeroButton>

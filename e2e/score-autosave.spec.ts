@@ -451,6 +451,23 @@ test('backgrounding a linked edit before choosing Make a copy still supports Ctr
   await expect
     .poll(async () => (await chartPlacementsOnDisk(page)).every((p) => Boolean(p.sourceId)))
     .toBe(true);
+
+  // R5: Make a copy in the section form, edit, undo, Done, then Cancel keeps the stored link.
+  await page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
+  const section = page.getByRole('dialog').filter({ has: page.getByLabel('Section notes') });
+  await section.getByRole('button', { name: 'Make a copy · Pocket' }).click();
+  await section.getByRole('button', { name: /^Edit Pocket/ }).click();
+  await button(editorOf(page), 'Snare').click();
+  await expect.poll(async () => (await libraryOnDisk(page)).scores.length).toBe(2);
+  await button(editorOf(page), 'Undo hit or change').click();
+  await button(editorOf(page), 'Done').click();
+  await expect(editorOf(page)).toHaveCount(0);
+  await seeWhatIsThere(page);
+  await button(section, 'Cancel').click();
+  await button(sheet(page, 'Discard changes?'), 'Discard').click();
+  await expect
+    .poll(async () => (await chartPlacementsOnDisk(page)).every((p) => Boolean(p.sourceId)))
+    .toBe(true);
 });
 
 test('undoing an unlinked edit never overwrites another tab and discard Undo pauses on Timing', async ({
@@ -500,4 +517,52 @@ test('undoing an unlinked edit never overwrites another tab and discard Undo pau
   await expect(section.getByRole('status').filter({ hasText: 'Score discarded' })).toBeVisible();
   await button(section, 'Undo').click();
   await expect(section.getByRole('button', { name: /^Edit Paused discard/ })).toBeVisible();
+});
+
+test('deleting a section keeps its own Undo toast and landscape Discard scrolls the strip into view', async ({
+  page,
+}) => {
+  // UI-11: on phone landscape, discarding a score below the fold scrolls the Undo strip into view.
+  await page.setViewportSize({ width: 667, height: 375 });
+  const id = await importLibrary(page, { withLinked: false });
+  await page.goto(`/charts/${id}/edit`);
+  await page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
+  const section = page.getByRole('dialog').filter({ has: page.getByLabel('Section notes') });
+  const addBtn = button(section, 'Add sheet music');
+  await addBtn.evaluate((el) => {
+    const body = el.closest<HTMLElement>('.pill-sheet-body');
+    if (body && el instanceof HTMLElement)
+      body.scrollTop = Math.max(0, el.offsetTop - body.clientHeight + el.offsetHeight + 8);
+  });
+  await addBtn.click();
+  await editorOf(page).getByLabel('Sheet name').fill('Landscape');
+  await button(editorOf(page), 'Snare').click();
+  await button(editorOf(page), 'Close sheet music').click();
+  await button(sheet(page, 'Keep this score?'), 'Discard').click();
+  const strip = section.getByRole('status').filter({ hasText: 'Score discarded' });
+  await expect(strip).toBeVisible();
+  await expect
+    .poll(async () =>
+      strip.evaluate((el) => {
+        const body = el.closest<HTMLElement>('.pill-sheet-body');
+        if (!body) return false;
+        const b = body.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        return r.top >= b.top - 1 && r.bottom <= b.bottom + 1;
+      }),
+    )
+    .toBe(true);
+
+  // UI-10: deleting the section while a discard is pending lets the section's Undo toast win.
+  await section.getByRole('button', { name: /^Arrange/ }).click();
+  const arrangeSheet = sheet(page, 'Verse 1 · Arrange');
+  await expect(arrangeSheet).toBeVisible();
+  await seeWhatIsThere(page);
+  await arrangeSheet.getByRole('button', { name: /^Delete section/ }).click();
+  const toast = page.getByRole('status').filter({ hasText: 'Deleted Verse 1' });
+  await expect(toast).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Score discarded' })).toHaveCount(0);
+  await expect.poll(async () => (await libraryOnDisk(page)).deleted).toBe(1);
+  await button(toast, 'Undo').click();
+  await expect(page.locator('.timeline-row')).toHaveCount(8);
 });

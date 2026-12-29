@@ -33,6 +33,7 @@ import {
 import type { ActionMenuItem } from './action-menu';
 import { AppLink } from './app-link';
 import { DrumEditor, type DrumEditorMode } from './drum-editor';
+import { prefersReducedMotion } from '@/lib/motion';
 import { PlayFullScreen } from './play-full-screen';
 import {
   allSheets,
@@ -1492,6 +1493,9 @@ export type PendingDiscardController = {
     recordUndo?: (before: Chart) => void,
   ) => void;
   dismiss: () => void;
+  /** Drop the inline strip without permanently deleting or handing off a toast (e.g. when a
+   * higher-priority sheet action like deleting the section owns the closing toast). */
+  defer: () => void;
   pause: () => void;
   resume: () => void;
   setCovered: (covered: boolean) => void;
@@ -1554,6 +1558,13 @@ export function usePendingDiscard(hidden = false): PendingDiscardController {
     pendingRef.current = null;
     setPending(null);
     mutate((lib) => forgetDeleted(lib, current.deletedId));
+  };
+
+  const defer = () => {
+    clearTimer();
+    hoverPausedRef.current = false;
+    pendingRef.current = null;
+    setPending(null);
   };
 
   const schedule = (delay: number) => {
@@ -1692,7 +1703,11 @@ export function usePendingDiscard(hidden = false): PendingDiscardController {
               const res = insertChartScore(lib, current.target, current.placement);
               inserted = res.inserted;
             });
-            if (inserted && beforeChart) recordUndoRef.current?.(beforeChart);
+            if (inserted) {
+              if (beforeChart) recordUndoRef.current?.(beforeChart);
+            } else {
+              showToast('Score restored to Sheet Music', { tone: 'notice' });
+            }
           },
         },
         onExpire: () => {
@@ -1708,6 +1723,7 @@ export function usePendingDiscard(hidden = false): PendingDiscardController {
     start,
     undo,
     dismiss: finalize,
+    defer,
     pause,
     resume,
     setCovered,
@@ -1772,7 +1788,19 @@ export function SheetAttachments({
   const localDiscard = usePendingDiscard();
   const discard = externalDiscard ?? localDiscard;
   const addBtnRef = useRef<HTMLButtonElement>(null);
+  const discardNoticeRef = useRef<HTMLDivElement>(null);
   const discardHadFocusRef = useRef(false);
+  const pendingDiscardId = discard.pending?.deletedId;
+  useEffect(() => {
+    if (!pendingDiscardId) return;
+    const frame = requestAnimationFrame(() => {
+      discardNoticeRef.current?.scrollIntoView({
+        block: 'nearest',
+        behavior: prefersReducedMotion() ? 'instant' : 'smooth',
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pendingDiscardId]);
   useEffect(() => {
     if (!discard.pending && discardHadFocusRef.current) {
       discardHadFocusRef.current = false;
@@ -1901,15 +1929,22 @@ export function SheetAttachments({
     newSessionRef.current = null;
     setEditing({ sheet: { ...newDrumSheet(chosen), name }, mode: 'new' });
   }
+  function createEditSession(
+    sheet: DrumSheet,
+    storedList: readonly DrumSheet[],
+  ): NonNullable<typeof editSessionRef.current> {
+    const storedBefore = storedList.find((s) => s.id === sheet.id);
+    return {
+      original: sheet,
+      lastWritten: sheet,
+      storedInChart: Boolean(storedBefore),
+      storedSourceId: storedBefore?.sourceId,
+    };
+  }
   function openExisting(sheet: DrumSheet) {
     setConflict(undefined);
     const hasOtherLinked = Boolean(sheet.sourceId && linkedTargetsFor(sheet).places.length > 0);
-    const storedInChart = original.some((s) => s.id === sheet.id);
-    editSessionRef.current = {
-      original: sheet,
-      lastWritten: sheet,
-      storedInChart,
-    };
+    editSessionRef.current = createEditSession(sheet, original);
     shadowRef.current = null;
     setEditing({ sheet, mode: hasOtherLinked ? 'linked' : 'edit' });
   }
@@ -2105,16 +2140,10 @@ export function SheetAttachments({
     });
   }
   function autosaveExisting(next: DrumSheet, originalSheet: DrumSheet) {
-    const storedBefore = latestOriginalRef.current.find((s) => s.id === originalSheet.id);
     const session =
       editSessionRef.current?.original.id === originalSheet.id
         ? editSessionRef.current
-        : (editSessionRef.current = {
-            original: originalSheet,
-            lastWritten: originalSheet,
-            storedInChart: Boolean(storedBefore),
-            storedSourceId: storedBefore?.sourceId,
-          });
+        : (editSessionRef.current = createEditSession(originalSheet, latestOriginalRef.current));
     if (sameScore(next, session.lastWritten)) return;
     const { sourceId } = originalSheet;
     const nextUnlinkedCopyId = () => {
@@ -2146,20 +2175,23 @@ export function SheetAttachments({
         const prevCopyId = session.unlinkedCopyId;
         const prevWritten = session.lastWritten;
         session.unlinkedCopyId = undefined;
+        let relinkId: string | null = null;
         mutate((lib) => {
           if (session.storedInChart && !placementConflict) {
-            updateChartPlacement(
-              lib,
-              chartId,
-              originalSheet.id,
-              originalSheet,
-              session.storedSourceId ?? null,
-            );
+            const liveSource = session.storedSourceId
+              ? lib.sheetMusic?.find((s) => s.id === session.storedSourceId)
+              : undefined;
+            relinkId =
+              session.storedSourceId && liveSource && sameScore(liveSource, originalSheet)
+                ? session.storedSourceId
+                : null;
+            updateChartPlacement(lib, chartId, originalSheet.id, originalSheet, relinkId);
           }
           if (prevCopyId) removeLibraryScoreIfUnchanged(lib, prevCopyId, prevWritten);
         });
         if (session.storedInChart && !placementConflict) {
-          if (session.storedSourceId) {
+          if (relinkId) {
+            const restoredSourceId = relinkId;
             onChange((current) => ({
               ...current,
               sheets: current.sheets.map((s) =>
@@ -2168,15 +2200,15 @@ export function SheetAttachments({
                   : s,
               ),
               original: current.original.map((s) =>
-                s.id === originalSheet.id
-                  ? placeMusic(s, originalSheet, session.storedSourceId)
-                  : s,
+                s.id === originalSheet.id ? placeMusic(s, originalSheet, restoredSourceId) : s,
               ),
             }));
           } else {
             replaceBoth(originalSheet.id, originalSheet, null);
           }
-        } else if (!session.storedInChart) {
+        } else if (session.storedInChart && placementConflict && livePlacement) {
+          replaceBoth(originalSheet.id, livePlacement, livePlacement.sourceId ?? null);
+        } else {
           replace(placeMusic(originalSheet, unlinkedMusic(originalSheet), undefined));
         }
         if (!placementConflict && session.undoBefore) {
@@ -2372,6 +2404,7 @@ export function SheetAttachments({
       </div>
       {discard.pending ? (
         <div
+          ref={discardNoticeRef}
           className={styles.discardNotice}
           role="status"
           onMouseEnter={discard.pause}
