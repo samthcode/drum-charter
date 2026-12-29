@@ -302,7 +302,9 @@ test('on a phone with a fixed volume, a recording turned down is heard from wher
     } as typeof AudioNode.prototype.connect;
     /** How loud it is, and which second of the recording its pitch says it is. */
     const hear = () => {
-      for (const speaker of speakers.values()) {
+      for (const [context, speaker] of speakers) {
+        // Its last moment stays in the analyser, though nothing sounds.
+        if (dead.has(context)) continue;
         const wave = new Float32Array(speaker.fftSize);
         speaker.getFloatTimeDomainData(wave);
         const peak = Math.max(...wave);
@@ -313,7 +315,7 @@ test('on a phone with a fixed volume, a recording turned down is heard from wher
         // Mostly silence, just before it starts.
         if (rises.length < 5) continue;
         const cycle = (rises.at(-1)! - rises[0]) / (rises.length - 1);
-        return { peak, place: (speaker.context.sampleRate / cycle - 200) / 50 };
+        return { peak, place: (context.sampleRate / cycle - 200) / 50 };
       }
       return { peak: 0, place: -1 };
     };
@@ -462,7 +464,8 @@ test('on a phone with a fixed volume, a recording turned down is heard from wher
       (state) => (window as unknown as { leave: (state: string) => void }).leave(state),
       state,
     );
-    const returned = listen(1500);
+    // Sound that says it runs is only found out once its clock has stood still for a while.
+    const returned = listen(2500);
     await stage.getByRole('button', { name: /^Play/ }).click();
     expectInStep(await returned);
   }

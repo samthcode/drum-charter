@@ -308,6 +308,8 @@ for (const { name, width, height, reducedMotion } of [
       await expect(section).not.toHaveAttribute('data-morphing');
       await expect(page.locator('.pill-sheet-swap-out')).toHaveCount(0);
       expect(await body.evaluate((element) => element.scrollTop)).toBe(scrolled);
+      // Cancel is where the editor's × was.
+      await seeWhatIsThere(page);
       await button(section, 'Cancel').click();
       await expect(openSheets(page)).toHaveCount(0);
 
