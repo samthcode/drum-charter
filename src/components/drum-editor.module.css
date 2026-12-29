@@ -214,7 +214,10 @@
   font-size: 11px;
 }
 .stageRow {
-  width: min(100%, var(--stave-h) * var(--stave-ar) + 68px);
+  width: 100%;
+  /* Clip sliding bars at the editor edge. The plus and layer labels can
+     extend past a short stave into the space beside it. */
+  overflow-x: clip;
   margin-inline: auto;
   position: relative;
   display: flex;
@@ -235,6 +238,7 @@
   fill: none;
 }
 .stageRow:has(.preview:not([hidden])) .flank {
+  height: min(40px, var(--stave-h) - 28px);
   margin-bottom: 20px;
 }
 .body:has(.top[data-recording='details']) .stageRow:has(.preview[hidden]) {
@@ -291,6 +295,10 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+/* Reserve the fallback menu's width before the recording transport. */
+.score:has([data-at-bars]:not([inert])) .barTabs {
+  margin-right: 116px;
 }
 .barTabs::-webkit-scrollbar {
   display: none;
@@ -423,7 +431,7 @@
 
 /* Fixed-height bar preview band so adding tall stems/accents never shifts the sheet top edge */
 .preview {
-  width: calc(100% - 64px);
+  width: min(100% - 64px, var(--stave-h) * var(--preview-ar) + 4px);
   min-width: 0;
   flex: none;
   height: calc(var(--stave-h) + 32px);
@@ -431,8 +439,9 @@
   justify-content: center;
   align-items: center;
   padding: 2px 2px 4px;
-  /* The playhead is as wide as the stave it crosses, and neighbouring bars zoom in from beyond. */
-  overflow-x: clip;
+}
+.preview:has([role='slider']) {
+  width: calc(100% - 64px);
 }
 .scoreStage {
   position: relative;
@@ -488,7 +497,7 @@
 .addRhythm::before {
   content: '';
   position: absolute;
-  inset: 0 -4px -8px;
+  inset: 0 0 -8px -4px;
 }
 .scoreStage .addRhythm svg {
   width: 15px;
@@ -1005,7 +1014,7 @@
   transition:
     opacity 140ms var(--ease-out),
     translate 160ms var(--ease-out);
-  gap: 3px 6px;
+  gap: 5px 6px;
 }
 .popup:not([inert]) button:enabled {
   pointer-events: auto;

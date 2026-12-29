@@ -61,6 +61,18 @@ test.describe('phone', () => {
     await button(editor, '1/16').tap();
     await tapLane('KK', 1 / 8);
     await written(editor, /beat 3, 1 of 4 Kick/);
+
+    // A side palette leaves just enough room to straddle a triplet guide.
+    await page.setViewportSize({ width: 375, height: 667 });
+    await button(editor, 'Kit beside stave').tap();
+    await button(editor, 'Beat 4').tap();
+    await button(editor, 'Triplets').tap();
+    await tapLane('KK', 1 / 6);
+    await tapLane('SN', 1 / 2);
+    await tapLane('HH', 5 / 6);
+    await expect(button(editor, 'Fill bar · Hi-hat')).toBeVisible();
+    await tapLane('HT', 1 / 6);
+    await written(editor, /beat 4, .*High tom/);
   });
 
   test('note and count actions share a busy beat without covering the note', async ({ page }) => {
@@ -88,6 +100,9 @@ test.describe('phone', () => {
     await button(editor, 'Beat 1').tap();
     await expect(button(editor, 'Copy beat 1')).toBeEnabled();
     await expect(fill).toBeHidden();
+    await button(editor, 'Copy beat 1').press('Escape');
+    await expect(button(editor, 'Beat 1')).toBeFocused();
+    await expect(button(editor, 'Copy beat 1')).toBeHidden();
   });
 
   test('a brush stays on for new hits until it is tapped again', async ({ page }) => {
@@ -161,7 +176,10 @@ test.describe('phone', () => {
     for (const [open, close] of steps) {
       await button(editor, open).tap();
       expect(await places(), open).toEqual(before);
-      await button(editor, close).tap();
+      if (open === 'Focus') {
+        await button(editor, close).press('Enter');
+        await expect(button(editor, 'Focus')).toBeFocused();
+      } else await button(editor, close).tap();
       expect(await places(), close).toEqual(before);
     }
     await button(editor, 'Add bar').tap();

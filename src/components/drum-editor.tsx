@@ -1105,13 +1105,10 @@ function BeatPad({
         {actions && step !== undefined && (
           <>
             {actions.axes}
-            {stepWidth >= 108 && !counter ? (
-              <div className={styles.countTools} style={{ left: cx(step) }}>
-                {actions.counts}
-              </div>
-            ) : (
-              <ScorePopup kind="count">{actions.counts}</ScorePopup>
-            )}
+            {/* Leave room for the split button beneath the middle column boundary. */}
+            <ScorePopup kind="count" dockedAt={!counter && stepWidth >= 132 ? cx(step) : undefined}>
+              {actions.counts}
+            </ScorePopup>
             <ScorePopup kind="note" open={actions.show} note={actions.note}>
               {actions.menu}
             </ScorePopup>
@@ -1834,7 +1831,9 @@ export function DrumEditor({
   const scoreView = compactVideo && (showScore || !!editing || sticking || covering);
   const watching = compactVideo && !scoreView;
   const lift = useRef<Lift>(undefined);
-  const [notice, setNotice] = useState('');
+  const [alert, setAlert] = useState<{ text: string }>();
+  const notice = alert?.text ?? '';
+  const setNotice = useCallback((text: string) => setAlert(text ? { text } : undefined), []);
   const { prefs } = usePreferences();
   // The whole bar until a beat is touched, as a score often opens at a chosen bar.
   const [scope, setScope] = useState<Scope>({ kind: 'bars' });
@@ -3481,6 +3480,9 @@ export function DrumEditor({
     focusSoon(() => detailsButton.current);
   }
   const handleHistory = useEffectEvent((event: KeyboardEvent) => {
+    const inPopup =
+      event.target instanceof Element &&
+      event.target.closest('[data-popup="note"],[data-popup="stave"]');
     if (
       confirmKind ||
       panel ||
@@ -3494,7 +3496,7 @@ export function DrumEditor({
         (event.key === 'Escape' &&
           !repeating &&
           !event.isComposing &&
-          (details || covering || selection || (sticking && !focused)))
+          (details || inPopup || covering || selection || (sticking && !focused)))
       )
     )
       return;
@@ -3503,6 +3505,17 @@ export function DrumEditor({
       event.preventDefault();
       event.stopPropagation();
       if (details) return closeDetails();
+      if (inPopup) {
+        menu();
+        focusSoon(() =>
+          inPopup.getAttribute('data-popup') === 'stave'
+            ? beatBtns.current[beatIndex]
+            : controls.current?.querySelector<HTMLButtonElement>(
+                '[aria-label="Count"] [aria-pressed="true"]',
+              ),
+        );
+        return;
+      }
       if (selection) {
         menu();
         return deselect();
@@ -3565,7 +3578,7 @@ export function DrumEditor({
     done?.text ||
     (over ? 'Drag the ends over the beats it covers' : '') ||
     (selection ? `${capitalise(scopeName)} selected` : '') ||
-    (sticking ? (strokes.length ? 'Tap L or R, or a pattern' : 'Write some notes first') : '') ||
+    (sticking && !strokes.length ? 'Write some notes first' : '') ||
     (describeBrush(brush) &&
       `${describeBrush(brush)} brush${locked ? ` · ${KIT[drum].name} locked` : ''}`) ||
     (locked
@@ -3577,7 +3590,9 @@ export function DrumEditor({
           : group && !rhythm
             ? `Grouped ${group}`
             : '');
-  const statusChip = <PadNotice text={statusText} tone={statusTone} onDismiss={setNotice} />;
+  const statusChip = (
+    <PadNotice event={alert ?? done} text={statusText} tone={statusTone} onDismiss={setNotice} />
+  );
   const rangeOff = new Set<RangeAction>();
   if (selection) {
     if (!hasSelectedHits(sheet, selection))
@@ -4223,7 +4238,7 @@ export function DrumEditor({
                     );
                   })}
                 </div>
-                {transport && !video && <div ref={transport} />}
+                {transport && !video && <div ref={transport} data-score-recording />}
               </div>
               <div className={styles.barOps} role="group" aria-label="Bar actions">
                 {selection ? (
@@ -4326,7 +4341,15 @@ export function DrumEditor({
             </span>
             <div
               className={styles.stageRow}
-              style={{ '--stave-ar': view.viewBoxWidth / view.viewBoxHeight } as CSSProperties}
+              style={
+                {
+                  '--stave-ar': view.viewBoxWidth / view.viewBoxHeight,
+                  // Keep the transport close, but outside layer labels placed left of the clef.
+                  '--preview-ar':
+                    (view.viewBoxWidth - 2 * Math.min(0, ...labels.labels.map((l) => l.left))) /
+                    view.viewBoxHeight,
+                } as CSSProperties
+              }
             >
               <EditorPlayButton
                 player={player}
@@ -4402,7 +4425,7 @@ export function DrumEditor({
                       type="button"
                       className={styles.addRhythm}
                       style={{
-                        left: `max(calc(-2px - var(--gutter)), ${(view.boxes[0].left / view.viewBoxWidth) * 100}% - 36px)`,
+                        left: `calc(${(view.boxes[0].left / view.viewBoxWidth) * 100}% - 36px)`,
                       }}
                       aria-label={
                         over ? 'Done' : `Add a rhythm over ${describeSpan(sheet, target)}`

@@ -2446,6 +2446,11 @@ test('the score editor shares the recording, switches scrubbers and keeps score 
   expect(await heightOf(pad)).toBe(before);
   await button('Play the recording').click();
   await expect.poll(async () => (await audioState(page)).playing).toBe(1);
+  // Space belongs to the recording transport while it has keyboard focus.
+  await button('Pause the recording').press('Space');
+  await expect(button('Play the recording')).toBeVisible();
+  await expect(button('Play')).toBeVisible();
+  await button('Play the recording').press('Space');
   await button('Waveform').click();
   await expect(button('Pause the recording')).toBeVisible();
   await button('Play').click();

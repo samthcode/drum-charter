@@ -64,6 +64,26 @@ test('a polyrhythm is added, stretched over a barline, saved and exported', asyn
   await expect(page.getByLabel('Markdown output')).toContainText(played);
 });
 
+test('on a short phone the first beat and rhythm controls stay separate', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto('/sheet-music');
+  await button(page, 'New score').first().click();
+  const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
+  await button(editor, '1/16').click();
+  await button(editor, 'Hi-hat').click();
+  await button(editor, 'Fill bar · Hi-hat').click();
+  await button(editor, 'Beat 4').click();
+  const first = button(editor, 'Beat 1');
+  const plus = button(editor, /^Add a rhythm over/);
+  const [beat, add] = await Promise.all([first.boundingBox(), plus.boundingBox()]);
+  expect(add!.x + add!.width).toBeLessThanOrEqual(beat!.x);
+  await first.click();
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await plus.click();
+  await expect(button(editor, 'Beats')).toBeInViewport({ ratio: 1 });
+  await expect(button(editor, '3 over 4, bar 1')).toBeInViewport({ ratio: 1 });
+});
+
 test('sixteen steps on a phone are each chosen by their own number', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await page.goto('/sheet-music');

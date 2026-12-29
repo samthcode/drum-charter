@@ -26,11 +26,16 @@ function place(
     const onPad = pad && layer?.contains(el) && pad.width;
     const origin = onPad ? pad : bounds;
     const unit = onPad && layer ? pad.width / layer.offsetWidth : scale;
+    // SVG lines have zero width or height in getBoundingClientRect, even for beams.
+    const stroke =
+      el instanceof SVGLineElement
+        ? (parseFloat(getComputedStyle(el).strokeWidth) * (el.getScreenCTM()?.a ?? 1)) / 2
+        : 0;
     return {
-      left: (r.left - origin.left) / unit,
-      top: (r.top - origin.top) / unit,
-      right: (r.right - origin.left) / unit,
-      bottom: (r.bottom - origin.top) / unit,
+      left: (r.left - stroke - origin.left) / unit,
+      top: (r.top - stroke - origin.top) / unit,
+      right: (r.right + stroke - origin.left) / unit,
+      bottom: (r.bottom + stroke - origin.top) / unit,
     };
   };
   const boxes = (selector: string) =>
@@ -40,7 +45,7 @@ function place(
       .filter((r) => r.right > r.left);
   const ink = boxes(
     stave
-      ? '[aria-label="Stave"] svg path, [aria-label="Stave"] svg rect'
+      ? '[aria-label="Stave"] svg :is(path, rect, line, polygon, text)'
       : 'svg[data-note], [data-ghost]',
   );
   const tools = boxes(stave ? 'button, [data-layer]' : '[data-axis], [data-popup="count"]');
@@ -49,7 +54,7 @@ function place(
     ? host.querySelector('[data-highlight]')
     : (note && host.querySelector('[data-note="' + note + '"]')) || count;
   const anchor = target && local(target);
-  const maxY = stave ? host.clientHeight - 26 : (layer?.offsetHeight ?? host.clientHeight);
+  const maxY = layer?.offsetHeight ?? host.clientHeight;
   const centre =
     count && target === count
       ? count.offsetLeft + count.offsetWidth / 2
@@ -60,6 +65,10 @@ function place(
   // Leave the centres of unwritten notes available too. Prefer an uninterrupted
   // gap between steps. On dense grids a shorter row fits between drum lanes.
   const lane = maxY / 7;
+  const onLine = (mid: number) => {
+    const line = mid / lane - 1.75;
+    return line > -0.5 && line < 4.5 && Math.abs(line - Math.round(line)) * lane < 8;
+  };
   const lanes = [1.25, 2.25, 3.25, 4.25, 5.25, 6.25].map((v) => v * lane);
   // Align gaps between buttons with the step guides wherever ordinary targets
   // fit. The same row can straddle several steps on a busy beat.
@@ -67,15 +76,18 @@ function place(
   const slot = pitch / Math.floor(pitch / 34);
   const aligned = slot >= 34 && slot <= 46;
   popup.style.setProperty('--tool-width', aligned ? slot - 6 + 'px' : '');
-  const rowHeight = Math.min(30, Math.max(16, Math.floor(lane) - 5));
+  const rowHeight = stave ? 24 : Math.min(24, Math.max(16, Math.floor(lane) - 5));
   let best = Infinity;
   let chosen = { left: 0, top: 0, mask: false, fold: false, height: 30 };
   for (const fold of [false, true]) {
     if (fold && (kind !== 'note' || popup.childElementCount < 4)) break;
     popup.toggleAttribute('data-fold', fold);
-    const w = popup.offsetWidth;
-    if (w > host.clientWidth) continue;
-    for (const height of stave || rowHeight === 30 || fold ? [30] : [30, rowHeight]) {
+    for (const height of [30, rowHeight]) {
+      // A short stave often has its only free space above the clef.
+      if (stave && best < 1000) break;
+      if (stave) popup.style.setProperty('--tool-width', height < 30 ? '26px' : '');
+      const w = popup.offsetWidth;
+      if (w > host.clientWidth) continue;
       popup.style.setProperty('--action-h', height + 'px');
       const h = popup.offsetHeight;
       const x = low ? centre - w / 2 : stave ? (anchor?.right ?? centre) + 2 : centre + 12;
@@ -91,7 +103,7 @@ function place(
         for (const y of lanes) ys.push(y - h / 2, y - h / 2 - lane / 2);
       } else {
         // Let the transparent padding hang into the gap beneath the bar actions.
-        ys.push(-6);
+        ys.push(-4);
       }
       for (const r of [...tools, ...ink]) {
         xs.push(r.left - w - 1, r.right + 1);
@@ -99,21 +111,26 @@ function place(
       }
       const candidates = (values: number[], max: number, min = 0) =>
         new Set(values.map((v) => Math.round(Math.max(min, Math.min(max, v)))));
-      const tops = candidates(ys, maxY - h, stave ? -6 : 0);
+      const tops = candidates(ys, maxY - h, stave ? -4 : 0);
       for (const left of candidates(xs, host.clientWidth - w)) {
         const overStep = guides.some((v) => {
           if (v < left - 2 || v > left + w + 2) return false;
-          if (!aligned) return true;
+          // The two columns of a folded menu or a count pair can straddle
+          // one guide even when the whole row cannot match the pitch.
+          if (!aligned) return !(fold || kind === 'count') || Math.abs(v - left - w / 2) > 1;
           const position = (v - left + 3) / slot;
           return Math.abs(position - Math.round(position)) * slot > 1;
         });
         for (const top of tops) {
-          const overLane = overStep && lanes.some((v) => v >= top - 1 && v <= top + h + 1);
-          const line = (top + h / 2) / lane - 1.75;
+          const overLane =
+            overStep &&
+            lanes.some(
+              (v) => v >= top - 1 && v <= top + h + 1 && (!fold || Math.abs(v - top - h / 2) > 1.5),
+            );
           const crossesLine =
-            !stave && line > -0.5 && line < 4.5 && Math.abs(line - Math.round(line)) * lane < 8;
+            !stave && (onLine(top + height / 2) || (fold && onLine(top + h - height / 2)));
           const distance =
-            (crossesLine ? 35 : 0) +
+            (crossesLine ? 120 : 0) +
             Math.abs(x - left) * 0.65 +
             Math.abs(y - top) +
             (fold ? 40 : 0) +
@@ -123,7 +140,7 @@ function place(
           if (distance >= best) continue;
           const box = { left, top, right: left + w, bottom: top + h };
           if (tools.some((r) => overlaps(r, box))) continue;
-          const face = stave ? { ...box, top: top + 6, bottom: top + h - 6 } : box;
+          const face = stave ? { ...box, top: top + h / 2 - 9, bottom: top + h / 2 + 9 } : box;
           const hits = ink.reduce((n, r) => n + Number(overlaps(r, face)), 0);
           const cost =
             distance + hits * 1000 + (anchor && note && overlaps(anchor, box) ? 10000 : 0);
@@ -134,6 +151,22 @@ function place(
         }
       }
     }
+  }
+  // A densely beamed bar can leave no clear space even for the smaller
+  // icons. Dock beside the scrollable bars instead of covering the music.
+  if (stave) {
+    const bars =
+      best >= 1000 &&
+      host.querySelector('[aria-label="Stave"]') &&
+      host.parentElement?.querySelector('[aria-label="Bars"]');
+    popup.toggleAttribute('data-at-bars', !!bars);
+    if (bars) {
+      const rail = local(bars);
+      chosen.left = rail.right + 4;
+      chosen.height = 30;
+      chosen.top = (rail.top + rail.bottom - chosen.height) / 2;
+    }
+    popup.style.setProperty('--tool-width', bars ? '30px' : chosen.height < 30 ? '26px' : '');
   }
   popup.style.setProperty('--action-h', chosen.height + 'px');
   popup.toggleAttribute('data-fold', chosen.fold);
@@ -147,17 +180,26 @@ export function ScorePopup({
   note,
   children,
   open = true,
+  dockedAt,
 }: {
   kind: 'count' | 'note' | 'stave';
   note?: string;
   children: ReactNode;
   open?: boolean;
+  dockedAt?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     const host = el?.parentElement;
     if (!open || !host || !el) return;
+    // Keep the same focused button as the count switches between the pill and staff.
+    if (dockedAt) {
+      el.removeAttribute('style');
+      el.removeAttribute('data-mask');
+      el.style.left = dockedAt;
+      return;
+    }
     const measure = () => place(host, el, kind, note);
     measure();
     const observer = new ResizeObserver(measure);
@@ -165,7 +207,13 @@ export function ScorePopup({
     return () => observer.disconnect();
   });
   return (
-    <div ref={ref} className={styles.popup} data-popup={kind} inert={!open} aria-hidden={!open}>
+    <div
+      ref={ref}
+      className={dockedAt ? styles.countTools : styles.popup}
+      data-popup={dockedAt ? undefined : kind}
+      inert={!open}
+      aria-hidden={!open}
+    >
       {children}
     </div>
   );
@@ -173,10 +221,12 @@ export function ScorePopup({
 
 export function PadNotice({
   text,
+  event,
   tone,
   onDismiss,
 }: {
   text: string;
+  event?: { text: string };
   tone?: string;
   onDismiss: (message: string) => void;
 }) {
@@ -196,7 +246,7 @@ export function PadNotice({
       clearTimeout(timer);
       area?.removeEventListener('pointerdown', dismiss);
     };
-  }, [text, tone, onDismiss]);
+  }, [text, event, tone, onDismiss]);
   return (
     <div ref={ref} role="status" className={styles.statusChip} data-tone={tone}>
       {text}
