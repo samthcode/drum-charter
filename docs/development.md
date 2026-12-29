@@ -17,6 +17,8 @@ Installation and startup are in the [README](../README.md#run-it-yourself). Glob
 | `npm run test:e2e`      | Playwright browser tests; starts and stops the app itself.                 |
 | `npm run structure:lab` | Section-detection research CLI; see the [structure lab](structure-lab.md). |
 
+`npm run format:check` and `npm run lint` cache results by file content under `node_modules/.cache/checks`. CI restores these after installation and starts fresh when the lockfile or check configuration changes. For a clean local run, append `-- --no-cache` to either command.
+
 Markdown is not covered by `npm run format`. Check documentation edits explicitly:
 
 ```sh
