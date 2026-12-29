@@ -480,13 +480,29 @@ test.describe('desktop', () => {
     await expect(bars).toHaveCount(13);
     expect(await editor.getByRole('group', { name: 'Stave' }).innerHTML()).toBe(before);
 
-    // Forward again it is still the draft, and Back from the editor still asks first.
+    // Forward again it is still the edited score, and Back leaves cleanly with it autosaved.
     await page.goForward();
     await expect(view).toBeVisible();
     await page.goBack();
     await expect(view).toBeHidden();
+    await expect(name).toHaveValue('Only a draft');
     await page.goBack();
-    await expect(page.getByRole('dialog', { name: /Discard/ })).toBeVisible();
+    await expect(page).toHaveURL('/');
+    await button(page, 'Open menu').click();
+    await page.getByRole('link', { name: 'Sheet Music', exact: true }).click();
+    await expect(button(page, /^Only a draft/)).toBeVisible();
+
+    // A new score played full screen still keeps its Keep-or-Discard guard on Back.
+    await button(page, 'New score').first().click();
+    await name.fill('Fresh draft');
+    await button(editor, 'Snare').click();
+    await button(editor, 'Play full screen').click();
+    const freshView = fullScreen(page, 'Fresh draft');
+    await expect(freshView).toBeVisible();
+    await page.goBack();
+    await expect(freshView).toBeHidden();
+    await page.goBack();
+    await expect(page.getByRole('dialog', { name: 'Keep this score?' })).toBeVisible();
     await expect(page).toHaveURL('/sheet-music');
   });
 
