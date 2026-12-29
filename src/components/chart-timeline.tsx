@@ -120,29 +120,32 @@ function TimelineRamp({
   const fromShown = shownTempo(from).bpm;
   const toText = tempoText(to);
   const toBpm = toText.endsWith(' BPM') ? toText.slice(0, -4) : null;
+  const unitEq = !toBpm && toText.includes(' = ') ? toText.split(' = ') : null;
   const arrive = toBar === 'end' ? 'End' : String(toBar);
   const arrow = direction === 'down' ? '↘' : '↗';
   const words = `${direction === 'down' ? 'Slow down' : 'Speed up'} from ${tempoWords(from)} to ${tempoWords(to)}, bar ${bar} to ${toBar === 'end' ? 'end of section' : `bar ${toBar}`}`;
   return (
     <span className="timeline-ramp">
       <span className="timeline-ramp-part" aria-hidden="true">
-        <span className="timeline-tempo-dir">{arrow}</span>Bar{'\u00a0'}
-        {bar} →{'\u00a0'}
-        {arrive}
-        {'\u00a0'}·
+        <span className="timeline-ramp-token">
+          <span className="timeline-tempo-dir">{arrow}</span>Bar
+        </span>{' '}
+        <span className="timeline-ramp-token">{bar}</span> →{' '}
+        <span className="timeline-ramp-token">{arrive} ·</span>
       </span>{' '}
       <span className="timeline-ramp-part" aria-hidden="true">
-        {fromShown}{' '}
+        <span className="timeline-ramp-token">{fromShown}</span> →{' '}
         {toBpm ? (
           <>
-            →{'\u00a0'}
-            {toBpm} <small>BPM</small>
+            <span className="timeline-ramp-token">{toBpm}</span> <small>BPM</small>
+          </>
+        ) : unitEq ? (
+          <>
+            <span className="timeline-ramp-token">{unitEq[0]} =</span>{' '}
+            <span className="timeline-ramp-token">{unitEq[1]}</span>
           </>
         ) : (
-          <>
-            →{'\u00a0'}
-            {toText}
-          </>
+          <span className="timeline-ramp-token">{toText}</span>
         )}
       </span>
       <span className="sr-only">{words}</span>
@@ -669,13 +672,21 @@ const TimelineRow = memo(function TimelineRow({
   const barsRef = useAutoCountFlash(bars, !gig && section.barsAuto === true);
   const tempoId = useId();
   const fermataHint =
-    isFermata && !gig && !compact && fermataMeta
-      ? fermataMeta.overlap
-        ? 'Overlap'
-        : fermataMeta.timed
-          ? `${fermataMeta.duration.toFixed(1)}s${fermataMeta.countIn ? ' · 1-bar\u00a0cue' : ''}`
-          : ''
-      : '';
+    isFermata && !gig && !compact && fermataMeta ? (
+      fermataMeta.overlap ? (
+        'Overlap'
+      ) : fermataMeta.timed ? (
+        <>
+          {fermataMeta.duration.toFixed(1)}s
+          {fermataMeta.countIn && (
+            <>
+              {' · '}
+              <span className="timeline-ramp-token">1-bar cue</span>
+            </>
+          )}
+        </>
+      ) : null
+    ) : null;
   const noteContent = (
     <>
       {tempos && (

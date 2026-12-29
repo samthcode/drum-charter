@@ -2493,7 +2493,9 @@ html[data-scroll-locked='true'] .sheet-head {
 }
 .timeline-ramp {
   white-space: normal;
-  overflow-wrap: break-word;
+}
+.timeline-ramp-token {
+  white-space: nowrap;
 }
 .timeline-ramp small {
   font-size: 0.74em;

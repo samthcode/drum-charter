@@ -255,21 +255,28 @@ test('ramp text wraps cleanly inside the sheet at 360px with long section names 
     const geom = await page.evaluate(() => {
       const sheet = document.querySelector('.sheet-scroll')!.getBoundingClientRect();
       const rampEl = document.querySelector('.timeline-ramp')!;
-      const parts = [...rampEl.querySelectorAll('.timeline-ramp-part, small')];
+      const tokens = [...rampEl.querySelectorAll('.timeline-ramp-token')];
+      const parts = [...tokens, ...rampEl.querySelectorAll('small')];
       const maxRight = Math.max(
         rampEl.getBoundingClientRect().right,
         ...parts.map((el) => el.getBoundingClientRect().right),
       );
+      const maxTokenLines = Math.max(
+        0,
+        ...tokens.map((el) => new Set([...el.getClientRects()].map((r) => Math.round(r.top))).size),
+      );
       const lyricsBtn = rampEl
         .closest('.timeline-row')
-        ?.querySelector('.timeline-lyrics-btn')
+        ?.querySelector('.timeline-row-lyrics')
         ?.getBoundingClientRect();
       return {
         maxRight,
+        maxTokenLines,
         sheetRight: sheet.right,
         lyricsLeft: lyricsBtn?.left ?? null,
       };
     });
+    expect(geom.maxTokenLines).toBe(1);
     expect(geom.maxRight).toBeLessThanOrEqual(geom.sheetRight + 1);
     if (geom.lyricsLeft !== null) {
       expect(geom.maxRight).toBeLessThanOrEqual(geom.lyricsLeft + 1);
