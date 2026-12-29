@@ -7224,6 +7224,22 @@ html[data-scroll-locked='true'] .sheet-head {
     background: var(--role-bridge, #d6c29b);
     pointer-events: none;
   }
+  .play-transport-fermata-slot {
+    display: inline-grid;
+    align-items: baseline;
+    flex: none;
+  }
+  .play-transport-fermata-layer {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .play-transport-fermata-layer[data-hidden='true'] {
+    visibility: hidden;
+    pointer-events: none;
+  }
   .play-transport-fermata-silent {
     color: var(--role-bridge, #d6c29b);
     font-size: 11px;

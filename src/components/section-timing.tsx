@@ -49,6 +49,7 @@ export type FermataInfo = {
   nextLabel: string | null;
   nextTone?: string;
   nextOneBarSeconds: number | null;
+  nextCueBeats?: number | null;
   nextBpmLabel: Tempo | null;
 };
 
@@ -334,6 +335,7 @@ export function SectionTiming({
             overlap={!untilInvalid && untilOverlap}
             countIn={fermataCountIn}
             oneBarSeconds={oneBarSec}
+            cueBeats={fermataInfo?.nextCueBeats ?? 4}
             onScrub={(nextDisplay) => {
               setTypingUntil(false);
               setCapturedFromMedia(Boolean(mediaPick));
@@ -471,7 +473,7 @@ export function SectionTiming({
                 {!typingUntil && untilInvalid
                   ? 'Write a time like 1:50.2 or +8s.'
                   : !typingUntil && untilOverlap
-                    ? `${prevLabel.length <= 16 ? `${prevLabel} ends` : 'Ends'} at ${formatClock(prevEndDisplay)} — enter a later time.`
+                    ? `${prevLabel.length <= 16 ? `${prevLabel} ends` : 'Previous section ends'} at ${formatClock(prevEndDisplay)} — enter a later time.`
                     : untilInvalid
                       ? 'Enter a valid time to preview count-in'
                       : fermataUntil === undefined
@@ -630,6 +632,7 @@ function FermataGapRuler({
   overlap,
   countIn,
   oneBarSeconds,
+  cueBeats = 4,
   onScrub,
 }: {
   prevLabel: string;
@@ -642,6 +645,7 @@ function FermataGapRuler({
   overlap: boolean;
   countIn: boolean;
   oneBarSeconds: number | null;
+  cueBeats?: number;
   onScrub: (nextDisplay: number) => void;
 }) {
   const [railWidth, setRailWidth] = useState(320);
@@ -709,7 +713,10 @@ function FermataGapRuler({
   const nextLabelPx = railWidth - (overlap ? prevPx : targetPx);
   // Hide short section names unless they fit whole; only allow ellipsis for long custom names in wide zones.
   const zoneLabelFits = (label: string, availablePx: number) =>
-    label.length <= 12 ? availablePx >= label.length * 7.2 + 16 : availablePx >= 88;
+    label.length <= 12 ? availablePx >= label.length * 6.4 + 13 : availablePx >= 88;
+  const beats = Math.max(1, cueBeats);
+  const beatText = Array.from({ length: beats }, (_, i) => i + 1).join('·');
+  const beatTextMinPx = beatText.length * 6.5 + 10;
   const labelsClose = Math.abs(targetPx - prevPx) < 52;
 
   const summaryText = invalid
@@ -780,11 +787,12 @@ function FermataGapRuler({
                 left: `${targetPct - cuePct}%`,
                 width: `${cuePct}%`,
                 '--zone-tone': nextTone ?? 'var(--role-chorus, #b997e8)',
+                '--cue-beats': beats,
               } as CSSProperties
             }
           >
-            {cuePx >= 48 ? (
-              <span>1·2·3·4</span>
+            {cuePx >= beatTextMinPx ? (
+              <span>{beatText}</span>
             ) : cuePx >= 30 ? (
               <span>1 bar</span>
             ) : (

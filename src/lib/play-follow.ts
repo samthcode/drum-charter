@@ -416,6 +416,7 @@ export function fermataContext(
   nextLabel: string | null;
   nextId: string | null;
   nextOneBarSeconds: number | null;
+  nextCueBeats: number | null;
   nextBpmLabel: Tempo | null;
 } | null {
   const timeline = buildSectionTimeline(sections, options);
@@ -433,6 +434,7 @@ export function fermataContext(
     nextLabel: next?.label ?? null,
     nextId: next?.id ?? null,
     nextOneBarSeconds: nextTempo?.bpm ? barLength(nextTempo) : null,
+    nextCueBeats: nextTempo?.bpm ? clicksPerBar(nextTempo.meter, nextTempo.unit) : null,
     nextBpmLabel: nextTempo?.bpm ? nextTempo : null,
   };
 }

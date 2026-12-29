@@ -530,7 +530,7 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     })!.total;
     expect(metreAfter).toBeCloseTo(metreBefore, 3);
 
-    // C5: Mixed-unit ramp converts start speed into target's unit instead of playing backwards.
+    // C5 & R4-1: Mixed-unit ramp and metre-changing ramp both start at the real carried speed in the target's unit.
     const mixed = makeSection('Mixed', 4, {
       changes: [
         {
@@ -547,6 +547,40 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     const tMixed = sectionTimings([mixed], 120, '6/8', 'quarter');
     const mixedRun = tMixed.get(mixed.id)!.runs[0];
     expect(mixedRun).toMatchObject({ bpm: 80, endBpm: 100, unit: 'dotted-quarter' });
+
+    const metreRampChart = newChart(song.id);
+    metreRampChart.content.bpm = 120;
+    metreRampChart.content.meter = '4/4';
+    metreRampChart.content.sections = [
+      makeSection('CompoundRamp', 4, {
+        changes: [
+          {
+            id: 'r1',
+            bar: 1,
+            toBar: 'end',
+            bpm: 90,
+            meter: '6/8',
+            tempoUnit: 'dotted-quarter',
+            note: '',
+          },
+        ],
+      }),
+    ];
+    const mrRun = sectionTimings(metreRampChart.content.sections, 120, '4/4').get(
+      metreRampChart.content.sections[0].id,
+    )!.runs[0];
+    expect(mrRun).toMatchObject({ bpm: 80, endBpm: 90, meter: '6/8', unit: 'dotted-quarter' });
+    const mrBefore = buildSectionTimeline(metreRampChart.content.sections, {
+      bpm: 120,
+      meter: '4/4',
+    })!.total;
+    convertTempoUnit(metreRampChart.content, 'quarter');
+    const mrAfter = buildSectionTimeline(metreRampChart.content.sections, {
+      bpm: metreRampChart.content.bpm,
+      meter: metreRampChart.content.meter,
+      unit: metreRampChart.content.tempoUnit,
+    })!.total;
+    expect(mrAfter).toBeCloseTo(mrBefore, 3);
 
     // C7 & R2-2: barsInSeconds continues past bounded ramps and solves unbounded 'end' ramps exactly.
     const wholeRamp = makeSection('Ramp', 8, {
@@ -698,6 +732,51 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
       meter: '4/4',
     })!.total;
     expect(unitSplitAfter).toBeCloseTo(unitSplitBefore, 2);
+
+    // R4-2: Splitting after a metre change inside a ramp preserves bpmScope: 'section' start tempo.
+    const bpmScopeChart = newChart(song.id);
+    bpmScopeChart.content.bpm = 120;
+    const bpmScopeSec = makeSection('BpmScoped', 13, {
+      bpm: 63,
+      bpmScope: 'section',
+      changes: [
+        { id: 'r1', bar: 4, toBar: 13, bpm: 166, meter: '', note: '' },
+        { id: 'm1', bar: 5, bpm: null, meter: '2/4', note: '' },
+      ],
+    });
+    bpmScopeChart.content.sections = [bpmScopeSec];
+    const bpmScopeBefore = buildSectionTimeline(bpmScopeChart.content.sections, {
+      bpm: 120,
+      meter: '4/4',
+    })!.total;
+    splitSection(bpmScopeChart, bpmScopeSec.id, 9);
+    const bpmScopeAfter = buildSectionTimeline(bpmScopeChart.content.sections, {
+      bpm: 120,
+      meter: '4/4',
+    })!.total;
+    expect(bpmScopeAfter).toBeCloseTo(bpmScopeBefore, 2);
+
+    // R4-3: Splitting a changeScope: 'section' ramp in 6/8 preserves dotted-quarter tempoUnit on second half.
+    const changeScopeChart = newChart(song.id);
+    changeScopeChart.content.bpm = 180;
+    const changeScopeSec = makeSection('ChangeScoped', 8, {
+      changeScope: 'section',
+      changes: [
+        { id: 'r1', bar: 1, toBar: 'end', bpm: 119, meter: '', note: '' },
+        { id: 'm1', bar: 3, bpm: null, meter: '6/8', tempoUnit: 'dotted-quarter', note: '' },
+      ],
+    });
+    changeScopeChart.content.sections = [changeScopeSec];
+    const changeScopeBefore = buildSectionTimeline(changeScopeChart.content.sections, {
+      bpm: 180,
+      meter: '4/4',
+    })!.total;
+    splitSection(changeScopeChart, changeScopeSec.id, 3);
+    const changeScopeAfter = buildSectionTimeline(changeScopeChart.content.sections, {
+      bpm: 180,
+      meter: '4/4',
+    })!.total;
+    expect(changeScopeAfter).toBeCloseTo(changeScopeBefore, 2);
 
     // C9 (merge): Numeric toBar past first section's bar count clamps to bars + 1.
     const mergeChart = newChart(song.id);

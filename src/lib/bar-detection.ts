@@ -1447,7 +1447,6 @@ function estimationRuns(start: Tempo, changes: Section['changes'], seconds: numb
   }
   const lastChangeBar = Math.max(...changes.map((c) => c.bar));
   const maxN = Math.min(256, Math.max(32, lastChangeBar + 16, Math.ceil(seconds / 0.25) + 4));
-  let bestN = 1;
   let bestDiff = Infinity;
   let bestRuns = buildSectionRuns(start, changes, 1).runs;
   for (let n = 1; n <= maxN; n++) {
@@ -1456,12 +1455,10 @@ function estimationRuns(start: Tempo, changes: Section['changes'], seconds: numb
     const diff = Math.abs(dur - seconds);
     if (diff < bestDiff) {
       bestDiff = diff;
-      bestN = n;
       bestRuns = candidate;
     }
     if (n > lastChangeBar && dur > seconds && diff > bestDiff) break;
   }
-  void bestN;
   return bestRuns;
 }
 

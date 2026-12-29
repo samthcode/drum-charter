@@ -160,29 +160,41 @@ export function PlayTransport({
           <span className="play-transport-readout">
             <strong className="play-transport-name">{segment.label}</strong>
             {segment.fermata ? (
-              readout.fermataCueBeat !== null ? (
-                <span className="play-transport-bar">
-                  <span className="play-transport-dot" aria-hidden="true">
-                    ·
+              <span className="play-transport-fermata-slot">
+                <span
+                  className="play-transport-fermata-layer"
+                  data-hidden={readout.fermataCueBeat !== null ? 'true' : undefined}
+                  aria-hidden={readout.fermataCueBeat !== null || undefined}
+                >
+                  <span className="play-transport-bar">
+                    <span className="play-transport-dot" aria-hidden="true">
+                      ·
+                    </span>
+                    {readout.fermataLeft !== null ? (
+                      <>
+                        {readout.fermataLeft.toFixed(1)}s
+                        <span className="play-transport-of"> left</span>
+                      </>
+                    ) : (
+                      'Hold'
+                    )}
                   </span>
-                  <span>Count-in </span>
-                  <strong className="play-transport-beat">{readout.fermataCueBeat}</strong>
+                  <span className="play-transport-fermata-silent">Click off</span>
                 </span>
-              ) : (
-                <span className="play-transport-bar">
-                  <span className="play-transport-dot" aria-hidden="true">
-                    ·
+                <span
+                  className="play-transport-fermata-layer"
+                  data-hidden={readout.fermataCueBeat === null ? 'true' : undefined}
+                  aria-hidden={readout.fermataCueBeat === null || undefined}
+                >
+                  <span className="play-transport-bar">
+                    <span className="play-transport-dot" aria-hidden="true">
+                      ·
+                    </span>
+                    <span>Count-in </span>
+                    <strong className="play-transport-beat">{readout.fermataCueBeat ?? 4}</strong>
                   </span>
-                  {readout.fermataLeft !== null ? (
-                    <>
-                      {readout.fermataLeft.toFixed(1)}s
-                      <span className="play-transport-of"> left</span>
-                    </>
-                  ) : (
-                    'Hold'
-                  )}
                 </span>
-              )
+              </span>
             ) : (
               segment.bars !== null &&
               readout.bar !== null && (
@@ -205,9 +217,6 @@ export function PlayTransport({
               )
             )}
           </span>
-          {segment.fermata && readout.fermataCueBeat === null && (
-            <span className="play-transport-fermata-silent">Click off</span>
-          )}
           {!segment.fermata && readout.liveTempo !== null && (
             <strong className="play-transport-live-bpm">{tempoText(readout.liveTempo)}</strong>
           )}

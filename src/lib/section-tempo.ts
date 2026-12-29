@@ -179,10 +179,16 @@ export function buildSectionRuns(
 
     if (isGradualChange(change) && current.bpm > 0) {
       const target = nextTempo(current, change);
-      // Express the start speed in the target's unit unless a metre change already re-units it.
-      const startTempo = change.meter
-        ? nextTempo(current, { meter: change.meter, tempoUnit: change.tempoUnit })
-        : { ...target, bpm: convertBpm(current, target.unit) };
+      // Carry the incoming tempo into the new metre first, then express it in the target's unit
+      // so a gradual change that also changes metre starts at the real carried speed.
+      const carried =
+        change.meter && change.meter !== current.meter
+          ? nextTempo(current, {
+              meter: change.meter,
+              tempoUnit: relatedUnit(current, change.meter),
+            })
+          : current;
+      const startTempo = { ...target, bpm: convertBpm(carried, target.unit) };
       const endOff =
         change.toBar === 'end'
           ? limit

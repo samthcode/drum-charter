@@ -645,12 +645,13 @@
 .gapCueTicks {
   width: 100%;
   height: 100%;
+  --cue-step: calc(100% / var(--cue-beats, 4));
   background: repeating-linear-gradient(
     to right,
     transparent 0,
-    transparent calc(25% - 1px),
-    rgba(244, 244, 246, 0.35) calc(25% - 1px),
-    rgba(244, 244, 246, 0.35) 25%
+    transparent calc(var(--cue-step) - 1px),
+    rgba(244, 244, 246, 0.35) calc(var(--cue-step) - 1px),
+    rgba(244, 244, 246, 0.35) var(--cue-step)
   );
 }
 .gapNext {
