@@ -241,8 +241,13 @@ export function SearchSheet({
         icon: null,
         title: `Show all ${items.length} ${group === 'songs' ? 'songs' : 'setlists'}`,
         run: () => {
-          if (cursor === `more-${group}`) setCursor(row(items[SHOWN[group]]).key);
+          const nextKey = row(items[SHOWN[group]]).key;
+          const hadFocus = document.activeElement?.id === rowId(`more-${group}`);
+          if (cursor === `more-${group}` || hadFocus) setCursor(nextKey);
           setExpanded((groups) => [...groups, group]);
+          if (hadFocus) {
+            requestAnimationFrame(() => document.getElementById(rowId(nextKey))?.focus());
+          }
         },
       },
     ];
@@ -613,7 +618,14 @@ export function SearchSheet({
             ) : catalogue.error ? (
               <div className="search-error">
                 <ErrorMessage>{catalogue.error}</ErrorMessage>
-                <button type="button" className="search-retry" onClick={catalogue.retry}>
+                <button
+                  type="button"
+                  className="search-retry"
+                  onClick={() => {
+                    catalogue.retry();
+                    focusInPlace(inputRef.current);
+                  }}
+                >
                   Try again
                 </button>
               </div>

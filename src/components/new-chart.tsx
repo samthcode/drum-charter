@@ -103,7 +103,7 @@ export function NewChartDialog({
                 <small aria-hidden="true">Scratch</small>
                 <strong>Create chart</strong>
               </button>
-              <PillHeroButton type="button" onClick={onSearch}>
+              <PillHeroButton type="submit" form={formId}>
                 <Search size={14} aria-hidden="true" />
                 Search for a song
               </PillHeroButton>

@@ -529,6 +529,7 @@ export function scriptTimingScopes(
   addedSections: readonly Section[],
   adding: boolean,
   sectionNumbering: 'auto' | 'always' | 'never',
+  previousSongBpm: number | null = null,
 ): TimingScopeBadge[] {
   const scopes: TimingScopeBadge[] = [];
   const allRows = sheetLines(previewContent.sections);
@@ -541,12 +542,14 @@ export function scriptTimingScopes(
     if (script.song.meter && previewContent.meter) {
       scopes.push({ label: 'Song metre', value: previewContent.meter });
     }
-  } else if (script.song.bpm != null && previewContent.bpm === script.song.bpm && songT) {
+  } else if (
+    previousSongBpm == null &&
+    script.song.bpm != null &&
+    previewContent.bpm != null &&
+    songT
+  ) {
     // Adding to a chart that previously had no song BPM promoted the leading tempo to song-wide.
-    const firstNonCue = addedSections.find((s) => !s.cue);
-    if (!firstNonCue || firstNonCue.bpm == null) {
-      scopes.push({ label: 'Song tempo', value: tempoText(songT) });
-    }
+    scopes.push({ label: 'Song tempo', value: tempoText(songT) });
   }
 
   script.entries.forEach((entry, index) => {
@@ -555,39 +558,17 @@ export function scriptTimingScopes(
     const name =
       sheetLabel(section, allRows, sectionNumbering) || entry.title || `Section ${index + 1}`;
     const start = sectionStart(previewContent.sections, section.id, songT);
-    const effective = stateTempo(start, section);
-    const sectionMeter = section.meter || start.meter;
-    const sectionUnit = section.tempoUnit ?? effective.tempoUnit;
 
-    const hasFromBpm =
-      section.bpm != null &&
-      section.bpmScope !== 'section' &&
-      (entry.from.bpm != null || (adding && script.song.bpm != null));
-    const hasFromMeter =
-      Boolean(section.meter) &&
-      section.meterScope !== 'section' &&
-      (Boolean(entry.from.meter) || (adding && Boolean(script.song.meter)));
-    const hasOwnBpm =
-      section.bpm != null && section.bpmScope === 'section' && entry.own.bpm != null;
-    const hasOwnMeter =
-      Boolean(section.meter) && section.meterScope === 'section' && Boolean(entry.own.meter);
-
-    if (hasFromBpm && section.bpm != null) {
-      scopes.push({
-        label: `From ${name}`,
-        value: tempoText({ bpm: section.bpm, meter: sectionMeter, unit: sectionUnit }),
-      });
+    if (section.bpm != null && section.bpmScope !== 'section') {
+      scopes.push({ label: `From ${name}`, value: tempoText(start) });
     }
-    if (hasFromMeter && section.meter) {
+    if (section.meter && section.meterScope !== 'section') {
       scopes.push({ label: `From ${name}`, value: section.meter });
     }
-    if (hasOwnBpm && section.bpm != null) {
-      scopes.push({
-        label: `${name} only`,
-        value: tempoText({ bpm: section.bpm, meter: sectionMeter, unit: sectionUnit }),
-      });
+    if (section.bpm != null && section.bpmScope === 'section') {
+      scopes.push({ label: `${name} only`, value: tempoText(start) });
     }
-    if (hasOwnMeter && section.meter) {
+    if (section.meter && section.meterScope === 'section') {
       scopes.push({ label: `${name} only`, value: section.meter });
     }
   });

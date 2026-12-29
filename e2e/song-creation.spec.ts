@@ -35,7 +35,8 @@ test('new chart choices focus existing search and create a named chart with an o
 }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
-  await page.getByRole('button', { name: /Search for a song/ }).click();
+  // With default "Search" flow and empty fields, Enter submits into Search and focuses it.
+  await page.getByLabel('Song name').press('Enter');
   await expect(
     page.getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true }),
   ).toBeFocused();

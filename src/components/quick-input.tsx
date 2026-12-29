@@ -145,8 +145,10 @@ export function QuickInput({
     const unguard = guardDraftNavigation(() => setConfirmDiscard(true));
     unguardRef.current = unguard;
     return () => {
-      if (unguardRef.current === unguard) unguardRef.current = null;
-      unguard();
+      if (unguardRef.current === unguard) {
+        unguardRef.current = null;
+        unguard();
+      }
     };
   }, [dirty]);
 
@@ -189,9 +191,16 @@ export function QuickInput({
   const scopes = useMemo(
     () =>
       preview
-        ? scriptTimingScopes(shown, preview.content, preview.added, adding, prefs.sectionNumbering)
+        ? scriptTimingScopes(
+            shown,
+            preview.content,
+            preview.added,
+            adding,
+            prefs.sectionNumbering,
+            chart.content.bpm,
+          )
         : [],
-    [preview, shown, adding, prefs.sectionNumbering],
+    [preview, shown, adding, prefs.sectionNumbering, chart.content.bpm],
   );
 
   function releaseGuard() {
@@ -253,7 +262,7 @@ export function QuickInput({
       {...keyboardInteractions}
       className={styles.page}
       data-quick-input
-      data-draft-dirty={dirty ? 'true' : undefined}
+      data-draft-dirty={dirty || Boolean(text.trim()) ? 'true' : undefined}
     >
       <div className={styles.scroll}>
         <header className={draft ? styles.draftHeader : styles.header}>

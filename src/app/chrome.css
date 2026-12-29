@@ -460,9 +460,6 @@
     font-size: 13px;
     font-weight: 600;
   }
-  .search-status[data-waiting] {
-    color: var(--text);
-  }
   .search-hit .song-art {
     width: 44px;
     height: 44px;
@@ -474,9 +471,6 @@
   }
   .search-create svg {
     flex: none;
-  }
-  .search-pill-wrap {
-    position: relative;
   }
   .search-pill {
     position: relative;
@@ -510,25 +504,6 @@
   }
   .search-pill input[type='search']::placeholder {
     color: #7a7a7a;
-  }
-  .search-add {
-    width: 36px;
-    height: 36px;
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 999px;
-    background: #08080c;
-    color: var(--text);
-    transition: background-color var(--dur-instant) ease;
-  }
-  .search-add:hover {
-    background: #0b0b10;
-  }
-  .search-status {
-    margin: 4px 10px 8px;
   }
 }
 
@@ -569,9 +544,6 @@
   }
   .home-section {
     margin-top: 0;
-  }
-  .search-pill-wrap {
-    width: min(560px, 100%);
   }
 }
 
@@ -5318,7 +5290,6 @@ html[data-scroll-locked='true'] .sheet-head {
 @media (prefers-reduced-motion: reduce) {
   .toast-pill,
   .toast-pill[data-closing='true'],
-  .search-results,
   .song-arrangement-panel {
     animation: none !important;
   }
@@ -9679,6 +9650,19 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    white-space: nowrap;
+  }
+  @media (max-width: 360px) {
+    .new-chart-sheet .pill-cell {
+      padding-inline: 6px;
+    }
+    .new-chart-sheet .pill-cell small {
+      display: none;
+    }
+    .new-chart-sheet .pill-hero {
+      padding-inline: 10px;
+      font-size: 13px;
+    }
   }
   .new-chart-hero-quick {
     background: var(--role-verse) !important;
