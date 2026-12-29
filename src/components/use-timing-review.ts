@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { recordingId } from '@/lib/bpm-metadata';
+import { DISMISSED_TIMING } from '@/lib/kept';
 import type { Chart, Song } from '@/lib/model-core';
 import { api } from '@/lib/music-api';
 import { lookedUpBpm } from '@/lib/song-tempo';
@@ -11,6 +12,7 @@ import {
   isUntimed,
   proposeTiming,
   reviewKey,
+  tempoTolerance,
   type BeatRecording,
   type TimingReview,
 } from '@/lib/timing-review';
@@ -21,6 +23,22 @@ import { usePreferences } from './preferences';
 /** A failed beat-map request (MusicBrainz often answers 429 or 503) is retried after these
  * waits before it counts as a failure. */
 const BEAT_RETRY_MS = [2_000, 5_000, 10_000];
+
+type DeclinedTempos = { song: number[]; sections: number[] };
+
+function declined(tempos: number[], bpm: number) {
+  return tempos.some((tempo) => Math.abs(bpm - tempo) <= tempoTolerance(tempo));
+}
+
+// A cut can give the same passage a new ID or a slightly different estimate.
+// Compare the tempos the drummer declined, regardless of how many rows they span.
+function wasDeclined(review: TimingReview, current: number | null, kept?: DeclinedTempos | null) {
+  return (
+    !!kept &&
+    (review.bpm === current || declined(kept.song, review.bpm)) &&
+    review.sections.every(({ bpm }) => declined(kept.sections, bpm))
+  );
+}
 
 /** A newly created chart, or one with no timing of its own yet, takes a prediction
  * automatically through `onAutoApply` (which offers Undo). The raw beat positions stay in
@@ -45,7 +63,17 @@ export function useTimingReview(
     beats: BeatRecording | null;
     failed?: boolean;
   }>();
-  const [dismissed, setDismissed] = useState<string>();
+  const dismissalKey = chart && DISMISSED_TIMING + chart.id;
+  const stored = useMemo<DeclinedTempos | null>(() => {
+    try {
+      const text = dismissalKey && localStorage.getItem(dismissalKey);
+      const value = text && JSON.parse(text);
+      return Array.isArray(value?.song) && Array.isArray(value?.sections) ? value : null;
+    } catch {
+      return null;
+    }
+  }, [dismissalKey]);
+  const [dismissed, setDismissed] = useState<{ key: string; offer: DeclinedTempos }>();
   const { title, artist, album, version, duration, provider, providerId } = song ?? {};
   const mbid = provider === 'musicbrainz' ? recordingId(providerId) : lookup.mbid;
   const enabled =
@@ -55,7 +83,7 @@ export function useTimingReview(
     prefs.autoFetchPreview &&
     (provider === 'itunes' || provider === 'musicbrainz') &&
     !!duration &&
-    !!(mbid || artist) &&
+    !!artist?.trim() &&
     (!checkingBpm || !!mbid || lookup.status === 'pending');
   const key = JSON.stringify([provider, providerId, title, artist, album, version, duration, mbid]);
   useEffect(() => {
@@ -102,7 +130,7 @@ export function useTimingReview(
   const checking = (checkingBpm && !recordingReview) || (enabled && result?.key !== key);
   const manual = !!chart && hasManualTempo(chart);
   const proposal = useMemo<TimingReview | null>(() => {
-    if (!chart || checking || editingTempo) return null;
+    if (!chart || checking || editingTempo || !artist?.trim()) return null;
     if (recordingReview) return recordingReview;
     // A typed tempo can also beat a slower scalar lookup when no beat map is available.
     const found = song?.bpm ?? lookup.bpm;
@@ -110,7 +138,17 @@ export function useTimingReview(
     return initial && manual && fallback && fallback !== chart.content.bpm
       ? { key: reviewKey(chart), bpm: fallback, sections: [] }
       : null;
-  }, [chart, checking, editingTempo, recordingReview, initial, manual, song?.bpm, lookup.bpm]);
+  }, [
+    chart,
+    checking,
+    editingTempo,
+    artist,
+    recordingReview,
+    initial,
+    manual,
+    song?.bpm,
+    lookup.bpm,
+  ]);
   // A chart with no tempo yet takes the recording's timing without asking.
   const untimed = !!chart && isUntimed(chart);
   const automatic = (initial && !manual) || (untimed && !!recordingReview);
@@ -164,12 +202,26 @@ export function useTimingReview(
     editChart,
   ]);
 
-  // A notes edit changes the stale-review guard, but should not re-prompt for the same tempos.
-  const offer = review && JSON.stringify([key, chart?.id, review.bpm, review.sections]);
+  const kept = dismissed && dismissed.key === dismissalKey ? dismissed.offer : stored;
   return {
-    review: offer === dismissed ? null : review,
+    review: review && chart && wasDeclined(review, chart.content.bpm, kept) ? null : review,
     dismiss: () => {
-      setDismissed(offer ?? undefined);
+      if (!review || !dismissalKey) return;
+      // Undo can restore an earlier proposal. Keep both decisions.
+      const song = new Set(kept?.song);
+      if (review.bpm !== chart?.content.bpm) song.add(review.bpm);
+      const offer = {
+        song: [...song],
+        sections: [
+          ...new Set([...(kept?.sections ?? []), ...review.sections.map(({ bpm }) => bpm)]),
+        ],
+      };
+      setDismissed({ key: dismissalKey, offer });
+      try {
+        localStorage.setItem(dismissalKey, JSON.stringify(offer));
+      } catch {
+        // Keep the choice for this visit when storage is blocked.
+      }
       if (chart?.initialTimingPending)
         editChart(chart.id, (current) => {
           delete current.initialTimingPending;

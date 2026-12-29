@@ -76,6 +76,7 @@ export function clearCopies(prefix: string) {
   keysOf(prefix).forEach(dropCopy);
 }
 
+export const DISMISSED_TIMING = 'drumcharter:timing-dismissed:v1:';
 export const SCORE_DRAFTS = 'drumcharter:score-draft:v1:';
 /** Asked by every page, so it lives apart from the drafts' own module, which knows about music. */
 export const hasScoreDrafts = () => keysOf(SCORE_DRAFTS).length > 0;
