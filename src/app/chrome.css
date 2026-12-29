@@ -5715,6 +5715,7 @@ html[data-scroll-locked='true'] .sheet-head {
     pointer-events: none;
   }
   .pill-shelf-live {
+    container-type: inline-size;
     flex: none;
     min-width: 0;
   }
@@ -5744,8 +5745,7 @@ html[data-scroll-locked='true'] .sheet-head {
   .pill-shelf-inner[hidden] {
     display: none;
   }
-  /* One row: the icon and the action keep their places while a long message wraps
-     within its own column, so nothing is stranded on a line of its own. */
+  /* Keep the icon and controls in place while a long message wraps. */
   .pill-shelf-toast {
     width: 100%;
     display: flex;
@@ -5861,6 +5861,29 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .pill-shelf-toast-dismiss:hover {
     color: var(--text);
+  }
+  /* The focus pill can shrink even on a wide screen. Give its actions a row of
+     their own so the message can wrap at spaces inside the inset shelf. */
+  @container (max-width: 220px) {
+    .pill-shelf-toast {
+      gap: 4px;
+      padding-inline: 8px;
+    }
+    .pill-shelf-toast[data-has-action] {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      padding-bottom: 4px;
+    }
+    .pill-shelf-toast-message {
+      text-wrap: balance;
+    }
+    .pill-shelf-toast-end {
+      grid-column: 1 / -1;
+      justify-self: center;
+    }
+    .pill-shelf-toast-sep {
+      display: none;
+    }
   }
   .shelf-sep {
     width: 1px;

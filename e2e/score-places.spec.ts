@@ -36,6 +36,32 @@ const withScores =
     chart.content.sections[1].sheets = sheets;
   };
 
+test(
+  'the focus shelf wraps the removal toast between words and keeps Undo usable',
+  { tag: '@safari' },
+  async ({ page }) => {
+    await openChart(page, false, withScores(score('Groove')));
+    await page.getByRole('button', { name: 'Focus view', exact: true }).click();
+    await openVerse(page);
+    await button(page, /^Remove Groove/).click();
+    await button(page, 'Save').click();
+
+    const message = page.getByText('1 sheet removed from chart', { exact: true });
+    await expect(message).toBeVisible();
+    const lines = await message.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getClientRects().length;
+    });
+    expect(lines).toBeLessThanOrEqual(2);
+    await expect(page.getByRole('button', { name: 'Dismiss notification' })).toBeInViewport({
+      ratio: 1,
+    });
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(onChart(page)).toHaveAccessibleName(/^Preview Groove/);
+  },
+);
+
 test('one tap plays a groove through the whole section', async ({ page }) => {
   await openChart(page, false, withScores(score('Groove')));
   await openVerse(page);
