@@ -1119,9 +1119,6 @@ test('entering a time and replaying locked audio keeps a precise sync point @saf
 });
 
 test.describe('video sync', () => {
-  // Let the API fixture intercept every request, including after a reload in WebKit.
-  test.use({ serviceWorkers: 'block' });
-
   test('video jumps in seconds and keeps the locked time through a beat change @safari', async ({
     page,
   }) => {
@@ -2390,9 +2387,6 @@ test('video stays visible in the score editor and returns to the chart at the sa
 });
 
 test.describe('video in the phone score editor', () => {
-  // WebKit's service worker can bypass the YouTube API fixture after navigation.
-  test.use({ serviceWorkers: 'block' });
-
   async function openLandscapeSection(page: Page) {
     await page.setViewportSize(LANDSCAPE);
     await mockYouTube(page);

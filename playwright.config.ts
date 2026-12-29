@@ -16,6 +16,9 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   use: {
     baseURL,
+    // Tests that need offline readiness opt into installation in their own contexts.
+    // Blocking it also keeps routed media requests visible to Playwright.
+    serviceWorkers: 'block',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },

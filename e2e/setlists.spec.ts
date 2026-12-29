@@ -285,41 +285,52 @@ test('gig view keeps the question mark on estimated bars until it is turned off'
   await expect(verse.locator('.timeline-bars')).toHaveText('8');
 });
 
-test('the pre-gig check fixes gaps in place, undoes them and ends ready', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 780 });
-  const fixture = setlistFixture();
-  const { first, setlist, library } = fixture;
-  setlist.entries[0].chartId = first.chart.id;
-  Object.assign(first.chart.content.sections[1], { barsAuto: true, barsConfident: false });
-  library.charts[1].content.bpm = null;
-  await importSetlist(page, fixture);
-  await page.getByRole('button', { name: '2 to check' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Before the gig' });
-  const songs = page.getByRole('list', { name: 'Songs to check' });
-  await expect(sheet).toBeVisible();
-  await expect(songs.getByRole('listitem')).toHaveCount(2);
-  await expect(songs).toContainText('1 bar count is an estimate');
+test.describe(() => {
+  test.use({ serviceWorkers: 'allow' });
 
-  const confirm = songs.getByRole('button', { name: 'It’s right' });
-  await confirm.click();
-  await expect(songs).toContainText('1 bar count confirmed');
-  await songs.getByRole('button', { name: 'Undo' }).click();
-  await confirm.click();
+  test('the pre-gig check fixes gaps in place, undoes them and ends ready', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    const fixture = setlistFixture();
+    const { first, setlist, library } = fixture;
+    setlist.entries[0].chartId = first.chart.id;
+    Object.assign(first.chart.content.sections[1], { barsAuto: true, barsConfident: false });
+    library.charts[1].content.bpm = null;
+    await importSetlist(page, fixture);
+    await page.getByRole('button', { name: '2 to check' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Before the gig' });
+    const songs = page.getByRole('list', { name: 'Songs to check' });
+    await expect(sheet).toBeVisible();
+    await expect(songs.getByRole('listitem')).toHaveCount(2);
+    await expect(songs).toContainText('1 bar count is an estimate');
 
-  await songs.getByRole('button', { name: 'Fine as it is' }).click();
-  await songs.getByRole('listitem').nth(1).getByRole('button', { name: 'Undo' }).click();
-  await songs.getByRole('textbox', { name: 'Tempo for Paper Satellites, BPM' }).fill('96');
-  await page.keyboard.press('Enter');
-  await expect(songs).toContainText('The tempo is 96 BPM');
-  await expect(songs.getByRole('listitem')).toHaveCount(2);
-  await page.getByRole('dialog').getByRole('button', { name: 'Close dialog' }).click();
-  await expect(page.getByRole('button', { name: 'Ready to play' })).toBeVisible();
-  await expect(page.locator('.running-entry').nth(1)).toContainText('96 BPM');
-  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
-  await page.reload();
-  await page.getByRole('button', { name: 'Ready to play' }).click();
-  await expect(page.getByRole('dialog', { name: 'Ready to play' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Start set' }).last()).toBeVisible();
+    const confirm = songs.getByRole('button', { name: 'It’s right' });
+    await confirm.click();
+    await expect(songs).toContainText('1 bar count confirmed');
+    await songs.getByRole('button', { name: 'Undo' }).click();
+    await confirm.click();
+
+    await songs.getByRole('button', { name: 'Fine as it is' }).click();
+    await songs.getByRole('listitem').nth(1).getByRole('button', { name: 'Undo' }).click();
+    await songs.getByRole('textbox', { name: 'Tempo for Paper Satellites, BPM' }).fill('96');
+    await page.keyboard.press('Enter');
+    await expect(songs).toContainText('The tempo is 96 BPM');
+    await expect(songs.getByRole('listitem')).toHaveCount(2);
+    await page.getByRole('dialog').getByRole('button', { name: 'Close dialog' }).click();
+    await expect(page.getByRole('button', { name: 'Ready to play' })).toBeVisible();
+    await expect(page.locator('.running-entry').nth(1)).toContainText('96 BPM');
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Saved on this device' }),
+    ).toBeVisible();
+    await page.reload();
+    await page.getByRole('button', { name: 'Ready to play' }).click();
+    const ready = page.getByRole('dialog', { name: 'Ready to play' });
+    await expect(ready).toBeVisible();
+    // The title can appear while the production worker is still checking the offline cache.
+    if (process.env.PLAYWRIGHT_PRODUCTION === '1') {
+      await expect(ready.getByText('Opens without a connection.', { exact: true })).toBeVisible();
+    }
+    await expect(ready.getByRole('link', { name: 'Start set' })).toBeVisible();
+  });
 });
 
 test('the pre-gig check never calls bar counts confirmed once undoing the tempo takes them away', async ({
