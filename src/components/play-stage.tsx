@@ -460,22 +460,25 @@ const PlayBars = memo(function PlayBars({
       }
     >
       {item.spots.map((spot, i) => {
-        const picked = from >= 0 && spot.bar >= from && spot.bar <= to;
+        const endBar = spot.endBar ?? spot.bar;
+        const lastIndex = spot.lastIndex ?? spot.index;
+        const picked = from >= 0 && endBar >= from && spot.bar <= to;
         const again = spot.pass > 1 ? `${spot.pass}×` : '';
+        const spanLabel = endBar > spot.bar ? `${spot.bar + 1}–${endBar + 1}` : `${spot.bar + 1}`;
         return (
           <button
             key={spot.index}
             type="button"
             className={styles.spot}
             style={{ left: spot.left, width: spot.width }}
-            aria-label={`${barAction} bar ${spot.bar + 1}${again && `, time ${spot.pass}`}`}
+            aria-label={`${barAction} ${endBar > spot.bar ? `bars ${spanLabel}` : `bar ${spanLabel}`}${again && `, time ${spot.pass}`}`}
             aria-describedby={`${label}-${i}`}
             aria-pressed={from >= 0 ? picked : undefined}
-            aria-current={spot.index === chosen || undefined}
+            aria-current={(chosen >= spot.index && chosen <= lastIndex) || undefined}
             onClick={() => onBar(spot)}
           >
             <span>
-              {spot.bar + 1}
+              {spanLabel}
               {again && (slides || !i) && <small> · {again}</small>}
             </span>
             <span hidden id={`${label}-${i}`}>

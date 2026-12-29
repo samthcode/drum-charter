@@ -2,7 +2,7 @@ import { Fragment, isValidElement, type ReactElement, type ReactNode } from 'rea
 import { computeSystem, DrumSystem, singleRepeatX } from '@/components/drum-stave';
 import { symbols } from '@/components/music-symbols';
 import { barMeter, DRUMS, KIT, type DrumSheet } from '../drums';
-import { measureBar, placeSign, repeatSpace, type StaveLine } from '../score-lines';
+import { measureBar, placeRest, placeSign, repeatSpace, type StaveLine } from '../score-lines';
 import { measure } from './fonts';
 import type { FaceId } from './faces';
 import type { Item, Shape } from './display';
@@ -128,6 +128,16 @@ export function printLines(
 ): StaveLine[] {
   const lines: StaveLine[] = [];
   for (const [bar, beats] of sheet.bars.entries()) {
+    if (
+      placeRest(
+        sheet,
+        bar,
+        lines,
+        perLine === 'auto' ? available : Infinity,
+        perLine === 'auto' ? 4 : perLine,
+      )
+    )
+      continue;
     if (
       placeSign(
         sheet,
@@ -275,7 +285,7 @@ export function engraveSheet(sheet: DrumSheet, options: EngraveOptions): Engrave
         text(
           left + (p === 0 ? 2 : 5),
           top - layout.above - 4,
-          String(range.bar + 1),
+          range.restBars ? `${range.bar + 1}–${range.bar + range.restBars}` : String(range.bar + 1),
           options.italic,
           12,
           options.sub,

@@ -34,15 +34,40 @@ export function beatStarts(sheet: DrumSheet) {
       }),
     );
   });
-  return (bar: number, beat: number) => starts[bar][beat] ?? starts[bar + 1]?.[0] ?? tick;
+  return (bar: number, beat: number) => starts[bar]?.[beat] ?? starts[bar + 1]?.[0] ?? tick;
 }
 export const drawnBeats = (
   { parts }: Pick<BarLayout, 'parts'>,
   starts: ReturnType<typeof beatStarts>,
 ): Beats =>
-  parts.flatMap((part) =>
-    part.layouts.map((layout, i) => ({ at: starts(part.indexBar, part.from + i), layout })),
-  );
+  parts.flatMap((part) => {
+    if (!part.restBars)
+      return part.layouts.map((layout, i) => ({
+        at: starts(part.indexBar, part.from + i),
+        layout,
+      }));
+    // Spread every bar of a multi-bar rest smoothly across the H-bar's horizontal span.
+    const first = part.layouts[0];
+    const last = part.layouts.at(-1)!;
+    const fromTick = starts(part.indexBar, 0);
+    const toTick = starts(part.endBar + 1, 0);
+    const span = Math.max(1, toTick - fromTick);
+    const left = first.start;
+    const width = last.start + last.width - left;
+    return [
+      {
+        at: fromTick,
+        layout: {
+          ...first,
+          start: left,
+          width,
+          length: span,
+          region: undefined,
+          place: (tick: number) => Math.max(0, Math.min(1, tick / span)),
+        },
+      },
+    ];
+  });
 /** Where a tick is drawn on a line made of these beats. */
 export function drawnAt(beats: Beats, at: number) {
   const beat = beats.findLast((b) => b.at <= at + 1e-6) ?? beats[0];

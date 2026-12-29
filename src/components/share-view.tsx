@@ -559,7 +559,7 @@ function SharedScore({ item }: { item: Extract<SharedItem, { kind: 'score' }> })
           sheet={sheet}
           large
           onBar={(bar) => {
-            if (picking) player.setRange(pickBars(player.range, bar));
+            if (picking) player.setRange(pickBars(player.range, bar, sheet));
             else if (player.active) player.seek(bar);
             else player.start(bar);
           }}

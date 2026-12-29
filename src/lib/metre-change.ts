@@ -9,6 +9,7 @@ import {
   keepFeel,
   feelAt,
   polyrhythmBars,
+  restAt,
   sameScore,
   scoreBeats,
   setMeters,
@@ -121,7 +122,11 @@ function regroupBars(
 
 export function metreBars(sheet: DrumSheet, bar: number, scope: MetreScope): [number, number] {
   const last = sheet.bars.length - 1;
-  return scope === 'bar' ? [bar, bar] : [scope === 'on' ? bar : 0, last];
+  if (scope === 'bar') {
+    const rest = restAt(sheet, bar);
+    return rest ? [rest.bar, rest.bar + rest.bars - 1] : [bar, bar];
+  }
+  return [scope === 'on' ? bar : 0, last];
 }
 
 /** The score in another metre, for one bar or more. Nothing where that cannot be done, as when
@@ -152,6 +157,7 @@ export function changeMetre(
     const inside = (n: number) => n >= from && n <= to;
     if (
       sheet.signs?.some((s) => inside(s.bar)) ||
+      sheet.rests?.some((r) => r.bar <= to && r.bar + r.bars - 1 >= from) ||
       sheet.jumps?.length ||
       sheet.passages?.some((p) => p.end >= from && p.start <= to) ||
       sheet.expressions?.some((e) =>

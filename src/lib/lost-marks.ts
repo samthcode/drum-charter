@@ -1,17 +1,20 @@
 import type { DrumSheet } from './drums';
 
-type Marks = Pick<DrumSheet, 'expressions' | 'signs' | 'passages' | 'jumps'>;
+type Marks = Pick<DrumSheet, 'expressions' | 'signs' | 'rests' | 'passages' | 'jumps'>;
 
 /** What to say when an edit takes a mark away that nobody asked it to. */
 export const LOST_MARKS = 'A repeat or phrase mark no longer fitted.';
+/** What to say when an edit breaks up an existing multi-bar rest on its own. */
+export const LOST_REST = 'A multi-bar rest was written out.';
 
 /** How many marks a score has of each kind. */
-function count({ expressions = [], signs = [], passages = [], jumps = [] }: Marks) {
+function count({ expressions = [], signs = [], rests = [], passages = [], jumps = [] }: Marks) {
   const counts = new Map<string, number>();
   const linked = signs.filter((s) => s.kind !== 'written').map(() => 'repeat');
   for (const kind of [
     ...expressions.map((e) => e.kind),
     ...linked,
+    ...rests.map(() => 'rest'),
     ...passages.map(() => 'passage'),
     ...jumps.map(() => 'jump'),
   ])

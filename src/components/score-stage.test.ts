@@ -85,4 +85,13 @@ describe('pickBars', () => {
     expect(pickBars(one, 1)).toEqual([1, 3]);
     expect(pickBars([1, 3], 2)).toEqual([2, 2]);
   });
+
+  it('keeps multi-bar rests as whole units when picking loop bars', () => {
+    const withRest = { rests: [{ bar: 1, bars: 4 }] };
+    expect(pickBars(null, 1, withRest)).toEqual([1, 4]);
+    expect(pickBars([0, 0], 1, withRest)).toEqual([0, 4]);
+    expect(pickBars([1, 4], 5, withRest)).toEqual([1, 5]);
+    expect(pickBars([1, 4], 0, withRest)).toEqual([0, 4]);
+    expect(pickBars([0, 4], 1, withRest)).toEqual([1, 4]);
+  });
 });

@@ -212,7 +212,7 @@ function Player({
     if (active) player.seek(played[index].bar, index);
   }
   function onBar(spot: PlaySpot) {
-    if (picking) return player.setRange(pickBars(range, spot.bar));
+    if (picking) return player.setRange(pickBars(range, spot.bar, sheet));
     if (!layout?.still) return goTo(spot.index);
     // On a page that keeps still a bar stays in the time through being played.
     setCursor(played.findIndex((o) => o.bar === spot.bar));

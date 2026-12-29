@@ -12,6 +12,9 @@ import {
   DYNAMICS,
   signSize,
   linkable,
+  canRest,
+  MULTI_BAR_REST_MIN,
+  MULTI_BAR_REST_MAX,
   barsKey,
   distinctHits,
   polyrhythmsFit,
@@ -141,6 +144,14 @@ export const DrumSheetSchema = z
     scale: z.int().min(SHEET_MUSIC_SCALE_MIN).max(SHEET_MUSIC_SCALE_MAX).optional(),
     playsFrom: z.object({ bar: z.int().min(1).max(9999), loop: z.boolean().optional() }).optional(),
     signs: z.array(z.object({ bar: index, kind: z.enum(['one', 'two', 'written']) })).optional(),
+    rests: z
+      .array(
+        z.object({
+          bar: index,
+          bars: z.int().min(MULTI_BAR_REST_MIN).max(MULTI_BAR_REST_MAX),
+        }),
+      )
+      .optional(),
     passages: z
       .array(
         z.object({
@@ -214,6 +225,14 @@ export const DrumSheetSchema = z
       for (let i = s.bar; i < s.bar + Math.max(1, n); i++) {
         if (marked.has(i)) return false;
         marked.add(i);
+      }
+    }
+    const rested = new Set<number>();
+    for (const r of sheet.rests ?? []) {
+      if (!canRest(sheet, r.bar, r.bars)) return false;
+      for (let i = r.bar; i < r.bar + r.bars; i++) {
+        if (rested.has(i)) return false;
+        rested.add(i);
       }
     }
     return (

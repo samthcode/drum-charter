@@ -4,6 +4,7 @@ import {
   closesRepeat,
   meterChanges,
   passageAt,
+  restAt,
   signAt,
   signSize,
   type DrumBeat,
@@ -18,6 +19,8 @@ type Range = {
   bar: number;
   from: number;
   to: number;
+  /** Number of bars consolidated into this multi-bar rest, when >= 2. */
+  restBars?: number;
 };
 export type StaveLine = {
   ranges: Range[];
@@ -26,11 +29,11 @@ export type StaveLine = {
   /** Fraction of the column to draw this line across, when less than all of it. */
   share?: number;
 };
-export function repeatSpace(sheet: DrumSheet, bar: number, from: number, to: number) {
+export function repeatSpace(sheet: DrumSheet, bar: number, from: number, to: number, endBar = bar) {
   const passage = passageAt(sheet, bar);
   return (
     (passage?.start === bar && !from ? 17 : 0) +
-    (passage && closesRepeat(passage, bar) && to === sheet.bars[bar].length ? 13 : 0)
+    (passage && closesRepeat(passage, endBar) && to === sheet.bars[endBar].length ? 13 : 0)
   );
 }
 
@@ -82,6 +85,53 @@ export function measureBar(sheet: DrumSheet, bar: number) {
 // of the source's ornaments, grid and density. Excerpts without the source
 // have already been written out by scoreRange.
 export const SIGN_SPAN = 88;
+export const REST_SPAN = 112;
+
+export function placeRest(
+  sheet: DrumSheet,
+  bar: number,
+  lines: StaveLine[],
+  capacity: number,
+  maxBars: number,
+) {
+  const rest = restAt(sheet, bar);
+  if (!rest) return false;
+  if (rest.bar !== bar) return true;
+  const meter = barMeter(sheet, bar);
+  const change = meterChanges(sheet, bar);
+  const to = sheet.bars[bar].length;
+  const endBar = bar + rest.bars - 1;
+  const range: Range = {
+    bar,
+    from: 0,
+    to,
+    restBars: rest.bars,
+    ...(change ? { change: meter } : {}),
+  };
+  const space = repeatSpace(sheet, bar, 0, to, endBar);
+  const continuation =
+    REST_SPAN + space + staveLead(sheet.bars[bar][0], change ? meter : 'barline');
+  const prev = lines.at(-1);
+  if (
+    prev &&
+    !prev.ranges[0].from &&
+    prev.ranges.length < maxBars &&
+    prev.width + continuation <= capacity
+  ) {
+    prev.ranges.push(range);
+    prev.width += continuation;
+  } else {
+    const showMeter = change;
+    const width = REST_SPAN + space + staveLead(sheet.bars[bar][0], showMeter ? meter : 'clef');
+    lines.push({
+      ranges: [{ bar, from: 0, to, restBars: rest.bars }],
+      showMeter,
+      width,
+    });
+  }
+  return true;
+}
+
 export function placeSign(
   sheet: DrumSheet,
   bar: number,
@@ -147,6 +197,7 @@ export function scoreLines(
     ? Math.max(available / 1.25, Math.min(560, available / 0.5))
     : Math.min(available / (0.55 * scale * shrink), row * SQUEEZE);
   for (const [bar, beats] of sheet.bars.entries()) {
+    if (placeRest(sheet, bar, lines, capacity, maxBars)) continue;
     if (placeSign(sheet, bar, lines, capacity, maxBars)) continue;
     const { meter, change, widths, lead: leadAt, splits, silent } = measureBar(sheet, bar);
     const span = widths.reduce((sum, n) => sum + n, 0);

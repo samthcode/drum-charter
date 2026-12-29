@@ -12,7 +12,7 @@ import {
   type RefObject,
 } from 'react';
 import { Minus, Pause, Play, Plus, Repeat, SlidersVertical, Square } from 'lucide-react';
-import { scoreName, type DrumSheet, type Feel } from '@/lib/drums';
+import { restAt, restEnd, scoreName, type DrumSheet, type Feel } from '@/lib/drums';
 import { flip, isPart, withMuted } from '@/lib/playback/mix';
 import { STRIPS, type PlayerMemory } from '@/lib/playback/settings';
 import { lazyView } from '@/lib/lazy-view';
@@ -60,10 +60,18 @@ export function BeatNote({ dotted }: { dotted: boolean }) {
   );
 }
 
-/** Tap a first and a last bar: one tap starts again, the next one stretches to it. */
-export function pickBars(range: readonly [number, number] | null, bar: number): [number, number] {
-  if (!range || range[0] !== range[1] || range[0] === bar) return [bar, bar];
-  return [Math.min(range[0], bar), Math.max(range[0], bar)];
+/** Tap a first and a last bar: one tap starts again, the next one stretches to it. Multi-bar rests
+ * are picked as whole units so the loop range never splits an H-bar. */
+export function pickBars(
+  range: readonly [number, number] | null,
+  bar: number,
+  sheet?: Pick<DrumSheet, 'rests'>,
+): [number, number] {
+  const rest = sheet ? restAt(sheet, bar) : undefined;
+  const unit: [number, number] = rest ? [rest.bar, rest.bar + rest.bars - 1] : [bar, bar];
+  const single = range && (sheet ? restEnd(sheet, range[0]) : range[0]) === range[1];
+  if (!range || !single || (unit[0] >= range[0] && unit[1] <= range[1])) return unit;
+  return [Math.min(range[0], unit[0]), Math.max(range[1], unit[1])];
 }
 
 /** The player's controls: one quiet row, with a panel above it when something is opened. */
@@ -96,7 +104,7 @@ export function ScorePlayerBar({
       {opened && (
         <div className={styles.panel} id="score-player-panel">
           {opened === 'tempo' && <TempoPanel player={player} sheet={sheet} />}
-          {opened === 'loop' && <LoopPanel player={player} bars={sheet.bars.length} />}
+          {opened === 'loop' && <LoopPanel player={player} sheet={sheet} />}
           {opened === 'click' && <ClickPanel player={player} />}
         </div>
       )}
@@ -343,9 +351,12 @@ export function TempoPanel({ player, sheet }: { player: ScorePlayer; sheet: Drum
 export const swingLabel = (swing: number) =>
   swing === 50 ? 'Straight' : swing === 67 ? 'Triplet' : `${swing}%`;
 
-function LoopPanel({ player, bars }: { player: ScorePlayer; bars: number }) {
+function LoopPanel({ player, sheet }: { player: ScorePlayer; sheet: DrumSheet }) {
   const { memory, range } = player;
+  const bars = sheet.bars.length;
   const value = range ? 'bars' : memory.loop ? 'all' : 'off';
+  const maxFrom = range ? (restAt(sheet, range[1])?.bar ?? range[1]) : 0;
+  const minTo = range ? restEnd(sheet, range[0]) : 0;
   return (
     <>
       <Row label="Loop">
@@ -360,7 +371,8 @@ function LoopPanel({ player, bars }: { player: ScorePlayer; bars: number }) {
           onChange={(next) => {
             if (next === 'bars') {
               const here = player.position()?.bar ?? 0;
-              player.setRange([here, here]);
+              const rest = restAt(sheet, here);
+              player.setRange(rest ? [rest.bar, rest.bar + rest.bars - 1] : [here, here]);
             } else player.setRange(null);
             player.remember({ loop: next !== 'off' });
           }}
@@ -372,15 +384,23 @@ function LoopPanel({ player, bars }: { player: ScorePlayer; bars: number }) {
             label="From bar"
             value={range[0]}
             min={0}
-            max={range[1]}
-            onChange={(from) => player.setRange([from, range[1]])}
+            max={maxFrom}
+            onEarlier={() => {
+              const prev = range[0] - 1;
+              player.setRange([restAt(sheet, prev)?.bar ?? prev, range[1]]);
+            }}
+            onLater={() => player.setRange([restEnd(sheet, range[0]) + 1, range[1]])}
           />
           <BarStep
             label="To bar"
             value={range[1]}
-            min={range[0]}
+            min={minTo}
             max={bars - 1}
-            onChange={(to) => player.setRange([range[0], to])}
+            onEarlier={() => {
+              const start = restAt(sheet, range[1])?.bar ?? range[1];
+              player.setRange([range[0], start - 1]);
+            }}
+            onLater={() => player.setRange([range[0], restEnd(sheet, range[1] + 1)])}
           />
           <p className={styles.hint}>Or tap the first and last bar in the music.</p>
         </div>
@@ -393,13 +413,15 @@ function BarStep({
   value,
   min,
   max,
-  onChange,
+  onEarlier,
+  onLater,
 }: {
   label: string;
   value: number;
   min: number;
   max: number;
-  onChange: (next: number) => void;
+  onEarlier: () => void;
+  onLater: () => void;
 }) {
   return (
     <span className={styles.barStep} role="group" aria-label={label}>
@@ -408,7 +430,7 @@ function BarStep({
         type="button"
         aria-label={`${label}, earlier`}
         disabled={value <= min}
-        onClick={() => onChange(value - 1)}
+        onClick={onEarlier}
       >
         <Minus size={16} />
       </button>
@@ -417,7 +439,7 @@ function BarStep({
         type="button"
         aria-label={`${label}, later`}
         disabled={value >= max}
-        onClick={() => onChange(value + 1)}
+        onClick={onLater}
       >
         <Plus size={16} />
       </button>

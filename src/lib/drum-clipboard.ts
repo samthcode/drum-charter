@@ -21,6 +21,8 @@ import {
   mapPassage,
   mapPoints,
   polyrhythmBars,
+  restAt,
+  restEnd,
   scoreBeats,
   scoreRange,
   setMeters,
@@ -30,18 +32,20 @@ import {
   slot,
   syncMusic,
   writeOut,
+  writeOutRest,
   type BarSign,
   type DrumBeat,
   type DrumHit,
   type DrumMeter,
   type DrumSheet,
   type Expression,
+  type MultiBarRest,
   type Passage,
   type Point,
   type Polyrhythm,
 } from './drums';
 import { pluralize } from './format';
-import { LOST_MARKS, losesMarks } from './lost-marks';
+import { LOST_MARKS, LOST_REST, losesMarks } from './lost-marks';
 
 /** Beats with their lengths in ticks: 48 (simple) or 72 (compound). */
 export type BeatClipboard = { kind: 'beats'; beats: DrumBeat[]; lengths: number[] };
@@ -52,6 +56,7 @@ export type BarClipboard = {
   bars: DrumBeat[][];
   meters: DrumMeter[];
   signs?: BarSign[];
+  rests?: MultiBarRest[];
   passages?: Passage[];
   expressions?: Expression[];
   polyrhythms?: Polyrhythm[];
@@ -124,13 +129,25 @@ export function resizeBars(sheet: DrumSheet, index: number, count: number, meter
   setMeters(sheet, meters);
 }
 
+function unitRange(sheet: DrumSheet, from: number, to: number): [number, number] {
+  let [a, b] = joinedBars(sheet, from, to);
+  for (;;) {
+    const first = restAt(sheet, a);
+    const last = restAt(sheet, b);
+    const na = Math.min(a, first?.bar ?? a);
+    const nb = last ? Math.max(b, last.bar + last.bars - 1) : b;
+    if (na === a && nb === b) return [a, b];
+    [a, b] = joinedBars(sheet, na, nb);
+  }
+}
+
 /** The score with a blank bar after this one, or a copy of it. A blank bar starts on this bar's
- * grids, as a groove rarely changes its feel at a barline. Bars that share a polyrhythm are
- * copied together, and nothing goes in between them. `bar` is the first new one. */
+ * grids, as a groove rarely changes its feel at a barline. Bars that share a polyrhythm or
+ * multi-bar rest are copied together, and nothing goes in between them. `bar` is the first new one. */
 export function insertBars(sheet: DrumSheet, index: number, copy: boolean) {
   const next = draftOf(sheet);
-  const [from, to] = copy ? joinedBars(sheet, index, index) : [index, index];
-  const bar = gapAfter(sheet, index + 1);
+  const [from, to] = copy ? unitRange(sheet, index, index) : [index, index];
+  const bar = Math.max(gapAfter(sheet, index + 1), restEnd(sheet, index) + 1);
   resizeBars(next, bar, to - from + 1, barMeter(sheet, index));
   if (!copy)
     next.bars[bar] = next.bars[bar].map((beat, i) => ({
@@ -138,7 +155,7 @@ export function insertBars(sheet: DrumSheet, index: number, copy: boolean) {
       division: sheet.bars[index][i].division,
     }));
   else {
-    const { bars, polyrhythms } = scoreRange(sheet, from, to + 1);
+    const { bars, polyrhythms, rests } = scoreRange(sheet, from, to + 1);
     next.bars.splice(bar, bars.length, ...structuredClone(bars));
     const meters = metersOf(next);
     bars.forEach((_, i) => (meters[bar + i] = barMeter(sheet, from + i)));
@@ -147,6 +164,11 @@ export function insertBars(sheet: DrumSheet, index: number, copy: boolean) {
       next.polyrhythms = [
         ...next.polyrhythms!,
         ...structuredClone(polyrhythms).map((p) => ({ ...p, bar: p.bar + bar })),
+      ];
+    if (rests?.length)
+      next.rests = [
+        ...(next.rests ?? []),
+        ...structuredClone(rests).map((r) => ({ ...r, bar: r.bar + bar })),
       ];
   }
   return { sheet: next, bar };
@@ -223,8 +245,8 @@ export const copyCounts = (rhythm: Polyrhythm, from: number, to: number): CountC
 /** Repeats, passages and phrase marks travel only when they lie wholly inside the range. Bars
  * that share a polyrhythm are always copied together. */
 export function copyBars(sheet: DrumSheet, from: number, to: number): BarClipboard {
-  const [startBar, endBar] = joinedBars(sheet, from, to);
-  const { bars, signs, passages, expressions, polyrhythms } = scoreRange(
+  const [startBar, endBar] = unitRange(sheet, from, to);
+  const { bars, signs, rests, passages, expressions, polyrhythms } = scoreRange(
     sheet,
     startBar,
     endBar + 1,
@@ -235,6 +257,7 @@ export function copyBars(sheet: DrumSheet, from: number, to: number): BarClipboa
     meters: metersOf(sheet).slice(startBar, endBar + 1),
   };
   if (signs?.length) clip.signs = structuredClone(signs);
+  if (rests?.length) clip.rests = structuredClone(rests);
   if (passages?.length) clip.passages = structuredClone(passages);
   if (expressions?.length) clip.expressions = structuredClone(expressions);
   if (polyrhythms?.length) clip.polyrhythms = structuredClone(polyrhythms);
@@ -474,6 +497,8 @@ export function overwrite(
     if (bar === sheet.bars.length) resizeBars(sheet, bar, 1, barMeter(sheet, bar - 1));
     const link = linkAt(sheet, bar);
     if (link) writeOut(sheet, link);
+    const rest = restAt(sheet, bar);
+    if (rest) writeOutRest(sheet, rest);
     const lengths = beatLengths(barMeter(sheet, bar));
     const beats = sheet.bars[bar].slice();
     for (; beat < lengths.length && origin < span; beat++) {
@@ -575,6 +600,12 @@ function replaceBars(sheet: DrumSheet, start: number, count: number, clip: BarCl
   const signs = (clip.signs ?? []).map((s) => ({ ...s, bar: s.bar + start }));
   for (const sign of signs) copied.add(sign);
   sheet.signs = [...(sheet.signs ?? []).filter((s) => !inside(s.bar)), ...signs];
+  const keptRests = (sheet.rests ?? []).filter(
+    (r) => r.bar + r.bars <= start || r.bar >= start + total,
+  );
+  const addedRests = (clip.rests ?? []).map((r) => ({ ...r, bar: r.bar + start }));
+  if (keptRests.length || addedRests.length) sheet.rests = [...keptRests, ...addedRests];
+  else delete sheet.rests;
   if (clip.polyrhythms)
     sheet.polyrhythms = [
       ...(sheet.polyrhythms ?? []),
@@ -636,9 +667,9 @@ export function pasteClipboard(
     selectedSteps,
   }: PasteOptions,
 ): PasteResult {
-  const selectedBars = selected && joinedBars(sheet, ...selected);
-  /** Where new bars go in, clear of any polyrhythm that crosses the next barline. */
-  const after = gapAfter(sheet, barIndex + 1);
+  const selectedBars = selected && unitRange(sheet, ...selected);
+  /** Where new bars go in, clear of any polyrhythm or multi-bar rest crossing the next barline. */
+  const after = Math.max(gapAfter(sheet, barIndex + 1), restEnd(sheet, barIndex) + 1);
   const next = draftOf(sheet);
   const intoRun = !!selectedBeats || !!selectedSteps;
   let bar = barIndex;
@@ -697,7 +728,9 @@ export function pasteClipboard(
   const laid = [...(next.expressions ?? []), ...(next.signs ?? []).filter((s) => signSize(s))];
   syncMusic(next);
   const { passages, jumps } = sheet;
-  let loses = losesMarks(marks ? { passages, jumps } : sheet, next);
+  const beforeMarks = marks ? { passages, jumps } : sheet;
+  let loses = losesMarks(beforeMarks, next);
+  let nonRestLoss = losesMarks({ ...beforeMarks, rests: [] }, next);
   let left = false;
   if (marks) {
     const held = new Set<Expression | BarSign>([
@@ -705,7 +738,9 @@ export function pasteClipboard(
       ...(next.signs ?? []),
     ]);
     const gone = laid.filter((mark) => !held.has(mark));
-    loses ||= marks.lost > 0 || gone.some((mark) => !marks.copied.has(mark));
+    const markLoss = marks.lost > 0 || gone.some((mark) => !marks.copied.has(mark));
+    loses ||= markLoss;
+    nonRestLoss ||= markLoss;
     left = marks.left > 0 || gone.length > 0;
   }
   if (!DrumSheetSchema.safeParse(next).success)
@@ -721,7 +756,7 @@ export function pasteClipboard(
     beat,
     tick,
     loses,
-    ...(loses || left ? { notice: LOST_MARKS } : {}),
+    ...(loses || left ? { notice: !nonRestLoss && !left ? LOST_REST : LOST_MARKS } : {}),
   };
 }
 
@@ -756,9 +791,9 @@ export function parseClipboard(input: unknown): DrumClipboard | null {
   };
   switch (raw.kind) {
     case 'bars': {
-      const { bars, meters, signs, passages, expressions, polyrhythms } = raw;
+      const { bars, meters, signs, rests, passages, expressions, polyrhythms } = raw;
       if (!Array.isArray(meters)) return null;
-      const sheet = score(bars, meters, { signs, passages, expressions, polyrhythms });
+      const sheet = score(bars, meters, { signs, rests, passages, expressions, polyrhythms });
       return sheet && copyBars(sheet, 0, sheet.bars.length - 1);
     }
     case 'beats': {

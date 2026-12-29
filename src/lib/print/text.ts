@@ -5,6 +5,7 @@ import {
   meterText,
   openingBars,
   barDirections,
+  restAt,
   signAt,
   canLink,
   strokeOf,
@@ -152,15 +153,34 @@ const standsAlone = (sheet: DrumSheet, bar: number) =>
  */
 export function drumTab(sheet: DrumSheet, simile = true): string {
   const repeats = repeatedBars(sheet, simile);
-  const groups: { index: number; times: number }[] = [];
+  const groups: { index: number; times: number; restBars?: number }[] = [];
   for (let i = 0; i < sheet.bars.length; i++) {
+    const rest = restAt(sheet, i);
+    if (rest && rest.bar === i) {
+      groups.push({ index: i, times: 1, restBars: rest.bars });
+      i = rest.bar + rest.bars - 1;
+      continue;
+    }
     const last = groups.at(-1);
-    if (last && repeats.has(i) && !standsAlone(sheet, i)) last.times++;
+    if (last && !last.restBars && repeats.has(i) && !standsAlone(sheet, i)) last.times++;
     else groups.push({ index: i, times: 1 });
   }
   const lines: string[] = [];
-  for (let g = 0; g < groups.length; g += 2) {
-    for (const { index } of groups.slice(g, g + 2)) {
+  for (let g = 0; g < groups.length;) {
+    const current = groups[g];
+    if (current.restBars) {
+      const grouping = shownGrouping(sheet, current.index);
+      const label = (grouping ? `Grouped ${grouping}. ` : '') + barDirections(sheet, current.index);
+      const span = `Bars ${current.index + 1}–${current.index + current.restBars}`;
+      lines.push(`${span} · ${current.restBars} bars rest${label ? ' · ' + label.trim() : ''}`);
+      lines.push('');
+      g++;
+      continue;
+    }
+    const batch =
+      groups[g + 1] && !groups[g + 1].restBars ? groups.slice(g, g + 2) : groups.slice(g, g + 1);
+    g += batch.length;
+    for (const { index } of batch) {
       const grouping = shownGrouping(sheet, index);
       const label = (grouping ? `Grouped ${grouping}. ` : '') + barDirections(sheet, index);
       if (label) lines.push('Bar ' + (index + 1) + ' · ' + label.trim());
@@ -181,7 +201,7 @@ export function drumTab(sheet: DrumSheet, simile = true): string {
                 .join(' '),
             );
     }
-    const line = groups.slice(g, g + 2).map((group) => ({
+    const line = batch.map((group) => ({
       ...tabBar(sheet, group.index),
       tail: group.times > 1 ? ` ×${group.times}` : '',
     }));

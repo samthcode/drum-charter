@@ -251,6 +251,11 @@
     background-color 160ms ease,
     color 160ms ease;
 }
+.body .barTab[data-rest] {
+  min-width: 68px;
+  width: auto;
+  padding-inline: 5px;
+}
 .barTab[aria-pressed='true'] {
   background: var(--selection-fill);
   color: var(--hl-ink);
@@ -308,7 +313,8 @@
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
-.barOp[data-ranged] {
+.barOp[data-ranged],
+.barOp[aria-pressed='true'] {
   color: var(--hl-ink);
   background: var(--hl-fill);
 }
@@ -1291,7 +1297,7 @@
   cursor: pointer;
 }
 
-/* ---- A bar that repeats another */
+/* ---- A bar that repeats another, or a multi-bar rest */
 .linked {
   position: absolute;
   inset: 0;
@@ -1307,6 +1313,97 @@
 .linked button {
   min-height: 44px;
   padding: 0 22px;
+}
+.restHead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+.restHead strong {
+  font-size: 15px;
+  font-weight: 640;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.restHead small {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.restStepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--drawer-control);
+  border: 1px solid var(--border-subtle);
+}
+.body .restStepper button {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+.body .restStepper button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+.restValue {
+  min-width: 82px;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 6px;
+}
+.body .restStepper .restValue input {
+  width: 3ch;
+  min-height: 0;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.body .restStepper .restValue input:focus {
+  border-color: transparent;
+  box-shadow: none;
+}
+.restValue span {
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--muted);
+}
+.restQuick {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.body .restQuick button {
+  min-width: 44px;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--drawer-control);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+}
+.body .restQuick button[aria-pressed='true'] {
+  background: var(--hl-fill);
+  color: var(--hl-ink);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.28);
 }
 .beats[hidden] {
   display: none;
