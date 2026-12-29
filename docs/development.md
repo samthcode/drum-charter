@@ -64,7 +64,7 @@ npm run build
 PLAYWRIGHT_PORT=3101 PLAYWRIGHT_PRODUCTION=1 npm run test:e2e
 ```
 
-Production tests block service workers by default so each fresh browser context skips the offline download and request fixtures can intercept media. The PWA and smoke suites opt in with `test.use({ serviceWorkers: 'allow' })`. Do the same for tests that depend on the installed app or offline navigation.
+Production tests block service workers by default so each fresh browser context skips the offline download and request fixtures can intercept media. The PWA and smoke suites and the pre-gig readiness test opt in with `test.use({ serviceWorkers: 'allow' })`. Do the same for tests that depend on the installed app or offline navigation.
 
 Tests tagged `@safari` also run in WebKit, as an iPhone (`--project=safari`). Tag a test only when it covers something Safari does its own way: sheet scrolling and swipes, form control sizes, focus and keys, audio, IndexedDB or downloads. Don't repeat the whole suite there. It is not Safari itself: the bounce at the end of a scroll, the real keyboard and the toolbars need a phone.
 

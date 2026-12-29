@@ -16,7 +16,7 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   use: {
     baseURL,
-    // Only PWA and smoke tests need the offline install in each fresh context.
+    // Tests that need offline readiness opt into installation in their own contexts.
     // Blocking it also keeps routed media requests visible to Playwright.
     serviceWorkers: 'block',
     trace: 'retain-on-failure',
