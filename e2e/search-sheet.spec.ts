@@ -78,9 +78,20 @@ test('Search PillSheet shows Jump back in tiles at zero-query, shimmers into rec
   await pillAtRest(page);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
-  // Typing shows shimmer skeletons while loading, plus pinned Quick input & Blank chart footer.
+  // Typing shows shimmer skeletons matching actual row height, with no inner "Get your chart" card.
   await search.fill('Superstition');
   await expect(dialog.getByLabel('Searching recordings')).toBeVisible();
+  await expect(dialog.getByText('Get your chart')).toHaveCount(0);
+  const skelHeight = await dialog
+    .locator('.search-skel-row')
+    .first()
+    .evaluate((el) => el.getBoundingClientRect().height);
+  const washCoversBar = await dialog.evaluate((el) => {
+    const wash = el.querySelector('.pill-sheet-wash')?.getBoundingClientRect();
+    const bar = el.querySelector('.pill-sheet-bar')?.getBoundingClientRect();
+    return Boolean(wash && bar && wash.bottom >= bar.bottom - 1);
+  });
+  expect(washCoversBar).toBe(true);
   await expect(dialog.getByRole('button', { name: /Quick input.*Superstition/ })).toBeVisible();
   await expect(dialog.getByRole('button', { name: /Blank chart.*Superstition/ })).toBeVisible();
   await pillAtRest(page);
@@ -88,8 +99,11 @@ test('Search PillSheet shows Jump back in tiles at zero-query, shimmers into rec
 
   await expect.poll(() => pendingSearch).not.toBeNull();
   await pendingSearch!.fulfill({ json: { data: recordings } });
-  await expect(dialog.getByRole('button', { name: /Superstition.*Stevie Wonder/ })).toBeVisible();
+  const firstHit = dialog.getByRole('button', { name: /Superstition.*Stevie Wonder/ });
+  await expect(firstHit).toBeVisible();
   await pillAtRest(page);
+  const hitHeight = await firstHit.evaluate((el) => el.getBoundingClientRect().height);
+  expect(Math.abs(skelHeight - hitHeight)).toBeLessThanOrEqual(2);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
   // Quick input in the pinned footer carries the typed title straight into One-Step Quick Input.

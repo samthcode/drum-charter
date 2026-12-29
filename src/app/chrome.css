@@ -6408,6 +6408,9 @@ html[data-scroll-locked='true'] .sheet-head {
   .modal.pill-sheet[data-morphing='true'] .pill-sheet-bar {
     animation: pill-sheet-bar-in 150ms var(--ease-out) 50ms both;
   }
+  .modal.pill-sheet[data-morphing='true'] .pill-sheet-wash {
+    animation: pill-sheet-wash-in 280ms var(--ease-out) 30ms both;
+  }
   .modal.pill-sheet[data-closing='true'],
   .modal.pill-sheet[data-closing='reduced'] {
     pointer-events: none;
@@ -6441,6 +6444,14 @@ html[data-scroll-locked='true'] .sheet-head {
     }
   }
   @keyframes pill-sheet-bar-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes pill-sheet-wash-in {
     from {
       opacity: 0;
     }
@@ -6528,6 +6539,7 @@ html[data-scroll-locked='true'] .sheet-head {
   /* A sheet opening in place of another (R3·2): the backdrop is already there, and the
      content and actions cross-fade from ui.tsx instead of playing their entrances. */
   .modal.pill-sheet[open][data-swap='true']:not([data-closing])::backdrop,
+  .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-wash,
   .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-body,
   .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-footer,
   .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-bar,
@@ -6582,11 +6594,19 @@ html[data-scroll-locked='true'] .sheet-head {
     pointer-events: none;
     overflow: hidden;
     border-radius: inherit;
+    opacity: var(--sheet-backdrop, 1);
   }
   .modal.pill-sheet:has(.pill-sheet-wash) > .pill-sheet-body,
   .modal.pill-sheet:has(.pill-sheet-wash) > .pill-sheet-footer,
   .modal.pill-sheet:has(.pill-sheet-wash) > .pill-sheet-bar {
     z-index: 1;
+  }
+  .modal.pill-sheet:has(.pill-sheet-wash) > .pill-sheet-bar {
+    background: transparent;
+    border-top-color: rgba(255, 255, 255, 0.1);
+  }
+  .modal.pill-sheet[data-closing='true']:has(.pill-sheet-wash) > .pill-sheet-bar {
+    border-top-color: transparent;
   }
   .pill-sheet-body {
     --pill-sheet-pad-end: 14px;
@@ -7760,11 +7780,27 @@ html[data-scroll-locked='true'] .sheet-head {
     animation: cover-wash-in 600ms ease both;
   }
   /* Colours already read this session appear at once; only a first read fades in. */
-  [data-instant] > .cover-wash-pools {
+  [data-instant] > .cover-wash-pools:not(.cover-wash-entering):not(.cover-wash-leaving) {
     animation: none;
+  }
+  .cover-wash-pools.cover-wash-entering {
+    animation: cover-wash-crossfade-in 600ms var(--ease-out) both;
+  }
+  .cover-wash-pools.cover-wash-leaving {
+    animation: cover-wash-crossfade-out 600ms var(--ease-out) forwards;
   }
   @keyframes cover-wash-in {
     from {
+      opacity: 0;
+    }
+  }
+  @keyframes cover-wash-crossfade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes cover-wash-crossfade-out {
+    to {
       opacity: 0;
     }
   }
@@ -9279,26 +9315,27 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     height: 100%;
     z-index: 0;
     pointer-events: none;
-    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 62%, transparent 100%);
-    mask-image: linear-gradient(to bottom, #000 0, #000 62%, transparent 100%);
   }
   .search-sheet-wash .cover-wash-pools {
     inset: -14% -10%;
     width: 120%;
     height: 128%;
     filter: blur(38px);
-    opacity: 0.28;
+    opacity: 0.3;
   }
   .search-sheet-wash .cover-wash-pools rect,
   .search-sheet-wash .cover-wash-pools ellipse {
     transition: fill 650ms var(--ease-out);
   }
   .search-sheet-wash::after {
+    content: '';
+    position: absolute;
+    inset: 0;
     background: linear-gradient(
       to bottom,
-      rgba(8, 8, 12, 0.24) 0,
-      rgba(8, 8, 12, 0.08) 45%,
-      rgba(8, 8, 12, 0) 100%
+      rgba(8, 8, 12, 0.2) 0%,
+      rgba(8, 8, 12, 0.12) 55%,
+      rgba(8, 8, 12, 0.28) 100%
     );
   }
   .modal.pill-sheet.search-pill-sheet .pill-sheet-body {
@@ -9307,8 +9344,8 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
   }
   .modal.pill-sheet.search-pill-sheet .pill-sheet-footer {
     padding: 8px 10px;
-    border-top: 1px solid var(--border-subtle);
-    background: rgba(8, 8, 12, 0.86);
+    border-top: 1px solid rgba(255, 255, 255, 0.09);
+    background: transparent;
   }
   .modal.pill-sheet.search-pill-sheet .pill-sheet-actions {
     overflow-x: hidden;
@@ -9442,39 +9479,14 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
   .search-group .search-label {
     margin-bottom: 4px;
   }
-  .search-rec-card {
-    border: 1px solid rgba(255, 255, 255, 0.11);
-    border-radius: 18px;
-    background: rgba(16, 16, 22, 0.72);
-    padding: 6px;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
   .search-rec-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 4px 6px 5px;
-    font-size: 11.5px;
-    font-weight: 600;
-    color: var(--muted);
+    margin-bottom: 4px;
   }
-  .search-rec-title {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .search-rec-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 999px;
-    background: #e2bb75;
-    flex: none;
+  .search-rec-group .search-label {
+    margin-bottom: 0;
   }
   .search-rec-meta {
+    font-size: 11.5px;
     color: var(--micro-label);
     font-weight: 500;
   }
@@ -9485,6 +9497,9 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
   }
   .search-pill-sheet .search-hit {
     border-radius: 12px;
+  }
+  .search-pill-sheet .search-rec-hit {
+    animation: onboarding-slide-in 320ms var(--ease-out) var(--stagger-delay, 0ms) backwards;
   }
   .search-pill-sheet .search-create > span {
     min-width: 0;
@@ -9541,6 +9556,39 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+  /* Matches .search-hit geometry 1:1 (44px cover, 8px 10px padding -> 60px row height). */
+  .search-skel-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 60px;
+    padding: 8px 10px;
+    border-radius: 12px;
+  }
+  .search-skel-art {
+    width: 44px;
+    height: 44px;
+    border-radius: 4px;
+    flex: none;
+  }
+  .search-skel-lines {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .search-skel-l1 {
+    height: 15px;
+    width: var(--skel-w, 68%);
+    border-radius: 6px;
+  }
+  .search-skel-l2 {
+    height: 11px;
+    width: var(--skel-w, 44%);
+    border-radius: 5px;
+    opacity: 0.72;
   }
 
   .search-create-pair {
@@ -9678,7 +9726,11 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     .onboarding-get-card,
     .onboarding-result,
     .onboarding-tile,
-    .onboarding-skel-box::after {
+    .onboarding-skel-box::after,
+    .search-pill-sheet .search-rec-hit,
+    .modal.pill-sheet[data-morphing='true'] .pill-sheet-wash,
+    .cover-wash-pools.cover-wash-entering,
+    .cover-wash-pools.cover-wash-leaving {
       animation: none;
     }
     .onboarding-skel-box::after {
@@ -9692,7 +9744,11 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
   html[data-motion='reduced'] .onboarding-get-card,
   html[data-motion='reduced'] .onboarding-result,
   html[data-motion='reduced'] .onboarding-tile,
-  html[data-motion='reduced'] .onboarding-skel-box::after {
+  html[data-motion='reduced'] .onboarding-skel-box::after,
+  html[data-motion='reduced'] .search-pill-sheet .search-rec-hit,
+  html[data-motion='reduced'] .modal.pill-sheet[data-morphing='true'] .pill-sheet-wash,
+  html[data-motion='reduced'] .cover-wash-pools.cover-wash-entering,
+  html[data-motion='reduced'] .cover-wash-pools.cover-wash-leaving {
     animation: none;
   }
   html[data-motion='reduced'] .onboarding-skel-box::after {

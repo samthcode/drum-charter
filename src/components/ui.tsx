@@ -720,10 +720,12 @@ function runPillCloseMorph(
     : 24;
 
   // The content fades on the surface's own clock, so a slow frame never leaves the sheet
-  // standing tall and empty. The body starts from wherever a pull-down drag had faded it.
+  // standing tall and empty. The body and wash start from wherever a pull-down drag faded them.
   const actions = el.querySelector<HTMLElement>('.pill-sheet-actions');
   const footer = el.querySelector<HTMLElement>(':scope > .pill-sheet-footer');
+  const wash = el.querySelector<HTMLElement>(':scope > .pill-sheet-wash');
   const bodyOpacity = body ? parseFloat(getComputedStyle(body).opacity) : 1;
+  const washOpacity = wash ? parseFloat(getComputedStyle(wash).opacity) : 1;
   let faded = 0;
   const fadeContent = (dt: number) => {
     if (faded === 1) return;
@@ -731,6 +733,7 @@ function runPillCloseMorph(
     const eased = faded * faded * (3 - 2 * faded);
     for (const part of [body, footer])
       if (part) part.style.opacity = `${(bodyOpacity * (1 - eased)).toFixed(3)}`;
+    if (wash) wash.style.opacity = `${(washOpacity * (1 - eased)).toFixed(3)}`;
     if (!actions) return;
     actions.style.opacity = `${(1 - eased).toFixed(3)}`;
     actions.style.transform = `translateX(${(SHEET_LANDING.contentShift * eased).toFixed(2)}px)`;
@@ -1248,6 +1251,7 @@ function swapSheetContent(
   const oldBody = copy.ghostBody;
   const oldFooter = copy.ghost.querySelector<HTMLElement>(':scope > .pill-sheet-footer');
   const oldBar = copy.ghost.querySelector<HTMLElement>('.pill-sheet-bar');
+  const oldWash = copy.ghost.querySelector<HTMLElement>(':scope > .pill-sheet-wash');
   const held = (['h2', '.pill-sheet-subtitle'] as const).filter((selector) => {
     const before = oldBody ? headText(oldBody, selector) : null;
     return before !== null && before === (body ? headText(body, selector) : null);
@@ -1301,6 +1305,13 @@ function swapSheetContent(
   };
   const layers: HTMLElement[] = [];
   // A copy already closing has faded its content: only the new content needs to arrive.
+  if (!closing && oldWash && ghostRect.height > 0) {
+    oldWash.classList.add('pill-sheet-swap-out');
+    oldWash.setAttribute('aria-hidden', 'true');
+    oldWash.inert = true;
+    dialog.prepend(oldWash);
+    layers.push(oldWash);
+  }
   if (!closing && oldBody && ghostRect.height > 0) {
     for (const selector of held) {
       const node = oldBody.querySelector<HTMLElement>(`.pill-sheet-head ${selector}`);
@@ -1341,7 +1352,7 @@ function swapSheetContent(
   }
   incoming.push(
     ...dialog.querySelectorAll(
-      ':scope > .pill-sheet-footer, :scope > .pill-sheet-bar > .pill-sheet-actions',
+      ':scope > .pill-sheet-wash, :scope > .pill-sheet-footer, :scope > .pill-sheet-bar > .pill-sheet-actions',
     ),
   );
   for (const element of incoming) {

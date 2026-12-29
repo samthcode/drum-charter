@@ -91,6 +91,7 @@ type Row = {
   detail?: string;
   className?: string;
   washSong?: Song;
+  staggerIndex?: number;
 };
 
 /**
@@ -145,6 +146,7 @@ export function SearchSheet({
   const [waiting, setWaiting] = useState(false);
   const [openingKey, setOpeningKey] = useState<string | null>(null);
   const [hoveredSong, setHoveredSong] = useState<Song | null>(null);
+  const [lastWashSong, setLastWashSong] = useState<Song | null>(null);
 
   useEffect(() => () => cancelOpening(), [cancelOpening]);
 
@@ -263,8 +265,9 @@ export function SearchSheet({
     { label: 'Setlists with a match', rows: limited('contents', found.contents, setlistRow) },
   ].filter((group) => group.rows.length > 0);
 
-  const recordingRows = recordings.map((song): Row => ({
+  const recordingRows = recordings.map((song, index): Row => ({
     key: `recording-${song.id}`,
+    className: 'search-rec-hit',
     run: () => {
       if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
       setCursor(null);
@@ -275,6 +278,7 @@ export function SearchSheet({
     title: song.title,
     detail: [artistLabel(song.artist), song.album].filter(Boolean).join(' · '),
     washSong: song,
+    staggerIndex: index,
   }));
 
   const setlistCreateRow: Row = {
@@ -329,15 +333,19 @@ export function SearchSheet({
     });
   }
 
-  const washSongs = useMemo(() => {
-    if (hoveredSong) return [hoveredSong];
-    if (showResults) {
-      if (songs[0]?.song) return [songs[0].song];
-      if (recordings[0]) return [recordings[0]];
-      return [];
-    }
-    return recents[0]?.song ? [recents[0].song] : [];
-  }, [hoveredSong, showResults, songs, recordings, recents]);
+  // Hold the previous song's wash while a new catalogue query is in flight so the wash
+  // never flashes back to the default palette mid-typing before results arrive.
+  const activeWashSong = hoveredSong
+    ? hoveredSong
+    : showResults
+      ? (songs[0]?.song ?? recordings[0] ?? null)
+      : (recents[0]?.song ?? null);
+  const washBusy = showResults && catalogue.busy && !hoveredSong && !songs[0]?.song;
+  const settledWashSong = washBusy ? lastWashSong : activeWashSong;
+  if (!washBusy && settledWashSong !== lastWashSong) {
+    setLastWashSong(settledWashSong);
+  }
+  const washSongs = useMemo(() => (settledWashSong ? [settledWashSong] : []), [settledWashSong]);
 
   const preloadSongs = useMemo(() => recordings.slice(0, 3), [recordings]);
 
@@ -355,9 +363,9 @@ export function SearchSheet({
               ? 'No recordings matched.'
               : '';
 
-  const renderRow = (row: Row) => (
+  const renderRow = (row: Row, keyOverride?: string) => (
     <SearchRow
-      key={row.key}
+      key={keyOverride ?? row.key}
       id={rowId(row.key)}
       row={row}
       highlighted={opening ? row.key === openingKey : row === highlighted}
@@ -566,16 +574,15 @@ export function SearchSheet({
               <p className="search-label" aria-hidden="true">
                 {group.label}
               </p>
-              {group.rows.map(renderRow)}
+              {group.rows.map((row) => renderRow(row))}
             </div>
           ))}
 
-          <div className="search-rec-card" role="group" aria-label="Catalogue">
-            <div className="search-rec-head">
-              <span className="search-rec-title">
-                <span className="search-rec-dot" aria-hidden="true" />
-                Get your chart
-              </span>
+          <div className="search-group search-rec-group" role="group" aria-label="Catalogue">
+            <div className="search-section-head search-rec-head">
+              <p className="search-label" aria-hidden="true">
+                Recordings
+              </p>
               <span className="search-rec-meta">
                 {waiting && searching
                   ? 'Opening the first recording found…'
@@ -585,7 +592,7 @@ export function SearchSheet({
                       ? recordings.length > 0
                         ? pluralize(recordings.length, 'recording')
                         : 'No matches'
-                      : 'Recordings'}
+                      : ''}
               </span>
             </div>
 
@@ -599,19 +606,18 @@ export function SearchSheet({
                 aria-label="Searching recordings"
               >
                 {SKELETON_ROWS.map((row, index) => (
-                  <div key={index} className="onboarding-skel-row search-skel-row">
-                    <span className="onboarding-skel-box onboarding-skel-art" />
-                    <span className="onboarding-skel-lines">
+                  <div key={index} className="search-skel-row">
+                    <span className="onboarding-skel-box search-skel-art" />
+                    <span className="search-skel-lines">
                       <span
-                        className="onboarding-skel-box onboarding-skel-l1"
+                        className="onboarding-skel-box search-skel-l1"
                         style={{ '--skel-w': row.title } as React.CSSProperties}
                       />
                       <span
-                        className="onboarding-skel-box onboarding-skel-l2"
+                        className="onboarding-skel-box search-skel-l2"
                         style={{ '--skel-w': row.artist } as React.CSSProperties}
                       />
                     </span>
-                    <span className="onboarding-skel-box onboarding-skel-meta" />
                   </div>
                 ))}
               </div>
@@ -635,7 +641,9 @@ export function SearchSheet({
                 <strong className="search-quoted">&ldquo;{trimmed}&rdquo;</strong>
               </p>
             ) : (
-              <div className="search-rec-list">{recordingRows.map(renderRow)}</div>
+              <div className="search-rec-list">
+                {recordingRows.map((row) => renderRow(row, `${trimmed}:${row.key}`))}
+              </div>
             )}
           </div>
 
@@ -668,6 +676,13 @@ function SearchRow({
       type="button"
       id={id}
       className={`search-hit ${row.className ?? ''}`}
+      style={
+        row.staggerIndex !== undefined
+          ? ({
+              '--stagger-delay': `${Math.min(row.staggerIndex, 4) * 55}ms`,
+            } as React.CSSProperties)
+          : undefined
+      }
       data-highlighted={highlighted || undefined}
       disabled={disabled}
       aria-busy={opening || undefined}
