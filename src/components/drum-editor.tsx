@@ -523,11 +523,20 @@ function useScoreMenu() {
   }, []);
   useEffect(() => {
     function dismiss(event: Event) {
+      const target = event.target;
       if (
-        event.target instanceof Element &&
-        !event.target.closest('[data-popup="note"],[data-popup="stave"]')
+        !(target instanceof Element) ||
+        target.closest('[data-popup="note"],[data-popup="stave"]')
       )
-        menu();
+        return;
+      // Closing the docked menu widens the scrollable row and can move a
+      // different bar under the finger. The tap or drag updates the menu itself.
+      if (
+        target.closest('[aria-label="Bars"] button') &&
+        target.closest('dialog')?.querySelector('[data-at-bars]:not([inert])')
+      )
+        return;
+      menu();
     }
     document.addEventListener('pointerdown', dismiss, true);
     return () => {
@@ -3582,7 +3591,15 @@ export function DrumEditor({
     const inPopup =
       event.target instanceof Element &&
       event.target.closest('[data-popup="note"],[data-popup="stave"]');
-    const closePopup = inPopup || (!selection && popup);
+    // An arrow at the edge of the score can request a menu that Focus or
+    // a linked bar doesn't render. Only a visible menu should take Escape.
+    const closePopup =
+      inPopup ||
+      (event.key === 'Escape' &&
+        !selection &&
+        controls.current?.querySelector(
+          '[data-popup="note"]:not([inert]), [data-popup="stave"]:not([inert])',
+        ));
     if (
       confirmKind ||
       panel ||
@@ -4930,6 +4947,7 @@ export function DrumEditor({
           onOptions={() => setPanel('play')}
           close={() => {
             setRepeating(false);
+            menu();
             deselect();
             focusSoon(() => repeatsBtn.current);
           }}

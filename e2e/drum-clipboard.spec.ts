@@ -4,12 +4,12 @@ import { dragDown } from './pill-helpers';
 const button = (scope: Page | Locator, name: string) =>
   scope.getByRole('button', { name, exact: true });
 
-async function newScore(page: Page) {
+async function newScore(page: Page, drum = 'Hi-hat') {
   await page.goto('/sheet-music');
   await button(page, 'New score').first().click();
   const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
   await expect(editor).not.toHaveAttribute('data-morphing');
-  await button(editor, 'Hi-hat').click();
+  await button(editor, drum).click();
   return editor;
 }
 async function middle(target: Locator) {
@@ -246,6 +246,18 @@ test('a bar number selects the whole bar', async ({ page }) => {
 
 test.describe('touch', () => {
   test.use({ viewport: { width: 360, height: 780 }, hasTouch: true });
+  test('copying a bar keeps its neighbour under the finger in landscape', async ({ page }) => {
+    await page.setViewportSize({ width: 667, height: 375 });
+    const editor = await newScore(page, 'Kick');
+    for (let i = 0; i < 3; i++) await button(editor, 'Duplicate bar').tap();
+    await button(editor, 'Bar 4').tap();
+    await button(editor, 'Copy bar 4').tap();
+    await expect(button(editor, 'Paste 1 bar')).toBeEnabled();
+    const neighbour = await middle(button(editor, 'Bar 3'));
+    await page.touchscreen.tap(neighbour.x, neighbour.y);
+    await expect(button(editor, 'Bar 3')).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('a flick scrolls the bars, and a held touch selects them past the edge', async ({
     page,
   }) => {
