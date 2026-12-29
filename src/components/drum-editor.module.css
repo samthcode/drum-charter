@@ -836,6 +836,9 @@
   height: 1px;
   background: currentColor;
   opacity: 0.44;
+  mask-image:
+    var(--note-gap, linear-gradient(black, black)), var(--count-gap, linear-gradient(black, black));
+  mask-composite: intersect;
 }
 .guide {
   height: 86%;
@@ -932,9 +935,11 @@
 }
 
 .steps button[data-selected-range]:not([data-range-start]) {
+  border-top-left-radius: 0;
   border-bottom-left-radius: 0;
 }
 .steps button[data-selected-range]:not([data-range-end]) {
+  border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }
 .steps button[data-lit='true'] {

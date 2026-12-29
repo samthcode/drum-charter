@@ -62,9 +62,21 @@ test.describe('phone', () => {
     await tapLane('KK', 1 / 8);
     await written(editor, /beat 3, 1 of 4 Kick/);
 
-    // A side palette leaves just enough room to straddle a triplet guide.
+    // On a crowded side-kit beat the clipboard must leave empty lanes tappable.
     await page.setViewportSize({ width: 375, height: 667 });
     await button(editor, 'Kit beside stave').tap();
+    await tapLane('HH', 1 / 8);
+    await tapLane('FT', 1 / 8);
+    await tapLane('SN', 3 / 8);
+    await tapLane('KK', 5 / 8);
+    await tapLane('HT', 5 / 8);
+    await expect(button(editor, 'Fill bar · High tom')).toBeVisible();
+    await tapLane('HH', 5 / 8);
+    await expect(button(editor, 'Fill bar · Hi-hat')).toBeVisible();
+    await tapLane('HH', 7 / 8);
+    await expect(editor.locator('svg[data-note^="hat"]')).toHaveCount(3);
+    await written(editor, /beat 3, .*High tom/);
+
     await button(editor, 'Beat 4').tap();
     await button(editor, 'Triplets').tap();
     await tapLane('KK', 1 / 6);
@@ -249,6 +261,18 @@ test('Space activates a popup button reached by Tab', async ({ page }) => {
   await page.keyboard.press('Control+z');
   const count = editor.getByRole('group', { name: 'Count', exact: true });
   await expect(count.getByRole('button', { pressed: true })).toBeFocused();
+});
+
+test('Repeat keeps keyboard focus as the active pad moves', async ({ page }) => {
+  const editor = await newScore(page);
+  await button(editor, 'Kick').click();
+  const repeat = button(editor, 'Repeat beat');
+  await repeat.press('Enter');
+  await expect(repeat).toBeFocused();
+  await page.keyboard.press('Enter');
+  await written(editor, /beat 3, .*Kick/);
+  await page.keyboard.press('Control+ArrowRight');
+  await expect(button(editor, 'Beat 4')).toBeFocused();
 });
 
 test('a groove can be written from the keyboard', async ({ page }) => {

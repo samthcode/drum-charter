@@ -1906,6 +1906,15 @@ export function DrumEditor({
   const redoBtn = useRef<HTMLButtonElement>(null);
   const [popup, menu] = useScoreMenu();
   const clearBtn = useRef<HTMLButtonElement>(null);
+  const repeatBeatRef = useRef<HTMLButtonElement>(null);
+  const refocusRepeat = useRef(false);
+  // On wide screens each pad owns a different Repeat button. Focus its
+  // replacement before another keystroke can land on the document.
+  useLayoutEffect(() => {
+    if (!refocusRepeat.current) return;
+    refocusRepeat.current = false;
+    repeatBeatRef.current?.focus({ preventScroll: true });
+  });
   const splitBtnRef = useRef<HTMLButtonElement>(null);
   const graceChoice = useRef<HTMLButtonElement>(null);
   const kitToggleBtn = useRef<HTMLButtonElement>(null);
@@ -2825,6 +2834,7 @@ export function DrumEditor({
         label: 'Beats covered',
         value: capitalise(describeSpan(sheet, p)),
         onClick: () => {
+          menu();
           setCovering(true);
           focusSoon(() => preview.current?.querySelector<HTMLElement>('[role="slider"]'));
         },
@@ -3342,6 +3352,7 @@ export function DrumEditor({
     setPicking(false);
   }
   function focusHit(hit?: DrumHit) {
+    menu();
     setNotice('');
     if (hit) select(stepOnPad(gridStep(hit.tick - cell.start, cell.length, cell.division)));
     setEditing(hit?.drum);
@@ -3390,10 +3401,14 @@ export function DrumEditor({
     } else hit({ step, drum: d });
   }
 
-  // Read the new selection after React has moved the cursor. A popup button
-  // that becomes inert would otherwise leave keyboard focus on the document.
-  function restorePopupFocus(event: KeyboardEvent, toStave = false) {
-    if (!(event.target instanceof Element && event.target.closest('[data-popup]'))) return;
+  // Read the new selection after React has moved the cursor. A tool that moves
+  // to another beat or becomes inert would otherwise leave keyboard focus on the document.
+  function restoreToolFocus(event: KeyboardEvent, toStave = false) {
+    if (!(
+      event.target instanceof Element &&
+      event.target.closest('[data-popup], [data-axis], [data-count-tools]')
+    ))
+      return;
     focusSoon(() => {
       const selected = (label: string) => {
         const button = controls.current?.querySelector<HTMLButtonElement>(
@@ -3434,7 +3449,14 @@ export function DrumEditor({
     if (kind !== 'bars' && !barLocked) {
       const to = kind === 'beats' ? beatsOf[here + by] : steps[cursorStep() + by];
       if (!to) return;
-      if (barLinked(to.bar)) return chooseBar(to.bar);
+      if (barLinked(to.bar)) {
+        if (kind === 'steps') menu();
+        // Linked bars have no editable pad or beat to take keyboard focus.
+        focusSoon(() =>
+          controls.current?.querySelector('[aria-label="Bars"] [aria-pressed="true"]'),
+        );
+        return chooseBar(to.bar);
+      }
       const next = pointPlace(sheet, { tick: 0, ...to });
       const same = next.bar === barIndex && next.beat === beatIndex && next.part === part;
       select(next, same ? undefined : moved, { kind });
@@ -3455,7 +3477,7 @@ export function DrumEditor({
         if (to !== undefined) toStroke(to, arrow > 0 ? 'forward' : 'back');
       } else {
         const byBeat = event.ctrlKey || event.altKey;
-        restorePopupFocus(event, byBeat);
+        restoreToolFocus(event, byBeat);
         travel(byBeat ? 'beats' : 'steps', arrow, event.shiftKey);
       }
       return true;
@@ -3464,13 +3486,13 @@ export function DrumEditor({
     if (key === ' ') return false;
     const bars = { '[': -1, ']': 1, PageUp: -1, PageDown: 1 }[event.key] as -1 | 1 | undefined;
     if (bars) {
-      restorePopupFocus(event, true);
+      restoreToolFocus(event, true);
       travel('bars', bars);
       return true;
     }
     if (event.repeat) return /^(\S|Backspace|Delete)$/.test(key);
     if (key.length === 1 || key === 'Backspace' || key === 'Delete') {
-      restorePopupFocus(event);
+      restoreToolFocus(event);
       menu();
     }
     if (key === '?') setPanel('keys');
@@ -3573,7 +3595,7 @@ export function DrumEditor({
       if (details) return closeDetails();
       if (closePopup) {
         menu();
-        if (inPopup) restorePopupFocus(event, popup === 'stave');
+        if (inPopup) restoreToolFocus(event, popup === 'stave');
         return;
       }
       if (selection) {
@@ -3605,7 +3627,7 @@ export function DrumEditor({
     }
     if (key !== 'z' && !(event.ctrlKey && key === 'y')) return;
     event.preventDefault();
-    restorePopupFocus(event, popup === 'stave');
+    restoreToolFocus(event, popup === 'stave');
     menu();
     undo(event.shiftKey || key === 'y');
   });
@@ -3790,10 +3812,16 @@ export function DrumEditor({
   const repeatBeatBtn = (
     <button
       type="button"
+      ref={repeatBeatRef}
       aria-label={repeatLabel}
       title={repeatLabel}
       disabled={!selection && !canRepeat}
-      onClick={() => (selection ? changeRange('repeat') : repeat())}
+      onClick={(event) => {
+        menu();
+        refocusRepeat.current = !fillsBars && event.currentTarget === document.activeElement;
+        if (selection) changeRange('repeat');
+        else repeat();
+      }}
     >
       <Repeat2 size={15} />
     </button>

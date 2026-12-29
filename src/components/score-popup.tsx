@@ -77,9 +77,9 @@ function place(
   // fit. The same row can straddle several steps on a busy beat.
   const pitch = guides[1] - guides[0];
   const slot = pitch / Math.floor(pitch / 34);
-  const aligned = slot >= 34 && slot <= 46;
+  const aligned = slot >= 34 && slot <= 52;
   popup.style.setProperty('--tool-width', aligned ? slot - 6 + 'px' : '');
-  const rowHeight = stave ? 24 : Math.min(24, Math.max(16, Math.floor(lane) - 5));
+  const rowHeight = stave ? 24 : Math.min(24, Math.max(12, Math.floor(lane) - 4));
   let best = Infinity;
   let chosen = { left: 0, top: 0, mask: false, fold: false, height: 30 };
   for (const fold of [false, true]) {
@@ -130,6 +130,9 @@ function place(
             lanes.some(
               (v) => v >= top - 1 && v <= top + h + 1 && (!fold || Math.abs(v - top - h / 2) > 1.5),
             );
+          // A tap on an empty position must never run a clipboard action,
+          // even if avoiding it costs us a mask over an existing note.
+          if (overLane) continue;
           const crossesLine =
             !stave && (onLine(top + height / 2) || (fold && onLine(top + h - height / 2)));
           const distance =
@@ -138,8 +141,7 @@ function place(
             Math.abs(y - top) +
             (fold ? 40 : 0) +
             (height < 30 ? 25 : 0) +
-            (overStep ? 15 : 0) +
-            (overLane ? 500 : 0);
+            (overStep ? 15 : 0);
           if (distance >= best) continue;
           const box = { left, top, right: left + w, bottom: top + h };
           if (tools.some((r) => overlaps(r, box))) continue;
@@ -176,6 +178,19 @@ function place(
   popup.toggleAttribute('data-mask', chosen.mask);
   popup.style.left = chosen.left + 'px';
   popup.style.top = chosen.top + 'px';
+
+  // When the only safe gap sits on a staff line, interrupt just the line
+  // beneath the icons. Keep the selection and the rest of the pad visible.
+  if (!stave) {
+    const { top, left, height, fold } = chosen;
+    const right = left + popup.offsetWidth;
+    const gap = `linear-gradient(to right, black ${left}px, transparent ${left}px ${right}px, black ${right}px)`;
+    host.querySelectorAll<HTMLElement>('.' + styles.staff).forEach((line, i) => {
+      const dy = (i + 1.75) * lane - top - height / 2;
+      const crosses = Math.abs(dy) < 9 || (fold && Math.abs(dy - height - 5) < 9);
+      line.style.setProperty(`--${kind}-gap`, crosses ? gap : '');
+    });
+  }
 }
 
 export function ScorePopup({
@@ -207,12 +222,19 @@ export function ScorePopup({
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(host);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (kind !== 'stave')
+        host
+          .querySelectorAll<HTMLElement>('.' + styles.staff)
+          .forEach((line) => line.style.removeProperty(`--${kind}-gap`));
+    };
   });
   return (
     <div
       ref={ref}
       className={dockedAt ? styles.countTools : styles.popup}
+      data-count-tools={kind === 'count' || undefined}
       data-popup={dockedAt ? undefined : kind}
       inert={!open}
       aria-hidden={!open}
