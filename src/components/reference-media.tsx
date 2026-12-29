@@ -9,12 +9,14 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
 } from 'react';
 import {
+  AudioLines,
   Check,
   ChevronLeft,
   ExternalLink,
@@ -33,6 +35,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { DEFAULT_SKIP_SECONDS } from '@/lib/preferences-core';
 import { durationLabel } from '@/lib/format';
 import { sectionBars } from '@/lib/bar-count';
@@ -142,7 +145,9 @@ const TAP = 4;
  */
 function selectNothing(event: MouseEvent<HTMLElement>) {
   event.preventDefault();
-  event.currentTarget.focus({ preventScroll: true });
+  (event.currentTarget.closest<HTMLElement>('[role="slider"]') ?? event.currentTarget).focus({
+    preventScroll: true,
+  });
 }
 
 /** Slide like the shelf's text size control, or tap to cycle through the same stops. */
@@ -349,6 +354,7 @@ function Rail({
   timeline,
   loopId,
   tape,
+  waveform,
   stopOnDrag = false,
   aligning = false,
 }: {
@@ -360,9 +366,11 @@ function Rail({
   loopId: string | undefined;
   /** Over the tape, which can lend it some height to press. */
   tape: boolean;
+  waveform?: ReactNode;
   stopOnDrag?: boolean;
   aligning?: boolean;
 }) {
+  const fine = Boolean(waveform);
   const rail = useRef<HTMLDivElement>(null);
   const needle = useRef<HTMLSpanElement>(null);
   const played = useRef<HTMLSpanElement>(null);
@@ -383,15 +391,16 @@ function Rail({
       const at = length ? clamp(time / length, 0, 1) : 0;
       needle.current!.style.transform = `translateX(${(at * width.current).toFixed(2)}px)`;
       if (played.current) played.current.style.transform = `scaleX(${at.toFixed(5)})`;
-      if (Math.floor(time) === second) return;
-      second = Math.floor(time);
+      const value = fine ? Math.round(time * 10) / 10 : Math.floor(time);
+      if (value === second) return;
+      second = value;
       rail.current!.setAttribute('aria-valuenow', String(second));
       rail.current!.setAttribute(
         'aria-valuetext',
-        placeText(durationLabel(second), timeline, time - offset),
+        placeText(fine ? preciseTime(second) : durationLabel(second), timeline, time - offset),
       );
     });
-  }, [frames, length, offset, timeline]);
+  }, [fine, frames, length, offset, timeline]);
   const timeAt = (x: number, box: DOMRect) => clamp(x / box.width, 0, 1) * length;
   const scrub = useScrub(
     player,
@@ -405,13 +414,14 @@ function Rail({
   function onKeyDown(event: KeyboardEvent) {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const time = player.time(performance.now());
+    const step = fine ? 0.1 : 5;
     // Back goes to the start of this section first, as a music player does.
     const starts = sections.map((section) => section.start);
     const to = {
-      ArrowLeft: time - 5,
-      ArrowDown: time - 5,
-      ArrowRight: time + 5,
-      ArrowUp: time + 5,
+      ArrowLeft: time - step,
+      ArrowDown: time - step,
+      ArrowRight: time + step,
+      ArrowUp: time + step,
       PageUp: starts.find((start) => start > time + 0.05) ?? time,
       PageDown: starts.findLast((start) => start < time - 1) ?? 0,
       Home: 0,
@@ -434,10 +444,10 @@ function Rail({
       tabIndex={0}
       aria-label="Place in the recording"
       aria-valuemin={0}
-      aria-valuemax={Math.round(length)}
+      aria-valuemax={fine ? Math.ceil(length) : Math.round(length)}
       aria-valuenow={0}
       onKeyDown={onKeyDown}
-      {...scrub}
+      {...(fine ? {} : scrub)}
     >
       <span className={styles.track} data-empty={!sections.length || undefined}>
         {length > 0 &&
@@ -464,6 +474,7 @@ function Rail({
           style={{ left: `${Math.min(100, (lockedTime / length) * 100)}%` }}
         />
       )}
+      {waveform}
     </div>
   );
 }
@@ -489,6 +500,7 @@ function Tape({
   player,
   frames,
   media,
+  pyramid,
   length,
   sections,
   timeline,
@@ -504,6 +516,7 @@ function Tape({
   player: ReferencePlayer;
   frames: Frames;
   media: ReferenceMedia;
+  pyramid: ReturnType<typeof peakPyramid> | null;
   length: number;
   sections: MediaSection[];
   timeline: FollowTimeline | null;
@@ -531,8 +544,7 @@ function Tape({
   } | null>(null);
   const { offset, loop } = usePlayerState(player);
   const analysis = media.audio?.analysis ?? null;
-  const peaks = media.audio?.peaks;
-  const pyramid = useMemo(() => (peaks ? peakPyramid(peaks) : null), [peaks]);
+
   const { bpm, meter, unit } = tempo;
   const grid = useMemo(
     () => beatGrid(timeline, { bpm, meter, unit }),
@@ -599,7 +611,7 @@ function Tape({
       sections: new Map(
         [
           ...element
-            .closest('[data-reference-stage]')!
+            .closest('[data-reference-stage], [data-score-recording]')!
             .querySelectorAll<HTMLElement>('[data-section]'),
         ].map((block) => [block.dataset.section!, getComputedStyle(block).backgroundColor]),
       ),
@@ -1016,6 +1028,98 @@ function PrecisionControls({
   );
 }
 
+/** The stage owns playback and the animation clock, even inside the editor dialog. */
+function ScoreTransport({
+  player,
+  frames,
+  length,
+  sections,
+  timeline,
+  loopId,
+  here,
+  play,
+  skip,
+  waveform,
+  video,
+}: Omit<React.ComponentProps<typeof Rail>, 'tape' | 'stopOnDrag'> & {
+  here: MediaSection | null;
+  play: ReactNode;
+  skip: ReactNode;
+  video: boolean;
+}) {
+  const [fine, setFine] = useState(false);
+  const clock = useRef<HTMLSpanElement>(null);
+  const { failure, blocked, status } = usePlayerState(player);
+  const showTape = !!waveform && fine;
+  const available = !!waveform;
+  const hint = failure
+    ? 'Unavailable'
+    : blocked
+      ? video
+        ? 'Play on video'
+        : 'Try again'
+      : status === 'loading'
+        ? 'Loading…'
+        : null;
+  useEffect(
+    () =>
+      frames.add((time) => {
+        const text = formatElapsed(time);
+        if (clock.current && clock.current.textContent !== text) clock.current.textContent = text;
+      }),
+    [frames, available, hint],
+  );
+  const time = <span ref={clock} className={styles.scoreTime} />;
+  return (
+    <div className={styles.scoreTransport} role="group" aria-label="Reference playback">
+      {play}
+      {skip}
+      {failure ? (
+        <span role="alert" title={failure.message}>
+          {hint}
+        </span>
+      ) : (
+        <div className={styles.scoreSeek} data-waveform={showTape || undefined}>
+          <span className={styles.scoreLabel}>
+            {!waveform && time}
+            <span
+              className={styles.block}
+              title={hint ?? here?.label}
+              data-role={sections.find((s) => s.id === here?.id)?.role}
+            >
+              {hint ?? here?.label ?? durationLabel(length)}
+            </span>
+          </span>
+          <Rail
+            player={player}
+            frames={frames}
+            sections={sections}
+            timeline={timeline}
+            loopId={loopId}
+            length={length}
+            tape={false}
+            key={String(showTape)}
+            waveform={showTape && waveform}
+          />
+        </div>
+      )}
+      {waveform && !failure && (
+        <button
+          type="button"
+          className={styles.scoreSwitch}
+          aria-label="Waveform"
+          aria-pressed={fine}
+          title={fine ? 'Show section strip' : 'Show waveform'}
+          onClick={() => setFine(!fine)}
+        >
+          <AudioLines size={18} aria-hidden="true" />
+          {time}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function Video({
   session,
   title,
@@ -1030,6 +1134,50 @@ function Video({
   const [attempt, setAttempt] = useState(0);
   const { failure } = usePlayerState(player);
   const first = useRef(title);
+  useLayoutEffect(() => {
+    const dialog = host.current?.closest('dialog');
+    if (!dialog) return;
+    // Keep the same iframe and position, but never play under a sheet or behind the keyboard.
+    const cramped = matchMedia('(height < 300px), (width < 520px) and (height < 420px)');
+    const body = dialog.querySelector<HTMLElement>(':scope > .pill-sheet-body');
+    let wanted = 0;
+    let last = 0;
+    const rememberScroll = () => {
+      if (!body) return;
+      const top = body.scrollTop;
+      if (top === last) return;
+      // As the keyboard retreats the browser can clamp the scroll several times.
+      // Only a move down the page or away from its end is a new choice of position.
+      if (top > last || top < body.scrollHeight - body.clientHeight - 1) wanted = top;
+      last = top;
+    };
+    const update = () => {
+      const hidden = cramped.matches || dialog.dataset.keyboard === 'true';
+      if ((hidden || dialog.hasAttribute('data-covered')) && player.running()) player.pause();
+      if (hidden === dialog.hasAttribute('data-video-hidden')) return;
+      if (hidden && body) wanted = body.scrollTop;
+      dialog.toggleAttribute('data-video-hidden', hidden);
+      if (!body) return;
+      if (hidden) {
+        // Read the initial clamp now, before the viewport can change again.
+        last = body.scrollTop;
+        body.addEventListener('scroll', rememberScroll);
+      } else {
+        body.removeEventListener('scroll', rememberScroll);
+        body.scrollTop = wanted;
+      }
+    };
+    const observer = new MutationObserver(update);
+    observer.observe(dialog, { attributeFilter: ['data-covered', 'data-keyboard'] });
+    cramped.addEventListener('change', update);
+    update();
+    return () => {
+      observer.disconnect();
+      body?.removeEventListener('scroll', rememberScroll);
+      cramped.removeEventListener('change', update);
+      dialog.removeAttribute('data-video-hidden');
+    };
+  }, [player]);
   useEffect(() => {
     const events = player.events();
     player.attach(createYouTubeEngine(host.current!, id, first.current, events));
@@ -1178,6 +1326,7 @@ function paneStyle(height: number) {
  */
 export function ReferenceStage({
   session,
+  scoreHost,
   media,
   title,
   songLength,
@@ -1188,6 +1337,7 @@ export function ReferenceStage({
   split,
 }: {
   session: ReferenceSession;
+  scoreHost: HTMLDivElement | null;
   media: ReferenceMedia;
   title: string;
   /** The song's own length, until the recording says its own. */
@@ -1206,6 +1356,9 @@ export function ReferenceStage({
   const target = alignment?.beat;
   const targetSection = timeline?.segments.find((part) => part.id === target?.section);
   const frames = useFrames(player);
+  const scoreDialog = scoreHost?.closest('dialog');
+  const peaks = isTape ? media.audio?.peaks : undefined;
+  const pyramid = useMemo(() => (peaks ? peakPyramid(peaks) : null), [peaks]);
   const state = usePlayerState(player);
   const { rate, loop, offset, status, blocked, failure } = state;
   const length =
@@ -1637,9 +1790,9 @@ export function ReferenceStage({
   const looped = loop ?? here;
   // The section's name is on the stage already, and here would push the other controls about.
   const loopLabel = looped ? `Loop ${looped.label}` : 'Loop';
-  const play = (
+  const play = (editor = false) => (
     <button
-      ref={playButton}
+      ref={editor ? undefined : playButton}
       type="button"
       className={styles.play}
       aria-label={running ? 'Pause the recording' : 'Play the recording'}
@@ -1894,6 +2047,8 @@ export function ReferenceStage({
     />
   );
 
+  // Keep a single visible iframe. Detaching holds the position until the new host is ready.
+  const video = <Video session={session} title={title} resizing={resizing} />;
   return (
     <section
       ref={stage}
@@ -1926,6 +2081,40 @@ export function ReferenceStage({
       data-settling={settling || undefined}
       onTransitionEnd={() => setSettling(false)}
     >
+      {scoreHost &&
+        createPortal(
+          <ScoreTransport
+            player={player}
+            frames={frames}
+            length={length}
+            sections={sections}
+            timeline={timeline}
+            loopId={loopId}
+            here={here}
+            play={play(true)}
+            video={!isTape}
+            skip={skip}
+            waveform={
+              pyramid && (
+                <Tape
+                  player={player}
+                  frames={frames}
+                  media={media}
+                  pyramid={pyramid}
+                  length={length}
+                  sections={sections}
+                  timeline={timeline}
+                  tempo={tempo}
+                  zoom={1}
+                  splitActive={false}
+                  seams={[]}
+                  cutFlash={null}
+                />
+              )
+            }
+          />,
+          scoreHost,
+        )}
       <div className={styles.inner}>
         {alignment && (
           <div className={styles.target}>
@@ -1968,6 +2157,7 @@ export function ReferenceStage({
                   player={player}
                   frames={frames}
                   media={media}
+                  pyramid={pyramid}
                   length={length}
                   sections={sections}
                   timeline={timeline}
@@ -1982,7 +2172,7 @@ export function ReferenceStage({
                 />
                 {!alignment && (
                   <>
-                    {play}
+                    {play()}
                     {readouts}
                     {close}
                   </>
@@ -2030,10 +2220,12 @@ export function ReferenceStage({
             </>
           ) : (
             <>
-              <Video session={session} title={title} resizing={resizing} />
+              {scoreDialog
+                ? createPortal(<div className={styles.scoreVideo}>{video}</div>, scoreDialog)
+                : video}
               {!alignment && (
                 <div className={styles.controls}>
-                  {play}
+                  {play()}
                   <span className={styles.place}>{readouts}</span>
                   {chips}
                   {close}

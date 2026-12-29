@@ -2,6 +2,7 @@
 
 import {
   Fragment,
+  useContext,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -23,6 +24,8 @@ import {
   CopyPlus,
   Keyboard,
   Layers2,
+  ListMusic,
+  Video,
   Eraser,
   FoldHorizontal,
   FoldVertical,
@@ -162,7 +165,7 @@ import { NON_PAD_DRUMS, PAD_DRUMS, slimPages } from '@/lib/drum-editor-layout';
 import { pluralize } from '@/lib/format';
 import { LOST_MARKS, losesMarks } from '@/lib/lost-marks';
 import { changeMetre, plainChange, type MetreChange } from '@/lib/metre-change';
-import { guardDraftNavigation, playingPath } from '@/lib/navigation';
+import { guardDraftNavigation, usePlayingPath } from '@/lib/navigation';
 import { uid } from '@/lib/uid';
 import { KeepScore } from './keep-score';
 import { PillHeroButton } from './pill-dock';
@@ -210,6 +213,8 @@ import {
 } from '@/lib/score-repeats';
 import { ScoreRepeats } from './score-repeats';
 import { StavePlayhead } from './score-stage';
+import { ScoreRecording } from './use-reference-media';
+import reference from './reference-media.module.css';
 import { useAudition } from './use-score-player';
 import { GroupingSelect } from './meter-grouping';
 import { symbols } from './music-symbols';
@@ -308,6 +313,8 @@ function writeSetting(key: string, value: string) {
     // Ignore storage failures in private browsing.
   }
 }
+const PHONE_VIDEO_QUERY =
+  '(width < 520px) and (height >= 420px), (width < 740px) and (height > 520px)';
 const LANDSCAPE_QUERY = '(min-width: 600px) and (max-height: 520px)';
 const LANE_ANCHORS: readonly { label: string; y: number; drums: readonly Drum[] }[] = [
   { label: 'HH', y: -0.5, drums: ['hat', 'open'] },
@@ -738,7 +745,7 @@ function BeatPad({
         <div
           ref={padRef}
           className={styles.pad}
-          data-sheet-gesture=""
+          data-sheet-gesture="pad"
           aria-hidden="true"
           onPointerDown={(e) => {
             if (!e.isPrimary || e.button !== 0 || pointer.current !== null) return;
@@ -1218,7 +1225,7 @@ type RangeDrag = {
   row: HTMLElement;
   anchor: number;
   to: number;
-  x: number;
+  position: number;
   start: { x: number; y: number };
   /** Whether movement selects. A touch on a scrolling row waits for the hold. */
   ready: boolean;
@@ -1228,16 +1235,18 @@ type RangeDrag = {
 /** Resting this close to the end of the stave turns to the next bar, after this long. */
 const TURN_EDGE = 18;
 const TURN_MS = 600;
-/** Dragging along a row of handles selects a run of them. `at` finds the handle under an x
- * position, so the pointer can wander above or below the row. `turn` brings what comes after the
+/** Dragging along a row of handles selects a run of them. `at` finds the handle under a
+ * position along the strip, even when the pointer wanders off it. `turn` brings what comes after the
  * end of the row into view, and gives the first handle of it. */
 function useRangeDrag({
   at,
   onRange,
   turn,
+  vertical = false,
   scrolls = false,
 }: {
-  at: (x: number) => number;
+  at: (position: number) => number;
+  vertical?: boolean;
   onRange: (anchor: number, to: number) => void;
   turn?: (by: -1 | 1) => number | undefined;
   scrolls?: boolean;
@@ -1253,7 +1262,7 @@ function useRangeDrag({
     latest.current = { at, onRange, turn };
   });
   function follow(current: RangeDrag) {
-    const to = latest.current.at(current.x);
+    const to = latest.current.at(current.position);
     if (to === current.to) return;
     current.to = to;
     latest.current.onRange(current.anchor, to);
@@ -1261,16 +1270,20 @@ function useRangeDrag({
   function scroll() {
     const current = drag.current;
     if (!current) return;
-    const { left, right } = current.row.getBoundingClientRect();
+    const box = current.row.getBoundingClientRect();
+    const start = vertical ? box.top : box.left;
+    const end = vertical ? box.bottom : box.right;
     const past =
-      Math.max(0, current.x - (right - SCROLL_EDGE)) - Math.max(0, left + SCROLL_EDGE - current.x);
+      Math.max(0, current.position - (end - SCROLL_EDGE)) -
+      Math.max(0, start + SCROLL_EDGE - current.position);
     if (past) {
       if (scrolls) {
-        current.row.scrollLeft += Math.max(-10, Math.min(10, past / 4));
+        current.row[vertical ? 'scrollTop' : 'scrollLeft'] += Math.max(-10, Math.min(10, past / 4));
         follow(current);
       }
     }
-    const side = current.x > right - TURN_EDGE ? 1 : current.x < left + TURN_EDGE ? -1 : 0;
+    const side =
+      current.position > end - TURN_EDGE ? 1 : current.position < start + TURN_EDGE ? -1 : 0;
     const now = performance.now();
     if (side !== rested.current.side) rested.current = { side, since: now };
     else if (side && now - rested.current.since > TURN_MS) {
@@ -1293,7 +1306,7 @@ function useRangeDrag({
     const current = drag.current;
     if (current?.pointer !== event.pointerId) return;
     if (!event.buttons) return end();
-    current.x = event.clientX;
+    current.position = vertical ? event.clientY : event.clientX;
     if (!current.active) {
       const { x, y } = current.start;
       const distance = Math.hypot(event.clientX - x, event.clientY - y);
@@ -1301,7 +1314,7 @@ function useRangeDrag({
         if (distance > HOLD_SLOP) end();
         return;
       }
-      if (distance < HOLD_SLOP / 2 || at(event.clientX) === current.anchor) return;
+      if (distance < HOLD_SLOP / 2 || at(current.position) === current.anchor) return;
       current.active = true;
       swallowClick.current = true;
       current.row.setPointerCapture(event.pointerId);
@@ -1350,14 +1363,15 @@ function useRangeDrag({
         if (!(target instanceof Element) || !currentTarget.contains(target)) return;
         if (target.closest('[data-layer]')) return;
         end();
-        const anchor = at(event.clientX);
+        const position = vertical ? event.clientY : event.clientX;
+        const anchor = at(position);
         const waits = scrolls && event.pointerType === 'touch';
         drag.current = {
           pointer: event.pointerId,
           row: event.currentTarget,
           anchor,
           to: anchor,
-          x: event.clientX,
+          position,
           start: { x: event.clientX, y: event.clientY },
           ready: !waits,
           active: false,
@@ -1516,6 +1530,25 @@ export function DrumEditor({
   /** The kept copy this carries on from. */
   draftId?: string;
 }) {
+  const { player: referencePlayer, mount } = useContext(ScoreRecording) ?? {};
+  const fullScreen = usePlayingPath();
+  const video = referencePlayer?.source === 'youtube';
+  const [phoneVideo, setPhoneVideo] = useState(
+    () => video && matchMedia(PHONE_VIDEO_QUERY).matches,
+  );
+  const [showScore, setShowScore] = useState(false);
+  useLayoutEffect(() => {
+    if (!video) return;
+    const query = matchMedia(PHONE_VIDEO_QUERY);
+    const update = () => setPhoneVideo(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, [video]);
+  const compactVideo = video && phoneVideo;
+  const [details, setDetails] = useState(false);
+  const detailsButton = useRef<HTMLButtonElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
   const [keepId] = useState(() => draftId ?? uid());
   const modal = useRef<PillSheetHandle>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -1552,6 +1585,9 @@ export function DrumEditor({
   const [brush, setBrush] = useState<Brush>({});
   /** Whether the tools write hands instead, from note to note. */
   const [sticking, setSticking] = useState(false);
+  // A turn from landscape must keep the current editing tools within reach.
+  const scoreView = compactVideo && (showScore || !!editing || sticking || covering);
+  const watching = compactVideo && !scoreView;
   const lift = useRef<Lift>(undefined);
   const [notice, setNotice] = useState('');
   const { prefs } = usePreferences();
@@ -1569,9 +1605,10 @@ export function DrumEditor({
   const [kitSide, setKitSide] = useState(() => readSetting(KIT_MODE_KEY) === 'side');
   const [kitSlim, setKitSlim] = useState(() => readSetting(KIT_SLIM_KEY) === 'slim');
   const [slimPage, setSlimPage] = useState(0);
-  const [landscape, setLandscape] = useState(() =>
+  const [wideAndShort, setWideAndShort] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia(LANDSCAPE_QUERY).matches : false,
   );
+  const landscape = wideAndShort && !video;
   const selectedGrid = useRef<HTMLButtonElement>(null);
   const undoBtn = useRef<HTMLButtonElement>(null);
   const redoBtn = useRef<HTMLButtonElement>(null);
@@ -1581,7 +1618,7 @@ export function DrumEditor({
   const graceChoice = useRef<HTMLButtonElement>(null);
   const kitToggleBtn = useRef<HTMLButtonElement>(null);
   const repeatsBtn = useRef<HTMLButtonElement>(null);
-  const lastRail = useRef<HTMLElement | null>(null);
+  const lastRail = useRef<{ element: HTMLElement; vertical: boolean } | null>(null);
   const barTabs = useRef<(HTMLButtonElement | null)[]>([]);
   const beatBtns = useRef<(HTMLButtonElement | null)[]>([]);
   const focusFrame = useRef<number | null>(null);
@@ -1599,7 +1636,7 @@ export function DrumEditor({
           : null;
       const prevLabel = activeEl?.getAttribute('aria-label') ?? null;
       const prevText = activeEl?.textContent?.trim() ?? '';
-      setLandscape(mq.matches);
+      setWideAndShort(mq.matches);
       if (activeEl) {
         if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current);
         focusFrame.current = requestAnimationFrame(() => {
@@ -1658,7 +1695,9 @@ export function DrumEditor({
       setMoreBelow(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 12);
       const width = body.clientWidth;
       // Less the row of beats and the padding around both.
-      const stage = { width: frame.clientWidth - 4, height: frame.clientHeight - 32 };
+      const stage = frame.hidden
+        ? { width: 0, height: 0 }
+        : { width: frame.clientWidth - 4, height: frame.clientHeight - 32 };
       setRoom((prev) =>
         prev.width === width &&
         prev.stage.width === stage.width &&
@@ -1685,10 +1724,13 @@ export function DrumEditor({
   const lengths = beatLengths(activeMeter);
   const barDrag = useRangeDrag({
     scrolls: true,
-    at: (x) =>
+    vertical: watching,
+    at: (position) =>
       Math.max(
         0,
-        barTabs.current.findLastIndex((tab) => tab && tab.getBoundingClientRect().left <= x),
+        barTabs.current.findLastIndex(
+          (tab) => tab && tab.getBoundingClientRect()[watching ? 'top' : 'left'] <= position,
+        ),
       ),
     onRange: extendBars,
   });
@@ -1696,26 +1738,33 @@ export function DrumEditor({
   useLayoutEffect(() => {
     const tab = barTabs.current[barIndex];
     const rail = tab?.parentElement;
-    const mounted = rail === lastRail.current;
-    lastRail.current = rail ?? null;
     if (!tab || !rail) return;
-    const centre = () => tab.offsetLeft + (tab.offsetWidth - rail.clientWidth) / 2;
-    let left = centre();
+    // On a change of axis, show the selected bar from the first frame.
+    const mounted = rail === lastRail.current?.element && watching === lastRail.current.vertical;
+    lastRail.current = { element: rail, vertical: watching };
+    const centre = () =>
+      watching
+        ? tab.offsetTop + (tab.offsetHeight - rail.clientHeight) / 2
+        : tab.offsetLeft + (tab.offsetWidth - rail.clientWidth) / 2;
+    let position = centre();
     // A drag picks its own tabs, so the row must not slide away beneath it.
     if (!draggingBars.current?.active)
-      rail.scrollTo({ left, behavior: mounted && !prefersReducedMotion() ? 'smooth' : 'instant' });
+      rail.scrollTo({
+        [watching ? 'top' : 'left']: position,
+        behavior: mounted && !prefersReducedMotion() ? 'smooth' : 'instant',
+      });
     // The observer also fires on registration. Only a real resize should
     // interrupt the animated move to the newly selected bar.
     const observer = new ResizeObserver(() => {
       const next = centre();
-      if (left === next) return;
-      left = next;
-      rail.scrollLeft = left;
+      if (position === next) return;
+      position = next;
+      rail[watching ? 'scrollTop' : 'scrollLeft'] = position;
     });
     observer.observe(rail);
     observer.observe(tab);
     return () => observer.disconnect();
-  }, [barIndex, sheet.bars.length, draggingBars]);
+  }, [barIndex, sheet.bars.length, draggingBars, watching]);
   const bar = sheet.bars[barIndex];
   // A polyrhythm goes on the pad as one long beat with a tick for each step.
   const beat: DrumBeat = rhythm ? { division: rhythm.steps, hits: rhythm.hits } : bar[beatIndex];
@@ -1789,6 +1838,44 @@ export function DrumEditor({
     selected: barRange,
     onBar: followMusic,
   });
+  // Browser Forward can also bring back the full-screen player over this editor.
+  useLayoutEffect(() => {
+    if (fullScreen || scoreView) referencePlayer?.pause();
+  }, [fullScreen, referencePlayer, scoreView]);
+  function openVideo() {
+    // Leave edit modes whose controls live on the stave or the rhythm toolbar.
+    setEditing(undefined);
+    setPicking(false);
+    setSticking(false);
+    setCovering(false);
+    setReach(undefined);
+    setShowScore(false);
+  }
+  const onReferenceStart = useEffectEvent(() => {
+    // The iframe can report a new start even after the editor has been covered.
+    if (
+      fullScreen ||
+      // Ignore a late iframe start behind the stave. An explicit Play starts in waiting/loading.
+      (scoreView && referencePlayer.get().status === 'playing') ||
+      (video && controls.current?.closest('dialog[data-covered], dialog[data-video-hidden]'))
+    )
+      referencePlayer?.pause();
+    else {
+      if (scoreView) openVideo();
+      else if (showScore) setShowScore(false);
+      player.stop();
+    }
+  });
+  useEffect(() => {
+    if (!referencePlayer) return;
+    const off = referencePlayer.subscribe((event) => {
+      if (event === 'start') onReferenceStart();
+    });
+    return () => {
+      off();
+      referencePlayer.pause();
+    };
+  }, [referencePlayer]);
   const audition = useAudition(player);
   /** The bar to come back to when the music stops, while the stave follows it. */
   const [followed, setFollowed] = useState<number>();
@@ -2871,6 +2958,10 @@ export function DrumEditor({
         target.closest(
           'input, textarea, select, [contenteditable], [role="menu"], [aria-haspopup="menu"][aria-expanded="true"]',
         )) ||
+      // The recording takes navigation keys, but leave the drum keys live after scrubbing.
+      ((event.key.startsWith('Arrow') || event.key === 'PageUp' || event.key === 'PageDown') &&
+        target instanceof Element &&
+        target.closest('[role="slider"]')) ||
       (event.key.startsWith('Arrow') &&
         target instanceof Element &&
         target.closest('[aria-label="Bars"]'))
@@ -2880,6 +2971,10 @@ export function DrumEditor({
     event.preventDefault();
     event.stopPropagation();
   });
+  function closeDetails() {
+    setDetails(false);
+    focusSoon(() => detailsButton.current);
+  }
   const handleHistory = useEffectEvent((event: KeyboardEvent) => {
     if (
       confirmDiscard ||
@@ -2891,7 +2986,10 @@ export function DrumEditor({
       !(
         event.metaKey ||
         event.ctrlKey ||
-        (event.key === 'Escape' && !repeating && (covering || selection || (sticking && !focused)))
+        (event.key === 'Escape' &&
+          !repeating &&
+          !event.isComposing &&
+          (details || covering || selection || (sticking && !focused)))
       )
     )
       return;
@@ -2899,6 +2997,7 @@ export function DrumEditor({
       // Back to the bar, not out of the sheet.
       event.preventDefault();
       event.stopPropagation();
+      if (details) return closeDetails();
       if (selection) return deselect();
       if (!covering) return setSticking(false);
       setCovering(false);
@@ -2928,15 +3027,14 @@ export function DrumEditor({
     undo(event.shiftKey || key === 'y');
   });
   useEffect(() => {
+    if (fullScreen) return;
     const onKey = (event: KeyboardEvent) => {
-      // Playing full screen, the keys belong to the player over this one.
-      if (playingPath()) return;
       handleHistory(event);
       handleKeys(event);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
+  }, [fullScreen]);
 
   const fallback = standInName(sheet);
   /** The draft as it would be saved, to play. */
@@ -3189,6 +3287,39 @@ export function DrumEditor({
     activeDrums,
     onPick: pickKitDrum,
   };
+  const clipButtons = (
+    <>
+      <button
+        type="button"
+        className={styles.barOp}
+        aria-label={`Copy ${copyName}`}
+        title={`Copy ${copyName}`}
+        data-ranged={!!selection || undefined}
+        disabled={!canCopy}
+        onClick={copy}
+      >
+        {done?.action === 'copy' ? <Check size={15} /> : <Copy size={15} />}
+        <small aria-hidden="true">{copySize}</small>
+      </button>
+      <button
+        type="button"
+        className={styles.barOp}
+        aria-label={clipboard ? `Paste ${describeClipboard(clipboard)}` : 'Paste'}
+        title={
+          clipboard
+            ? `Paste ${describeClipboard(clipboard)}`
+            : 'Copy notes, beats or bars to paste them'
+        }
+        disabled={!canPaste}
+        onClick={paste}
+      >
+        <ClipboardPaste size={15} />
+        <small aria-hidden="true">
+          {clipboard ? capitalise(describeClipboard(clipboard)) : 'Paste'}
+        </small>
+      </button>
+    </>
+  );
   const panelProps = {
     sheet,
     close: () => setPanel(undefined),
@@ -3216,7 +3347,9 @@ export function DrumEditor({
         }}
         hideTitle
         closeLabel="Cancel sheet music"
-        className={styles.editor}
+        className={
+          video ? `${styles.editor} ${styles.withVideo} ${reference.overVideo}` : styles.editor
+        }
         sheetRef={modal}
         initialFocus=".pill-sheet-dismiss"
         onClose={onClose}
@@ -3268,7 +3401,7 @@ export function DrumEditor({
               />
             )}
             <span className={styles.space} />
-            {moreBelow && (
+            {moreBelow && !video && (
               <button
                 type="button"
                 className={styles.tool}
@@ -3327,11 +3460,25 @@ export function DrumEditor({
           ref={controls}
           // Hold still under a finger, so a hit goes where it was aimed.
           onPointerDownCapture={() => setFollowed(undefined)}
+          data-video-view={compactVideo ? (watching ? 'video' : 'score') : undefined}
           data-kit-side={sideMode || undefined}
           data-kit-slim={slimMode || undefined}
         >
-          <div className={styles.top}>
+          <div
+            className={styles.top}
+            data-sheet-pinned={video || undefined}
+            data-recording={referencePlayer ? (details ? 'details' : 'controls') : undefined}
+          >
+            {referencePlayer && (
+              <div
+                className={styles.recording}
+                ref={mount}
+                hidden={details && !watching}
+                data-score-recording
+              />
+            )}
             <input
+              ref={nameInput}
               type="text"
               autoComplete="off"
               aria-label="Sheet name"
@@ -3346,6 +3493,35 @@ export function DrumEditor({
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
+            {watching && !details && clipButtons}
+            {compactVideo && !details && (
+              <button
+                type="button"
+                className={styles.videoSwitch}
+                aria-label={watching ? 'Show score and pause video' : 'Show video'}
+                onClick={watching ? () => setShowScore(true) : openVideo}
+              >
+                {watching ? <ListMusic size={16} /> : <Video size={16} />}
+                {watching ? 'Score' : 'Video'}
+              </button>
+            )}
+            {referencePlayer && !details && (
+              <button
+                type="button"
+                className={styles.detailsButton}
+                ref={detailsButton}
+                title="Score details"
+                aria-label={`Score details, ${signatureOf(activeMeter)}`}
+                onClick={() => {
+                  setDetails(true);
+                  focusSoon(() => nameInput.current);
+                }}
+              >
+                <span>
+                  {signatureOf(activeMeter)} <ChevronDown size={13} />
+                </span>
+              </button>
+            )}
             <select
               value={signatureOf(activeMeter)}
               title={`Time signature for bar ${barIndex + 1}`}
@@ -3370,11 +3546,25 @@ export function DrumEditor({
               className={styles.fullScreen}
               disabled={!hasNotes}
             />
+            {referencePlayer && details && (
+              <button
+                type="button"
+                aria-label="Close score details"
+                className={styles.detailsButton}
+                onClick={closeDetails}
+              >
+                <Check size={18} />
+              </button>
+            )}
           </div>
 
           <div className={styles.score}>
             <div className={styles.barStrip}>
-              <div className={styles.barRow}>
+              <div
+                className={styles.barRow}
+                data-sheet-gesture={watching ? 'bars' : undefined}
+                data-sheet-pinned={watching || undefined}
+              >
                 <span id="bar-signature" className="sr-only">
                   Bar {barIndex + 1} of {sheet.bars.length}
                 </span>
@@ -3402,6 +3592,8 @@ export function DrumEditor({
                         const to = {
                           ArrowLeft: from - 1,
                           ArrowRight: from + 1,
+                          ArrowUp: watching ? from - 1 : undefined,
+                          ArrowDown: watching ? from + 1 : undefined,
                           Home: 0,
                           End: sheet.bars.length - 1,
                         }[e.key];
@@ -3424,35 +3616,7 @@ export function DrumEditor({
                     </button>
                   ))}
                 </div>
-                <button
-                  type="button"
-                  className={styles.barOp}
-                  aria-label={`Copy ${copyName}`}
-                  title={`Copy ${copyName}`}
-                  data-ranged={!!selection || undefined}
-                  disabled={!canCopy}
-                  onClick={copy}
-                >
-                  {done?.action === 'copy' ? <Check size={15} /> : <Copy size={15} />}
-                  <small aria-hidden="true">{copySize}</small>
-                </button>
-                <button
-                  type="button"
-                  className={styles.barOp}
-                  aria-label={clipboard ? `Paste ${describeClipboard(clipboard)}` : 'Paste'}
-                  title={
-                    clipboard
-                      ? `Paste ${describeClipboard(clipboard)}`
-                      : 'Copy notes, beats or bars to paste them'
-                  }
-                  disabled={!canPaste}
-                  onClick={paste}
-                >
-                  <ClipboardPaste size={15} />
-                  <small aria-hidden="true">
-                    {clipboard ? capitalise(describeClipboard(clipboard)) : 'Paste'}
-                  </small>
-                </button>
+                {!watching && clipButtons}
               </div>
               {selection ? (
                 <RangeTools
@@ -3523,15 +3687,15 @@ export function DrumEditor({
               )}
             </div>
 
-            <div ref={preview} className={styles.preview}>
-              <span className="sr-only" aria-live="polite">
-                Bar {barIndex + 1},{' '}
-                {rhythm
-                  ? `${polyrhythmName(sheet, rhythm).replace(':', ' over ')}, step ${step + 1}`
-                  : `beat ${beatIndex + 1}`}
-                {cell.part !== undefined && `, ${partName(cell.part)} selected`},{' '}
-                {describeBeat(beat, length)}
-              </span>
+            <span className="sr-only" aria-live="polite">
+              Bar {barIndex + 1},{' '}
+              {rhythm
+                ? `${polyrhythmName(sheet, rhythm).replace(':', ' over ')}, step ${step + 1}`
+                : `beat ${beatIndex + 1}`}
+              {cell.part !== undefined && `, ${partName(cell.part)} selected`},{' '}
+              {describeBeat(beat, length)}
+            </span>
+            <div ref={preview} className={styles.preview} hidden={watching}>
               <div
                 ref={stage}
                 className={styles.scoreStage}
@@ -3717,7 +3881,7 @@ export function DrumEditor({
               </div>
             )}
             {/* The same two rows whatever they hold, so nothing below them moves. */}
-            <div className={styles.toolbar} data-focus={!!focused || undefined}>
+            <div className={styles.toolbar} hidden={watching} data-focus={!!focused || undefined}>
               {sticking && !focused ? (
                 <StickingTools
                   hand={strokes[strokeAt]?.hits[0].hand}
@@ -4038,6 +4202,7 @@ export function DrumEditor({
       {confirmDiscard && (
         <PillSheet
           sheetRef={warning}
+          className={video ? reference.overVideo : undefined}
           title="Discard changes?"
           subtitle="Your unsaved edits to this score will be lost."
           initialFocus=".pill-sheet-dismiss"
