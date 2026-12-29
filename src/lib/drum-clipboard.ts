@@ -600,13 +600,12 @@ function replaceBars(sheet: DrumSheet, start: number, count: number, clip: BarCl
   const signs = (clip.signs ?? []).map((s) => ({ ...s, bar: s.bar + start }));
   for (const sign of signs) copied.add(sign);
   sheet.signs = [...(sheet.signs ?? []).filter((s) => !inside(s.bar)), ...signs];
-  if (clip.rests) {
-    const rests = clip.rests.map((r) => ({ ...r, bar: r.bar + start }));
-    sheet.rests = [
-      ...(sheet.rests ?? []).filter((r) => r.bar + r.bars <= start || r.bar >= start + total),
-      ...rests,
-    ];
-  }
+  const keptRests = (sheet.rests ?? []).filter(
+    (r) => r.bar + r.bars <= start || r.bar >= start + total,
+  );
+  const addedRests = (clip.rests ?? []).map((r) => ({ ...r, bar: r.bar + start }));
+  if (keptRests.length || addedRests.length) sheet.rests = [...keptRests, ...addedRests];
+  else delete sheet.rests;
   if (clip.polyrhythms)
     sheet.polyrhythms = [
       ...(sheet.polyrhythms ?? []),

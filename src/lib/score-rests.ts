@@ -16,6 +16,8 @@ import {
   type DrumSheet,
   type MultiBarRest,
 } from './drums';
+import { LOST_MARKS, LOST_REST, losesMarks } from './lost-marks';
+import { barsTogether } from './score-repeats';
 import type { Outcome, Selection } from './score-selection';
 
 export const DEFAULT_REST_BARS = 4;
@@ -44,6 +46,14 @@ export function editorBarUnits(sheet: DrumSheet): BarUnit[] {
 
 const chosen = (from: number, to: number): Selection => ({ kind: 'bars', from, to });
 const isClosingJump = (kind: string) => kind !== 'segno' && kind !== 'coda';
+function lostNotice(before: DrumSheet, after: DrumSheet, ignoreRests = false) {
+  const kept = ignoreRests ? { ...before, rests: [] } : before;
+  if (!losesMarks(kept, after)) return undefined;
+  if (!losesMarks({ ...kept, rests: [] }, after)) return LOST_REST;
+  return losesMarks({ ...kept, signs: [] }, after)
+    ? LOST_MARKS
+    : 'A % there had to be written out.';
+}
 
 /** Insert a new multi-bar rest straight after `afterBar` (outside any polyrhythm or rest covering it). */
 export function insertMultiBarRest(
@@ -59,7 +69,8 @@ export function insertMultiBarRest(
   syncMusic(next);
   if (!DrumSheetSchema.safeParse(next).success || !restAt(next, at))
     return { error: 'A multi-bar rest can’t go here.' };
-  return { sheet: next, selection: chosen(at, at + bars - 1) };
+  const notice = lostNotice(sheet, next);
+  return { sheet: next, selection: chosen(at, at + bars - 1), ...(notice && { notice }) };
 }
 
 /** Turn a selected run of bars into a multi-bar rest, or expand a single silent bar into one. */
@@ -68,7 +79,8 @@ export function makeMultiBarRest(
   range: Range,
   defaultCount = DEFAULT_REST_BARS,
 ): Outcome {
-  const [from, to] = orderedRange(range[0], range[1]);
+  const [rawFrom, rawTo] = orderedRange(range[0], range[1]);
+  const [from, to] = barsTogether(sheet, rawFrom, rawTo);
   const existing = restAt(sheet, from);
   if (existing && existing.bar === from && existing.bar + existing.bars - 1 === to)
     return { sheet, selection: chosen(from, to) };
@@ -105,7 +117,8 @@ export function makeMultiBarRest(
     syncMusic(next);
     if (!DrumSheetSchema.safeParse(next).success || !restAt(next, from))
       return { error: 'A mark, rhythm or repeat here keeps this bar written out.' };
-    return { sheet: next, selection: chosen(from, from + extra) };
+    const notice = lostNotice(sheet, next);
+    return { sheet: next, selection: chosen(from, from + extra), ...(notice && { notice }) };
   }
 
   for (let i = from; i <= to; i++) {
@@ -130,7 +143,8 @@ export function makeMultiBarRest(
   syncMusic(next);
   if (!DrumSheetSchema.safeParse(next).success || !restAt(next, from))
     return { error: 'A mark, sign or rhythm here keeps these bars written out.' };
-  return { sheet: next, selection: chosen(from, to) };
+  const notice = lostNotice(sheet, next, true);
+  return { sheet: next, selection: chosen(from, to), ...(notice && { notice }) };
 }
 
 /** From the editor's Rest button: convert an empty bar in place when possible, otherwise insert a
@@ -190,13 +204,16 @@ export function resizeMultiBarRest(sheet: DrumSheet, restBar: number, nextCount:
   syncMusic(next);
   if (!DrumSheetSchema.safeParse(next).success)
     return { error: 'That rest length no longer fits the score.' };
-  // If a return jump moved onto a target that broke it, keep the user informed.
+  // If a return jump moved onto a target that broke it, or another mark was lost, say so.
   const hadReturn = sheet.jumps?.some(isReturn);
   const hasReturn = next.jumps?.some(isReturn);
+  const notice =
+    (hadReturn && !hasReturn && 'A jump mark no longer fitted.') ||
+    lostNotice(sheet, next, target < MULTI_BAR_REST_MIN);
   return {
     sheet: next,
     selection: chosen(oldStart, oldStart + target - 1),
-    ...(hadReturn && !hasReturn && { notice: 'A jump mark no longer fitted.' }),
+    ...(notice && { notice }),
   };
 }
 

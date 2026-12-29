@@ -252,7 +252,9 @@
     color 160ms ease;
 }
 .body .barTab[data-rest] {
-  width: 68px;
+  min-width: 68px;
+  width: auto;
+  padding-inline: 5px;
 }
 .barTab[aria-pressed='true'] {
   background: var(--selection-fill);

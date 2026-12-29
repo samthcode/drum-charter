@@ -9,6 +9,7 @@ import {
   describeScore,
   emptyBar,
   newDrumSheet,
+  openingBars,
   restAt,
   scoreRange,
   setMeters,
@@ -21,6 +22,7 @@ import { engraveSheet, printLines, systemShapes } from './print/notation';
 import { drumTab } from './print/text';
 import { scoreLines } from './score-lines';
 import { scoreLength } from './score-placement';
+import { copyEnding } from './score-repeats';
 import {
   addOrConvertRest,
   editorBarUnits,
@@ -215,6 +217,84 @@ describe('multi-bar rests model and operations', () => {
     const tab = drumTab(sheet);
     expect(tab).toContain('Bars 2–16 · 15 bars rest');
     expect(describeScore(sheet)).toContain('15-bar rest');
+  });
+
+  it('expands overlapping rests, reports lost % signs, preserves openings, and handles endings cleanly', () => {
+    // Expanding a partial overlap with an existing rest keeps whole units (C2)
+    const partial = newDrumSheet('4/4');
+    partial.bars.push(emptyBar('4/4'), emptyBar('4/4'), emptyBar('4/4'), emptyBar('4/4'));
+    partial.rests = [{ bar: 1, bars: 4 }];
+    const merged = makeMultiBarRest(partial, [0, 1]);
+    expect('error' in merged).toBe(false);
+    if ('error' in merged) return;
+    expect(merged.sheet.rests).toEqual([{ bar: 0, bars: 5 }]);
+
+    // Inserting a rest before a % sign reports that the % sign had to be written out (C4)
+    const withSign = grooveSheet();
+    withSign.bars.push(structuredClone(withSign.bars[0]));
+    withSign.signs = [{ bar: 1, kind: 'one' }];
+    const inserted = insertMultiBarRest(withSign, 0, 4);
+    expect('error' in inserted).toBe(false);
+    if ('error' in inserted) return;
+    expect(inserted.sheet.signs).toBeUndefined();
+    expect(inserted.notice).toContain('%');
+
+    // Pasting plain blank bars over a multi-bar rest removes the rest (C6)
+    const blankClip = copyBars(newDrumSheet('4/4'), 0, 0);
+    const overwritten = pasteClipboard(partial, blankClip, {
+      mode: 'overwrite',
+      barIndex: 1,
+      beatIndex: 0,
+      selectedBars: [1, 4],
+    });
+    expect('error' in overwritten).toBe(false);
+    if ('error' in overwritten) return;
+    expect(overwritten.sheet.rests).toBeUndefined();
+
+    // A hairpin ending right on the rest's opening barline does not block the rest (C7)
+    const withHairpin = grooveSheet();
+    withHairpin.bars.push(emptyBar('4/4'), emptyBar('4/4'));
+    withHairpin.expressions = [
+      {
+        kind: 'crescendo',
+        at: { bar: 0, beat: 0, tick: 0 },
+        end: { bar: 1, beat: 0, tick: 0 },
+      },
+    ];
+    expect('error' in makeMultiBarRest(withHairpin, [1, 2])).toBe(false);
+    expect('error' in addOrConvertRest(withHairpin, 1, 4)).toBe(false);
+
+    // Library opening preview keeps a leading multi-bar rest intact (U5)
+    const leading = newDrumSheet('4/4');
+    for (let i = 0; i < 14; i++) leading.bars.push(emptyBar('4/4'));
+    leading.rests = [{ bar: 0, bars: 15 }];
+    const preview = openingBars(leading, 1);
+    expect(preview.rests).toEqual([{ bar: 0, bars: 15 }]);
+    expect(preview.bars).toHaveLength(15);
+
+    // Different ending on a groove + trailing rest keeps the rest intact as ending 1 (U3)
+    const groovePlusRest = grooveSheet();
+    const withTrail = insertMultiBarRest(groovePlusRest, 0, 4);
+    expect('error' in withTrail).toBe(false);
+    if ('error' in withTrail) return;
+    const repeated = { ...withTrail.sheet, passages: [{ start: 0, end: 4, plays: 2 }] };
+    const endingPlan = copyEnding(repeated, repeated.passages[0]);
+    expect('error' in endingPlan).toBe(false);
+    if ('error' in endingPlan) return;
+    expect(endingPlan.sheet.rests).toEqual([
+      { bar: 1, bars: 4 },
+      { bar: 5, bars: 4 },
+    ]);
+    expect(endingPlan.sheet.passages?.[0].endings).toEqual([
+      { bar: 1, passes: [1] },
+      { bar: 5, passes: [2] },
+    ]);
+
+    // Different ending on a repeat holding only a rest returns a rest-specific reason (U4)
+    const restOnly = { ...leading, passages: [{ start: 0, end: 14, plays: 2 }] };
+    const refused = copyEnding(restOnly, restOnly.passages[0]);
+    expect('error' in refused).toBe(true);
+    if ('error' in refused) expect(refused.error).toContain('rest');
   });
 });
 

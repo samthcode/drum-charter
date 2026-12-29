@@ -23,7 +23,7 @@ import {
   type Brush,
 } from './drum-brush';
 import { DrumSheetSchema } from './drum-schema';
-import { LOST_MARKS, losesMarks } from './lost-marks';
+import { LOST_MARKS, LOST_REST, losesMarks } from './lost-marks';
 import { spanBetween, stepTimes } from './polyrhythm-edit';
 import {
   barMeter,
@@ -376,7 +376,10 @@ function layAt(sheet: DrumSheet, sources: Source[], at: number, merge = false) {
 const reported = (before: DrumSheet, outcome: Outcome): Outcome =>
   'error' in outcome || !losesMarks(before, outcome.sheet)
     ? outcome
-    : { ...outcome, notice: LOST_MARKS };
+    : {
+        ...outcome,
+        notice: !losesMarks({ ...before, rests: [] }, outcome.sheet) ? LOST_REST : LOST_MARKS,
+      };
 /** Settle an edited copy, or say why it cannot be. */
 function settled(
   next: DrumSheet,

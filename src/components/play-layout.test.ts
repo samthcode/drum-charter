@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { playOrder } from '@/lib/drum-form';
-import { newDrumSheet, type DrumBeat, type DrumSheet } from '@/lib/drums';
+import { emptyBar, newDrumSheet, type DrumBeat, type DrumSheet } from '@/lib/drums';
 import { perform } from '@/lib/playback/performance';
 import { computeSystem, DrumSystem, systemPieces } from './drum-stave';
 import { laySlide, layLines, slideTrack, type PlayLayout, type PlayRoom } from './play-layout';
@@ -138,6 +138,73 @@ describe('laying a score out to play', () => {
       ({ drawing }) => drawing.layout.parts[drawing.piece!].sign?.kind,
     );
     expect(drawnAs).toEqual([undefined, 'one', undefined, undefined, undefined]);
+  });
+
+  it('draws each multi-bar rest once in lines and sliding, and advances smoothly across it', () => {
+    const sheet: DrumSheet = {
+      ...newDrumSheet('4/4'),
+      bars: [
+        [0, 1, 2, 3].map(eighths),
+        emptyBar('4/4'),
+        emptyBar('4/4'),
+        emptyBar('4/4'),
+        emptyBar('4/4'),
+        [0, 1, 2, 3].map(eighths),
+      ],
+      rests: [{ bar: 1, bars: 4 }],
+    };
+    const order = playOrder(sheet);
+    for (const room of [ROOMS.phone, ROOMS.desktop]) {
+      const lines = layLines(sheet, order, room, { size: 0, loops: false });
+      const lineSpots = lines.items.flatMap((i) => i.spots);
+      // Every played bar 0..5 appears in exactly one spot.
+      const covered = lineSpots.flatMap((s) => {
+        const last = s.lastIndex ?? s.index;
+        return Array.from({ length: last - s.index + 1 }, (_, k) => s.index + k);
+      });
+      expect(covered).toEqual([0, 1, 2, 3, 4, 5]);
+      const restSpot = lineSpots.find((s) => s.bar === 1)!;
+      expect(restSpot.endBar).toBe(4);
+      expect(restSpot.lastIndex).toBe(4);
+      const restParts = lines.items.flatMap((i) =>
+        i.drawing.layout.parts.filter((p) => p.restBars),
+      );
+      expect(restParts.map((p) => p.restBars)).toEqual([4]);
+
+      const slide = laySlide(sheet, order, room, { size: 0, loops: false, stepped: false });
+      const slideSpots = slide.items.flatMap((i) => i.spots);
+      const slideCovered = slideSpots.flatMap((s) => {
+        const last = s.lastIndex ?? s.index;
+        return Array.from({ length: last - s.index + 1 }, (_, k) => s.index + k);
+      });
+      expect(slideCovered).toEqual([0, 1, 2, 3, 4, 5]);
+      const music = perform(sheet, { tempo: 120 });
+      const track = slideTrack(slide, music, 0.25);
+      const restPositions = [1, 2, 3, 4, 5].map((i) => track.exact(music.bars[i].time));
+      restPositions.slice(1).forEach((x, i) => expect(x).toBeGreaterThan(restPositions[i]));
+    }
+
+    // Starting mid-rest clips cleanly to the remaining bars without duplicating.
+    const tail = order.slice(3);
+    const partialLines = layLines(
+      sheet,
+      tail,
+      { width: 336, height: 140 },
+      {
+        size: 200,
+        loops: false,
+      },
+    );
+    const partialParts = partialLines.items.flatMap((i) => i.drawing.layout.parts);
+    expect(partialParts.map((p) => p.restBars ?? 1)).toEqual([2, 1]);
+    const partialSlide = laySlide(sheet, tail, ROOMS.desktop, {
+      size: 0,
+      loops: false,
+      stepped: false,
+    });
+    expect(
+      partialSlide.items.map((i) => i.drawing.layout.parts[i.drawing.piece!].restBars ?? 1),
+    ).toEqual([2, 1]);
   });
 });
 

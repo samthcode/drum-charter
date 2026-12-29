@@ -308,13 +308,13 @@ export function ScoreRepeats({
         head,
         'Multi-bar rest',
         <RestCount
-          key={`${rest.bar}:${rest.bars}`}
+          key={rest.bar}
           rest={rest}
           onChange={(count) => apply(resizeMultiBarRest(sheet, rest.bar, count))}
         />,
       )}
       <div className={styles.actions}>
-        <Chips label="Common lengths" className={styles.actions}>
+        <Chips label="Common lengths" className={styles.restChips}>
           {REST_QUICK_COUNTS.map((n) => (
             <button
               key={n}
@@ -322,19 +322,20 @@ export function ScoreRepeats({
               aria-pressed={rest.bars === n}
               onClick={() => apply(resizeMultiBarRest(sheet, rest.bar, n))}
             >
-              {n} bars
+              {n}
             </button>
           ))}
-          <button
-            type="button"
-            onClick={() => {
-              setChosen(undefined);
-              apply(writeOutMultiBarRest(sheet, rest.bar));
-            }}
-          >
-            Write out
-          </button>
         </Chips>
+        <button
+          type="button"
+          className={`${styles.wide} ${styles.restWriteOut}`}
+          onClick={() => {
+            setChosen(undefined);
+            apply(writeOutMultiBarRest(sheet, rest.bar));
+          }}
+        >
+          Write out
+        </button>
       </div>
     </>
   ) : level === 'signs' ? (
@@ -591,10 +592,30 @@ function Wide({
 function RestCount({ rest, onChange }: { rest: MultiBarRest; onChange: (bars: number) => void }) {
   const { bars } = rest;
   const [typed, setTyped] = useState<string>();
+  const [prevBars, setPrevBars] = useState(bars);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const skipBlur = useRef(false);
+  if (prevBars !== bars) {
+    setPrevBars(bars);
+    setTyped(undefined);
+  }
   const shown = typed ?? `${bars}`;
+  const parsed = typed !== undefined && typed !== '' ? Number(typed) : undefined;
+  const current =
+    parsed !== undefined && Number.isInteger(parsed) && parsed >= 1
+      ? Math.min(MULTI_BAR_REST_MAX, parsed)
+      : bars;
   function commit() {
+    if (skipBlur.current) return;
     setTyped(undefined);
     if (+shown >= 1 && +shown !== bars) onChange(+shown);
+  }
+  function step(next: number) {
+    skipBlur.current = true;
+    setTyped(undefined);
+    if (document.activeElement === inputRef.current) inputRef.current?.blur();
+    skipBlur.current = false;
+    onChange(next);
   }
   return (
     <div className={styles.plays} role="group" aria-label="Rest length">
@@ -602,13 +623,15 @@ function RestCount({ rest, onChange }: { rest: MultiBarRest; onChange: (bars: nu
         type="button"
         className={styles.icon}
         aria-label="One fewer bar"
-        aria-disabled={bars <= 1 || undefined}
-        onClick={() => bars > 1 && onChange(bars - 1)}
+        aria-disabled={current <= 1 || undefined}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => current > 1 && step(current - 1)}
       >
         <Minus size={16} />
       </button>
       <label>
         <input
+          ref={inputRef}
           type="text"
           inputMode="numeric"
           aria-label="Bars of rest"
@@ -622,14 +645,15 @@ function RestCount({ rest, onChange }: { rest: MultiBarRest; onChange: (bars: nu
             if (e.key === 'Enter') commit();
           }}
         />
-        {' bars'}
+        <span className={styles.restUnit}>bars</span>
       </label>
       <button
         type="button"
         className={styles.icon}
         aria-label="One more bar"
-        aria-disabled={bars >= MULTI_BAR_REST_MAX || undefined}
-        onClick={() => bars < MULTI_BAR_REST_MAX && onChange(bars + 1)}
+        aria-disabled={current >= MULTI_BAR_REST_MAX || undefined}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => current < MULTI_BAR_REST_MAX && step(current + 1)}
       >
         <Plus size={16} />
       </button>

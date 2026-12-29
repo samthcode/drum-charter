@@ -1456,12 +1456,39 @@ function RestPanel({
   onWriteOut: () => void;
 }) {
   const [typed, setTyped] = useState<string>();
+  const [prevBars, setPrevBars] = useState(bars);
+  const skipBlur = useRef(false);
+  if (prevBars !== bars) {
+    setPrevBars(bars);
+    setTyped(undefined);
+  }
   const shown = typed ?? String(bars);
+  const parsed = typed !== undefined && typed !== '' ? Number(typed) : undefined;
+  const current =
+    parsed !== undefined && Number.isInteger(parsed) && parsed >= 1
+      ? Math.min(MULTI_BAR_REST_MAX, parsed)
+      : bars;
   function commit() {
+    if (skipBlur.current) return;
     setTyped(undefined);
     const value = Number(shown);
     if (Number.isInteger(value) && value >= 1 && value !== bars) onResize(value);
   }
+  function pick(next: number) {
+    skipBlur.current = true;
+    setTyped(undefined);
+    if (document.activeElement === inputRef.current) inputRef.current?.blur();
+    skipBlur.current = false;
+    onResize(next);
+  }
+  function writeOut() {
+    skipBlur.current = true;
+    setTyped(undefined);
+    if (document.activeElement === inputRef.current) inputRef.current?.blur();
+    skipBlur.current = false;
+    onWriteOut();
+  }
+  const holdFocus = (e: React.MouseEvent) => e.preventDefault();
   return (
     <div className={styles.linked}>
       {status}
@@ -1475,8 +1502,9 @@ function RestPanel({
         <button
           type="button"
           aria-label="One fewer bar"
-          disabled={bars <= 1}
-          onClick={() => onResize(bars - 1)}
+          disabled={current <= 1}
+          onMouseDown={holdFocus}
+          onClick={() => pick(Math.max(1, current - 1))}
         >
           <Minus size={17} />
         </button>
@@ -1495,7 +1523,6 @@ function RestPanel({
               if (e.key === 'Enter') {
                 e.preventDefault();
                 commit();
-                e.currentTarget.blur();
               }
             }}
           />
@@ -1504,20 +1531,27 @@ function RestPanel({
         <button
           type="button"
           aria-label="One more bar"
-          disabled={bars >= MULTI_BAR_REST_MAX}
-          onClick={() => onResize(bars + 1)}
+          disabled={current >= MULTI_BAR_REST_MAX}
+          onMouseDown={holdFocus}
+          onClick={() => pick(Math.min(MULTI_BAR_REST_MAX, current + 1))}
         >
           <Plus size={17} />
         </button>
       </div>
       <div className={styles.restQuick} role="group" aria-label="Common rest lengths">
         {REST_QUICK_COUNTS.map((n) => (
-          <button key={n} type="button" aria-pressed={bars === n} onClick={() => onResize(n)}>
+          <button
+            key={n}
+            type="button"
+            aria-pressed={bars === n}
+            onMouseDown={holdFocus}
+            onClick={() => pick(n)}
+          >
             {n}
           </button>
         ))}
       </div>
-      <button type="button" onClick={onWriteOut}>
+      <button type="button" onMouseDown={holdFocus} onClick={writeOut}>
         Write out
       </button>
     </div>
@@ -1962,7 +1996,8 @@ export function DrumEditor({
     steps: rhythm ? step : stepIndexOf(steps, { bar: barIndex, beat: beatIndex, tick: stepTick }),
   }[scopeKind];
   const scopeEnd = scope.kind === scopeKind ? scope.to : undefined;
-  const range = orderedRange(scopeStart, scopeEnd ?? scopeStart);
+  const rawRange = orderedRange(scopeStart, scopeEnd ?? scopeStart);
+  const range: Range = scopeKind === 'bars' ? barsTogether(sheet, ...rawRange) : rawRange;
   const place: Selection = {
     kind: scopeKind,
     from: range[0],
@@ -2617,6 +2652,7 @@ export function DrumEditor({
           Object.assign(next, { sheet: outcome.sheet }, beatPlace(outcome.selection.from, 0)),
         );
         setScope({ kind: 'bars' });
+        if (outcome.notice) setNotice(outcome.notice);
       }
     } else if (action === 'fill') keep(fillSelection(sheet, selection, drum, brush));
     else if (action === 'clear') keep(clearSelection(sheet, selection));
@@ -3307,14 +3343,12 @@ export function DrumEditor({
     if (selection.rhythm !== undefined || selectedSteps(sheet, selection).length < 2)
       for (const action of ['crescendo', 'diminuendo', 'swell'] as const) rangeOff.add(action);
     if (selection.kind === 'bars') {
-      if (
-        (range[0] === range[1] && barLocked) ||
-        (activeRest &&
-          range[0] === activeRest.bar &&
-          range[1] === activeRest.bar + activeRest.bars - 1)
-      )
-        rangeOff.add('fill');
-      if (hasSelectedHits(sheet, selection)) rangeOff.add('rest');
+      const wholeRest =
+        !!activeRest &&
+        range[0] === activeRest.bar &&
+        range[1] === activeRest.bar + activeRest.bars - 1;
+      if ((range[0] === range[1] && barLocked) || wholeRest) rangeOff.add('fill');
+      if (hasSelectedHits(sheet, selection) || wholeRest) rangeOff.add('rest');
       if (copied.to - copied.from + 1 === sheet.bars.length) rangeOff.add('remove');
     }
   }
@@ -3900,7 +3934,7 @@ export function DrumEditor({
                     aria-pressed={!!activeRest}
                     onClick={addRestBar}
                   >
-                    <RestBarIcon width={17} height={13} />
+                    <RestBarIcon width={17} height={15} />
                     <small aria-hidden="true">Rest</small>
                   </button>
                   <button
@@ -4105,7 +4139,7 @@ export function DrumEditor({
           <div className={styles.controls} data-linked={barLocked || undefined}>
             {activeRest && (
               <RestPanel
-                key={`${activeRest.bar}:${activeRest.bars}`}
+                key={activeRest.bar}
                 bar={activeRest.bar}
                 bars={activeRest.bars}
                 meter={activeMeter}

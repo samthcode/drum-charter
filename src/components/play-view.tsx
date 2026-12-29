@@ -25,12 +25,13 @@ import {
 import { scoreInChart } from '@/lib/playback/chart-tempo';
 import type { Position } from '@/lib/playback/player';
 import { SIZE_LIMITS } from '@/lib/playback/settings';
+import { barsTogether } from '@/lib/score-repeats';
 import { useWakeLock } from '@/lib/wake-lock';
 import { NotFoundPage } from './not-found';
 import { laySlide, layLines, pathAt, type PlayRoom, type PlaySpot } from './play-layout';
 import { PlayStage } from './play-stage';
 import styles from './play-view.module.css';
-import { pickBars, ScoreMixer, ScorePlayerBar, usePlayerPanel } from './score-player';
+import { ScoreMixer, ScorePlayerBar, usePlayerPanel } from './score-player';
 import { usePlayReadout } from './score-progress';
 import { Segmented } from './settings-controls';
 import { useScorePlayer, type ScorePlayer } from './use-score-player';
@@ -212,7 +213,15 @@ function Player({
     if (active) player.seek(played[index].bar, index);
   }
   function onBar(spot: PlaySpot) {
-    if (picking) return player.setRange(pickBars(range, spot.bar));
+    if (picking) {
+      const end = spot.endBar ?? spot.bar;
+      const single = range && barsTogether(sheet, range[0], range[0])[1] === range[1];
+      const next: [number, number] =
+        !range || !single || (spot.bar >= range[0] && end <= range[1])
+          ? barsTogether(sheet, spot.bar, end)
+          : barsTogether(sheet, Math.min(range[0], spot.bar), Math.max(range[1], end));
+      return player.setRange(next);
+    }
     if (!layout?.still) return goTo(spot.index);
     // On a page that keeps still a bar stays in the time through being played.
     setCursor(played.findIndex((o) => o.bar === spot.bar));

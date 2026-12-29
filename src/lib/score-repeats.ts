@@ -9,7 +9,7 @@ import {
   type Range,
 } from './drum-clipboard';
 import { DrumSheetSchema } from './drum-schema';
-import { LOST_MARKS, losesMarks } from './lost-marks';
+import { LOST_MARKS, LOST_REST, losesMarks } from './lost-marks';
 import { hasSelectedHits, type Outcome, type Selection } from './score-selection';
 import {
   barsKey,
@@ -105,7 +105,11 @@ export function settleRepeat(before: DrumSheet, plan: RepeatPlan): Outcome {
   for (const key of plan.asked ?? []) delete kept[key];
   const lost =
     losesMarks(kept, sheet) &&
-    (losesMarks({ ...kept, signs: [] }, sheet) ? LOST_MARKS : 'A % there had to be written out.');
+    (!losesMarks({ ...kept, rests: [] }, sheet)
+      ? LOST_REST
+      : losesMarks({ ...kept, signs: [] }, sheet)
+        ? LOST_MARKS
+        : 'A % there had to be written out.');
   const notice = [plan.notice, lost].filter(Boolean).join(' ');
   return { sheet, selection: plan.selection, ...(notice && { notice }) };
 }
@@ -115,6 +119,7 @@ function marksOutside(sheet: DrumSheet, [from, to]: Range) {
   const outside = (start: number, end = start) => start < from || end > to;
   return {
     signs: sheet.signs?.filter((s) => outside(s.bar, s.bar + Math.max(1, signSize(s)) - 1)),
+    rests: sheet.rests?.filter((r) => outside(r.bar, r.bar + r.bars - 1)),
     passages: sheet.passages?.filter((p) => outside(p.start, p.end)),
     jumps: sheet.jumps?.filter((j) => outside(j.bar)),
     expressions: sheet.expressions?.filter((e) => outside(e.at.bar, endOf(e).bar)),
@@ -389,17 +394,23 @@ export function makeEnding(sheet: DrumSheet, [from, to]: Range): RepeatPlan {
   });
 }
 /** Another ending at the close of a repeat, in new bars that start as a copy of the last ones. */
-export function copyEnding(
-  sheet: DrumSheet,
-  passage: Passage,
-  from = passage.endings?.at(-1)!.bar ?? passage.end,
-): RepeatPlan {
+export function copyEnding(sheet: DrumSheet, passage: Passage, from?: number): RepeatPlan {
   const { start, end, endings } = passage;
-  if (from <= start) return { error: 'The repeat needs two bars or more to end differently.' };
-  const [first, last] = joinedBars(sheet, from, end);
-  if (first < from || last > end)
+  const fallback = endings?.at(-1)!.bar ?? end;
+  const tailRest = restAt(sheet, fallback);
+  const begin = from ?? (tailRest ? tailRest.bar : fallback);
+  if (begin <= start)
+    return {
+      error: tailRest
+        ? 'Leave a bar before the rest that is played every time.'
+        : 'The repeat needs two bars or more to end differently.',
+    };
+  const cutRest = restAt(sheet, begin);
+  if (cutRest && cutRest.bar < begin) return { error: 'Keep a multi-bar rest inside one ending.' };
+  const [first, last] = joinedBars(sheet, begin, end);
+  if (first < begin || last > end)
     return { error: 'A rhythm joins these bars. Keep them in one ending.' };
-  const pasted = pasteClipboard(sheet, copyBars(sheet, from, end), {
+  const pasted = pasteClipboard(sheet, copyBars(sheet, begin, end), {
     mode: 'new-bar',
     barIndex: end,
     beatIndex: 0,
@@ -413,14 +424,14 @@ export function copyEnding(
       end: pasted.bar,
       plays,
       endings: [
-        ...(endings ?? [{ bar: from, passes: upTo(plays - 1) }]),
+        ...(endings ?? [{ bar: begin, passes: upTo(plays - 1) }]),
         { bar: end + 1, passes: [plays] },
       ],
     }),
     selection: chosen(end + 1, pasted.bar),
     ...(pasted.notice && { notice: pasted.notice }),
   };
-  return carryJumps(plan, across([from, end], [end + 1, pasted.bar]));
+  return carryJumps(plan, across([begin, end], [end + 1, pasted.bar]));
 }
 /** Take an ending away. The last one leaves its bars after the repeat, and takes its time through
  * with it if there are others. Any other joins the next. */

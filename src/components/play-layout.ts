@@ -1,6 +1,7 @@
 import {
   barMeter,
   meterChanges,
+  restAt,
   signAt,
   writeOut,
   type DrumMeter,
@@ -16,7 +17,13 @@ import { beatStarts, drawnAt, drawnBeats, type Beats } from './score-stage';
  * engraver draws every line. This only chooses which bars share one, and how large it is. */
 
 export type OrderedBar = { bar: number; pass: number };
-export type PlaySpot = OrderedBar & { index: number; left: number; width: number };
+export type PlaySpot = OrderedBar & {
+  endBar?: number;
+  index: number;
+  lastIndex?: number;
+  left: number;
+  width: number;
+};
 type Drawing = {
   sheet: DrumSheet;
   meter: DrumMeter;
@@ -98,7 +105,7 @@ const sizes = new WeakMap<DrumSheet, Map<string, { width: number; height: number
 function leastOf(sheet: DrumSheet, { ranges, showMeter }: StaveLine) {
   if (!sizes.has(sheet)) sizes.set(sheet, new Map());
   const known = sizes.get(sheet)!;
-  const key = `${showMeter} ${ranges.map((r) => `${r.bar}:${r.from}-${r.to}${r.change ?? ''}`)}`;
+  const key = `${showMeter} ${ranges.map((r) => `${r.bar}:${r.from}-${r.to}${r.restBars ? `r${r.restBars}` : ''}${r.change ?? ''}`)}`;
   if (!known.has(key)) {
     const { width, height } = systemOf(sheet, { ranges, showMeter, width: 0 });
     known.set(key, { width, height });
@@ -128,7 +135,12 @@ type Measured = {
   parts: Map<number, Map<number, Part[]>>;
 };
 /** The first bar on a line shows its metre beside the clef, not as a change. */
-const opening = ({ bar, from, to }: StaveLine['ranges'][number]) => ({ bar, from, to });
+const opening = ({ bar, from, to, restBars }: StaveLine['ranges'][number]) => ({
+  bar,
+  from,
+  to,
+  ...(restBars ? { restBars } : {}),
+});
 function partsOf(sheet: DrumSheet, column: number) {
   const { parts } = measured(sheet);
   const before = parts.get(column);
@@ -155,12 +167,25 @@ function measured(sheet: DrumSheet): Measured {
     ...(bar && meterChanges(sheet, bar) ? { change: barMeter(sheet, bar) } : {}),
   });
   for (let bar = 0; bar < sheet.bars.length; bar++) {
-    const sign = signAt(sheet, bar);
-    const [{ change, ...start }, ...rest] =
-      sign?.kind === 'two' ? [whole(bar), whole(++bar)] : [whole(bar)];
+    const mrest = restAt(sheet, bar);
+    let start: StaveLine['ranges'][number];
+    let change: DrumMeter | undefined;
+    let rest: StaveLine['ranges'] = [];
+    if (mrest && mrest.bar === bar) {
+      change = bar && meterChanges(sheet, bar) ? barMeter(sheet, bar) : undefined;
+      start = { bar, from: 0, to: sheet.bars[bar].length, restBars: mrest.bars };
+      bar = mrest.bar + mrest.bars - 1;
+    } else {
+      const sign = signAt(sheet, bar);
+      const [{ change: c, ...first }, ...others] =
+        sign?.kind === 'two' ? [whole(bar), whole(++bar)] : [whole(bar)];
+      start = first;
+      change = c;
+      rest = others;
+    }
     const showMeter = !start.bar || !!change;
     const { width, height } = leastOf(sheet, { ranges: [start, ...rest], showMeter, width: 0 });
-    const ranges = [{ ...start, change }, ...rest];
+    const ranges = [{ ...start, ...(change ? { change } : {}) }, ...rest];
     const last = groups.at(-1);
     let next = width;
     if (last) {
@@ -241,16 +266,49 @@ type Stretch = {
 function playedLines(sheet: DrumSheet, lines: StaveLine[], order: readonly OrderedBar[]) {
   const linesOf = new Map<number, number[]>();
   lines.forEach((line, i) => {
-    for (const { bar } of line.ranges) linesOf.set(bar, [...(linesOf.get(bar) ?? []), i]);
+    for (const r of line.ranges) {
+      const span = r.restBars ?? 1;
+      for (let b = r.bar; b < r.bar + span; b++) linesOf.set(b, [...(linesOf.get(b) ?? []), i]);
+    }
   });
   const stretches: Stretch[] = [];
   let open: { line: number; first: number; last: number; drawn: DrumSheet } | undefined;
   const close = () => {
     if (!open) return;
-    const { line, first, last, drawn } = open;
+    const { line, first, last } = open;
+    let { drawn } = open;
     const [from, to] = [order[first].bar, order[last].bar];
-    const ranges = lines[line].ranges.filter((r) => r.bar >= from && r.bar <= to);
-    const whole = ranges.length === lines[line].ranges.length;
+    const ranges: StaveLine['ranges'] = [];
+    for (const r of lines[line].ranges) {
+      const end = r.bar + (r.restBars ?? 1) - 1;
+      if (end < from || r.bar > to) continue;
+      if (!r.restBars) {
+        ranges.push(r);
+        continue;
+      }
+      const clipStart = Math.max(r.bar, from);
+      const clipEnd = Math.min(end, to);
+      const span = clipEnd - clipStart + 1;
+      if (clipStart !== r.bar || span !== r.restBars) {
+        drawn = {
+          ...drawn,
+          rests: (drawn.rests ?? []).filter((rest) => rest.bar !== r.bar),
+        };
+      }
+      ranges.push({
+        bar: clipStart,
+        from: 0,
+        to: sheet.bars[clipStart].length,
+        ...(clipStart === r.bar && r.change ? { change: r.change } : {}),
+        ...(span >= 2 ? { restBars: span } : {}),
+      });
+    }
+    const whole =
+      ranges.length === lines[line].ranges.length &&
+      ranges.every(
+        (r, i) =>
+          r.bar === lines[line].ranges[i].bar && r.restBars === lines[line].ranges[i].restBars,
+      );
     const [{ change, ...start }, ...rest] = ranges;
     const stave = {
       ranges: [start, ...rest],
@@ -341,12 +399,21 @@ function spotsOf(
   scale: number,
 ): PlaySpot[] {
   const lefts = parts.map((p, i) => (i ? p.layouts[0].start - p.lead : 0));
-  return parts.map((_, i) => ({
-    ...order[first + i],
-    index: first + i,
-    left: lefts[i] * scale,
-    width: ((lefts[i + 1] ?? width + 2) - lefts[i]) * scale,
-  }));
+  let cursor = first;
+  return parts.map((part, i) => {
+    const count = part.endBar - part.indexBar + 1;
+    const spot: PlaySpot = {
+      ...order[cursor],
+      ...(part.endBar > part.indexBar
+        ? { endBar: part.endBar, lastIndex: cursor + count - 1 }
+        : {}),
+      index: cursor,
+      left: lefts[i] * scale,
+      width: ((lefts[i + 1] ?? width + 2) - lefts[i]) * scale,
+    };
+    cursor += count;
+    return spot;
+  });
 }
 
 /** The height from the top of the line being played to the end of the bar after any in it. */
@@ -388,7 +455,9 @@ export function layLines(
   const part = played.map((bar) => ({ bar, pass: 1 }));
   const pages = part.length < written.length ? [written, part] : [written];
   const { groups } = measured(sheet);
-  const heard = groups.filter((g) => g.ranges.some((r) => played.includes(r.bar)));
+  const heard = groups.filter((g) =>
+    g.ranges.some((r) => played.some((b) => b >= r.bar && b < r.bar + (r.restBars ?? 1))),
+  );
   const length = heard.reduce((sum, g) => sum + Math.min(g.next, g.first), 0);
   const lowest = Math.min(...heard.map((g) => g.height));
   /** How many bars are too wide for a line of their own, and so are split. */
@@ -397,7 +466,7 @@ export function layLines(
   const attempt = (scale: number, { splits = Infinity, page = false } = {}): PlayLayout | null => {
     const units = room.width / scale;
     // However the bars fall, a page needs this many lines. That alone rules out a long score.
-    const fewest = Math.max(length / units, played.length / MOST_BARS);
+    const fewest = Math.max(length / units, heard.length / MOST_BARS);
     if (page && fewest * (lowest * scale + NUMBERS + GAP) - GAP > room.height) return null;
     if (splitsAt(scale) > splits) return null;
     const breaks = breaksFor(sheet, units);
@@ -472,12 +541,30 @@ export function laySlide(
   const drawn = new Map<string, ReturnType<typeof draw>>();
   function draw(first: number, last: number) {
     const [from, to] = [order[first].bar, order[last].bar];
-    const music = afterJump(sheet, from);
-    const ranges = sheet.bars.slice(from, to + 1).map((beats, i) => {
-      const bar = from + i;
-      const change = i > 0 && meterChanges(sheet, bar) ? barMeter(sheet, bar) : undefined;
-      return { bar, from: 0, to: beats.length, change };
-    });
+    let music = afterJump(sheet, from);
+    const ranges: StaveLine['ranges'] = [];
+    for (let bar = from; bar <= to; bar++) {
+      const mrest = restAt(sheet, bar);
+      const change =
+        ranges.length > 0 && meterChanges(sheet, bar) ? barMeter(sheet, bar) : undefined;
+      if (mrest) {
+        const clipEnd = Math.min(mrest.bar + mrest.bars - 1, to);
+        const span = clipEnd - bar + 1;
+        if (mrest.bar !== bar || span !== mrest.bars) {
+          music = { ...music, rests: (music.rests ?? []).filter((r) => r.bar !== mrest.bar) };
+        }
+        ranges.push({
+          bar,
+          from: 0,
+          to: sheet.bars[bar].length,
+          ...(change ? { change } : {}),
+          ...(span >= 2 ? { restBars: span } : {}),
+        });
+        bar = clipEnd;
+      } else {
+        ranges.push({ bar, from: 0, to: sheet.bars[bar].length, ...(change ? { change } : {}) });
+      }
+    }
     const showMeter = !first || barMeter(sheet, order[first - 1].bar) !== barMeter(sheet, from);
     const stave = { ranges, showMeter, width: 0 };
     const layout = systemOf(music, stave);
@@ -541,10 +628,14 @@ export function laySlide(
     const { drawing, pieces, beats, notes } = music;
     const start = lefts[r] * scale;
     const rise = (above - drawing.layout.above) * scale;
+    const firstItem = items.length;
+    let cursor = first;
     pieces.forEach((piece, i) => {
+      const part = drawing.layout.parts[i];
+      const count = part.endBar - part.indexBar + 1;
       const width = (piece.right - piece.left) * scale;
       items.push({
-        key: `${first + i}`,
+        key: `${cursor}`,
         drawing: { ...drawing, piece: i },
         start: start + piece.left * scale,
         size: width,
@@ -552,8 +643,19 @@ export function laySlide(
         width,
         height: drawing.layout.height * scale,
         drop: NUMBERS + rise,
-        spots: [{ ...order[first + i], index: first + i, left: 0, width }],
+        spots: [
+          {
+            ...order[cursor],
+            ...(part.endBar > part.indexBar
+              ? { endBar: part.endBar, lastIndex: cursor + count - 1 }
+              : {}),
+            index: cursor,
+            left: 0,
+            width,
+          },
+        ],
       });
+      cursor += count;
     });
     return {
       first,
@@ -566,7 +668,7 @@ export function laySlide(
       x: (tick) => drawnAt(beats, tick) * scale,
       end: (drawing.layout.width - 2) * scale,
       notes,
-      item: first,
+      item: firstItem,
     };
   });
   return {

@@ -481,9 +481,11 @@ export function joinedBars(sheet: DrumSheet, from: number, to: number): [number,
 /** The first gap between bars, at or after `index`, that no polyrhythm crosses. */
 export const gapAfter = (sheet: DrumSheet, index: number) =>
   index > 0 && index < sheet.bars.length ? joinedBars(sheet, index - 1, index - 1)[1] + 1 : index;
-/** The first bars of a score, as a score of their own. A polyrhythm is never cut. */
-export const openingBars = (sheet: DrumSheet, bars = 1) =>
-  scoreRange(sheet, 0, joinedBars(sheet, 0, Math.min(bars, sheet.bars.length) - 1)[1] + 1);
+/** The first bars of a score, as a score of their own. A polyrhythm or multi-bar rest is never cut. */
+export const openingBars = (sheet: DrumSheet, bars = 1) => {
+  const last = Math.min(bars, sheet.bars.length) - 1;
+  return scoreRange(sheet, 0, Math.max(joinedBars(sheet, 0, last)[1], restEnd(sheet, last)) + 1);
+};
 
 /** Whether a polyrhythm's place, count and hits suit the score, leaving out what else is there. */
 export function validPolyrhythm(sheet: DrumSheet, p: Polyrhythm) {
@@ -1086,11 +1088,16 @@ export const restEnd = (sheet: Pick<DrumSheet, 'rests'>, i: number) => {
   return rest ? rest.bar + rest.bars - 1 : i;
 };
 /** Whether an expression can coexist with a multi-bar rest over `[bar, bar + bars - 1]`. Only
- * bar-opening words, tempo or feel may stand at the start of the rest; anything inside breaks it. */
+ * bar-opening words, tempo or feel may stand at the start of the rest, or a preceding span may
+ * arrive at its opening barline; anything inside breaks it. */
 function leavesRest(e: Expression, bar: number, bars: number) {
   const last = bar + bars - 1;
   if (e.at.bar > last || endOf(e).bar < bar) return true;
-  if (isSpan(e) || !['text', 'tempo', 'a-tempo', 'feel'].includes(e.kind)) return false;
+  if (isSpan(e)) {
+    const end = endOf(e);
+    return e.at.bar < bar && end.bar === bar && !end.beat && !end.tick;
+  }
+  if (!['text', 'tempo', 'a-tempo', 'feel'].includes(e.kind)) return false;
   return e.at.bar === bar && !e.at.beat && !e.at.tick;
 }
 /** Whether `[bar, bar + bars - 1]` may be engraved as one multi-bar rest. */
