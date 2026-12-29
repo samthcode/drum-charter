@@ -1,7 +1,15 @@
 import { sectionBars } from './bar-count';
-import { sectionTimings, vocalEntryText, vocalOffset } from './section-tempo';
+import { buildSectionTimeline } from './play-follow';
+import {
+  displayBpm,
+  isGradualChange,
+  sectionTimings,
+  vocalEntryText,
+  vocalOffset,
+  type Run,
+} from './section-tempo';
 import { songTempo } from './song-tempo';
-import { sameTempo, tempoUnitText, tempoWords, type Tempo } from './tempo-unit';
+import { sameTempo, shownTempo, tempoUnitText, tempoWords, type Tempo } from './tempo-unit';
 import type { ChartContent, LyricSource, Role, Section, SectionChange, Song } from './model-core';
 import { newSection, resolveSectionTitles, validMeter } from './model-core';
 import type { DrumSheet } from './drums';
@@ -76,9 +84,36 @@ function vocalEntryLabel(section: Section, { meter, unit }: Tempo) {
     .join(' · ');
 }
 
-/** A change inside a section prints the tempo it starts, in the unit in force there. */
-function changeTempo(change: SectionChange, runs: readonly (Tempo & { offset: number })[]) {
+/** Resolve a gradual change's actual start/end runs (following metre-split continuations). */
+function resolvedRamp(change: SectionChange, runs: readonly Run[]) {
+  const startIdx = runs.findIndex(
+    (item) => item.offset === change.bar - 1 && item.endBpm !== undefined,
+  );
+  if (startIdx < 0) return null;
+  let lastIdx = startIdx;
+  while (runs[lastIdx + 1]?.rampContinue) lastIdx++;
+  return { start: runs[startIdx], end: runs[lastIdx] };
+}
+
+/** A change inside a section prints the tempo (or gradual ramp) it starts, in the unit in force there. */
+function changeTempo(change: SectionChange, runs: readonly Run[]) {
   if (change.bpm === null) return '';
+  if (isGradualChange(change)) {
+    const resolved = resolvedRamp(change, runs);
+    const startTempo =
+      resolved?.start ?? runs.findLast((item) => item.offset < change.bar) ?? runs[0];
+    const targetBpm = displayBpm(resolved?.end.endBpm ?? change.bpm);
+    const targetTempo: Tempo = {
+      ...(resolved?.end ?? startTempo),
+      bpm: targetBpm,
+    };
+    const startBpm = displayBpm(shownTempo(startTempo).bpm);
+    if (startBpm && startBpm !== shownTempo(targetTempo).bpm) {
+      const verb = shownTempo(targetTempo).bpm > startBpm ? 'Speed up' : 'Slow down';
+      return `${verb} ${startBpm} to ${tempoWords(targetTempo)}`;
+    }
+    return `Gradual to ${tempoWords(targetTempo)}`;
+  }
   const run = runs.findLast((item) => item.offset < change.bar) ?? runs[0];
   return tempoWords({ ...run, bpm: change.bpm });
 }
@@ -133,9 +168,26 @@ export function buildRenderDocument(
     : resolveSectionTitles(kept);
   const unknown = lyricsOnly
     ? 0
-    : sections.filter((s) => !s.cue && s.bars === null && !s.expression?.trim()).length;
+    : sections.filter((s) => !s.cue && !s.fermata && s.bars === null && !s.expression?.trim())
+        .length;
   if (unknown)
     warnings.push(`${unknown} section${unknown === 1 ? '' : 's'} with unknown bar counts.`);
+  const timeline = lyricsOnly
+    ? null
+    : buildSectionTimeline(sections, {
+        bpm: content.bpm,
+        meter: content.meter,
+        unit: content.tempoUnit,
+        source,
+        duration: song.duration,
+      });
+  for (const seg of timeline?.segments ?? []) {
+    if (seg.fermataOverlap) {
+      warnings.push(
+        `${seg.label || 'Fermata'}: next-section timestamp is earlier than the previous section's end.`,
+      );
+    }
+  }
   if (content.sections.some((s) => s.candidate))
     warnings.push('Unconfirmed instrumental candidates are not included.');
   if (!permitted && sections.some((s) => s.lines.length))
@@ -148,9 +200,10 @@ export function buildRenderDocument(
   )
     warnings.push('Review the invalid time signature before performance.');
   const songSections = sections.filter((s) => !s.cue);
-  const totalBars = songSections.some((s) => sectionBars(s) === null)
+  const countedSections = songSections.filter((s) => !s.fermata);
+  const totalBars = countedSections.some((s) => sectionBars(s) === null)
     ? null
-    : songSections.reduce((n, s) => n + sectionBars(s)!, 0);
+    : countedSections.reduce((n, s) => n + sectionBars(s)!, 0);
   const metadata = [
     content.bpm ? tempoWords(songTempo(content)) : 'BPM unknown',
     content.meter || 'Meter unknown',
@@ -175,8 +228,20 @@ export function buildRenderDocument(
       .map((c) => {
         if (bars !== null && c.bar > bars)
           warnings.push(`${s.name}: change at bar ${c.bar} is outside its bar count.`);
+        const resolved = isGradualChange(c) ? resolvedRamp(c, runs) : null;
+        const resolvedToBar: number | 'end' | null = resolved
+          ? resolved.end.rampToEnd || (bars !== null && resolved.end.endOffset === bars)
+            ? 'end'
+            : (resolved.end.endOffset ?? c.bar) + 1
+          : isGradualChange(c)
+            ? c.toBar
+            : null;
+        const barLabel =
+          resolvedToBar !== null
+            ? `Bar ${c.bar} to ${resolvedToBar === 'end' ? 'End' : `Bar ${resolvedToBar}`}`
+            : `Bar ${c.bar}`;
         return {
-          bar: `Bar ${c.bar}`,
+          bar: barLabel,
           text: [changeTempo(c, runs), c.meter, c.note].filter(Boolean).join(' · '),
         };
       });
@@ -199,7 +264,8 @@ export function buildRenderDocument(
           .filter(Boolean)
           .join(' · ');
       // Advance tracker: if internal changes were printed, the player already saw the ending state.
-      previous = own.showChanges ? runs.at(-1)! : start;
+      const lastRun = runs.at(-1)!;
+      previous = own.showChanges ? { ...lastRun, bpm: lastRun.endBpm ?? lastRun.bpm } : start;
       row = meter;
     }
     return {
@@ -210,8 +276,8 @@ export function buildRenderDocument(
       cue: !!s.cue,
       mark: s.cue || lyricsOnly ? '' : markFor(markIndex++, look.marks),
       bars,
-      count: expression || (bars === null ? '?' : String(bars)),
-      countWord: expression ? '' : bars === 1 ? 'bar' : 'bars',
+      count: s.fermata ? 'Free' : expression || (bars === null ? '?' : String(bars)),
+      countWord: s.fermata || expression ? '' : bars === 1 ? 'bar' : 'bars',
       musical,
       tempoLabel,
       vocalEntry: own.showEntry ? vocalEntryLabel(s, start) : '',

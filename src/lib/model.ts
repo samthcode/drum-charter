@@ -78,6 +78,7 @@ const TempoUnitSchema = z.enum(['dotted-quarter', 'quarter', 'eighth', 'half']);
 export const ChangeSchema = z.object({
   id,
   bar: z.number().int().min(1).max(9999),
+  toBar: z.union([z.number().int().min(2).max(9999), z.literal('end')]).optional(),
   bpm: optionalNumber,
   meter: z.string().max(12),
   tempoUnit: TempoUnitSchema.optional(),
@@ -116,6 +117,10 @@ export const SectionSchema = z
     // Optional v1 marker: changes inside this section end with it.
     changeScope: z.literal('section').optional(),
     tempoUnit: TempoUnitSchema.optional(),
+    // Optional v1 opt-in free-time / fermata section with no bar count.
+    fermata: z.boolean().optional(),
+    fermataUntil: z.number().min(0).max(86400).optional(),
+    fermataCountIn: z.boolean().optional(),
     pickupBeats: z.number().min(0).max(16).optional(),
     vocalDelayBeats: z.number().positive().max(16).optional(),
     pickup: short,

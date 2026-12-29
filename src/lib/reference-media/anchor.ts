@@ -1,5 +1,6 @@
 import type { Chart, ChartBeat, HeardBeats, SyncAnchor } from '../model-core';
 import type { FollowSegment, FollowTimeline } from '../play-follow';
+import { pieceDuration, pieceTimeAtBar } from '../section-tempo';
 import { uid } from '../uid';
 import { tidyOffset } from './sync';
 
@@ -42,11 +43,11 @@ export function beatTime(timeline: FollowTimeline | null, { section, bar, beat }
   if (!segment) return null;
   let at = segment.start;
   let left = bar - 1;
-  for (const [i, { bars, beats, secondsPerBar }] of segment.pieces.entries()) {
-    if (left < bars - 1e-6 || i === segment.pieces.length - 1)
-      return at + (left + (beat - 1) / beats) * secondsPerBar;
-    at += bars * secondsPerBar;
-    left -= bars;
+  for (const [i, piece] of segment.pieces.entries()) {
+    if (left < piece.bars - 1e-6 || i === segment.pieces.length - 1)
+      return at + pieceTimeAtBar(piece, left + (beat - 1) / piece.beats);
+    at += pieceDuration(piece);
+    left -= piece.bars;
   }
   return null;
 }

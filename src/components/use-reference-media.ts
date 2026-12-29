@@ -154,6 +154,12 @@ export function useReferenceMedia({
     time: number;
     rate: number;
     loop: LoopRange | null;
+    /** Optional timestamp-picker mode (e.g. picking a fermata's next-section start) reusing the alignment stage. */
+    pick?: {
+      label: string;
+      onConfirm: (seconds: number) => void;
+      onCancel: () => void;
+    };
   } | null>(null);
   const [splitMode, setSplitMode] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -633,10 +639,46 @@ export function useReferenceMedia({
     if (player.get().lockedTime === null && (fineTune || untouched)) player.seek(target);
     setSheetOpen(false);
   }
-  function finishAlignment(save: boolean) {
-    if (!alignment || !session || alignment.player !== session.player || !sync) return;
-    const { player, beat, rate, loop, time } = alignment;
+  function pickTime(pick: {
+    label: string;
+    initialTime: number;
+    onConfirm: (seconds: number) => void;
+    onCancel: () => void;
+  }) {
+    if (!player) return;
     player.pause();
+    const { rate, loop, duration } = player.get();
+    const time = player.time(performance.now());
+    setAlignment({
+      player,
+      beat: null,
+      fineTune: false,
+      time,
+      rate,
+      loop,
+      pick: { label: pick.label, onConfirm: pick.onConfirm, onCancel: pick.onCancel },
+    });
+    player.setLoop(null);
+    if (player.get().lockedTime !== null) player.setSyncLock(false);
+    player.seek(clamp(pick.initialTime, 0, duration || Infinity));
+    setSheetOpen(false);
+  }
+  function finishAlignment(save: boolean) {
+    if (!alignment || !session || alignment.player !== session.player) return;
+    const { player, beat, rate, loop, time, pick } = alignment;
+    player.pause();
+    if (pick) {
+      const at = player.syncTime(performance.now());
+      if (player.get().lockedTime !== null) player.setSyncLock(false);
+      if (!save) player.seek(time);
+      if (player.get().rate !== rate) player.setRate(rate);
+      player.setLoop(loop);
+      setAlignment(null);
+      if (save) pick.onConfirm(at);
+      else pick.onCancel();
+      return;
+    }
+    if (!sync) return;
     if (save) {
       const at = player.syncTime(performance.now());
       if (at > MAX_OFFSET) return;
@@ -714,7 +756,12 @@ export function useReferenceMedia({
     sheetOpen,
     alignment,
     findBeat,
+    pickTime,
     finishAlignment,
+    /** Current recording offset (`songTime + offset = recordingTime`), or 0 when no recording is active. */
+    offset: offsetNow ?? 0,
+    /** Current playback position in the active recording, or null when no recording is open. */
+    currentTime: () => (player ? player.time(performance.now()) : null),
     openSheet: useCallback(() => {
       sheetFromHeader.current = false;
       setSheetOpen(true);

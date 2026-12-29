@@ -78,22 +78,28 @@ export function keepTempos(chart: Chart, wanted: SectionRuns) {
     if (!want || !runs.has(section.id)) continue;
     const restate = (at: Pick<Section, 'bpm' | 'meter' | 'tempoUnit'>, offset: number) => {
       const before = want.find((run) => run.offset === offset);
-      if (!before) return;
+      if (!before || (offset > 0 && before.rampContinue)) return;
       const read = () => runAt(runs.get(section.id)!, offset);
       if (matches(read(), before)) return;
       if (read().meter !== before.meter) at.meter = before.meter;
-      if (read().bpm !== before.bpm && before.bpm) at.bpm = before.bpm;
+      if (offset > 0 && read().bpm !== before.bpm && before.bpm) at.bpm = before.bpm;
       runs = sectionRuns(chart);
-      if (counts(read()) === counts(before)) return;
-      const unit = before.unit ?? writtenUnit(before.meter);
-      if (unit) at.tempoUnit = unit;
-      else delete at.tempoUnit;
-      runs = sectionRuns(chart);
+      if (counts(read()) !== counts(before)) {
+        const unit = before.unit ?? writtenUnit(before.meter);
+        if (unit) at.tempoUnit = unit;
+        else delete at.tempoUnit;
+        runs = sectionRuns(chart);
+      }
+      if (offset === 0 && before.bpm && !matches(read(), before)) {
+        at.bpm = before.bpm;
+        if (before.unit) at.tempoUnit = before.unit;
+        runs = sectionRuns(chart);
+      }
     };
     restate(section, 0);
     const bars = sectionBars(section) ?? Infinity;
     for (const change of [...section.changes].sort((a, b) => a.bar - b.bar))
-      if (change.bar <= bars) restate(change, change.bar - 1);
+      if (change.bar <= bars && change.toBar === undefined) restate(change, change.bar - 1);
   }
 }
 
@@ -177,6 +183,7 @@ export function duplicateSection(chart: Chart, id: string): string | null {
   delete copy.spotKey;
   delete copy.pickupBeats;
   delete copy.vocalDelayBeats;
+  delete copy.fermataUntil;
   const runs = sectionRuns(chart);
   sections.splice(sections.indexOf(original) + 1, 0, copy);
   keepTempos(chart, runs.set(copy.id, runs.get(id) ?? []));
@@ -253,12 +260,32 @@ export function linesBefore(chart: Chart, id: string, bars: number, duration?: n
 }
 
 /** The runs from one bar up to another, counted from the first of them. */
-const runsWithin = (runs: Runs, from: number, to: number): Runs => [
-  { ...runAt(runs, from), offset: 0 },
-  ...runs
-    .filter((run) => run.offset > from && run.offset < to)
-    .map((run) => ({ ...run, offset: run.offset - from })),
-];
+function runsWithin(runs: Runs, from: number, to: number): Runs {
+  const first = runAt(runs, from);
+  let startBpm = first.bpm;
+  if (first.endBpm !== undefined && first.endOffset !== undefined && from > first.offset) {
+    const span = first.endOffset - first.offset;
+    if (span > 0) {
+      const frac = Math.min(1, (from - first.offset) / span);
+      startBpm = Math.round((first.bpm + (first.endBpm - first.bpm) * frac) * 10) / 10;
+    }
+  }
+  const head = { ...first, bpm: startBpm, offset: 0 };
+  if (head.endOffset !== undefined)
+    head.endOffset = Math.max(0, Math.min(to, head.endOffset) - from);
+  return [
+    head,
+    ...runs
+      .filter((run) => run.offset > from && run.offset < to)
+      .map((run) => ({
+        ...run,
+        offset: run.offset - from,
+        ...(run.endOffset !== undefined && {
+          endOffset: Math.max(0, Math.min(to, run.endOffset) - from),
+        }),
+      })),
+  ];
+}
 
 /** What a split would give each half of a section's scores. */
 export function splitMusic(chart: Chart, id: string, bars: number): ScoreSplit | null {
@@ -296,7 +323,11 @@ export function splitSection(
     cueIds: first.cueIds.filter((cue) => first.lines.slice(words).some((l) => l.id === cue)),
     changes: first.changes
       .filter((change) => change.bar > bars + 1)
-      .map((change) => ({ ...change, bar: change.bar - bars })),
+      .map((change) => ({
+        ...change,
+        bar: change.bar - bars,
+        ...(typeof change.toBar === 'number' && { toBar: Math.max(2, change.toBar - bars) }),
+      })),
     boundaryLocked: true,
     evidence: '',
   };
@@ -317,12 +348,86 @@ export function splitSection(
     Object.assign(second, { meter: at.meter, meterScope: 'section' });
   const seam = first.changes.find((change) => change.bar === bars + 1);
   if (seam) {
-    second.notes = seam.note;
-    second.bpm ??= seam.bpm;
-    second.meter ||= seam.meter;
+    if (seam.toBar !== undefined) {
+      second.changes.unshift({
+        ...structuredClone(seam),
+        bar: 1,
+        toBar: seam.toBar === 'end' ? 'end' : Math.max(2, seam.toBar - bars),
+      });
+    } else {
+      second.notes = seam.note;
+      second.bpm ??= seam.bpm;
+      second.meter ||= seam.meter;
+    }
   }
   if ((second.bpm || second.meter) && at.unit) second.tempoUnit = at.unit;
-  first.changes = first.changes.filter((change) => change.bar <= bars);
+  // Split any ramp in `first` that crossed the split seam so tempo stays continuous across both halves.
+  const firstChanges: Section['changes'] = [];
+  for (const change of first.changes.filter((item) => item.bar <= bars)) {
+    if (change.toBar !== undefined && change.bpm) {
+      const startOff = change.bar - 1;
+      const startIdx = runs.findIndex((run) => run.offset === startOff && run.endBpm !== undefined);
+      if (startIdx >= 0) {
+        // Follow any metre-split continuation runs to find the ramp's real resolved end.
+        let lastIdx = startIdx;
+        while (runs[lastIdx + 1]?.rampContinue) lastIdx++;
+        const finalRun = runs[lastIdx];
+        const endOff = finalRun.endOffset ?? total;
+        if (endOff > bars) {
+          // Interpolate within the specific run covering the split seam.
+          let coverIdx = startIdx;
+          while (coverIdx < lastIdx && (runs[coverIdx].endOffset ?? total) <= bars) coverIdx++;
+          const cover = runs[coverIdx];
+          const coverEnd = cover.endOffset ?? total;
+          const coverSpan = Math.max(1, coverEnd - cover.offset);
+          const frac = (bars - cover.offset) / coverSpan;
+          const midBpm = Math.round((cover.bpm + (cover.endBpm! - cover.bpm) * frac) * 10) / 10;
+          // Project the linear slope in `cover`'s unit to `endOff` so any later metre/unit change
+          // in `second` re-units the continuation identically to the unsplit section.
+          const targetInCoverUnit =
+            cover.bpm + ((cover.endBpm! - cover.bpm) * (endOff - cover.offset)) / coverSpan;
+          firstChanges.push({ ...change, bpm: midBpm, toBar: 'end' });
+          const nextChange: Section['changes'][number] = {
+            ...structuredClone(change),
+            id: uid(),
+            bar: 1,
+            bpm: Math.round(targetInCoverUnit * 10) / 10,
+            toBar:
+              change.toBar === 'end' && endOff === total ? 'end' : Math.max(2, endOff - bars + 1),
+            meter: '',
+            note: '',
+          };
+          if (cover.unit) nextChange.tempoUnit = cover.unit;
+          else delete nextChange.tempoUnit;
+          second.changes.unshift(nextChange);
+          continue;
+        }
+        if (endOff === bars) {
+          firstChanges.push({
+            ...change,
+            bpm: Math.round(finalRun.endBpm! * 10) / 10,
+            toBar: 'end',
+          });
+          continue;
+        }
+        // If a later change truncated this ramp before the split, pin its resolved arrival so
+        // shortening `first` to `bars` doesn't change the ramp's slope before that truncation.
+        if (
+          change.toBar === 'end' ||
+          (typeof change.toBar === 'number' && change.toBar - 1 > endOff)
+        ) {
+          firstChanges.push({
+            ...change,
+            bpm: Math.round(finalRun.endBpm! * 10) / 10,
+            toBar: endOff + 1,
+          });
+          continue;
+        }
+      }
+    }
+    firstChanges.push(change);
+  }
+  first.changes = firstChanges;
   Object.assign(first, { bars, barsAuto: false, boundaryLocked: true });
   Object.assign(second, { bars: total - bars, barsAuto: false });
   for (const half of [first, second]) half.barsConfident = undefined;
@@ -347,12 +452,14 @@ export function splitSection(
   return second.id;
 }
 
-/** The section a merge would take in: the next one, with no cue between. */
+/** The section a merge would take in: the next one, with no cue or fermata between. */
 export function mergeTarget(sections: readonly Section[], id: string): Section | undefined {
   const rows = sheetLines(sections);
   const at = rows.findIndex((row) => row.id === id);
   const next = rows[at + 1];
-  return at < 0 || rows[at].cue || next?.cue ? undefined : next;
+  return at < 0 || rows[at].cue || rows[at].fermata || next?.cue || next?.fermata
+    ? undefined
+    : next;
 }
 
 /** Two counts written as one, which comes to their sum, or to nothing if either is unknown. */
@@ -422,9 +529,17 @@ export function mergeWithNext(chart: Chart, id: string): boolean {
   const { following } = timingsOf(chart).get(second.id)!;
   const [own, taken] = [wanted.get(first.id)!, wanted.get(second.id)!];
 
-  first.changes = changes[0];
+  first.changes = changes[0].map((item) => {
+    if (bars === null || item.toBar === undefined) return item;
+    if (item.toBar === 'end' || (typeof item.toBar === 'number' && item.toBar > bars + 1)) {
+      return { ...item, toBar: Math.min(LAST_BAR, bars + 1) };
+    }
+    return item;
+  });
   if (bars !== null) {
-    const [end, start] = [own.at(-1)!, taken[0]];
+    const lastOwn = own.at(-1)!;
+    const end: Tempo = { ...lastOwn, bpm: lastOwn.endBpm ?? lastOwn.bpm };
+    const start = taken[0];
     if (!matches(end, start))
       first.changes.push({
         id: uid(),
@@ -435,7 +550,11 @@ export function mergeWithNext(chart: Chart, id: string): boolean {
         ...(start.unit && { tempoUnit: start.unit }),
       });
     first.changes.push(
-      ...changes[1].map((item) => ({ ...item, bar: Math.min(LAST_BAR, item.bar + bars) })),
+      ...changes[1].map((item) => ({
+        ...item,
+        bar: Math.min(LAST_BAR, item.bar + bars),
+        ...(typeof item.toBar === 'number' && { toBar: Math.min(LAST_BAR, item.toBar + bars) }),
+      })),
     );
     wanted.set(first.id, [...own, ...taken.map((run) => ({ ...run, offset: run.offset + bars }))]);
   }

@@ -3,8 +3,11 @@ import { tempoBeats, tempoWords, writtenBeatSeconds, type TempoUnit } from './te
 import {
   barLength,
   barsInSeconds,
+  buildSectionRuns,
+  isGradualChange,
   secondsInBars,
   sectionTimings,
+  type Run,
   type SectionTiming,
   type Tempo,
 } from './section-tempo';
@@ -387,7 +390,7 @@ function makeSpottedSection(
 }
 
 export function canAutoUpdateBars(section: Section): boolean {
-  if (section.cue || section.candidate) return false;
+  if (section.cue || section.candidate || section.fermata) return false;
   if (section.expression !== undefined && section.expression !== '') return false;
   if (section.barsAuto === false) return false;
   return section.bars === null || section.barsAuto === true;
@@ -705,6 +708,7 @@ export function spotTimingGapsInSections(
         sections.splice(ownerRawIndex + 1, 0, instSection, afterSection);
         timings.set(afterSection.id, {
           runs: constantRuns(timing.following),
+          start: timing.following,
           following: timing.following,
         });
       }
@@ -1120,7 +1124,12 @@ function alignBoundariesToBarGrid(
     const first = visible[runStart];
     const firstSpan = spans.get(first.id);
     const firstTiming = timings.get(first.id);
-    if (!firstSpan || !firstTiming?.runs[0].bpm || firstTiming.runs.length > 1) {
+    if (
+      !firstSpan ||
+      !firstTiming?.runs[0].bpm ||
+      firstTiming.runs.length > 1 ||
+      firstTiming.runs[0].endBpm !== undefined
+    ) {
       runStart++;
       continue;
     }
@@ -1139,6 +1148,7 @@ function alignBoundariesToBarGrid(
         prevSpan.end !== currSpan.start ||
         !currTiming?.runs[0].bpm ||
         currTiming.runs.length > 1 ||
+        currTiming.runs[0].endBpm !== undefined ||
         Math.abs(barLength(currTiming.runs[0]) - barSec) > 1e-4
       ) {
         break;
@@ -1421,6 +1431,38 @@ export function timingWindow(
 }
 
 /**
+ * Build estimation runs for a section's span without depending on its previously stored bar count.
+ * When an `'end'` ramp is interrupted by a later tempo or metre change, its slope depends on the
+ * section length `n`, so search for the whole bar count `n` whose exact duration matches `seconds`.
+ */
+function estimationRuns(start: Tempo, changes: Section['changes'], seconds: number): Run[] {
+  const hasInterruptedEndRamp = changes.some(
+    (c) =>
+      isGradualChange(c) &&
+      c.toBar === 'end' &&
+      changes.some((other) => other.bar > c.bar && (other.bpm || other.meter || other.tempoUnit)),
+  );
+  if (!hasInterruptedEndRamp || seconds <= 0) {
+    return buildSectionRuns(start, changes, null).runs;
+  }
+  const lastChangeBar = Math.max(...changes.map((c) => c.bar));
+  const maxN = Math.min(256, Math.max(32, lastChangeBar + 16, Math.ceil(seconds / 0.25) + 4));
+  let bestDiff = Infinity;
+  let bestRuns = buildSectionRuns(start, changes, 1).runs;
+  for (let n = 1; n <= maxN; n++) {
+    const candidate = buildSectionRuns(start, changes, n).runs;
+    const dur = secondsInBars(candidate, n);
+    const diff = Math.abs(dur - seconds);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestRuns = candidate;
+    }
+    if (n > lastChangeBar && dur > seconds && diff > bestDiff) break;
+  }
+  return bestRuns;
+}
+
+/**
  * Compute bar-count suggestions for every section with reliable timestamps and BPM.
  */
 export function computeSectionBarSuggestions(
@@ -1441,12 +1483,20 @@ export function computeSectionBarSuggestions(
   const results: SectionBarSuggestion[] = [];
   for (const section of visibleStructuralSections(sections)) {
     const span = spans.get(section.id);
-    const runs = timings.get(section.id)?.runs;
-    if (!span || !runs?.[0].bpm) continue;
-    const raw = barsInSeconds(runs, span.end - span.start);
+    const timing = timings.get(section.id);
+    if (!span || !timing?.runs[0].bpm) continue;
+    const spanSeconds = span.end - span.start;
+    const runs = section.changes.length
+      ? estimationRuns(timing.start, section.changes, spanSeconds)
+      : timing.runs;
+    const raw = barsInSeconds(runs, spanSeconds);
     const snap = snapBarCount(raw);
     if (!snap) continue;
-    const unalignedRaw = barsInSeconds(runs, span.rawEnd - span.rawStart);
+    const rawSpanSeconds = span.rawEnd - span.rawStart;
+    const unalignedRuns = section.changes.length
+      ? estimationRuns(timing.start, section.changes, rawSpanSeconds)
+      : timing.runs;
+    const unalignedRaw = barsInSeconds(unalignedRuns, rawSpanSeconds);
     const confident = snap.confident && Math.abs(snap.bars - unalignedRaw) <= INT_CONFIDENT_ERROR;
     results.push({
       sectionId: section.id,

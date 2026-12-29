@@ -66,6 +66,17 @@
   transform: rotate(45deg);
 }
 
+.liveNode[data-kind='fermata'] {
+  width: 12px;
+  height: 12px;
+  border-width: 1.5px;
+  border-style: dashed;
+}
+
+.liveNode[data-kind='fermata']::after {
+  display: none;
+}
+
 .liveCopy {
   display: flex;
   flex-direction: column;
@@ -87,6 +98,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  overflow: hidden;
   /* As tall with an estimate to confirm as without, so nothing moves as it is. */
   height: 26px;
   color: var(--muted);
@@ -105,9 +118,25 @@
   color: var(--muted);
 }
 
-.liveSubtitle span {
+.liveSubtitle b[data-overlap] {
+  color: var(--danger);
+}
+
+.livePosition {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.liveSubtitleText {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+@media (max-width: 410px) {
+  .liveSubtitleText[data-with-position='true'] {
+    display: none;
+  }
 }
 
 /* Inline 4-dot highlight swatch selector tucked cleanly into the live header */
@@ -235,6 +264,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-height: 26px;
 }
 
 .fieldLabel {
@@ -404,6 +434,10 @@
   border-radius: var(--selection-radius);
 }
 
+.barsStepper[data-disabled='true'] {
+  opacity: 0.45;
+}
+
 .barsStepper .barsCustomInput:focus {
   box-shadow: none !important;
 }
@@ -453,6 +487,11 @@
   padding: 0 9px;
   font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace;
   font-variant-numeric: tabular-nums;
+}
+
+.fermataChip[aria-pressed='true'] {
+  border-color: var(--role-bridge, #d6c29b);
+  color: var(--role-bridge, #d6c29b);
 }
 
 .barsCustomInput {

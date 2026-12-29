@@ -56,6 +56,8 @@ export type SectionMetadataClipboard = {
   changes?: Section['changes'];
   pickupBeats?: Section['pickupBeats'];
   vocalDelayBeats?: Section['vocalDelayBeats'];
+  fermata?: Section['fermata'];
+  fermataCountIn?: Section['fermataCountIn'];
   role: Role;
   name: string;
   titleMode?: 'auto' | 'custom';
@@ -1319,6 +1321,8 @@ export function copySectionMetadata(section: Section, fromLabel: string): Sectio
     changes: structuredClone(section.changes),
     pickupBeats: section.pickupBeats,
     vocalDelayBeats: section.vocalDelayBeats,
+    fermata: section.fermata,
+    fermataCountIn: section.fermataCountIn,
     fromLabel,
   };
 }
@@ -1332,10 +1336,20 @@ export function pasteSectionMetadata(target: Section, clipboard: SectionMetadata
   target.role = clipboard.role;
   target.titleMode = clipboard.titleMode ?? 'auto';
   target.name = clipboard.titleMode === 'custom' ? clipboard.name : '';
-  target.bars = clipboard.bars;
+  target.bars = clipboard.fermata ? null : clipboard.bars;
   target.barsAuto = false;
   target.barsConfident = undefined;
-  target.expression = clipboard.expression;
+  target.expression = clipboard.fermata ? undefined : clipboard.expression;
+  if (clipboard.fermata) {
+    target.fermata = true;
+    if (clipboard.fermataCountIn) target.fermataCountIn = true;
+    else delete target.fermataCountIn;
+    delete target.fermataUntil;
+  } else {
+    delete target.fermata;
+    delete target.fermataUntil;
+    delete target.fermataCountIn;
+  }
   target.notes = clipboard.notes;
   if (clipboard.bpm !== undefined) {
     target.bpm = clipboard.bpm;

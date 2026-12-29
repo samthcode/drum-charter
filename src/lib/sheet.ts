@@ -2,6 +2,7 @@ import { parseBarCount, sectionBars } from './bar-count';
 import { pluralize } from './format';
 import {
   barMeters,
+  displayBpm,
   sectionTimings,
   vocalEntryLabel,
   vocalEntryText,
@@ -106,9 +107,9 @@ export function showAutoDetect(chart: Chart): boolean {
   return sections.length === 0 || isUntouchedLyricStart(chart);
 }
 
-/** Bars column. A freeform expression wins; a cue keeps its text in the notes column. */
+/** Bars column. A freeform expression wins; a cue or fermata has no bar count. */
 export function barText(section: Section): string {
-  if (section.cue) return '';
+  if (section.cue || section.fermata) return '';
   if (section.expression !== undefined && section.expression !== '') return section.expression;
   return section.bars == null ? '' : String(section.bars);
 }
@@ -124,6 +125,7 @@ export function isUncertainBars(section: Section): boolean {
   return Boolean(
     !section.cue &&
     !section.candidate &&
+    !section.fermata &&
     section.barsAuto &&
     section.barsConfident === false &&
     barText(section),
@@ -135,11 +137,12 @@ export type SectionDoubt = 'bars' | 'missing' | 'name';
 /**
  * What the Check sections pass still wants a drummer to look at: an uncertain estimate, no count
  * at all, or a section detection could not name. Null once confirmed, by hand or in the pass.
+ * Opt-in fermata sections have no bar count by design and are never flagged for missing bars.
  */
 export function sectionDoubt(section: Section): SectionDoubt | null {
   if (section.cue || section.candidate) return null;
   if (isUncertainBars(section)) return 'bars';
-  if (!barText(section) && section.barsAuto !== false) return 'missing';
+  if (!section.fermata && !barText(section) && section.barsAuto !== false) return 'missing';
   const unnamed = section.role === 'unknown' && section.titleMode !== 'custom';
   return unnamed && !section.locked ? 'name' : null;
 }
@@ -258,6 +261,9 @@ export function applyCue(section: Section): void {
     section.notes = phrase && phrase.length > 400 ? phrase : '';
     section.expression = phrase && phrase.length > 400 ? undefined : phrase || undefined;
   }
+  delete section.fermata;
+  delete section.fermataUntil;
+  delete section.fermataCountIn;
   section.cue = true;
 }
 
@@ -313,12 +319,15 @@ export type SectionTimingDraft = Pick<
   | 'changes'
   | 'pickupBeats'
   | 'vocalDelayBeats'
+  | 'fermata'
+  | 'fermataUntil'
+  | 'fermataCountIn'
 >;
 
 /** Just the fields the Timing page edits, for drafts that start from a section. */
 export function sectionTimingDraft(section: SectionTimingDraft): SectionTimingDraft {
   const { bpm, bpmScope, meter, meterScope, changeScope, tempoUnit, changes } = section;
-  const { pickupBeats, vocalDelayBeats } = section;
+  const { pickupBeats, vocalDelayBeats, fermata, fermataUntil, fermataCountIn } = section;
   return {
     bpm,
     bpmScope,
@@ -329,25 +338,65 @@ export function sectionTimingDraft(section: SectionTimingDraft): SectionTimingDr
     changes,
     pickupBeats,
     vocalDelayBeats,
+    fermata,
+    fermataUntil,
+    fermataCountIn,
   };
 }
 
 function timingKey(s: SectionTimingDraft) {
+  const fermata = Boolean(s.fermata);
   return JSON.stringify([
     s.bpm,
     s.bpm ? (s.bpmScope ?? 'following') : null,
     s.meter,
     s.meter ? (s.meterScope ?? 'following') : null,
     s.tempoUnit,
-    s.changes.some((change) => change.bpm || change.meter) ? s.changeScope : null,
-    s.changes.map(({ bar, bpm, meter, tempoUnit, note }) => [bar, bpm, meter, tempoUnit, note]),
-    s.pickupBeats,
-    s.vocalDelayBeats,
+    !fermata && s.changes.some((change) => change.bpm || change.meter) ? s.changeScope : null,
+    fermata
+      ? []
+      : s.changes.map(({ bar, toBar, bpm, meter, tempoUnit, note }) => [
+          bar,
+          toBar ?? null,
+          bpm,
+          meter,
+          tempoUnit,
+          note,
+        ]),
+    fermata ? undefined : s.pickupBeats,
+    fermata ? undefined : s.vocalDelayBeats,
+    fermata,
+    fermata ? (s.fermataUntil ?? null) : null,
+    fermata ? Boolean(s.fermataCountIn) : false,
   ]);
 }
 
-/** What changes at a bar of a section: its tempo, its metre, a note, or several of them. */
-export type TimelineTempo = { bar: number; tempo?: Tempo; meter?: string; note?: string };
+/** What changes at a bar of a section: its tempo, a gradual ramp, its metre, a note, or several. */
+export type TimelineTempo = {
+  bar: number;
+  /** Target arrival bar (or `'end'`) when this entry is a gradual linear-BPM ramp. */
+  toBar?: number | 'end';
+  tempo?: Tempo;
+  /** Target tempo at the end of a gradual ramp. */
+  endTempo?: Tempo;
+  /** Direction of a gradual ramp for stage-distance cueing. */
+  direction?: 'up' | 'down';
+  meter?: string;
+  note?: string;
+};
+
+/** Strip bar-counted fields from a section when saved or previewed as a fermata. */
+export function stripFermataFields(section: Section): void {
+  section.bars = null;
+  section.expression = undefined;
+  section.barsAuto = false;
+  section.barsConfident = undefined;
+  section.changes = [];
+  section.changeScope = undefined;
+  section.pickupBeats = undefined;
+  section.vocalDelayBeats = undefined;
+}
+
 /** Each effective tempo or metre change, compared with what was last played, so the return
  * after a section-only override is marked too. A metre that a change inside one section leaves
  * behind is said again on the next, whose own row would otherwise not show it. Cues carry
@@ -366,15 +415,71 @@ export function timelineTempoChanges(
     const timing = timings.get(section.id);
     if (!timing || section.cue) continue;
     const labels = new Map<number, TimelineTempo>();
-    for (const { offset, ...run } of timing.runs) {
-      const label = { bar: offset + 1 } as TimelineTempo;
-      if (run.bpm && !sameTempo(run, previous)) label.tempo = run;
-      if (run.meter !== previous.meter || (!offset && run.meter !== row)) label.meter = run.meter;
+    const bars = sectionBars(section) ?? Infinity;
+    const rampArrivals = new Set<number>();
+
+    for (let i = 0; i < timing.runs.length; i++) {
+      const run = timing.runs[i];
+      const bar = run.offset + 1;
+
+      if (run.rampContinue) {
+        const prevRun = timing.runs[i - 1];
+        if (prevRun && run.meter !== prevRun.meter) {
+          labels.set(bar, { bar, ...labels.get(bar), meter: run.meter });
+        }
+        continue;
+      }
+
+      const runTempo: Tempo = {
+        bpm: displayBpm(run.bpm),
+        meter: run.meter,
+        ...(run.unit && { unit: run.unit }),
+      };
+
+      if (run.endBpm !== undefined && Math.abs(run.endBpm - run.bpm) >= 1e-6) {
+        let lastIdx = i;
+        while (timing.runs[lastIdx + 1]?.rampContinue) lastIdx++;
+        const finalRun = timing.runs[lastIdx];
+        const endTempo: Tempo = {
+          bpm: displayBpm(finalRun.endBpm!),
+          meter: finalRun.meter,
+          ...(finalRun.unit && { unit: finalRun.unit }),
+        };
+        const toBar: number | 'end' =
+          finalRun.rampToEnd || (Number.isFinite(bars) && finalRun.endOffset === bars)
+            ? 'end'
+            : (finalRun.endOffset ?? finalRun.offset) + 1;
+        const label: TimelineTempo = {
+          bar,
+          toBar,
+          tempo: runTempo,
+          endTempo,
+          direction: finalRun.endBpm! > run.bpm ? 'up' : 'down',
+        };
+        if (run.meter !== previous.meter || (!run.offset && run.meter !== row))
+          label.meter = run.meter;
+        labels.set(bar, label);
+        if (finalRun.endOffset !== undefined) rampArrivals.add(finalRun.endOffset);
+        previous = endTempo;
+        continue;
+      }
+
+      // Skip the synthetic steady run emitted right where a ramp arrived at its target BPM.
+      if (
+        rampArrivals.has(run.offset) &&
+        sameTempo(runTempo, previous) &&
+        run.meter === previous.meter
+      )
+        continue;
+
+      const label = { bar } as TimelineTempo;
+      if (run.bpm && !sameTempo(runTempo, previous)) label.tempo = runTempo;
+      if (run.meter !== previous.meter || (!run.offset && run.meter !== row))
+        label.meter = run.meter;
       if (label.tempo || label.meter) labels.set(label.bar, label);
-      previous = run;
+      previous = runTempo;
     }
     row = timing.runs[0].meter;
-    const bars = sectionBars(section) ?? Infinity;
     for (const { bar, note } of section.changes)
       if (note.trim() && bar <= bars)
         labels.set(bar, { bar, ...labels.get(bar), note: note.trim() });
@@ -389,11 +494,31 @@ export function timelineTempoChanges(
 
 export { vocalEntryLabel, vocalEntryText, vocalOffset, withVocalOffset } from './section-tempo';
 
+/** Format song-clock seconds concisely as `m:ss.t`. */
+function clockShort(seconds: number): string {
+  const s = Math.max(0, seconds);
+  const mins = Math.floor(s / 60);
+  const secs = (s - mins * 60).toFixed(1).padStart(4, '0');
+  return `${mins}:${secs}`;
+}
+
 /** A section's own timing in a line, given the tempo in force where it starts. */
 export function timingLabel(
   section: SectionTimingDraft,
   start: Tempo = { bpm: 0, meter: section.meter || '4/4', unit: section.tempoUnit },
+  fermataPrevEnd?: number | null,
+  recordingOffset = 0,
 ) {
+  if (section.fermata) {
+    if (section.fermataUntil === undefined) return 'Fermata · untimed';
+    const shownUntil = section.fermataUntil + recordingOffset;
+    if (fermataPrevEnd != null && section.fermataUntil <= fermataPrevEnd + 1e-6)
+      return `Fermata · overlap (${clockShort(shownUntil)})`;
+    const hold =
+      fermataPrevEnd != null ? `${(section.fermataUntil - fermataPrevEnd).toFixed(1)}s` : '';
+    const arrow = hold ? `${hold} → ${clockShort(shownUntil)}` : `→ ${clockShort(shownUntil)}`;
+    return `Fermata · ${arrow}`;
+  }
   const offset = vocalOffset(section);
   return [
     section.meter,
@@ -475,6 +600,8 @@ export type SectionEditDraft = {
   defaultedSheets?: readonly string[];
   /** Other sections whose out-of-date estimates the drummer chose to update. */
   updateIds?: string[];
+  /** True when a fermata timestamp was captured or picked against the recording (keeps bar 1 fixed). */
+  onRecording?: boolean;
 };
 
 export type SectionEditResult = {
@@ -667,6 +794,13 @@ export function applySectionEditDraft(
     if (timingChanged) {
       vocalChanged = vocalOffset(draft.timing!) !== vocalOffset(target);
       Object.assign(target, structuredClone(draft.timing));
+      if (target.fermata) {
+        stripFermataFields(target);
+      } else {
+        delete target.fermata;
+        delete target.fermataUntil;
+        delete target.fermataCountIn;
+      }
     }
     if (timingChanged || draft.restoreEstimate || barText(target) !== beforeBars) {
       // The edited section's own estimate follows its edit. Other sections change

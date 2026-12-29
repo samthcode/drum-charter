@@ -89,6 +89,7 @@
 
 .changes {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   padding-top: 6px;
   border-top: 1px solid var(--border-subtle);
@@ -171,24 +172,35 @@
 }
 .fields {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   padding: 2px 0 14px;
 }
 .pair {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+@media (max-width: 410px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .stepper {
   display: flex;
   align-items: center;
   flex: 1;
+  min-width: 0;
 }
 .stepper span {
   flex: 1;
+  min-width: 0;
+  padding: 0 4px;
   text-align: center;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .stepper button {
   display: grid;
@@ -207,6 +219,74 @@
 }
 .bpm span {
   flex: none;
+}
+.targetBpm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border-control);
+  border-radius: 12px;
+  background: #0d0d13;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 560;
+}
+.targetBpm input[inputmode] {
+  width: 72px;
+  min-height: 42px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: right;
+  font-size: 16px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.targetBpm input[inputmode]:focus,
+.targetBpm input[inputmode]:focus-visible {
+  box-shadow: none;
+  outline: none;
+}
+.targetBpm:has(input:focus) {
+  border-color: var(--text);
+}
+.targetBpm:has(input:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.contour {
+  display: grid;
+  gap: 4px;
+  padding: 6px 0 4px;
+}
+.contourSvg {
+  width: 100%;
+  height: 66px;
+  display: block;
+  overflow: visible;
+}
+.contourStart {
+  fill: var(--text);
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.contourEnd {
+  fill: var(--role-chorus, #b997e8);
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.contourMeta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--micro-label);
+  font-variant-numeric: tabular-nums;
 }
 .rail button:focus-visible,
 .choice button:focus-visible,

@@ -1351,19 +1351,28 @@ function ChartReader({
     let followed: string | null = null;
     let conflicts: string[] = [];
     clearRecalcToast();
-    editChart(id, (current) => {
-      const result = applySectionEditDraft(current, sectionId, linked, {
-        original: chart?.content.sections.find((s) => s.id === sectionId),
-        duration: song?.duration,
+    const apply = () => {
+      editChart(id, (current) => {
+        const played = reference.linedUp.length ? asPlayed(current) : null;
+        if (played) keepBeats(current, reference.linedUp, played, played.timeline, false);
+        const result = applySectionEditDraft(current, sectionId, linked, {
+          original: chart?.content.sections.find((s) => s.id === sectionId),
+          duration: song?.duration,
+        });
+        if (played)
+          keepBeats(current, reference.linedUp, played, playsAs(current), Boolean(tapeRef.current));
+        followed = followedEditSummary(current, sectionId, result);
+        conflicts = result.conflicts ?? [];
+        if (!followed && result.snapshots[0]) announceRemovedMusic(result.snapshots[0], current);
+        if (result.snapshots.length > 0) {
+          if (tapeRef.current) tapeRef.current.snapshot = result.snapshots[0];
+          setPast((history) => [...history, ...result.snapshots].slice(-30));
+          setFuture([]);
+        }
       });
-      followed = followedEditSummary(current, sectionId, result);
-      conflicts = result.conflicts ?? [];
-      if (!followed && result.snapshots[0]) announceRemovedMusic(result.snapshots[0], current);
-      if (result.snapshots.length > 0) {
-        setPast((history) => [...history, ...result.snapshots].slice(-30));
-        setFuture([]);
-      }
-    });
+    };
+    if (draft.onRecording) editOnTape(apply);
+    else apply();
     if (conflicts.length) {
       showToast('Kept changes from another tab · ' + conflicts.join(', '), {
         tone: 'notice',
@@ -2411,6 +2420,16 @@ function ChartReader({
                 arrange={arrangeSection}
                 checking={checking}
                 onCheckEnd={endCheck}
+                mediaPick={
+                  !gig && !snapshot && reference.session && !reference.session.leaving
+                    ? {
+                        source: reference.session.source,
+                        offset: reference.offset,
+                        currentTime: reference.currentTime,
+                        pickTime: reference.pickTime,
+                      }
+                    : null
+                }
                 paired={paired}
                 lyricControls={paired ? pairedSizeControl : undefined}
                 playheadRef={followTimeline ? playheadRef : undefined}
