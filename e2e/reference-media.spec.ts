@@ -87,6 +87,35 @@ async function closeSheet(page: Page) {
   await pillAtRest(page);
 }
 
+/** At hand-off the closing copy should meet the pill in both axes. */
+async function closeToDock(page: Page, button: Locator) {
+  // Measure at the hand-off itself. A slow frame can miss the entire fade.
+  const [{ height, offset }] = await Promise.all([
+    page.evaluate(
+      () =>
+        new Promise<{ height: number; offset: number }>((resolve) => {
+          const observer = new MutationObserver(() => {
+            const copy = document.querySelector('.pill-sheet-ghost[data-landing]');
+            const dock = document.querySelector('.pill-dock-stage .pill-dock');
+            if (!copy || !dock) return;
+            observer.disconnect();
+            const a = copy.getBoundingClientRect();
+            const b = dock.getBoundingClientRect();
+            resolve({
+              height: a.height / b.height,
+              offset: Math.abs(a.left + a.width / 2 - b.left - b.width / 2),
+            });
+          });
+          observer.observe(document.body, { subtree: true, attributeFilter: ['data-landing'] });
+        }),
+    ),
+    button.click(),
+  ]);
+  expect(height).toBeLessThan(1.5);
+  expect(offset).toBeLessThan(12);
+  await pillAtRest(page);
+}
+
 const sheetOf = (page: Page) => page.getByRole('dialog', { name: 'Reference audio & video' });
 const stageOf = (page: Page) => page.locator('[data-reference-stage]');
 const railOf = (page: Page) => page.getByRole('slider', { name: 'Place in the recording' });
@@ -341,7 +370,7 @@ for (const width of [560, 667, 844])
       expect(Math.max(...places) - Math.min(...places)).toBeLessThan(1);
     };
     await still(['YouTube', 'Local audio', 'Hidden', 'YouTube']);
-    await closeSheet(page);
+    await closeToDock(page, sheet.getByRole('button', { name: 'Close dialog', exact: true }));
     await stageOf(page).getByRole('button', { name: 'Reference settings' }).click();
     await still(['Local audio', 'YouTube', 'Hidden', 'YouTube']);
     await closeSheet(page);
@@ -2258,9 +2287,7 @@ test.describe('video in the phone score editor', () => {
   // WebKit's service worker can bypass the YouTube API fixture after navigation.
   test.use({ serviceWorkers: 'block' });
 
-  test('the landscape score editor moves smoothly between the video and section sheets @safari', async ({
-    page,
-  }) => {
+  async function openLandscapeSection(page: Page) {
     await page.setViewportSize(LANDSCAPE);
     await mockYouTube(page);
     const { library, chart } = chartLibrary({ youtubeId: VIDEO });
@@ -2272,6 +2299,52 @@ test.describe('video in the phone score editor', () => {
     await page.locator('.timeline-row [data-field="notes"]').first().click();
     await pillAtRest(page);
     await expect(page.locator('dialog.pill-sheet[data-morphing]')).toHaveCount(0);
+  }
+
+  test('a pull during the landscape score editor’s opening slide leaves it centred', async ({
+    page,
+  }) => {
+    await openLandscapeSection(page);
+    // Watch before clicking so the pull catches the very first frame of the slide.
+    await Promise.all([
+      page.waitForFunction(() => {
+        const sheet = document.querySelector('dialog[data-morphing="true"]:not([data-covered])');
+        const bar = sheet?.querySelector('.pill-sheet-bar');
+        if (!sheet || !bar || sheet.getBoundingClientRect().left <= innerWidth / 4) return false;
+        const touch = (type: string, clientY: number) => {
+          const point = new Touch({ identifier: 1, target: bar, clientY });
+          bar.dispatchEvent(
+            new TouchEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              touches: [point],
+              changedTouches: [point],
+            }),
+          );
+        };
+        const y = bar.getBoundingClientRect().top;
+        touch('touchstart', y);
+        touch('touchmove', y + 12);
+        const grabbed = sheet.hasAttribute('data-dragging');
+        touch('touchcancel', y + 12);
+        return grabbed;
+      }),
+      page.getByRole('button', { name: 'Add sheet music', exact: true }).click(),
+    ]);
+    const editor = page.getByRole('dialog', { name: 'Write sheet music' });
+    await expect
+      .poll(async () => {
+        const box = (await editor.boundingBox())!;
+        return Math.abs(box.x + box.width / 2 - LANDSCAPE.width / 2);
+      })
+      .toBeLessThan(1);
+    await expect(editor).toBeInViewport({ ratio: 0.99 });
+  });
+
+  test('the landscape score editor moves smoothly between the video and section sheets @safari', async ({
+    page,
+  }) => {
+    await openLandscapeSection(page);
 
     // The section sits beside the video. The editor takes it in and centres itself.
     // The surface must travel between the two positions without jumping or clipping.
@@ -2333,26 +2406,8 @@ test.describe('video in the phone score editor', () => {
       await page.setViewportSize(size);
       await pillAtRest(page);
 
-      // At hand-off, reserving the video's height must no longer hold the copy open.
-      const [landing] = await Promise.all([
-        page.waitForFunction(() => {
-          const copy = document.querySelector('.pill-sheet-ghost[data-landing]');
-          const dock = document.querySelector('.pill-dock-stage .pill-dock');
-          if (!copy || !dock) return;
-          const a = copy.getBoundingClientRect();
-          const b = dock.getBoundingClientRect();
-          return {
-            height: a.height / b.height,
-            offset: Math.abs(a.left + a.width / 2 - b.left - b.width / 2),
-          };
-        }),
-        editor.getByRole('button', { name: 'Cancel sheet music' }).click(),
-      ]);
-      const { height, offset } = (await landing.jsonValue())!;
-      expect(height).toBeLessThan(1.5);
-      expect(offset).toBeLessThan(12);
+      await closeToDock(page, editor.getByRole('button', { name: 'Cancel sheet music' }));
       await expect(stageOf(page).locator('iframe')).toBeVisible();
-      await pillAtRest(page);
     }
   });
 

@@ -778,10 +778,8 @@ html:has(.stage:not([data-leaving])) {
     right: var(--page-inset-right);
   }
   :global(.app-shell) :global(.modal.pill-sheet):is(.placed, .placedBeside)[data-closing='true'] {
+    /* The closing spring moves both the width and centre to the dock. */
     max-width: none;
-    transition:
-      left 340ms var(--pill-ease),
-      right 340ms var(--pill-ease);
   }
   /* As wide as ever where there is room: the usual limit would take the video off twice. */
   :global(.sheet-page:not([data-paired='true'])):has(
