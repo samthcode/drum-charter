@@ -57,6 +57,11 @@ function place(
     ? host.querySelector('[data-highlight]')
     : (note && host.querySelector('[data-note="' + note + '"]')) || count;
   const anchor = target && local(target);
+  const range = stave && target?.hasAttribute('data-range') ? anchor : null;
+  const edges = range ? [range.left, range.right] : [];
+  if (range) {
+    ink.push({ ...range, bottom: range.top + 1 }, { ...range, top: range.bottom - 1 });
+  }
   const maxY = layer?.offsetHeight ?? host.clientHeight;
   const centre =
     count && target === count
@@ -98,6 +103,18 @@ function place(
       const y = low ? 0.75 * maxY - h / 2 : stave ? 0 : (anchor?.top ?? 0) - h + 3;
       const xs = [x, centre - w - 12, 0, host.clientWidth - w];
       const ys = [y, 0, maxY - h];
+      // Let a selection outline pass through a gap between actions, never
+      // through Fill or a clipboard icon. Measure both sizes of the menu.
+      const actions = edges.length
+        ? Array.from(popup.querySelectorAll('button'), (button) => ({
+            start: button.offsetLeft,
+            end: button.offsetLeft + button.offsetWidth,
+          }))
+        : [];
+      for (const edge of edges) {
+        xs.push(edge - w - 3);
+        for (const action of actions) xs.push(edge - action.start + 3);
+      }
       if (!stave) {
         for (const guide of guides) {
           xs.push(guide + 5, guide - w - 5, guide - w / 2);
@@ -107,6 +124,7 @@ function place(
       } else {
         // Let the transparent padding hang into the gap beneath the bar actions.
         ys.push(-4);
+        if (range) ys.push(range.top + 12 - h / 2, range.bottom - 12 - h / 2);
       }
       for (const r of [...tools, ...ink]) {
         xs.push(r.left - w - 1, r.right + 1);
@@ -116,6 +134,12 @@ function place(
         new Set(values.map((v) => Math.round(Math.max(min, Math.min(max, v)))));
       const tops = candidates(ys, maxY - h, stave ? -4 : 0);
       for (const left of candidates(xs, host.clientWidth - w)) {
+        if (
+          edges.some((edge) =>
+            actions.some(({ start, end }) => edge >= left + start - 1 && edge <= left + end + 1),
+          )
+        )
+          continue;
         const overStep = guides.some((v) => {
           if (v < left - 2 || v > left + w + 2) return false;
           // The two columns of a folded menu or a count pair can straddle

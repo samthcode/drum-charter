@@ -263,7 +263,7 @@ test('Space activates a popup button reached by Tab', async ({ page }) => {
   await expect(count.getByRole('button', { pressed: true })).toBeFocused();
 });
 
-test('Repeat keeps keyboard focus as the active pad moves', async ({ page }) => {
+test('Repeat and Paste keep keyboard focus as the active pad moves', async ({ page }) => {
   const editor = await newScore(page);
   await button(editor, 'Kick').click();
   const repeat = button(editor, 'Repeat beat');
@@ -273,6 +273,15 @@ test('Repeat keeps keyboard focus as the active pad moves', async ({ page }) => 
   await written(editor, /beat 3, .*Kick/);
   await page.keyboard.press('Control+ArrowRight');
   await expect(button(editor, 'Beat 4')).toBeFocused();
+
+  await button(editor, 'Bar 1').click();
+  await button(editor, 'Copy bar 1').click();
+  await button(editor, 'Beat 3 step 1 · 3').click();
+  const paste = button(editor, 'Paste 1 bar');
+  await paste.press('Enter');
+  await expect(paste).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(button(editor, 'Bar 3')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('a groove can be written from the keyboard', async ({ page }) => {

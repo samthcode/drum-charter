@@ -1753,6 +1753,7 @@ function barsInView(
 const WIDE_STAGE = 600;
 /** Narrower than this, a beat's steps stand too close together to tap. */
 const PAD_MIN = 118;
+const MOVING_TOOLS = '[data-popup], [data-axis], [data-count-tools]';
 const drawnWidth = (beats: DrumBeat[]) =>
   beats.reduce((total, b) => total + Math.max(46, new Set(b.hits.map((h) => h.tick)).size * 24), 0);
 /** The last bar of the sign that starts at a bar. */
@@ -1906,15 +1907,7 @@ export function DrumEditor({
   const redoBtn = useRef<HTMLButtonElement>(null);
   const [popup, menu] = useScoreMenu();
   const clearBtn = useRef<HTMLButtonElement>(null);
-  const repeatBeatRef = useRef<HTMLButtonElement>(null);
-  const refocusRepeat = useRef(false);
-  // On wide screens each pad owns a different Repeat button. Focus its
-  // replacement before another keystroke can land on the document.
-  useLayoutEffect(() => {
-    if (!refocusRepeat.current) return;
-    refocusRepeat.current = false;
-    repeatBeatRef.current?.focus({ preventScroll: true });
-  });
+  const refocusTool = useRef<Element | null>(null);
   const splitBtnRef = useRef<HTMLButtonElement>(null);
   const graceChoice = useRef<HTMLButtonElement>(null);
   const kitToggleBtn = useRef<HTMLButtonElement>(null);
@@ -3089,11 +3082,14 @@ export function DrumEditor({
       setNotice('Already here. Choose where to paste it.');
       return;
     }
-    edit((next) => {
+    const activeTool = document.activeElement;
+    const pasted = edit((next) => {
       next.sheet = result.sheet;
       // The pasted music can bring another grid. Stay on the step where it starts.
       Object.assign(next, pointPlace(result.sheet, result));
     }, 'forward');
+    if (!pasted) return;
+    if (activeTool?.closest(MOVING_TOOLS)) refocusTool.current = activeTool;
     if (result.notice) setNotice(result.notice);
     else setDone({ action: 'paste', text: `Pasted ${describeClipboard(clipboard)}` });
   }
@@ -3401,25 +3397,38 @@ export function DrumEditor({
     } else hit({ step, drum: d });
   }
 
-  // Read the new selection after React has moved the cursor. A tool that moves
-  // to another beat or becomes inert would otherwise leave keyboard focus on the document.
-  function restoreToolFocus(event: KeyboardEvent, toStave = false) {
-    if (!(
-      event.target instanceof Element &&
-      event.target.closest('[data-popup], [data-axis], [data-count-tools]')
-    ))
-      return;
-    focusSoon(() => {
-      const selected = (label: string) => {
-        const button = controls.current?.querySelector<HTMLButtonElement>(
-          `[aria-label="${label}"] [aria-pressed="true"]`,
-        );
-        return button?.offsetWidth && getComputedStyle(button).visibility === 'visible'
-          ? button
-          : null;
-      };
-      return (toStave && selected('Select beat')) || selected('Count') || selected('Bars');
+  function selectedButton(label: string) {
+    const button = controls.current?.querySelector<HTMLButtonElement>(
+      `[aria-label="${label}"] [aria-pressed="true"]`,
+    );
+    return button?.offsetWidth && getComputedStyle(button).visibility === 'visible' ? button : null;
+  }
+
+  // On wide screens each pad owns different tools. After Repeat or Paste,
+  // focus the replacement before another key can land on the document.
+  useLayoutEffect(() => {
+    const before = refocusTool.current;
+    refocusTool.current = null;
+    if (!before || document.activeElement !== document.body) return;
+    const command = before.getAttribute('data-pad-command');
+    const replacement =
+      command &&
+      controls.current?.querySelector<HTMLButtonElement>(
+        `[data-pad-command="${command}"]:enabled:not([inert] *)`,
+      );
+    (replacement || selectedButton('Count') || selectedButton('Bars'))?.focus({
+      preventScroll: true,
     });
+  });
+
+  function restoreToolFocus(event: KeyboardEvent, toStave = false) {
+    if (!(event.target instanceof Element && event.target.closest(MOVING_TOOLS))) return;
+    focusSoon(
+      () =>
+        (toStave && selectedButton('Select beat')) ||
+        selectedButton('Count') ||
+        selectedButton('Bars'),
+    );
   }
   /** Go some steps, beats or bars on through the score, or stretch the selection as far. */
   function travel(kind: Selection['kind'], by: -1 | 1, stretch = false) {
@@ -3474,7 +3483,10 @@ export function DrumEditor({
     if (arrow) {
       if (sticking && !event.shiftKey && !event.ctrlKey && !event.altKey) {
         const to = nextStroke(arrow);
-        if (to !== undefined) toStroke(to, arrow > 0 ? 'forward' : 'back');
+        if (to !== undefined) {
+          restoreToolFocus(event);
+          toStroke(to, arrow > 0 ? 'forward' : 'back');
+        }
       } else {
         const byBeat = event.ctrlKey || event.altKey;
         restoreToolFocus(event, byBeat);
@@ -3812,13 +3824,14 @@ export function DrumEditor({
   const repeatBeatBtn = (
     <button
       type="button"
-      ref={repeatBeatRef}
+      data-pad-command="repeat"
       aria-label={repeatLabel}
       title={repeatLabel}
       disabled={!selection && !canRepeat}
       onClick={(event) => {
         menu();
-        refocusRepeat.current = !fillsBars && event.currentTarget === document.activeElement;
+        if (!fillsBars && event.currentTarget === document.activeElement)
+          refocusTool.current = event.currentTarget;
         if (selection) changeRange('repeat');
         else repeat();
       }}
@@ -3937,6 +3950,7 @@ export function DrumEditor({
             ? `Paste ${describeClipboard(clipboard)}`
             : 'Copy notes, beats or bars to paste them'
         }
+        data-pad-command="paste"
         disabled={!canPaste}
         onClick={paste}
       >

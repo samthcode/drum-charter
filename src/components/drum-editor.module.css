@@ -732,6 +732,10 @@
   isolation: isolate;
   padding: 5px 0 6px;
 }
+/* The badge straddles the kit divider. Keep its top half clear of the last count. */
+.padZone:where(:has(+ .kit)) {
+  padding-bottom: 14px;
+}
 .statusChip {
   position: absolute;
   left: 50%;
