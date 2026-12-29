@@ -17,12 +17,12 @@ import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { CoverStack, SongArt } from './song-art';
 import { CoverWash } from './cover-wash';
-import { ErrorMessage, PillSheet, type PillSheetHandle } from './ui';
+import { ErrorMessage, PillSheet } from './ui';
 import { useOpenChart } from './use-open-chart';
 import { focusInPlace } from './use-visual-viewport';
 
 export const SEARCH_LABEL = 'Search songs, setlists or create';
-export const SEARCH_PLACEHOLDER = `${SEARCH_LABEL}…`;
+export const SEARCH_PLACEHOLDER = 'Search or create…';
 
 /** Rows each library group shows before "Show all". */
 const SHOWN = { songs: 6, setlists: 4, contents: 3 } as const;
@@ -110,7 +110,6 @@ export function PillSearchTrigger({
     <button
       type="button"
       className={`pill-search-trigger ${divided ? 'pill-vdiv' : ''}`}
-      aria-label={SEARCH_LABEL}
       aria-haspopup="dialog"
       onClick={() => requestFindSong({ prioritizeSetlists })}
     >
@@ -138,9 +137,7 @@ export function SearchSheet({
   const { showToast } = useToast();
   const { blank, openRecording, cancelOpening, opening } = useOpenChart();
   const baseId = useId();
-  const sheetRef = useRef<PillSheetHandle>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const resultsRef = useRef<HTMLDivElement>(null);
   const [query, setQueryText] = useState('');
   const [cursor, setCursor] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<readonly Group[]>([]);
@@ -362,6 +359,11 @@ export function SearchSheet({
       opening={opening && row.key === openingKey}
       disabled={opening}
       onHover={row.washSong ? () => setHoveredSong(row.washSong!) : undefined}
+      onFocus={() => {
+        setCursor(row.key);
+        setWaiting(false);
+        if (row.washSong) setHoveredSong(row.washSong);
+      }}
     />
   );
 
@@ -406,7 +408,6 @@ export function SearchSheet({
 
   return (
     <PillSheet
-      sheetRef={sheetRef}
       title="Search"
       ariaLabel="Search"
       hideTitle
@@ -554,13 +555,7 @@ export function SearchSheet({
           </section>
         </div>
       ) : (
-        <div
-          ref={resultsRef}
-          id={baseId}
-          className="search-results"
-          role="region"
-          aria-label="Search matches"
-        >
+        <div id={baseId} className="search-results" role="region" aria-label="Search matches">
           {libraryGroups.map((group) => (
             <div key={group.label} role="group" aria-label={group.label} className="search-group">
               <p className="search-label" aria-hidden="true">
@@ -625,7 +620,7 @@ export function SearchSheet({
             ) : recordings.length === 0 ? (
               <p className="search-rec-note">
                 No catalogue matches for{' '}
-                <strong className="search-quoted">&ldquo;{trimmed}&rdquo;</strong>.
+                <strong className="search-quoted">&ldquo;{trimmed}&rdquo;</strong>
               </p>
             ) : (
               <div className="search-rec-list">{recordingRows.map(renderRow)}</div>
@@ -646,6 +641,7 @@ function SearchRow({
   opening,
   disabled,
   onHover,
+  onFocus,
 }: {
   id: string;
   row: Row;
@@ -653,6 +649,7 @@ function SearchRow({
   opening: boolean;
   disabled: boolean;
   onHover?: () => void;
+  onFocus?: () => void;
 }) {
   return (
     <button
@@ -663,7 +660,7 @@ function SearchRow({
       disabled={disabled}
       aria-busy={opening || undefined}
       onMouseEnter={onHover}
-      onFocus={onHover}
+      onFocus={onFocus}
       onClick={row.run}
     >
       {row.icon}

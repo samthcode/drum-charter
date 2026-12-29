@@ -250,7 +250,7 @@ export function PillDock({
     };
   }, [activePanel, panelOpen, onClosePanel, onOutsideDismiss]);
 
-  const hideIdleShelf = !shelf || shelfHidden || activePanel === 'search';
+  const hideIdleShelf = !shelf || shelfHidden;
   // Hold a notification back while a sheet hides the dock, so its spring is seen.
   const modalOpen = useModalOpen();
   const showToastInShelf = Boolean(toast && !toastClosing && !modalOpen);

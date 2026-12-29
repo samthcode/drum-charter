@@ -426,11 +426,6 @@ fieldset {
 .delete-chart-confirm {
   margin-top: 0;
 }
-.search-results {
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  overflow: hidden;
-}
 .modal {
   width: min(540px, calc(100vw - 28px));
   max-height: calc(100dvh - 24px);

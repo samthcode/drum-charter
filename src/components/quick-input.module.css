@@ -67,6 +67,7 @@
 .footer :global(.gig-next) strong {
   font-size: 14px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .page h1,
@@ -98,7 +99,7 @@
   font-weight: 500;
   letter-spacing: -0.01em;
 }
-.page input:not([type='checkbox']):not([type='file']),
+.page input:not([type='checkbox']):not([type='file']):not(.draftTitle):not(.draftArtist),
 .page textarea {
   width: 100%;
   min-width: 0;
@@ -168,8 +169,9 @@
 .page input.draftTitle {
   width: 100%;
   min-width: 0;
-  padding: 2px 0;
+  padding: 2px 0 4px;
   border: 0;
+  border-bottom: 1.5px solid transparent;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
@@ -178,10 +180,13 @@
   font-weight: 680;
   line-height: 1.15;
   letter-spacing: -0.04em;
+  transition: border-color 140ms ease;
 }
-.page input.draftTitle:focus {
-  border-color: transparent;
+.page input.draftTitle:focus,
+.page input.draftTitle:focus-visible {
+  border-bottom-color: var(--qi-accent);
   box-shadow: none;
+  outline: none;
 }
 .page input.draftTitle::placeholder {
   color: var(--muted);
@@ -190,18 +195,22 @@
 .page input.draftArtist {
   width: 100%;
   min-width: 0;
-  padding: 2px 0;
+  padding: 2px 0 3px;
   border: 0;
+  border-bottom: 1.5px solid transparent;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 16px;
   line-height: 1.35;
+  transition: border-color 140ms ease;
 }
-.page input.draftArtist:focus {
-  border-color: transparent;
+.page input.draftArtist:focus,
+.page input.draftArtist:focus-visible {
+  border-bottom-color: var(--qi-accent);
   box-shadow: none;
+  outline: none;
   color: var(--text);
 }
 .page input.draftArtist::placeholder {
@@ -238,6 +247,17 @@
 }
 .cutOption:hover:not(:disabled) {
   color: var(--text) !important;
+}
+@media (max-width: 380px) {
+  .cutOption {
+    padding: 0 11px !important;
+    font-size: 12.5px;
+    gap: 5px;
+  }
+  .footer :global(.gig-next) {
+    padding: 0 12px;
+    gap: 4px;
+  }
 }
 .reset {
   display: flex;

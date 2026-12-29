@@ -1,13 +1,20 @@
 'use client';
 
-import { useAppRouter as useRouter } from '@/lib/navigation';
+import { guardDraftNavigation, openedFrom, useAppRouter as useRouter } from '@/lib/navigation';
 import { ChevronRight, Plus, Scissors } from 'lucide-react';
-import { useDeferredValue, useId, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Chart, Song } from '@/lib/model';
 import { newChartForSong } from '@/lib/chart-names';
 import { newSong } from '@/lib/model-core';
 import { pluralize } from '@/lib/format';
-import { addScript, parseScript, scriptBars, scriptTooLong, type Script } from '@/lib/quick-input';
+import {
+  addScript,
+  parseScript,
+  scriptBars,
+  scriptTimingScopes,
+  scriptTooLong,
+  type Script,
+} from '@/lib/quick-input';
 import { leaveAdded } from '@/lib/just-added';
 import { noteText, sheetLabel, sheetLines } from '@/lib/sheet';
 import { setSongMeter, songTempo } from '@/lib/song-tempo';
@@ -16,10 +23,10 @@ import { ChartTimeline } from './chart-timeline';
 import { usePreferences } from './preferences';
 import { useWorkspace } from './workspace';
 import { useOpenChart } from './use-open-chart';
-import { Button, PillSheet } from './ui';
+import { Button, PillSheet, type PillSheetHandle } from './ui';
 import { PillHeroButton } from './pill-dock';
 import { SongArt } from './song-art';
-import { SetScript, type TimingScopeBadge } from './set-script';
+import { SetScript } from './set-script';
 import { useVisualViewport } from './use-visual-viewport';
 import styles from './quick-input.module.css';
 
@@ -36,64 +43,6 @@ function readInitialDraftParams() {
   };
 }
 
-function buildTimingScopes(
-  script: Script,
-  addedSections: Chart['content']['sections'],
-  allSections: Chart['content']['sections'],
-  adding: boolean,
-  sectionNumbering: 'auto' | 'always' | 'never',
-  meter: string,
-): TimingScopeBadge[] {
-  const scopes: TimingScopeBadge[] = [];
-  if (!adding && script.song.bpm != null) {
-    scopes.push({
-      label: 'Song tempo',
-      value: tempoText({
-        bpm: script.song.bpm,
-        unit: script.song.unit ?? 'quarter',
-        meter: script.song.meter ?? meter,
-      }),
-    });
-  }
-  if (!adding && script.song.meter) {
-    scopes.push({ label: 'Song metre', value: script.song.meter });
-  }
-  script.entries.forEach((entry, index) => {
-    const section = addedSections[index];
-    const name =
-      (section && sheetLabel(section, allSections, sectionNumbering)) ||
-      entry.title ||
-      `Section ${index + 1}`;
-    if (entry.from.bpm != null) {
-      scopes.push({
-        label: `From ${name}`,
-        value: tempoText({
-          bpm: entry.from.bpm,
-          unit: entry.from.unit ?? 'quarter',
-          meter: entry.from.meter ?? meter,
-        }),
-      });
-    }
-    if (entry.from.meter) {
-      scopes.push({ label: `From ${name}`, value: entry.from.meter });
-    }
-    if (entry.own.bpm != null) {
-      scopes.push({
-        label: `${name} only`,
-        value: tempoText({
-          bpm: entry.own.bpm,
-          unit: entry.own.unit ?? 'quarter',
-          meter: entry.own.meter ?? meter,
-        }),
-      });
-    }
-    if (entry.own.meter) {
-      scopes.push({ label: `${name} only`, value: entry.own.meter });
-    }
-  });
-  return scopes;
-}
-
 /**
  * One-Step Quick Input for a brand-new chart (`/charts/new/quick`):
  * inline editable title/artist + script together, creating the chart only on commit so cancelling
@@ -108,29 +57,36 @@ export function NewQuickInput() {
   const [title, setTitle] = useState(initial.title);
   const [artist, setArtist] = useState(initial.artist);
 
-  const draft = useMemo(() => {
-    const song = newSong(title.trim() || 'Untitled song', artist.trim());
+  // Keep the temporary preview chart stable while typing title or artist so timeline rows never remount.
+  const draftChart = useMemo(() => {
     const chart = newChartForSong(
-      song.id,
+      'draft-song',
       [],
       undefined,
       library.looks?.defaultProfile ?? undefined,
     );
     setSongMeter(chart.content, prefs.defaultMeter);
-    return { song, chart };
-  }, [title, artist, library.looks?.defaultProfile, prefs.defaultMeter]);
+    return chart;
+  }, [library.looks?.defaultProfile, prefs.defaultMeter]);
+
+  const draftSong = useMemo(
+    () => newSong(title.trim() || 'Untitled song', artist.trim()),
+    [title, artist],
+  );
 
   return (
     <QuickInput
-      chart={draft.chart}
-      song={draft.song}
+      chart={draftChart}
+      song={draftSong}
       draft={{
         title,
         artist,
+        initialTitle: initial.title,
+        initialArtist: initial.artist,
         onTitleChange: setTitle,
         onArtistChange: setArtist,
         onCancel: () => {
-          if (typeof window !== 'undefined' && window.history.length > 1) router.back();
+          if (openedFrom()) router.back();
           else router.replace('/');
         },
         onCommit: (script, destination) => createFromScript(title, artist, script, destination),
@@ -156,6 +112,8 @@ export function QuickInput({
   draft?: {
     title: string;
     artist: string;
+    initialTitle: string;
+    initialArtist: string;
     onTitleChange: (value: string) => void;
     onArtistChange: (value: string) => void;
     onCancel: () => void;
@@ -165,6 +123,8 @@ export function QuickInput({
   const router = useRouter();
   const { prefs } = usePreferences();
   const page = useRef<HTMLDivElement>(null);
+  const discardSheetRef = useRef<PillSheetHandle>(null);
+  const unguardRef = useRef<(() => void) | null>(null);
   const formId = useId();
   const keyboardInteractions = useVisualViewport(page);
   const [text, setText] = useState('');
@@ -174,6 +134,21 @@ export function QuickInput({
   // Decided once, so the page does not change its mind as its own sections arrive.
   const [adding] = useState(!draft && rows.length > 0);
   const [after, setAfter] = useState<string | null>(() => rows.at(-1)?.id ?? null);
+
+  const dirty = Boolean(
+    draft &&
+    (text.trim() || draft.title !== draft.initialTitle || draft.artist !== draft.initialArtist),
+  );
+
+  useEffect(() => {
+    if (!dirty) return;
+    const unguard = guardDraftNavigation(() => setConfirmDiscard(true));
+    unguardRef.current = unguard;
+    return () => {
+      if (unguardRef.current === unguard) unguardRef.current = null;
+      unguard();
+    };
+  }, [dirty]);
 
   const chartHref = `/charts/${chart.id}/edit`;
   const hasLyrics = chart.source.lines.length > 0;
@@ -214,17 +189,15 @@ export function QuickInput({
   const scopes = useMemo(
     () =>
       preview
-        ? buildTimingScopes(
-            shown,
-            preview.added,
-            sheetLines(preview.content.sections),
-            adding,
-            prefs.sectionNumbering,
-            preview.content.meter,
-          )
+        ? scriptTimingScopes(shown, preview.content, preview.added, adding, prefs.sectionNumbering)
         : [],
     [preview, shown, adding, prefs.sectionNumbering],
   );
+
+  function releaseGuard() {
+    unguardRef.current?.();
+    unguardRef.current = null;
+  }
 
   function commit(destination: 'edit' | 'cut') {
     if (!canContinue) {
@@ -232,6 +205,7 @@ export function QuickInput({
       return;
     }
     if (draft) {
+      releaseGuard();
       draft.onCommit(script, destination);
       return;
     }
@@ -263,7 +237,7 @@ export function QuickInput({
 
   function handleDismiss() {
     if (draft) {
-      if (text.trim()) {
+      if (dirty) {
         setConfirmDiscard(true);
         return;
       }
@@ -274,7 +248,13 @@ export function QuickInput({
   }
 
   return (
-    <div ref={page} {...keyboardInteractions} className={styles.page} data-quick-input>
+    <div
+      ref={page}
+      {...keyboardInteractions}
+      className={styles.page}
+      data-quick-input
+      data-draft-dirty={dirty ? 'true' : undefined}
+    >
       <div className={styles.scroll}>
         <header className={draft ? styles.draftHeader : styles.header}>
           {!draft && <SongArt song={song} />}
@@ -384,29 +364,37 @@ export function QuickInput({
       </footer>
       {confirmDiscard && draft && (
         <PillSheet
-          title="Discard this script?"
+          sheetRef={discardSheetRef}
+          title="Discard changes?"
           subtitle="This chart has not been created yet."
+          initialFocus=".pill-sheet-dismiss"
           onClose={() => setConfirmDiscard(false)}
-          closeLabel="Keep writing"
+          closeLabel="Cancel"
           actions={
             <>
-              <span className="pill-sheet-context">Unsaved script</span>
+              <button
+                type="button"
+                className="pill-sheet-close-label"
+                onClick={() => discardSheetRef.current?.close()}
+              >
+                Keep editing
+              </button>
               <PillHeroButton
-                kind="danger"
-                onClick={() => {
-                  setConfirmDiscard(false);
-                  draft.onCancel();
-                }}
+                onClick={() =>
+                  discardSheetRef.current?.close({
+                    onAfterClose: () => {
+                      releaseGuard();
+                      draft.onCancel();
+                    },
+                  })
+                }
               >
                 Discard
               </PillHeroButton>
             </>
           }
         >
-          <p className="muted small">
-            Leaving now discards the sections you typed without adding an empty song to your
-            library.
-          </p>
+          {null}
         </PillSheet>
       )}
     </div>

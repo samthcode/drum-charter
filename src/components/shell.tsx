@@ -168,8 +168,8 @@ export function Shell({ children }: { children: ReactNode }) {
         return;
       }
 
-      // Never hijack another open modal dialog or first-visit onboarding screen.
-      if (document.querySelector('dialog[open], .onboarding')) return;
+      // Never hijack another open modal dialog, first-visit onboarding, or an unsaved draft page.
+      if (document.querySelector('dialog[open], .onboarding, [data-draft-dirty="true"]')) return;
       if (isCmdK && inField && !target?.closest('[data-search-input]')) return;
 
       event.preventDefault();

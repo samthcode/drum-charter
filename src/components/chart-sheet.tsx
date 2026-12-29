@@ -306,7 +306,7 @@ function ChartReader({
   useEffect(() => clearRecalcToast, [clearRecalcToast]);
   const router = useRouter();
   const audioActions = useAudioActions();
-  const [dockMode, setDockMode] = useState<'idle' | 'search' | 'audio' | 'view'>('idle');
+  const [dockMode, setDockMode] = useState<'idle' | 'audio' | 'view'>('idle');
   const [audioDetails, setAudioDetails] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -2980,8 +2980,8 @@ function SheetDock({
 }: {
   chart: Chart;
   song: Song;
-  mode: 'idle' | 'search' | 'audio' | 'view';
-  onMode: (mode: 'idle' | 'search' | 'audio' | 'view') => void;
+  mode: 'idle' | 'audio' | 'view';
+  onMode: (mode: 'idle' | 'audio' | 'view') => void;
   cutProminent: boolean;
   onOpenCut: () => void;
   onOpenMore: () => void;

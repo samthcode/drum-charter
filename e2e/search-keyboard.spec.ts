@@ -44,7 +44,7 @@ test('Home, Songs, setlists, chart and Settings pill search stay operable above 
   ]) {
     await page.goto(route);
     const input = await openPillSearch(page);
-    await expect(input).toHaveAttribute('placeholder', 'Search songs, setlists or create…');
+    await expect(input).toHaveAttribute('placeholder', 'Search or create…');
     await input.click();
     await showKeyboard(page, 400);
     await input.click();
@@ -199,7 +199,7 @@ test.describe('touch with the keyboard up', () => {
       return route.fulfill({ json: { data: action === 'search' ? [song] : [] } });
     });
     await page.goto('/');
-    await page.getByRole('button', { name: 'Search songs, setlists or create', exact: true }).tap();
+    await page.getByRole('button', { name: 'Search or create…', exact: true }).tap();
     const input = page.getByRole('searchbox', {
       name: 'Search songs, setlists or create',
       exact: true,

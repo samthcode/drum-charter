@@ -151,7 +151,7 @@ export async function openPillSearch(page: Page) {
     exact: true,
   });
   const trigger = page.getByRole('button', {
-    name: /^(Search songs, setlists or create|Search songs|Search songs or setlists|Library Find song|Find song)/,
+    name: /^(Search or create|Search songs, setlists or create|Search songs|Search songs or setlists|Library Find song|Find song)/,
   });
   await expect(searchbox.or(trigger.first())).toBeVisible();
   if (!(await searchbox.isVisible())) {

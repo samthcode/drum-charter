@@ -35,13 +35,15 @@ export function NewChartDialog({
   const titleInput = useRef<HTMLInputElement>(null);
   const formId = useId();
   const sheetRef = useRef<PillSheetHandle>(null);
+  const hasText = Boolean(title.trim() || artist.trim());
   const discard = useDiscardGuard({
-    dirty: Boolean(title.trim() || artist.trim()),
+    dirty: hasText,
     sheet: sheetRef,
     what: 'This chart has not been created yet.',
   });
   const search = () => discard.guard(onSearch);
 
+  const searchFirst = prefs.newChartFlow === 'search' && !hasText;
   const primaryView: 'chart' | 'quick' | 'lyrics' =
     prefs.newChartFlow === 'quick' ? 'quick' : prefs.newChartFlow === 'lyrics' ? 'lyrics' : 'chart';
   const primaryLabel =
@@ -67,6 +69,10 @@ export function NewChartDialog({
   };
 
   const runPrimary = () => {
+    if (searchFirst) {
+      onSearch();
+      return;
+    }
     if (primaryView === 'quick') openQuick();
     else if (primaryView === 'lyrics') openLyrics();
     else openBlank();
@@ -91,22 +97,35 @@ export function NewChartDialog({
           />
         }
         actions={
-          <>
-            <button type="button" className="pill-cell pill-flex pill-vdiv" onClick={search}>
-              <small aria-hidden="true">Have a track?</small>
-              <strong>
-                <Search size={13} aria-hidden="true" /> Search for a song
-              </strong>
-            </button>
-            <PillHeroButton
-              type="submit"
-              form={formId}
-              className={primaryView === 'quick' ? 'new-chart-hero-quick' : ''}
-            >
-              {primaryView === 'quick' && <Zap size={14} aria-hidden="true" />}
-              {primaryLabel}
-            </PillHeroButton>
-          </>
+          searchFirst ? (
+            <>
+              <button type="button" className="pill-cell pill-flex pill-vdiv" onClick={openBlank}>
+                <small aria-hidden="true">Scratch</small>
+                <strong>Create chart</strong>
+              </button>
+              <PillHeroButton type="button" onClick={onSearch}>
+                <Search size={14} aria-hidden="true" />
+                Search for a song
+              </PillHeroButton>
+            </>
+          ) : (
+            <>
+              <button type="button" className="pill-cell pill-flex pill-vdiv" onClick={search}>
+                <small aria-hidden="true">Have a track?</small>
+                <strong>
+                  <Search size={13} aria-hidden="true" /> Search for a song
+                </strong>
+              </button>
+              <PillHeroButton
+                type="submit"
+                form={formId}
+                className={primaryView === 'quick' ? 'new-chart-hero-quick' : ''}
+              >
+                {primaryView === 'quick' && <Zap size={14} aria-hidden="true" />}
+                {primaryLabel}
+              </PillHeroButton>
+            </>
+          )
         }
       >
         <form

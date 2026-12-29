@@ -164,7 +164,7 @@ test('one-step quick input edits title inline, clarifies timing scope, creates s
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByText('No songs yet', { exact: true })).toBeVisible();
 
-  // Cancelling a typed script prompts before discarding and leaves no ghost song.
+  // Cancelling or pressing browser Back with a typed script prompts before discarding and leaves no ghost song.
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
   await page.getByRole('button', { name: /^Quick input/ }).click();
   await page
@@ -173,11 +173,12 @@ test('one-step quick input edits title inline, clarifies timing scope, creates s
   const scopes = page.getByLabel('Timing scope');
   await expect(scopes).toContainText('Song tempo 120 BPM');
   await expect(scopes).toContainText('Bridge only 96 BPM');
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  const discardDialog = page.getByRole('dialog', { name: 'Discard this script?', exact: true });
+  await page.goBack();
+  const discardDialog = page.getByRole('dialog', { name: 'Discard changes?', exact: true });
   await expect(discardDialog).toBeVisible();
-  await discardDialog.getByRole('button', { name: 'Keep writing', exact: true }).click();
+  await discardDialog.getByRole('button', { name: 'Keep editing', exact: true }).click();
   await expect(discardDialog).toHaveCount(0);
+  await expect(page).toHaveURL(/\/charts\/new\/quick$/);
 
   // Committing creates the chart straight to /edit without an empty Cut detour.
   await page.getByLabel('Song title').fill('Pocket Sketch');
@@ -187,4 +188,16 @@ test('one-step quick input edits title inline, clarifies timing scope, creates s
   await expect(page.getByRole('heading', { name: 'Pocket Sketch', exact: true })).toBeVisible();
   await expect(page.locator('.sheet-meta')).toContainText('Studio Trio');
   await expect(page.locator('.timeline-row')).toHaveCount(4);
+
+  // Browser Back → Discard leaves no extra ghost song in the library.
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
+  await page.getByRole('button', { name: /^Quick input/ }).click();
+  await page.getByLabel('Arrangement script').fill('Intro 4\nVerse 8');
+  await page.goBack();
+  await expect(discardDialog).toBeVisible();
+  await discardDialog.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto('/songs');
+  await expect(page.getByRole('article')).toHaveCount(1);
 });

@@ -10,9 +10,17 @@ import {
 } from './model-core';
 import { stateTempo } from './section-meter';
 import { sectionStart } from './section-tempo';
-import { applyBarText, applyCue, applyNoteText, applySheetRole, blankSheetLine } from './sheet';
+import {
+  applyBarText,
+  applyCue,
+  applyNoteText,
+  applySheetRole,
+  blankSheetLine,
+  sheetLabel,
+  sheetLines,
+} from './sheet';
 import { setSongBpm, setSongMeter, songTempo } from './song-tempo';
-import { tempoUnitChoices, type TempoUnit } from './tempo-unit';
+import { tempoText, tempoUnitChoices, type TempoUnit } from './tempo-unit';
 
 /**
  * Quick input: a chart written the way a drummer jots one down. "V1 8, Ch 16, 7/4, 124bpm" on one
@@ -503,4 +511,86 @@ export function scriptBars(sections: readonly Section[]) {
   return counts.some((count) => count === null)
     ? null
     : counts.reduce<number>((total, count) => total + count!, 0);
+}
+
+export type TimingScopeBadge = {
+  label: string;
+  value: string;
+};
+
+/**
+ * Summarise the effective tempo/metre scopes a script applied to `previewContent` — reading the
+ * resolved tempo and beat unit from the preview itself so compound metres (6/8, 7/8, etc.) and
+ * `adding` mode always match what will be saved.
+ */
+export function scriptTimingScopes(
+  script: Script,
+  previewContent: ChartContent,
+  addedSections: readonly Section[],
+  adding: boolean,
+  sectionNumbering: 'auto' | 'always' | 'never',
+): TimingScopeBadge[] {
+  const scopes: TimingScopeBadge[] = [];
+  const allRows = sheetLines(previewContent.sections);
+  const songT = songTempo(previewContent);
+
+  if (!adding) {
+    if (script.song.bpm != null && songT) {
+      scopes.push({ label: 'Song tempo', value: tempoText(songT) });
+    }
+    if (script.song.meter && previewContent.meter) {
+      scopes.push({ label: 'Song metre', value: previewContent.meter });
+    }
+  } else if (script.song.bpm != null && previewContent.bpm === script.song.bpm && songT) {
+    // Adding to a chart that previously had no song BPM promoted the leading tempo to song-wide.
+    const firstNonCue = addedSections.find((s) => !s.cue);
+    if (!firstNonCue || firstNonCue.bpm == null) {
+      scopes.push({ label: 'Song tempo', value: tempoText(songT) });
+    }
+  }
+
+  script.entries.forEach((entry, index) => {
+    const section = addedSections[index];
+    if (!section || section.cue) return;
+    const name =
+      sheetLabel(section, allRows, sectionNumbering) || entry.title || `Section ${index + 1}`;
+    const start = sectionStart(previewContent.sections, section.id, songT);
+    const effective = stateTempo(start, section);
+    const sectionMeter = section.meter || start.meter;
+    const sectionUnit = section.tempoUnit ?? effective.tempoUnit;
+
+    const hasFromBpm =
+      section.bpm != null &&
+      section.bpmScope !== 'section' &&
+      (entry.from.bpm != null || (adding && script.song.bpm != null));
+    const hasFromMeter =
+      Boolean(section.meter) &&
+      section.meterScope !== 'section' &&
+      (Boolean(entry.from.meter) || (adding && Boolean(script.song.meter)));
+    const hasOwnBpm =
+      section.bpm != null && section.bpmScope === 'section' && entry.own.bpm != null;
+    const hasOwnMeter =
+      Boolean(section.meter) && section.meterScope === 'section' && Boolean(entry.own.meter);
+
+    if (hasFromBpm && section.bpm != null) {
+      scopes.push({
+        label: `From ${name}`,
+        value: tempoText({ bpm: section.bpm, meter: sectionMeter, unit: sectionUnit }),
+      });
+    }
+    if (hasFromMeter && section.meter) {
+      scopes.push({ label: `From ${name}`, value: section.meter });
+    }
+    if (hasOwnBpm && section.bpm != null) {
+      scopes.push({
+        label: `${name} only`,
+        value: tempoText({ bpm: section.bpm, meter: sectionMeter, unit: sectionUnit }),
+      });
+    }
+    if (hasOwnMeter && section.meter) {
+      scopes.push({ label: `${name} only`, value: section.meter });
+    }
+  });
+
+  return scopes;
 }

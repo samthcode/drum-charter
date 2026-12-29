@@ -376,41 +376,6 @@
     border-radius: 4px;
     font-size: 16px;
   }
-  .search-dock {
-    position: fixed;
-    left: 50%;
-    bottom: var(--dock-bottom);
-    z-index: 15;
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    width: min(560px, calc(100% - var(--page-inset-left) - var(--page-inset-right)));
-    margin: 0;
-    padding: 0;
-    transform: translateX(-50%);
-    background: transparent;
-  }
-  .search-results {
-    max-height: min(52vh, 420px);
-    margin-bottom: 10px;
-    padding: 8px;
-    overflow: auto;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 12px;
-    background: #0b0b10;
-    box-shadow: none;
-    animation: search-results-enter var(--dur-fast) var(--ease-out) both;
-  }
-  @keyframes search-results-enter {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
   .search-label {
     margin: 8px 8px 4px;
     color: #fff;
@@ -605,10 +570,6 @@
   .home-section {
     margin-top: 0;
   }
-  .search-dock {
-    align-items: center;
-  }
-  .search-results,
   .search-pill-wrap {
     width: min(560px, 100%);
   }
@@ -4429,39 +4390,6 @@ html[data-scroll-locked='true'] .sheet-head {
   }
 }
 
-.revealed-song-search {
-  position: fixed;
-  bottom: 0;
-  left: var(--page-gutter, 20px);
-  right: var(--page-gutter, 20px);
-  z-index: 20;
-  animation: reveal-song-search var(--dur-dock) var(--ease-out) both;
-}
-.revealed-song-search .search-dock:not([data-keyboard='true']) {
-  position: static;
-  left: auto;
-  bottom: auto;
-  width: min(560px, 100%);
-  margin: 0 auto;
-  padding: 0 0 var(--dock-bottom);
-  transform: none;
-}
-@keyframes reveal-song-search {
-  from {
-    opacity: 0;
-    transform: translateY(28px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .revealed-song-search {
-    animation: none;
-  }
-}
-
 /* The lyric picker uses the same neutral selection tokens as shared menus. */
 @media screen {
   .lyric-command {
@@ -5194,27 +5122,10 @@ html[data-scroll-locked='true'] .sheet-head {
   --keyboard-gap: calc(var(--dock-bottom) + (8px - var(--dock-bottom)) * var(--keyboard-progress));
   --keyboard-bottom: calc(var(--viewport-bottom) + var(--keyboard-gap));
 }
-.search-dock[data-keyboard='true'] {
-  position: fixed;
-  left: 50%;
-  bottom: var(--keyboard-bottom);
-  width: min(560px, calc(100% - var(--page-inset-left) - var(--page-inset-right)));
-  padding: 0;
-  margin: 0;
-  transform: translateX(-50%);
-  transition: none;
-}
 .sheet-dock[data-open='true'][data-keyboard='true'] {
   bottom: var(--keyboard-bottom);
   /* Follow keyboard animation frames directly, without a second trailing animation. */
   transition-property: gap;
-}
-.sheet-dock[data-keyboard='true'] .search-results {
-  max-height: max(64px, min(420px, calc(var(--viewport-height, 100dvh) - 100px)));
-}
-.revealed-song-search:has(.search-dock[data-keyboard='true']) {
-  animation: none;
-  transform: none;
 }
 .modal {
   --drawer-viewport-height: var(--viewport-height, 100dvh);
@@ -5567,19 +5478,6 @@ html[data-scroll-locked='true'] .sheet-head {
     opacity: 0;
     pointer-events: none;
     transition: none;
-  }
-  .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage .pill-results,
-  .app-shell:has(> .pill-sheet-ghost:not([data-landing])) .pill-dock-stage .pill-results {
-    /* The entrance animation's fill would otherwise hold the results visible. Dropping it
-       also means the results replay that entrance once when the sheet closes; a separate
-       return animation would restart it again when the pill stops returning (a blink). */
-    animation: none;
-    opacity: 0;
-    transform: translateY(6px) scale(0.985);
-    pointer-events: none;
-    transition:
-      opacity 150ms ease,
-      transform 200ms var(--pill-ease);
   }
   .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage *,
   .app-shell:has(> .pill-sheet-ghost:not([data-landing])) .pill-dock-stage * {
@@ -6714,10 +6612,13 @@ html[data-scroll-locked='true'] .sheet-head {
     overflow: hidden;
     border-radius: inherit;
   }
+  .modal.pill-sheet:has(.pill-sheet-wash) > .pill-sheet-body,
+  .modal.pill-sheet:has(.pill-sheet-wash) > .pill-sheet-footer,
+  .modal.pill-sheet:has(.pill-sheet-wash) > .pill-sheet-bar {
+    z-index: 1;
+  }
   .pill-sheet-body {
     --pill-sheet-pad-end: 14px;
-    position: relative;
-    z-index: 1;
     /* Where there is a footer, this gives way to it. */
     flex: 1 9999 0%;
     min-height: 0;
@@ -6732,8 +6633,6 @@ html[data-scroll-locked='true'] .sheet-head {
   /* Stays put between the scrolling body and the bar. It only shrinks once a closing sheet has
      no body left, and fades with the body as the sheet is pulled down. */
   .pill-sheet-footer {
-    position: relative;
-    z-index: 1;
     flex: 0 1 auto;
     min-height: 0;
     overflow: hidden;
@@ -6756,8 +6655,6 @@ html[data-scroll-locked='true'] .sheet-head {
     color: var(--muted);
   }
   .pill-sheet-bar {
-    position: relative;
-    z-index: 1;
     flex: none;
     height: calc(var(--pill-height) - 1px);
     min-height: calc(var(--pill-height) - 1px);
@@ -8393,7 +8290,6 @@ html[data-scroll-locked='true'] .sheet-head {
     .pill-dock-stage[data-returning='true'] .pill-shelf:not([data-hidden='true']),
     .pill-anchor-back svg,
     .pill-shelf,
-    .pill-results,
     .pill-dock,
     .pill-panel,
     .pill-mode-bar,
@@ -9501,8 +9397,8 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     display: flex;
     gap: 10px;
     overflow-x: auto;
-    padding: 2px 2px 4px;
-    margin: -2px -2px 0;
+    margin-inline: -14px;
+    padding: 4px 14px 6px;
     scrollbar-width: none;
   }
   .search-jump-shelf::-webkit-scrollbar {
@@ -9555,6 +9451,17 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     flex-direction: column;
     gap: 10px;
     min-width: 0;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: visible;
+    animation: none;
+  }
+  .search-pill-sheet .search-results > * {
+    flex-shrink: 0;
   }
   .search-group {
     display: flex;
@@ -9604,14 +9511,16 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    max-height: 224px;
-    overflow-y: auto;
-    overflow-x: hidden;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
   }
   .search-pill-sheet .search-hit {
     border-radius: 12px;
+  }
+  .search-pill-sheet .search-create > span {
+    min-width: 0;
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .search-pill-sheet .search-hit::after {
     display: none;
@@ -9748,9 +9657,17 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
   }
 
   .new-chart-form {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
+  }
+  .new-chart-form .field {
+    margin: 0;
+  }
+  @media (max-height: 460px) and (min-width: 520px) {
+    .new-chart-form {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
   }
   .new-chart-modes {
     display: flex;

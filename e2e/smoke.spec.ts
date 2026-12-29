@@ -35,9 +35,7 @@ const recording = {
 
 test('blank chart opens in the editor and the song hub switches arrangements', async ({ page }) => {
   await page.goto('/');
-  await expect(
-    page.getByRole('button', { name: 'Search songs, setlists or create', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Search or create…', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: /sign in|sign up/i })).toHaveCount(0);
   await createBlank(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Untitled song' })).toBeVisible();
