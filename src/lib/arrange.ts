@@ -373,19 +373,27 @@ export function splitSection(
           while (coverIdx < lastIdx && (runs[coverIdx].endOffset ?? total) <= bars) coverIdx++;
           const cover = runs[coverIdx];
           const coverEnd = cover.endOffset ?? total;
-          const frac = (bars - cover.offset) / Math.max(1, coverEnd - cover.offset);
+          const coverSpan = Math.max(1, coverEnd - cover.offset);
+          const frac = (bars - cover.offset) / coverSpan;
           const midBpm = Math.round((cover.bpm + (cover.endBpm! - cover.bpm) * frac) * 10) / 10;
+          // Project the linear slope in `cover`'s unit to `endOff` so any later metre/unit change
+          // in `second` re-units the continuation identically to the unsplit section.
+          const targetInCoverUnit =
+            cover.bpm + ((cover.endBpm! - cover.bpm) * (endOff - cover.offset)) / coverSpan;
           firstChanges.push({ ...change, bpm: midBpm, toBar: 'end' });
-          second.changes.unshift({
+          const nextChange: Section['changes'][number] = {
             ...structuredClone(change),
             id: uid(),
             bar: 1,
-            bpm: Math.round(finalRun.endBpm! * 10) / 10,
-            toBar: change.toBar === 'end' ? 'end' : Math.max(2, endOff - bars + 1),
+            bpm: Math.round(targetInCoverUnit * 10) / 10,
+            toBar:
+              change.toBar === 'end' && endOff === total ? 'end' : Math.max(2, endOff - bars + 1),
             meter: '',
             note: '',
-            ...(finalRun.unit && { tempoUnit: finalRun.unit }),
-          });
+          };
+          if (cover.unit) nextChange.tempoUnit = cover.unit;
+          else delete nextChange.tempoUnit;
+          second.changes.unshift(nextChange);
           continue;
         }
         if (endOff === bars) {

@@ -133,6 +133,7 @@ export function SectionTiming({
   const [fermataUntil, setFermataUntil] = useState<number | undefined>(initial.fermataUntil);
   const [fermataCountIn, setFermataCountIn] = useState(Boolean(initial.fermataCountIn));
   const [capturedFromMedia, setCapturedFromMedia] = useState(false);
+  const [typingUntil, setTypingUntil] = useState(false);
   const recordingOffset = mediaPick?.offset ?? 0;
   const prevEndSong = fermataInfo?.prevEnd ?? 0;
   const prevEndDisplay = Math.max(0, prevEndSong + recordingOffset);
@@ -292,6 +293,7 @@ export function SectionTiming({
       onKeyDownCapture={trackAnchor}
       onSubmit={(event) => {
         event.preventDefault();
+        setTypingUntil(false);
         if (untilInvalid || (value.trim() && !bpm)) {
           event.currentTarget.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
           return;
@@ -333,6 +335,7 @@ export function SectionTiming({
             countIn={fermataCountIn}
             oneBarSeconds={oneBarSec}
             onScrub={(nextDisplay) => {
+              setTypingUntil(false);
               setCapturedFromMedia(Boolean(mediaPick));
               setSongUntil(Math.max(0, nextDisplay - recordingOffset));
             }}
@@ -347,9 +350,11 @@ export function SectionTiming({
                 placeholder="m:ss.t or +8s"
                 value={untilText}
                 aria-label={`Timestamp when ${nextLabel} starts, or +seconds`}
-                aria-invalid={untilInvalid || untilOverlap || undefined}
+                aria-invalid={(!typingUntil && (untilInvalid || untilOverlap)) || undefined}
+                onBlur={() => setTypingUntil(false)}
                 onChange={(event) => {
                   const next = event.target.value;
+                  setTypingUntil(true);
                   setUntilText(next);
                   const res = parseFermataTime(next, prevEndDisplay);
                   if (res.kind === 'empty') setFermataUntil(undefined);
@@ -428,33 +433,34 @@ export function SectionTiming({
             </div>
           )}
 
-          {fermataUntil !== undefined && !untilInvalid && (
-            <div
-              className={styles.fermataNudges}
-              role="group"
-              aria-label="Nudge next section timestamp"
-            >
-              {[
-                { by: -0.5, label: '−0.5s' },
-                { by: -0.1, label: '−0.1s' },
-                { by: 0.1, label: '+0.1s' },
-                { by: 0.5, label: '+0.5s' },
-              ].map(({ by, label }) => (
-                <button
-                  key={by}
-                  type="button"
-                  onClick={() => {
-                    setCapturedFromMedia(Boolean(mediaPick));
-                    setSongUntil(Math.max(0, fermataUntil + by));
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
+          <div
+            className={styles.fermataNudges}
+            role="group"
+            aria-label="Nudge next section timestamp"
+          >
+            {[
+              { by: -0.5, label: '−0.5s' },
+              { by: -0.1, label: '−0.1s' },
+              { by: 0.1, label: '+0.1s' },
+              { by: 0.5, label: '+0.5s' },
+            ].map(({ by, label }) => (
+              <button
+                key={by}
+                type="button"
+                disabled={fermataUntil === undefined || untilInvalid}
+                onClick={() => {
+                  if (fermataUntil === undefined) return;
+                  setTypingUntil(false);
+                  setCapturedFromMedia(Boolean(mediaPick));
+                  setSongUntil(Math.max(0, fermataUntil + by));
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
 
-          {(untilInvalid || untilOverlap) && (
+          {!typingUntil && (untilInvalid || untilOverlap) && (
             <p className={styles.fermataError} role="alert">
               {untilInvalid
                 ? 'Write a timestamp like 1:50.2 or a duration like +8s.'
@@ -466,19 +472,21 @@ export function SectionTiming({
             <div className={styles.fermataCueCopy}>
               <span id={`${formId}-fermata-cue`}>1-bar count-in before {nextLabel}</span>
               <small>
-                {fermataUntil === undefined
-                  ? 'Add a timestamp to time playback and count-in'
-                  : !fermataCountIn
-                    ? 'Off · click stays silent until beat 1'
-                    : cueFits && oneBarSec !== null
-                      ? `${oneBarSec.toFixed(1)}s${
-                          fermataInfo?.nextBpmLabel
-                            ? ` at ${tempoText(fermataInfo.nextBpmLabel)}`
-                            : ''
-                        } · shaded at end of hold`
-                      : oneBarSec !== null
-                        ? `Hold shorter than 1 bar (${oneBarSec.toFixed(1)}s) — count-in skips`
-                        : 'On · counts 1 bar when click is active'}
+                {untilInvalid
+                  ? 'Enter a valid time to preview count-in'
+                  : fermataUntil === undefined
+                    ? 'Add a timestamp to time playback and count-in'
+                    : !fermataCountIn
+                      ? 'Off · click stays silent until beat 1'
+                      : cueFits && oneBarSec !== null
+                        ? `${oneBarSec.toFixed(1)}s${
+                            fermataInfo?.nextBpmLabel
+                              ? ` at ${tempoText(fermataInfo.nextBpmLabel)}`
+                              : ''
+                          } · shaded at end of hold`
+                        : oneBarSec !== null
+                          ? `Hold shorter than 1 bar (${oneBarSec.toFixed(1)}s) — count-in skips`
+                          : 'On · counts 1 bar when click is active'}
               </small>
             </div>
             <Switch
@@ -648,11 +656,18 @@ function FermataGapRuler({
     return () => observer.disconnect();
   }, []);
 
-  // Keep a steady linear scale between ruler and slider; expand smoothly for long holds.
-  const [lockedMax, setLockedMax] = useState<number | null>(null);
-  const rawMax = Math.max(prevEndDisplay + 20, Math.ceil((untilDisplay ?? prevEndDisplay) + 6));
-  const sliderMax = lockedMax ?? rawMax;
-  const spanSec = Math.max(1, sliderMax - prevEndDisplay);
+  // Keep a steady linear scale between ruler and slider so releasing the thumb never jumps.
+  // Only expand when an external value (typed, nudged, picked) exceeds the current range.
+  const neededSpan =
+    !invalid && untilDisplay !== null
+      ? Math.max(20, Math.ceil(untilDisplay - prevEndDisplay + 4))
+      : 20;
+  const [scaleSpan, setScaleSpan] = useState(neededSpan);
+  if (!invalid && untilDisplay !== null && untilDisplay > prevEndDisplay + scaleSpan) {
+    setScaleSpan(neededSpan);
+  }
+  const sliderMax = prevEndDisplay + scaleSpan;
+  const spanSec = Math.max(1, scaleSpan);
 
   const gap =
     !invalid && !overlap && untilDisplay !== null
@@ -688,6 +703,7 @@ function FermataGapRuler({
   const cuePx = (cuePct / 100) * railWidth;
   const silentPx = Math.max(0, holdPx - cuePx);
   const prevPx = (PREV_PCT / 100) * railWidth;
+  const prevLabelPx = overlap && !invalid ? (targetPct / 100) * railWidth : prevPx;
   const targetPx = (targetPct / 100) * railWidth;
   const labelsClose = Math.abs(targetPx - prevPx) < 52;
 
@@ -719,7 +735,17 @@ function FermataGapRuler({
       </div>
       <div ref={measure} className={styles.gapRail} aria-hidden="true">
         <div className={`${styles.gapZone} ${styles.gapPrev}`} style={prevStyle}>
-          {prevPx >= 48 && <span>{prevLabel}</span>}
+          {prevLabelPx >= 48 && (
+            <span
+              style={
+                overlap && !invalid
+                  ? { maxWidth: `calc(${(targetPct / PREV_PCT) * 100}% - 6px)` }
+                  : undefined
+              }
+            >
+              {prevLabel}
+            </span>
+          )}
         </div>
         {overlap && !invalid ? (
           <div
@@ -796,16 +822,15 @@ function FermataGapRuler({
         <input
           type="range"
           className={styles.gapSlider}
-          style={{ marginLeft: `${PREV_PCT}%`, width: `${RANGE_PCT}%` }}
+          style={{
+            marginLeft: `calc(${PREV_PCT}% - 8px)`,
+            width: `calc(${RANGE_PCT}% + 16px)`,
+          }}
           min={prevEndDisplay}
           max={sliderMax}
           step={0.1}
           value={Math.min(sliderMax, sliderVal)}
           aria-label={`When ${nextLabel} starts`}
-          onPointerDown={() => setLockedMax(rawMax)}
-          onPointerUp={() => setLockedMax(null)}
-          onPointerCancel={() => setLockedMax(null)}
-          onBlur={() => setLockedMax(null)}
           onChange={(event) => onScrub(Number(event.target.value))}
         />
       </div>

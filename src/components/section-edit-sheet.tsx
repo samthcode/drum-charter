@@ -25,6 +25,7 @@ import {
   sheetDisplayRole,
   sheetHighlight,
   sheetLabel,
+  stripFermataFields,
   type Highlight,
   type SectionDoubt,
   timingLabel,
@@ -373,6 +374,7 @@ export function SectionEditSheet({
   // Build live preview section state so header updates immediately as fields change.
   const previewSection: Section = {
     ...section,
+    ...(timing && structuredClone(timing)),
     role,
     cue: isCue || undefined,
     fermata: isFermata || undefined,
@@ -380,6 +382,7 @@ export function SectionEditSheet({
     titleMode: useCustomTitle && customTitle.trim() ? 'custom' : 'auto',
     highlight: draft.highlight,
   };
+  if (isFermata) stripFermataFields(previewSection);
   const previewSections = sections.map((item) => (item.id === section.id ? previewSection : item));
   const liveLabel = isCue
     ? 'Cue'
@@ -417,9 +420,9 @@ export function SectionEditSheet({
       const row = id ? previewSections.find((item) => item.id === id) : undefined;
       if (!row) return undefined;
       const hl = sheetHighlight(row, prefs.defaultHighlights);
-      if (hl === 'purple') return '#b997e8';
-      if (hl === 'amber') return '#e2bb75';
-      if (hl === 'crimson') return '#ec8da6';
+      if (hl === 'purple') return 'var(--role-chorus, #b997e8)';
+      if (hl === 'amber') return 'var(--role-bridge, #e2bb75)';
+      if (hl === 'crimson') return 'var(--cue-between-ink, #ec8da6)';
       return ROLE_TONES[sheetDisplayRole(row.role)];
     };
     return {
@@ -444,12 +447,19 @@ export function SectionEditSheet({
   /** The section as this draft would save it, for previews. */
   const applyDraft = useCallback(
     (target: Section, nextTiming = timing) => {
-      Object.assign(target, nextTiming, { role, cue: isCue || undefined });
-      applyDraftBars(target, {
-        barsText,
-        barsConfirmed: keepsCount,
-        restoreEstimate: automaticCount,
+      Object.assign(target, nextTiming ? structuredClone(nextTiming) : undefined, {
+        role,
+        cue: isCue || undefined,
       });
+      if (!isCue && target.fermata) {
+        stripFermataFields(target);
+      } else {
+        applyDraftBars(target, {
+          barsText,
+          barsConfirmed: keepsCount,
+          restoreEstimate: automaticCount,
+        });
+      }
     },
     [timing, role, isCue, barsText, keepsCount, automaticCount],
   );
@@ -911,12 +921,21 @@ export function SectionEditSheet({
                       </button>
                     ) : (
                       !isCue && (
-                        <b data-empty={(!isFermata && !trimmedBars) || undefined}>
+                        <b
+                          data-empty={(!isFermata && !trimmedBars) || undefined}
+                          data-overlap={
+                            (isFermata &&
+                              activeTiming.fermataUntil !== undefined &&
+                              fermataInfo &&
+                              activeTiming.fermataUntil <= fermataInfo.prevEnd + 1e-6) ||
+                            undefined
+                          }
+                        >
                           {isFermata
-                            ? activeTiming.fermataUntil !== undefined && fermataInfo
-                              ? activeTiming.fermataUntil <= fermataInfo.prevEnd + 1e-6
-                                ? 'Fermata · overlap'
-                                : `Fermata · ${(activeTiming.fermataUntil - fermataInfo.prevEnd).toFixed(1)}s`
+                            ? activeTiming.fermataUntil !== undefined &&
+                              fermataInfo &&
+                              activeTiming.fermataUntil <= fermataInfo.prevEnd + 1e-6
+                              ? 'Overlap'
                               : 'Fermata'
                             : count
                               ? pluralize(count, 'bar')
@@ -926,7 +945,10 @@ export function SectionEditSheet({
                     )}
                     {position && <span className={styles.livePosition}>{position}</span>}
                     {subtitle && (
-                      <span className={styles.liveSubtitleText}>
+                      <span
+                        className={styles.liveSubtitleText}
+                        data-with-position={position ? 'true' : undefined}
+                      >
                         {position ? `· ${subtitle}` : subtitle}
                       </span>
                     )}
@@ -1088,40 +1110,42 @@ export function SectionEditSheet({
                     )}
                   </div>
                   <div className={styles.barsRow}>
-                    {!isFermata && (
-                      <div
-                        className={styles.barsStepper}
-                        role="group"
-                        aria-labelledby={`${formId}-bars`}
+                    <div
+                      className={styles.barsStepper}
+                      data-disabled={isFermata ? 'true' : undefined}
+                      role="group"
+                      aria-labelledby={`${formId}-bars`}
+                    >
+                      <button
+                        type="button"
+                        aria-label="One bar fewer"
+                        disabled={isFermata || !count || count <= 1}
+                        onClick={() => count && setBarsText(String(count - 1), true)}
                       >
-                        <button
-                          type="button"
-                          aria-label="One bar fewer"
-                          disabled={!count || count <= 1}
-                          onClick={() => count && setBarsText(String(count - 1), true)}
-                        >
-                          <Minus size={17} aria-hidden="true" />
-                        </button>
-                        <input
-                          id={`${formId}-bars-input`}
-                          className={styles.barsCustomInput}
-                          style={{ '--characters': barsText.length } as CSSProperties}
-                          aria-label="Bar count or expression"
-                          placeholder="—"
-                          value={barsText}
-                          maxLength={400}
-                          onChange={(event) => setBarsText(event.target.value)}
-                        />
-                        <button
-                          type="button"
-                          aria-label="One bar more"
-                          disabled={Boolean(trimmedBars && !count) || (count ?? 0) >= 999}
-                          onClick={() => setBarsText(String((count ?? 0) + 1), true)}
-                        >
-                          <Plus size={17} aria-hidden="true" />
-                        </button>
-                      </div>
-                    )}
+                        <Minus size={17} aria-hidden="true" />
+                      </button>
+                      <input
+                        id={`${formId}-bars-input`}
+                        className={styles.barsCustomInput}
+                        style={{ '--characters': isFermata ? 1 : barsText.length } as CSSProperties}
+                        aria-label="Bar count or expression"
+                        placeholder="—"
+                        disabled={isFermata}
+                        value={isFermata ? '' : barsText}
+                        maxLength={400}
+                        onChange={(event) => setBarsText(event.target.value)}
+                      />
+                      <button
+                        type="button"
+                        aria-label="One bar more"
+                        disabled={
+                          isFermata || Boolean(trimmedBars && !count) || (count ?? 0) >= 999
+                        }
+                        onClick={() => setBarsText(String((count ?? 0) + 1), true)}
+                      >
+                        <Plus size={17} aria-hidden="true" />
+                      </button>
+                    </div>
                     <div
                       ref={barsRail}
                       className={styles.barsRail}

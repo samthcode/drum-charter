@@ -173,9 +173,14 @@ export function PlayTransport({
                   <span className="play-transport-dot" aria-hidden="true">
                     ·
                   </span>
-                  {readout.fermataLeft !== null
-                    ? `${readout.fermataLeft.toFixed(1)}s left`
-                    : 'Hold'}
+                  {readout.fermataLeft !== null ? (
+                    <>
+                      {readout.fermataLeft.toFixed(1)}s
+                      <span className="play-transport-of"> left</span>
+                    </>
+                  ) : (
+                    'Hold'
+                  )}
                 </span>
               )
             ) : (

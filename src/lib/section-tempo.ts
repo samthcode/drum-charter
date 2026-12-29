@@ -27,7 +27,13 @@ export type Run = Tempo & {
   rampContinue?: boolean;
 };
 
-export type SectionTiming = { runs: Run[]; following: Tempo };
+export type SectionTiming = { runs: Run[]; start: Tempo; following: Tempo };
+
+/** Round an interpolated ramp BPM cleanly for display (whole when close, else 1 decimal). */
+export function displayBpm(bpm: number) {
+  const whole = Math.round(bpm);
+  return Math.abs(bpm - whole) < 0.05 ? whole : Math.round(bpm * 10) / 10;
+}
 
 export type TempoPiece = {
   bars: number;
@@ -252,7 +258,7 @@ export function sectionTimings(
       previous = metreCarries
         ? current
         : nextTempo(current, { meter: back, tempoUnit: relatedUnit(current, back) });
-    result.set(section.id, { runs, following: previous });
+    result.set(section.id, { runs, start, following: previous });
   }
   return result;
 }
@@ -337,6 +343,18 @@ export function barsInSeconds(runs: readonly Run[], seconds: number) {
     const startLen = barLength(run);
     const endBpm = run.endBpm ?? run.bpm;
     if (!Number.isFinite(available)) {
+      if (
+        run.endBpm !== undefined &&
+        run.rampToEnd &&
+        Math.abs(run.endBpm - run.bpm) >= 1e-6 &&
+        run.bpm > 0 &&
+        run.endBpm > 0
+      ) {
+        const n =
+          (remaining * (run.endBpm - run.bpm)) /
+          (60 * tempoBeats(run.meter, run.unit) * Math.log(run.endBpm / run.bpm));
+        return run.offset + n;
+      }
       return run.offset + remaining / startLen;
     }
     const piece: TempoPiece = {

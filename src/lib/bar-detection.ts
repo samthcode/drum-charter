@@ -3,6 +3,7 @@ import { tempoBeats, tempoWords, writtenBeatSeconds, type TempoUnit } from './te
 import {
   barLength,
   barsInSeconds,
+  buildSectionRuns,
   secondsInBars,
   sectionTimings,
   type SectionTiming,
@@ -705,6 +706,7 @@ export function spotTimingGapsInSections(
         sections.splice(ownerRawIndex + 1, 0, instSection, afterSection);
         timings.set(afterSection.id, {
           runs: constantRuns(timing.following),
+          start: timing.following,
           following: timing.following,
         });
       }
@@ -1447,7 +1449,12 @@ export function computeSectionBarSuggestions(
   const results: SectionBarSuggestion[] = [];
   for (const section of visibleStructuralSections(sections)) {
     const span = spans.get(section.id);
-    const runs = timings.get(section.id)?.runs;
+    const timing = timings.get(section.id);
+    // Build estimation runs with limit = null so an 'end' ramp's estimate never depends on the old bar count.
+    const runs =
+      timing && section.changes.length
+        ? buildSectionRuns(timing.start, section.changes, null).runs
+        : timing?.runs;
     if (!span || !runs?.[0].bpm) continue;
     const raw = barsInSeconds(runs, span.end - span.start);
     const snap = snapBarCount(raw);

@@ -1,6 +1,7 @@
 import { sectionBars } from './bar-count';
 import { buildSectionTimeline } from './play-follow';
 import {
+  displayBpm,
   isGradualChange,
   sectionTimings,
   vocalEntryText,
@@ -81,12 +82,6 @@ function vocalEntryLabel(section: Section, { meter, unit }: Tempo) {
   return [offset ? vocalEntryText(offset, meter, unit) : '', section.pickup.trim()]
     .filter(Boolean)
     .join(' · ');
-}
-
-/** Round an interpolated ramp BPM cleanly for display (whole when close, else 1 decimal). */
-function displayBpm(bpm: number) {
-  const whole = Math.round(bpm);
-  return Math.abs(bpm - whole) < 0.05 ? whole : Math.round(bpm * 10) / 10;
 }
 
 /** Resolve a gradual change's actual start/end runs (following metre-split continuations). */

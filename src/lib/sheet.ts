@@ -2,6 +2,7 @@ import { parseBarCount, sectionBars } from './bar-count';
 import { pluralize } from './format';
 import {
   barMeters,
+  displayBpm,
   sectionTimings,
   vocalEntryLabel,
   vocalEntryText,
@@ -384,10 +385,16 @@ export type TimelineTempo = {
   note?: string;
 };
 
-/** Round an interpolated ramp BPM cleanly for display (whole when close, else 1 decimal). */
-function displayBpm(bpm: number) {
-  const whole = Math.round(bpm);
-  return Math.abs(bpm - whole) < 0.05 ? whole : Math.round(bpm * 10) / 10;
+/** Strip bar-counted fields from a section when saved or previewed as a fermata. */
+export function stripFermataFields(section: Section): void {
+  section.bars = null;
+  section.expression = undefined;
+  section.barsAuto = false;
+  section.barsConfident = undefined;
+  section.changes = [];
+  section.changeScope = undefined;
+  section.pickupBeats = undefined;
+  section.vocalDelayBeats = undefined;
 }
 
 /** Each effective tempo or metre change, compared with what was last played, so the return
@@ -788,14 +795,7 @@ export function applySectionEditDraft(
       vocalChanged = vocalOffset(draft.timing!) !== vocalOffset(target);
       Object.assign(target, structuredClone(draft.timing));
       if (target.fermata) {
-        target.bars = null;
-        target.expression = undefined;
-        target.barsAuto = false;
-        target.barsConfident = undefined;
-        target.changes = [];
-        target.changeScope = undefined;
-        target.pickupBeats = undefined;
-        target.vocalDelayBeats = undefined;
+        stripFermataFields(target);
       } else {
         delete target.fermata;
         delete target.fermataUntil;

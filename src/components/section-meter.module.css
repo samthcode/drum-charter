@@ -89,6 +89,7 @@
 
 .changes {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   padding-top: 6px;
   border-top: 1px solid var(--border-subtle);
@@ -171,12 +172,19 @@
 }
 .fields {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   padding: 2px 0 14px;
 }
 .pair {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+@media (max-width: 410px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .stepper {
   display: flex;

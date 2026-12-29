@@ -98,6 +98,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  overflow: hidden;
   /* As tall with an estimate to confirm as without, so nothing moves as it is. */
   height: 26px;
   color: var(--muted);
@@ -116,6 +118,10 @@
   color: var(--muted);
 }
 
+.liveSubtitle b[data-overlap] {
+  color: var(--danger);
+}
+
 .livePosition {
   flex: none;
   font-variant-numeric: tabular-nums;
@@ -125,6 +131,12 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+@media (max-width: 410px) {
+  .liveSubtitleText[data-with-position='true'] {
+    display: none;
+  }
 }
 
 /* Inline 4-dot highlight swatch selector tucked cleanly into the live header */
@@ -252,6 +264,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-height: 26px;
 }
 
 .fieldLabel {
@@ -419,6 +432,10 @@
   flex: none;
   border: 1px solid var(--border-control);
   border-radius: var(--selection-radius);
+}
+
+.barsStepper[data-disabled='true'] {
+  opacity: 0.45;
 }
 
 .barsStepper .barsCustomInput:focus {

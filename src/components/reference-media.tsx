@@ -2095,7 +2095,7 @@ export function ReferenceStage({
             </button>
             <h2>
               {alignment.pick ? (
-                <span>{alignment.pick.label}</span>
+                <span className={styles.pickLabel}>{alignment.pick.label}</span>
               ) : (
                 <>
                   {targetSection && (

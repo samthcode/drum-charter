@@ -5,7 +5,7 @@ import { ChevronDown, ChevronUp, Minus, Plus, X } from 'lucide-react';
 import { prefersReducedMotion } from '@/lib/motion';
 import { uid, validMeter, type SectionChange } from '@/lib/model-core';
 import { COMMON_METERS, meterRelation, stateTempo, type MeterRelation } from '@/lib/section-meter';
-import { buildSectionRuns, pieceDuration, tempoPieces } from '@/lib/section-tempo';
+import { buildSectionRuns, displayBpm, pieceDuration, tempoPieces } from '@/lib/section-tempo';
 import {
   beatUnitFor,
   nextTempo,
@@ -222,8 +222,8 @@ function TempoContour({
     return {
       points: pts,
       totalSeconds: total,
-      startBpm: Math.round(pts[0].bpm),
-      endBpm: Math.round(pts.at(-1)!.bpm),
+      startBpm: displayBpm(pts[0].bpm),
+      endBpm: displayBpm(pts.at(-1)!.bpm),
     };
   }, [start, changes, bars]);
 

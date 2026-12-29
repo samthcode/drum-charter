@@ -1583,6 +1583,10 @@ html:has(.stage[data-aligning]) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.target .pickLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .target .close {
   position: absolute;
   left: 0;

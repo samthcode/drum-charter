@@ -690,11 +690,26 @@
 .gapSliderTrack {
   width: 100%;
 }
-.gapSlider {
+.gapSliderTrack input[type='range'].gapSlider {
   display: block;
   min-height: 28px;
   margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   accent-color: var(--role-bridge, #d6c29b);
+}
+.gapSliderTrack input[type='range'].gapSlider:focus {
+  border-color: transparent;
+  box-shadow: none;
+  outline: none;
+}
+.gapSliderTrack input[type='range'].gapSlider:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 .fermataRow {
   display: grid;
