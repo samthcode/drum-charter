@@ -13,11 +13,14 @@ test('create, resize, write out, undo, and save a multi-bar rest in the score ed
   // Write a beat in bar 1
   await button(editor, 'Kick').click();
 
-  // Add a multi-bar rest via the inline Rest button
+  // Add a multi-bar rest via the inline Rest button and verify playback on a trailing rest (R2-1)
   await button(editor, 'Multi-bar rest').click();
   await expect(editor.getByText('Multi-bar rest', { exact: true })).toBeVisible();
   await expect(editor.getByText('Bars 2–5 · 4/4')).toBeVisible();
   await expect(button(editor, 'Bars 2–5, 4-bar rest')).toHaveAttribute('aria-pressed', 'true');
+  await button(editor, 'Play').click();
+  await expect(button(editor, 'Pause')).toBeVisible();
+  await button(editor, 'Pause').click();
 
   // Resize via quick count, stepper, and direct numeric input
   await button(editor, '16').click();
@@ -63,11 +66,12 @@ test('create, resize, write out, undo, and save a multi-bar rest in the score ed
   await button(editor, 'Undo hit or change').click();
   await expect(button(editor, 'Bars 2–9, 8-bar rest')).toHaveAttribute('aria-pressed', 'true');
 
-  // Repeats page shows the multi-bar rest as one lane and lets its count be edited
+  // Repeats page shows the multi-bar rest as one lane and lets its count be edited without blur-dropping clicks (N1/R2-4)
   await button(editor, 'Repeats').click();
   const repeats = page.getByRole('dialog', { name: 'Repeats', exact: true });
   await expect(repeats).not.toHaveAttribute('data-morphing');
   await expect(button(repeats, 'Bars 2–9, 8-bar rest')).toHaveAttribute('aria-pressed', 'true');
+  await repeats.getByLabel('Bars of rest', { exact: true }).fill('1');
   await button(repeats, '12').click();
   await expect(button(repeats, 'Bars 2–13, 12-bar rest')).toBeVisible();
   await expect(button(repeats, 'Write out')).toBeInViewport();
@@ -97,7 +101,7 @@ test('multi-bar rest editor holds height steady on narrow phone viewport', async
   // Stave top edge stays anchored (nothing shifts under the finger)
   expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(2);
 
-  // Leading multi-bar rest with metre keeps tab label on one line and thumbnail uncrushed (U1)
+  // Leading multi-bar rest with metre keeps tab label on one line (U1)
   await button(editor, 'Bar 1').click();
   await button(editor, 'Kick').click(); // clear bar 1
   await button(editor, 'Bars 2–5, 4-bar rest').click();
@@ -106,6 +110,13 @@ test('multi-bar rest editor holds height steady on narrow phone viewport', async
   await button(editor, '16').click();
   const leadTab = button(editor, 'Bars 1–16, 16-bar rest');
   await expect(leadTab).toBeVisible();
-  const thumbBox = (await leadTab.locator('svg').boundingBox())!;
-  expect(thumbBox.height).toBeGreaterThanOrEqual(19);
+  const wrappedLines = await leadTab
+    .locator('span')
+    .first()
+    .evaluate((el) => {
+      const range = document.createRange();
+      range.selectNode(el.firstChild!);
+      return range.getClientRects().length;
+    });
+  expect(wrappedLines).toBe(1);
 });

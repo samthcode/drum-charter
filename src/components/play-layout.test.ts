@@ -6,6 +6,7 @@ import { emptyBar, newDrumSheet, type DrumBeat, type DrumSheet } from '@/lib/dru
 import { perform } from '@/lib/playback/performance';
 import { computeSystem, DrumSystem, systemPieces } from './drum-stave';
 import { laySlide, layLines, slideTrack, type PlayLayout, type PlayRoom } from './play-layout';
+import { stageLines } from './score-stage';
 
 const eighths = (b: number): DrumBeat => ({
   division: 2,
@@ -205,6 +206,35 @@ describe('laying a score out to play', () => {
     expect(
       partialSlide.items.map((i) => i.drawing.layout.parts[i.drawing.piece!].restBars ?? 1),
     ).toEqual([2, 1]);
+
+    // Scores ending in a multi-bar rest (and rest-only scores) lay out and play without crashing (R2-1).
+    const trailing: DrumSheet = {
+      ...newDrumSheet('4/4'),
+      bars: [
+        [0, 1, 2, 3].map(eighths),
+        emptyBar('4/4'),
+        emptyBar('4/4'),
+        emptyBar('4/4'),
+        emptyBar('4/4'),
+      ],
+      rests: [{ bar: 1, bars: 4 }],
+    };
+    const restOnly: DrumSheet = {
+      ...newDrumSheet('4/4'),
+      bars: [emptyBar('4/4'), emptyBar('4/4'), emptyBar('4/4'), emptyBar('4/4')],
+      rests: [{ bar: 0, bars: 4 }],
+    };
+    for (const s of [trailing, restOnly]) {
+      const lines = stageLines(s, 400);
+      expect(lines.length).toBeGreaterThan(0);
+      expect(lines[0].from).toBe(0);
+      expect(lines.at(-1)!.to).toBe(s.bars.length * 192);
+      const ord = playOrder(s);
+      const fullLines = layLines(s, ord, ROOMS.desktop, { size: 0, loops: false });
+      expect(fullLines.items.length).toBeGreaterThan(0);
+      const fullSlide = laySlide(s, ord, ROOMS.desktop, { size: 0, loops: false, stepped: false });
+      expect(fullSlide.items.length).toBeGreaterThan(0);
+    }
   });
 });
 

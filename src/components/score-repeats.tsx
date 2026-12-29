@@ -118,6 +118,15 @@ export function ScoreRepeats({
   const [picking, setPicking] = useState(false);
   const [chosen, setChosen] = useState<{ at: string; level: Level }>();
   const shelf = useRef<HTMLDivElement>(null);
+  const restInput = useRef<HTMLInputElement>(null);
+  const skipRestBlur = useRef(false);
+  const holdRestFocus = (e: React.MouseEvent) => e.preventDefault();
+  function runRestAction(fn: () => void) {
+    skipRestBlur.current = true;
+    if (document.activeElement === restInput.current) restInput.current?.blur();
+    skipRestBlur.current = false;
+    fn();
+  }
   const within = bars && passageAt(sheet, bars[0]);
   const passage = within?.start === bars?.[0] && within?.end === bars?.[1] ? within : undefined;
   const ending =
@@ -310,6 +319,8 @@ export function ScoreRepeats({
         <RestCount
           key={rest.bar}
           rest={rest}
+          inputRef={restInput}
+          skipBlurRef={skipRestBlur}
           onChange={(count) => apply(resizeMultiBarRest(sheet, rest.bar, count))}
         />,
       )}
@@ -320,7 +331,8 @@ export function ScoreRepeats({
               key={n}
               type="button"
               aria-pressed={rest.bars === n}
-              onClick={() => apply(resizeMultiBarRest(sheet, rest.bar, n))}
+              onMouseDown={holdRestFocus}
+              onClick={() => runRestAction(() => apply(resizeMultiBarRest(sheet, rest.bar, n)))}
             >
               {n}
             </button>
@@ -329,10 +341,13 @@ export function ScoreRepeats({
         <button
           type="button"
           className={`${styles.wide} ${styles.restWriteOut}`}
-          onClick={() => {
-            setChosen(undefined);
-            apply(writeOutMultiBarRest(sheet, rest.bar));
-          }}
+          onMouseDown={holdRestFocus}
+          onClick={() =>
+            runRestAction(() => {
+              setChosen(undefined);
+              apply(writeOutMultiBarRest(sheet, rest.bar));
+            })
+          }
         >
           Write out
         </button>
@@ -589,12 +604,20 @@ function Wide({
 }
 
 /** How many bars a multi-bar rest lasts, matching the Plays stepper. */
-function RestCount({ rest, onChange }: { rest: MultiBarRest; onChange: (bars: number) => void }) {
+function RestCount({
+  rest,
+  inputRef,
+  skipBlurRef,
+  onChange,
+}: {
+  rest: MultiBarRest;
+  inputRef: { current: HTMLInputElement | null };
+  skipBlurRef: { current: boolean };
+  onChange: (bars: number) => void;
+}) {
   const { bars } = rest;
   const [typed, setTyped] = useState<string>();
   const [prevBars, setPrevBars] = useState(bars);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const skipBlur = useRef(false);
   if (prevBars !== bars) {
     setPrevBars(bars);
     setTyped(undefined);
@@ -606,15 +629,15 @@ function RestCount({ rest, onChange }: { rest: MultiBarRest; onChange: (bars: nu
       ? Math.min(MULTI_BAR_REST_MAX, parsed)
       : bars;
   function commit() {
-    if (skipBlur.current) return;
     setTyped(undefined);
+    if (skipBlurRef.current) return;
     if (+shown >= 1 && +shown !== bars) onChange(+shown);
   }
   function step(next: number) {
-    skipBlur.current = true;
+    skipBlurRef.current = true;
     setTyped(undefined);
     if (document.activeElement === inputRef.current) inputRef.current?.blur();
-    skipBlur.current = false;
+    skipBlurRef.current = false;
     onChange(next);
   }
   return (
@@ -837,12 +860,25 @@ function Chips({
   children: ReactNode;
 }) {
   const row = useRef<HTMLDivElement>(null);
-  const [scrolled, setScrolled] = useState(false);
-  useEffect(() => {
-    row.current!.querySelector('[aria-pressed="true"]')?.scrollIntoView({
+  const [fade, setFade] = useState({ left: false, right: false });
+  const measure = () => {
+    const el = row.current;
+    if (!el) return;
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setFade((old) => (old.left === left && old.right === right ? old : { left, right }));
+  };
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    el.querySelector('[aria-pressed="true"]')?.scrollIntoView({
       block: 'nearest',
       inline: 'nearest',
     });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
   return (
     <div
@@ -850,8 +886,9 @@ function Chips({
       className={`${className} ${styles.chips}`}
       role="group"
       aria-label={label}
-      data-scrolled={scrolled || undefined}
-      onScroll={(e) => setScrolled(e.currentTarget.scrollLeft > 2)}
+      data-scrolled={fade.left || undefined}
+      data-more={fade.right || undefined}
+      onScroll={measure}
     >
       {children}
     </div>

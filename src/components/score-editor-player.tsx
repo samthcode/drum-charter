@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { Pause, Play, Repeat, Repeat1, SlidersVertical, Square } from 'lucide-react';
-import type { DrumSheet } from '@/lib/drums';
+import { restAt, type DrumSheet } from '@/lib/drums';
 import type { Range } from '@/lib/drum-clipboard';
 import { PillHeroButton } from './pill-dock';
 import { BeatNote, ClickPanel, readyMixer, ScoreMixer, TempoPanel } from './score-player';
@@ -32,7 +32,8 @@ export function useEditorPlayer({
   onBar: (bar: number | null) => void;
 }) {
   const [loop, setLoop] = useState<(typeof LOOPS)[number]>('all');
-  const here: Range = selected ?? [bar, bar];
+  const rest = restAt(sheet, bar);
+  const here: Range = selected ?? (rest ? [rest.bar, rest.bar + rest.bars - 1] : [bar, bar]);
   const player = useScorePlayer({
     owner: `editor${useId()}`,
     sheet,

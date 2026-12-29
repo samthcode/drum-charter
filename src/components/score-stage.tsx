@@ -34,7 +34,7 @@ export function beatStarts(sheet: DrumSheet) {
       }),
     );
   });
-  return (bar: number, beat: number) => starts[bar][beat] ?? starts[bar + 1]?.[0] ?? tick;
+  return (bar: number, beat: number) => starts[bar]?.[beat] ?? starts[bar + 1]?.[0] ?? tick;
 }
 export const drawnBeats = (
   { parts }: Pick<BarLayout, 'parts'>,

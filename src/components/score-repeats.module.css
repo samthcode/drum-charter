@@ -314,9 +314,14 @@
   scroll-padding-inline: 32px;
   overflow-x: auto;
   scrollbar-width: none;
+}
+.chips[data-more] {
   mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
 .chips[data-scrolled] {
+  mask-image: linear-gradient(to right, transparent, #000 24px);
+}
+.chips[data-scrolled][data-more] {
   mask-image: linear-gradient(to right, transparent, #000 24px calc(100% - 24px), transparent);
 }
 .chips button {
@@ -339,7 +344,7 @@
 .restChips {
   flex: 1 1 auto;
   min-width: 0;
-  padding-right: 16px;
+  padding-right: 2px;
 }
 .restChips button {
   min-width: 40px;

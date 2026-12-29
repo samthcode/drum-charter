@@ -385,7 +385,7 @@ function ScorePreview({
   const picking = panel === 'loop' && !!player.range;
   const barsAct = picking || player.active || !!onEdit;
   function onBar(bar: number) {
-    if (picking) player.setRange(pickBars(player.range, bar));
+    if (picking) player.setRange(pickBars(player.range, bar, sheet));
     else if (player.active) player.seek(bar);
     else editBar(bar);
   }

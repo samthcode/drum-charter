@@ -45,7 +45,7 @@ import {
   type Polyrhythm,
 } from './drums';
 import { pluralize } from './format';
-import { LOST_MARKS, losesMarks } from './lost-marks';
+import { LOST_MARKS, LOST_REST, losesMarks } from './lost-marks';
 
 /** Beats with their lengths in ticks: 48 (simple) or 72 (compound). */
 export type BeatClipboard = { kind: 'beats'; beats: DrumBeat[]; lengths: number[] };
@@ -728,7 +728,9 @@ export function pasteClipboard(
   const laid = [...(next.expressions ?? []), ...(next.signs ?? []).filter((s) => signSize(s))];
   syncMusic(next);
   const { passages, jumps } = sheet;
-  let loses = losesMarks(marks ? { passages, jumps } : sheet, next);
+  const beforeMarks = marks ? { passages, jumps } : sheet;
+  let loses = losesMarks(beforeMarks, next);
+  let nonRestLoss = losesMarks({ ...beforeMarks, rests: [] }, next);
   let left = false;
   if (marks) {
     const held = new Set<Expression | BarSign>([
@@ -736,7 +738,9 @@ export function pasteClipboard(
       ...(next.signs ?? []),
     ]);
     const gone = laid.filter((mark) => !held.has(mark));
-    loses ||= marks.lost > 0 || gone.some((mark) => !marks.copied.has(mark));
+    const markLoss = marks.lost > 0 || gone.some((mark) => !marks.copied.has(mark));
+    loses ||= markLoss;
+    nonRestLoss ||= markLoss;
     left = marks.left > 0 || gone.length > 0;
   }
   if (!DrumSheetSchema.safeParse(next).success)
@@ -752,7 +756,7 @@ export function pasteClipboard(
     beat,
     tick,
     loses,
-    ...(loses || left ? { notice: LOST_MARKS } : {}),
+    ...(loses || left ? { notice: !nonRestLoss && !left ? LOST_REST : LOST_MARKS } : {}),
   };
 }
 
