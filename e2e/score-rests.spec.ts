@@ -13,7 +13,7 @@ test('create, resize, write out, undo, and save a multi-bar rest in the score ed
   // Write a beat in bar 1
   await button(editor, 'Kick').click();
 
-  // Add a multi-bar rest via the inline Rest button and verify playback on a trailing rest (R2-1)
+  // Add a multi-bar rest via the inline Rest button and verify playback on a trailing rest
   await button(editor, 'Multi-bar rest').click();
   await expect(editor.getByText('Multi-bar rest', { exact: true })).toBeVisible();
   await expect(editor.getByText('Bars 2–5 · 4/4')).toBeVisible();
@@ -28,7 +28,7 @@ test('create, resize, write out, undo, and save a multi-bar rest in the score ed
   await button(editor, 'One fewer bar').click();
   await expect(editor.getByText('Bars 2–16 · 4/4')).toBeVisible();
 
-  // Type a count then immediately tap +, quick pill, and Write out without dropping clicks (U2)
+  // Type a count then immediately tap +, quick pill, and Write out without dropping clicks
   const countInput = editor.getByLabel('Bars of rest', { exact: true });
   await countInput.fill('15');
   await button(editor, 'One more bar').click();
@@ -38,7 +38,7 @@ test('create, resize, write out, undo, and save a multi-bar rest in the score ed
   await button(editor, '12').click();
   await expect(editor.getByText('Bars 2–13 · 4/4')).toBeVisible();
 
-  // Keyboard Enter on + keeps focus so repeated presses work (C3)
+  // Keyboard Enter on + keeps focus so repeated presses work
   const moreBtn = button(editor, 'One more bar');
   await moreBtn.focus();
   await page.keyboard.press('Enter');
@@ -54,7 +54,7 @@ test('create, resize, write out, undo, and save a multi-bar rest in the score ed
   await expect(button(editor, 'Bar 10')).toHaveAttribute('aria-pressed', 'true');
   await button(editor, 'Crash').click();
 
-  // Return to the multi-bar rest and verify type-then-Write-out + Undo (U2)
+  // Return to the multi-bar rest and verify type-then-Write-out + Undo
   await button(editor, 'Bars 2–9, 8-bar rest').click();
   await expect(editor.getByText('Bars 2–9 · 4/4')).toBeVisible();
   await countInput.fill('9');
@@ -66,7 +66,7 @@ test('create, resize, write out, undo, and save a multi-bar rest in the score ed
   await button(editor, 'Undo hit or change').click();
   await expect(button(editor, 'Bars 2–9, 8-bar rest')).toHaveAttribute('aria-pressed', 'true');
 
-  // Repeats page shows the multi-bar rest as one lane and lets its count be edited without blur-dropping clicks (N1/R2-4)
+  // Repeats page shows the multi-bar rest as one lane and lets its count be edited without blur-dropping clicks
   await button(editor, 'Repeats').click();
   const repeats = page.getByRole('dialog', { name: 'Repeats', exact: true });
   await expect(repeats).not.toHaveAttribute('data-morphing');
@@ -101,7 +101,7 @@ test('multi-bar rest editor holds height steady on narrow phone viewport', async
   // Stave top edge stays anchored (nothing shifts under the finger)
   expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(2);
 
-  // Leading multi-bar rest with metre keeps tab label on one line (U1)
+  // Leading multi-bar rest with metre keeps tab label on one line
   await button(editor, 'Bar 1').click();
   await button(editor, 'Kick').click(); // clear bar 1
   await button(editor, 'Bars 2–5, 4-bar rest').click();

@@ -207,7 +207,7 @@ describe('laying a score out to play', () => {
       partialSlide.items.map((i) => i.drawing.layout.parts[i.drawing.piece!].restBars ?? 1),
     ).toEqual([2, 1]);
 
-    // Scores ending in a multi-bar rest (and rest-only scores) lay out and play without crashing (R2-1).
+    // Scores ending in a multi-bar rest (and rest-only scores) lay out and play without crashing.
     const trailing: DrumSheet = {
       ...newDrumSheet('4/4'),
       bars: [

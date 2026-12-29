@@ -325,7 +325,7 @@ export function ScoreRepeats({
         />,
       )}
       <div className={styles.actions}>
-        <Chips label="Common lengths" className={styles.restChips}>
+        <Chips key={rest.bar} label="Common lengths" className={styles.restChips}>
           {REST_QUICK_COUNTS.map((n) => (
             <button
               key={n}

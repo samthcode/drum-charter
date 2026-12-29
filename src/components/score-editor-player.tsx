@@ -60,7 +60,9 @@ export function useEditorPlayer({
           ? 'whole score'
           : selected
             ? 'selected bars'
-            : 'this bar',
+            : rest
+              ? 'this rest'
+              : 'this bar',
     session: { ...player.session, loop: loop !== 'off', range: loop === 'here' ? here : null },
     /** Bars chosen elsewhere are not a choice here, so then the loop stays as it was. */
     adopt(next: PlaySession) {

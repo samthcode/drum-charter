@@ -220,7 +220,7 @@ describe('multi-bar rests model and operations', () => {
   });
 
   it('expands overlapping rests, reports lost % signs, preserves openings, and handles endings cleanly', () => {
-    // Expanding a partial overlap with an existing rest keeps whole units (C2)
+    // Expanding a partial overlap with an existing rest keeps whole units
     const partial = newDrumSheet('4/4');
     partial.bars.push(emptyBar('4/4'), emptyBar('4/4'), emptyBar('4/4'), emptyBar('4/4'));
     partial.rests = [{ bar: 1, bars: 4 }];
@@ -229,7 +229,7 @@ describe('multi-bar rests model and operations', () => {
     if ('error' in merged) return;
     expect(merged.sheet.rests).toEqual([{ bar: 0, bars: 5 }]);
 
-    // Inserting a rest before a % sign reports that the % sign had to be written out (C4)
+    // Inserting a rest before a % sign reports that the % sign had to be written out
     const withSign = grooveSheet();
     withSign.bars.push(structuredClone(withSign.bars[0]));
     withSign.signs = [{ bar: 1, kind: 'one' }];
@@ -239,7 +239,7 @@ describe('multi-bar rests model and operations', () => {
     expect(inserted.sheet.signs).toBeUndefined();
     expect(inserted.notice).toContain('%');
 
-    // Pasting plain blank bars over a multi-bar rest removes the rest (C6)
+    // Pasting plain blank bars over a multi-bar rest removes the rest
     const blankClip = copyBars(newDrumSheet('4/4'), 0, 0);
     const overwritten = pasteClipboard(partial, blankClip, {
       mode: 'overwrite',
@@ -251,7 +251,7 @@ describe('multi-bar rests model and operations', () => {
     if ('error' in overwritten) return;
     expect(overwritten.sheet.rests).toBeUndefined();
 
-    // A hairpin ending right on the rest's opening barline does not block the rest (C7)
+    // A hairpin ending right on the rest's opening barline does not block the rest
     const withHairpin = grooveSheet();
     withHairpin.bars.push(emptyBar('4/4'), emptyBar('4/4'));
     withHairpin.expressions = [
@@ -264,7 +264,7 @@ describe('multi-bar rests model and operations', () => {
     expect('error' in makeMultiBarRest(withHairpin, [1, 2])).toBe(false);
     expect('error' in addOrConvertRest(withHairpin, 1, 4)).toBe(false);
 
-    // Library opening preview keeps a leading multi-bar rest intact (U5)
+    // Library opening preview keeps a leading multi-bar rest intact
     const leading = newDrumSheet('4/4');
     for (let i = 0; i < 14; i++) leading.bars.push(emptyBar('4/4'));
     leading.rests = [{ bar: 0, bars: 15 }];
@@ -272,7 +272,7 @@ describe('multi-bar rests model and operations', () => {
     expect(preview.rests).toEqual([{ bar: 0, bars: 15 }]);
     expect(preview.bars).toHaveLength(15);
 
-    // Different ending on a groove + trailing rest keeps the rest intact as ending 1 (U3)
+    // Different ending on a groove + trailing rest keeps the rest intact as ending 1
     const groovePlusRest = grooveSheet();
     const withTrail = insertMultiBarRest(groovePlusRest, 0, 4);
     expect('error' in withTrail).toBe(false);
@@ -290,7 +290,7 @@ describe('multi-bar rests model and operations', () => {
       { bar: 5, passes: [2] },
     ]);
 
-    // Different ending on a repeat holding only a rest returns a rest-specific reason (U4)
+    // Different ending on a repeat holding only a rest returns a rest-specific reason
     const restOnly = { ...leading, passages: [{ start: 0, end: 14, plays: 2 }] };
     const refused = copyEnding(restOnly, restOnly.passages[0]);
     expect('error' in refused).toBe(true);
