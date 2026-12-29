@@ -1944,7 +1944,7 @@ export function DrumEditor({
       onCancel?.();
       modal.current?.close();
     }
-  }, [cancelAutosave]);
+  }, [cancelAutosave, setConfirmKind]);
   useEffect(() => {
     if (mode === 'new' && hasNotes)
       return guardDraftNavigation(
@@ -4455,6 +4455,7 @@ export function DrumEditor({
       {confirmKind === 'empty' && (
         <PillSheet
           sheetRef={warning}
+          className={video ? reference.overVideo : undefined}
           title="Score has no notes"
           subtitle="An empty score can’t be saved. Keep editing, or restore the previous notes."
           initialFocus=".pill-sheet-dismiss"
