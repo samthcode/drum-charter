@@ -468,6 +468,31 @@ test('backgrounding a linked edit before choosing Make a copy still supports Ctr
   await expect
     .poll(async () => (await chartPlacementsOnDisk(page)).every((p) => Boolean(p.sourceId)))
     .toBe(true);
+
+  // R6: editing a linked score → Make a copy → editing again before Save never triggers a false conflict.
+  await page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
+  await section.getByRole('button', { name: /^Edit Pocket/ }).click();
+  await button(editorOf(page), 'Snare').click();
+  await button(editorOf(page), 'Done').click();
+  await expect(linkedPrompt).toBeVisible();
+  await seeWhatIsThere(page);
+  await button(linkedPrompt, 'Make a copy').click();
+  await expect
+    .poll(async () => (await libraryOnDisk(page)).scores.filter((s) => s.name === 'Pocket').length)
+    .toBe(2);
+  await seeWhatIsThere(page);
+  await section.getByRole('button', { name: /^Edit Pocket/ }).click();
+  await button(editorOf(page), 'Hi-hat').click();
+  await button(editorOf(page), 'Done').click();
+  await expect(section.getByText(/Score changed elsewhere/)).toHaveCount(0);
+  await expect
+    .poll(async () =>
+      (await libraryOnDisk(page)).scores
+        .filter((s) => s.name === 'Pocket')
+        .map((s) => s.hits)
+        .sort(),
+    )
+    .toEqual([1, 3]);
 });
 
 test('undoing an unlinked edit never overwrites another tab and discard Undo pauses on Timing', async ({

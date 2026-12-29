@@ -1500,6 +1500,8 @@ export type PendingDiscardController = {
   resume: () => void;
   setCovered: (covered: boolean) => void;
   showRestored: (message: string) => void;
+  /** Returns true the first time a given discard ID asks to scroll its strip into view. */
+  claimScroll: (deletedId: string) => boolean;
 };
 
 const sameTarget = (a: ChartScoreTarget, b: ChartScoreTarget) =>
@@ -1532,6 +1534,7 @@ export function usePendingDiscard(hidden = false): PendingDiscardController {
   const hoverPausedRef = useRef(false);
   const coveredRef = useRef(false);
   const hiddenRef = useRef(hidden);
+  const lastScrolledIdRef = useRef<string | null>(null);
   const recordUndoRef = useRef(chartMusic?.recordUndo);
 
   const isPaused = () => hoverPausedRef.current || coveredRef.current || hiddenRef.current;
@@ -1682,6 +1685,12 @@ export function usePendingDiscard(hidden = false): PendingDiscardController {
     }, RESTORED_NOTICE_MS);
   };
 
+  const claimScroll = (deletedId: string) => {
+    if (lastScrolledIdRef.current === deletedId) return false;
+    lastScrolledIdRef.current = deletedId;
+    return true;
+  };
+
   useEffect(() => {
     return () => {
       clearTimer();
@@ -1728,6 +1737,7 @@ export function usePendingDiscard(hidden = false): PendingDiscardController {
     resume,
     setCovered,
     showRestored,
+    claimScroll,
   };
 }
 
@@ -1787,6 +1797,10 @@ export function SheetAttachments({
   });
   const localDiscard = usePendingDiscard();
   const discard = externalDiscard ?? localDiscard;
+  const discardRef = useRef(discard);
+  useEffect(() => {
+    discardRef.current = discard;
+  });
   const addBtnRef = useRef<HTMLButtonElement>(null);
   const discardNoticeRef = useRef<HTMLDivElement>(null);
   const discardHadFocusRef = useRef(false);
@@ -1794,6 +1808,7 @@ export function SheetAttachments({
   useEffect(() => {
     if (!pendingDiscardId) return;
     const frame = requestAnimationFrame(() => {
+      if (!discardRef.current.claimScroll(pendingDiscardId)) return;
       discardNoticeRef.current?.scrollIntoView({
         block: 'nearest',
         behavior: prefersReducedMotion() ? 'instant' : 'smooth',
@@ -1828,10 +1843,6 @@ export function SheetAttachments({
   const [conflict, setConflict] = useState<string>();
   const [picking, setPicking] = useState(false);
   const [choosingMeter, setChoosingMeter] = useState(false);
-  const discardRef = useRef(discard);
-  useEffect(() => {
-    discardRef.current = discard;
-  });
   const coveredBySheet = Boolean(editing || picking || choosingMeter || linkedPrompt);
   useEffect(() => {
     discardRef.current.setCovered(coveredBySheet);
@@ -1860,10 +1871,15 @@ export function SheetAttachments({
     lastWritten: DrumSheet;
     storedInChart: boolean;
     storedSourceId?: string;
+    chartBaseline?: DrumSheet;
+    chartWritten?: DrumSheet;
     undoBefore?: Chart;
     unlinkedCopyId?: string;
+    seededCopy?: boolean;
     conflict?: boolean;
   } | null>(null);
+  /** Library copies created by "Make a copy" in this open form, so a follow-up edit reuses them. */
+  const draftCopiesRef = useRef(new Map<string, { copyId: string; lastWritten: DrumSheet }>());
   const shadowRef = useRef<{
     copyId: string;
     lastWritten: DrumSheet;
@@ -1934,11 +1950,23 @@ export function SheetAttachments({
     storedList: readonly DrumSheet[],
   ): NonNullable<typeof editSessionRef.current> {
     const storedBefore = storedList.find((s) => s.id === sheet.id);
+    const priorCopy = !sheet.sourceId ? draftCopiesRef.current.get(sheet.id) : undefined;
+    const livePriorCopy =
+      priorCopy && getLibrary().sheetMusic?.find((s) => s.id === priorCopy.copyId);
+    const reuseCopy = Boolean(
+      priorCopy &&
+      livePriorCopy &&
+      sameScore(livePriorCopy, priorCopy.lastWritten) &&
+      sameScore(sheet, priorCopy.lastWritten),
+    );
     return {
       original: sheet,
       lastWritten: sheet,
       storedInChart: Boolean(storedBefore),
       storedSourceId: storedBefore?.sourceId,
+      chartBaseline: storedBefore,
+      chartWritten: storedBefore,
+      ...(reuseCopy && priorCopy ? { unlinkedCopyId: priorCopy.copyId, seededCopy: true } : {}),
     };
   }
   function openExisting(sheet: DrumSheet) {
@@ -2149,7 +2177,10 @@ export function SheetAttachments({
     const nextUnlinkedCopyId = () => {
       if (session.unlinkedCopyId) {
         const liveCopy = getLibrary().sheetMusic?.find((s) => s.id === session.unlinkedCopyId);
-        if (liveCopy && !sameScore(liveCopy, session.lastWritten)) session.unlinkedCopyId = uid();
+        if (liveCopy && !sameScore(liveCopy, session.lastWritten)) {
+          session.unlinkedCopyId = uid();
+          session.seededCopy = false;
+        }
       }
       return (session.unlinkedCopyId ??= uid());
     };
@@ -2169,12 +2200,14 @@ export function SheetAttachments({
       const livePlacement = session.storedInChart
         ? chartSheets().find((s) => s.id === originalSheet.id)
         : undefined;
+      const expectedPlacement = session.chartWritten ?? session.lastWritten;
       const placementConflict =
-        session.storedInChart && (!livePlacement || !sameScore(livePlacement, session.lastWritten));
+        session.storedInChart && (!livePlacement || !sameScore(livePlacement, expectedPlacement));
       if (sameScore(next, originalSheet)) {
         const prevCopyId = session.unlinkedCopyId;
         const prevWritten = session.lastWritten;
-        session.unlinkedCopyId = undefined;
+        const baseline = session.chartBaseline ?? originalSheet;
+        if (!session.seededCopy) session.unlinkedCopyId = undefined;
         let relinkId: string | null = null;
         mutate((lib) => {
           if (session.storedInChart && !placementConflict) {
@@ -2182,16 +2215,30 @@ export function SheetAttachments({
               ? lib.sheetMusic?.find((s) => s.id === session.storedSourceId)
               : undefined;
             relinkId =
-              session.storedSourceId && liveSource && sameScore(liveSource, originalSheet)
+              session.storedSourceId && liveSource && sameScore(liveSource, baseline)
                 ? session.storedSourceId
                 : null;
-            updateChartPlacement(lib, chartId, originalSheet.id, originalSheet, relinkId);
+            updateChartPlacement(lib, chartId, originalSheet.id, baseline, relinkId);
           }
-          if (prevCopyId) removeLibraryScoreIfUnchanged(lib, prevCopyId, prevWritten);
+          if (prevCopyId) {
+            if (session.seededCopy) {
+              const liveCopy = lib.sheetMusic?.find((s) => s.id === prevCopyId);
+              if (liveCopy && sameScore(liveCopy, prevWritten)) {
+                saveScore(lib, originalSheet, prevCopyId);
+                draftCopiesRef.current.set(originalSheet.id, {
+                  copyId: prevCopyId,
+                  lastWritten: originalSheet,
+                });
+              }
+            } else {
+              removeLibraryScoreIfUnchanged(lib, prevCopyId, prevWritten);
+            }
+          }
         });
         if (session.storedInChart && !placementConflict) {
-          if (relinkId) {
-            const restoredSourceId = relinkId;
+          session.chartWritten = baseline;
+          if (relinkId || !sameScore(baseline, originalSheet)) {
+            const restoredSourceId = relinkId ?? undefined;
             onChange((current) => ({
               ...current,
               sheets: current.sheets.map((s) =>
@@ -2200,7 +2247,7 @@ export function SheetAttachments({
                   : s,
               ),
               original: current.original.map((s) =>
-                s.id === originalSheet.id ? placeMusic(s, originalSheet, restoredSourceId) : s,
+                s.id === originalSheet.id ? placeMusic(s, baseline, restoredSourceId) : s,
               ),
             }));
           } else {
@@ -2235,11 +2282,14 @@ export function SheetAttachments({
           updateChartPlacement(lib, chartId, originalSheet.id, next, null);
           saveScore(lib, next, copyId);
         });
+        session.chartWritten = next;
+        draftCopiesRef.current.set(originalSheet.id, { copyId, lastWritten: next });
         replaceBoth(originalSheet.id, next, null);
       } else {
         mutate((lib) => {
           saveScore(lib, next, copyId);
         });
+        draftCopiesRef.current.set(originalSheet.id, { copyId, lastWritten: next });
         replace(placeMusic(originalSheet, unlinkedMusic(next), undefined));
       }
       session.lastWritten = next;
@@ -2341,7 +2391,11 @@ export function SheetAttachments({
     const saveCopy = (edited: DrumSheet) => {
       clearShadowCopy(originalSheet);
       const copy = unlinkedMusic(edited);
-      mutate((lib) => saveMusic(lib, copy));
+      const copyId = uid();
+      mutate((lib) => {
+        saveScore(lib, copy, copyId);
+      });
+      draftCopiesRef.current.set(originalSheet.id, { copyId, lastWritten: copy });
       replace(copy);
     };
     if (!sourceId) return saveCopy(next);
