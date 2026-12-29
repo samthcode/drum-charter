@@ -7,6 +7,7 @@ import {
   KIT,
   meterChanges,
   passageAt,
+  restAt,
   scoreBeats,
   signAt,
   signatureOf,
@@ -30,9 +31,42 @@ const [TOP, BOTTOM] = [-1.5, 4.5];
 const SPACE = (HEIGHT - 3) / (BOTTOM - TOP);
 const staveY = (space: number) => 1.5 + (space - TOP) * SPACE;
 
+/** An H-bar icon for multi-bar rests, matching the score's proportions. */
+export function RestBarIcon({ width = 18, height = 14 }: { width?: number; height?: number }) {
+  return (
+    <svg width={width} height={height} viewBox="0 0 22 14" fill="currentColor" aria-hidden="true">
+      <rect x="2" y="2" width="2" height="10" />
+      <rect x="18" y="2" width="2" height="10" />
+      <rect x="3" y="5" width="16" height="4" />
+    </svg>
+  );
+}
+
 /** A bar at a glance: each hit in its place on the stave, without its rhythm. */
 export const BarThumb = memo(
   function BarThumb({ sheet, bar }: { sheet: DrumSheet; bar: number }) {
+    const rest = restAt(sheet, bar);
+    if (rest && rest.bar === bar) {
+      return (
+        <svg viewBox="0 0 60 21" aria-hidden="true">
+          {[6, 10.5, 15].map((y) => (
+            <line
+              key={y}
+              x1="2"
+              y1={y}
+              x2="58"
+              y2={y}
+              stroke="currentColor"
+              strokeWidth="0.6"
+              opacity={0.32}
+            />
+          ))}
+          <rect x="8" y="6.5" width="1.6" height="8" fill="currentColor" />
+          <rect x="50.4" y="6.5" width="1.6" height="8" fill="currentColor" />
+          <rect x="9" y="9.1" width="42" height="2.8" fill="currentColor" />
+        </svg>
+      );
+    }
     const lengths = beatLengths(barMeter(sheet, bar));
     const total = lengths.reduce((a, b) => a + b, 0);
     const sign = signAt(sheet, bar);
@@ -99,26 +133,34 @@ export const BarThumb = memo(
     barMeter(a.sheet, a.bar) === barMeter(b.sheet, b.bar) &&
     a.sheet.polyrhythms === b.sheet.polyrhythms &&
     signAt(a.sheet, a.bar)?.kind === signAt(b.sheet, b.bar)?.kind &&
-    signAt(a.sheet, a.bar)?.bar === signAt(b.sheet, b.bar)?.bar,
+    signAt(a.sheet, a.bar)?.bar === signAt(b.sheet, b.bar)?.bar &&
+    restAt(a.sheet, a.bar)?.bars === restAt(b.sheet, b.bar)?.bars &&
+    restAt(a.sheet, a.bar)?.bar === restAt(b.sheet, b.bar)?.bar,
 );
 
 /** The inside of a bar's tab: its number, any new metre, and what it plays. */
 export function BarTab({ sheet, bar }: { sheet: DrumSheet; bar: number }) {
+  const rest = restAt(sheet, bar);
+  const lastBar = rest && rest.bar === bar ? rest.bar + rest.bars - 1 : bar;
   const passage = passageAt(sheet, bar);
-  const ends = passage?.end === bar && passage.plays;
+  const ends = passage?.end === lastBar && passage.plays;
   return (
     <>
       <span className={styles.barNumber}>
-        {bar + 1}
+        {rest && rest.bar === bar ? `${bar + 1}–${lastBar + 1}` : bar + 1}
         {(!bar || meterChanges(sheet, bar)) && <small>{signatureOf(barMeter(sheet, bar))}</small>}
-        {ends && <small>{ends}×</small>}
+        {rest && rest.bar === bar ? (
+          <small style={{ marginLeft: 'auto' }}>{rest.bars}</small>
+        ) : (
+          ends && <small>{ends}×</small>
+        )}
       </span>
       <BarThumb sheet={sheet} bar={bar} />
       {passage && (
         <span
           className={styles.bracket}
           data-start={passage.start === bar || undefined}
-          data-end={passage.end === bar || undefined}
+          data-end={passage.end === lastBar || undefined}
         />
       )}
     </>
@@ -143,6 +185,7 @@ export type RangeAction =
   | 'diminuendo'
   | 'swell'
   | 'repeat'
+  | 'rest'
   | 'fill'
   | 'clear'
   | 'remove';
@@ -180,6 +223,15 @@ export function RangeTools({
       label: `Repeat ${name}`,
       icon: repeats ? <RefreshCw size={16} /> : <Repeat2 size={17} />,
     },
+    ...(bars
+      ? [
+          {
+            action: 'rest' as const,
+            label: `Multi-bar rest for ${name}`,
+            icon: <RestBarIcon width={16} height={13} />,
+          },
+        ]
+      : []),
     {
       action: 'fill',
       label: `Fill ${name} · ${KIT[drum].name}`,

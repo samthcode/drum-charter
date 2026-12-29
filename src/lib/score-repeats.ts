@@ -23,6 +23,7 @@ import {
   jumpText,
   keptJumps,
   playOrder,
+  restAt,
   signSize,
   syncMusic,
   validJumps,
@@ -57,15 +58,20 @@ const swapPassage = (sheet: DrumSheet, old?: Passage, next?: Passage): DrumSheet
   ),
 });
 
-/** The bars that go with these: a rhythm joins some, and a two-bar % is one sign. */
+/** The bars that go with these: a rhythm joins some, and a two-bar % or multi-bar rest is one unit. */
 export function barsTogether(sheet: DrumSheet, a: number, b: number): Range {
   let range: Range = [Math.min(a, b), Math.max(a, b)];
   for (;;) {
     const [from, to] = joinedBars(sheet, ...range);
     const [first, last] = [linkAt(sheet, from), linkAt(sheet, to)];
+    const [rFirst, rLast] = [restAt(sheet, from), restAt(sheet, to)];
     const next: Range = [
-      Math.min(from, first?.bar ?? from),
-      last ? Math.max(to, last.bar + signSize(last) - 1) : to,
+      Math.min(from, first?.bar ?? from, rFirst?.bar ?? from),
+      Math.max(
+        to,
+        last ? last.bar + signSize(last) - 1 : to,
+        rLast ? rLast.bar + rLast.bars - 1 : to,
+      ),
     ];
     if (next[0] === range[0] && next[1] === range[1]) return range;
     range = next;

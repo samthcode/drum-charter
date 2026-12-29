@@ -145,6 +145,7 @@ function sheetFields(at: Context): Fields<DrumSheet> {
       },
     },
     signs: plain('s', undefined),
+    rests: plain('r', undefined),
     passages: plain('p', undefined),
     jumps: plain('j', undefined),
     expressions: {

@@ -37,6 +37,7 @@ import {
   onGrid,
   endOf,
   polyrhythmBars,
+  restAt,
   scoreBeats,
   slot,
   syncMusic,
@@ -155,7 +156,7 @@ function editLayers(
     const stretch = stretchOf(sheet, selection);
     for (const { bar, beat, start, length } of scoreBeats(sheet)) {
       const item = sheet.bars[bar][beat];
-      if (linkAt(sheet, bar) || !item.hits.length) continue;
+      if (linkAt(sheet, bar) || restAt(sheet, bar) || !item.hits.length) continue;
       const chosen = new Set(
         stepsOf(item, length)
           .filter((s) => within(start * FINE + s.at, stretch))
@@ -232,7 +233,9 @@ export function fillSelection(sheet: DrumSheet, selection: Selection, drum: Drum
     );
     return next;
   }
-  const steps = selectedSteps(sheet, selection).filter((s) => !linkAt(sheet, s.bar));
+  const steps = selectedSteps(sheet, selection).filter(
+    (s) => !linkAt(sheet, s.bar) && !restAt(sheet, s.bar),
+  );
   for (const index of new Set(steps.map((s) => s.index))) {
     const inside = steps.filter((s) => s.index === index);
     const [{ bar, beat }] = inside;
@@ -253,7 +256,12 @@ export function gridSelection(sheet: DrumSheet, selection: Selection, division: 
   const touched = new Set(selectedSteps(sheet, selection).map((s) => s.index));
   for (const [index, { bar, beat, length }] of scoreBeats(sheet).entries()) {
     const item = sheet.bars[bar][beat];
-    if (!touched.has(index) || linkAt(sheet, bar) || (item.division === division && !item.split))
+    if (
+      !touched.has(index) ||
+      linkAt(sheet, bar) ||
+      restAt(sheet, bar) ||
+      (item.division === division && !item.split)
+    )
       continue;
     const bars = next.bars.slice();
     bars[bar] = bars[bar].map((b, i) => (i === beat ? { ...b, division } : b));

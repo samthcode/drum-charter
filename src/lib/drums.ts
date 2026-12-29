@@ -126,6 +126,10 @@ export type Phrase = Extract<
 export const isPhrase = (e: Expression): e is Phrase =>
   e.kind === 'dynamic' || e.kind === 'crescendo' || e.kind === 'diminuendo' || e.kind === 'swell';
 export type BarSign = { bar: number; kind: 'one' | 'two' | 'written' };
+/** A run of consecutive silent bars engraved as one multi-bar rest. */
+export type MultiBarRest = { bar: number; bars: number };
+export const MULTI_BAR_REST_MIN = 2;
+export const MULTI_BAR_REST_MAX = 99;
 /** One eighth of a split beat, with its own grid. */
 export type DrumCell = { division: number };
 /** `division` is the whole-beat grid. A split beat keeps it to restore on Join,
@@ -156,6 +160,7 @@ export type DrumSheet = {
   meter: DrumMeter;
   bars: DrumBeat[][];
   signs?: BarSign[];
+  rests?: MultiBarRest[];
   passages?: Passage[];
   jumps?: Jump[];
   expressions?: Expression[];
@@ -389,6 +394,12 @@ export function scoreRange(sheet: DrumSheet, start: number, end: number) {
     range.signs = sheet.signs
       .filter((s) => s.bar - signSize(s) >= start && s.bar + Math.max(1, signSize(s)) <= end)
       .map((s) => ({ ...s, bar: s.bar - start }));
+  if (sheet.rests)
+    range.rests = sheet.rests.flatMap((r) => {
+      const from = Math.max(r.bar, start);
+      const to = Math.min(r.bar + r.bars, end);
+      return to - from >= MULTI_BAR_REST_MIN ? [{ bar: from - start, bars: to - from }] : [];
+    });
   if (sheet.passages)
     range.passages = sheet.passages
       .filter((p) => p.start >= start && p.end < end)
@@ -488,6 +499,7 @@ export function validPolyrhythm(sheet: DrumSheet, p: Polyrhythm) {
     beats <= longest &&
     steps >= POLYRHYTHM_STEPS[0] &&
     steps <= POLYRHYTHM_STEPS[1] &&
+    !sheet.rests?.some((r) => r.bar <= end && r.bar + r.bars - 1 >= bar) &&
     // Playing a passage again, or going to another ending, would start or end in the middle of it.
     Array.from({ length: end - bar }, (_, i) => bar + i + 1).every(
       (i) => stretchAt(sheet, i) === stretchAt(sheet, bar),
@@ -579,6 +591,7 @@ export function musicKey(sheet: DrumSheet) {
     sheet.meters ?? sheet.meter,
     sheet.bars,
     sheet.signs?.length ? sheet.signs : null,
+    sheet.rests?.length ? sheet.rests : null,
     sheet.passages?.length ? sheet.passages : null,
     sheet.jumps?.length ? sheet.jumps : null,
     sheet.expressions?.length ? sheet.expressions : null,
@@ -1015,7 +1028,17 @@ export function scoreCopyName(sheet: DrumSheet, scores: DrumSheet[]) {
 }
 
 export function describeBar(sheet: DrumSheet, i: number) {
+  const rest = restAt(sheet, i);
   const meter = barMeter(sheet, i);
+  if (rest) {
+    const span = `${rest.bar + 1}–${rest.bar + rest.bars}`;
+    return (
+      `Bars ${span}. ` +
+      barDirections(sheet, i) +
+      (sheet.meters ? meterText(meter) + ' · ' : '') +
+      `${rest.bars}-bar rest.`
+    );
+  }
   const lengths = beatLengths(meter);
   return (
     `Bar ${i + 1}. ` +
@@ -1025,7 +1048,13 @@ export function describeBar(sheet: DrumSheet, i: number) {
   );
 }
 export function describeScore(sheet: DrumSheet) {
-  return meterText(sheet.meter) + ' · ' + sheet.bars.map((_, i) => describeBar(sheet, i)).join(' ');
+  const parts: string[] = [];
+  for (let i = 0; i < sheet.bars.length; i++) {
+    const rest = restAt(sheet, i);
+    parts.push(describeBar(sheet, i));
+    if (rest) i = rest.bar + rest.bars - 1;
+  }
+  return meterText(sheet.meter) + ' · ' + parts.join(' ');
 }
 export const scoreMeta = (sheet: DrumSheet) =>
   `${meterLabel(sheet)} · ${pluralize(sheet.bars.length, 'bar')}`;
@@ -1046,6 +1075,76 @@ export function scoreMatches(sheet: DrumSheet, query: string) {
     .join(' ')
     .toLowerCase()
     .includes(query.trim().toLowerCase());
+}
+
+/** The multi-bar rest covering a bar, if any. */
+export const restAt = (sheet: Pick<DrumSheet, 'rests'>, i: number) =>
+  sheet.rests?.find((r) => r.bar <= i && i < r.bar + r.bars);
+/** The last bar of the multi-bar rest covering a bar, or the bar itself. */
+export const restEnd = (sheet: Pick<DrumSheet, 'rests'>, i: number) => {
+  const rest = restAt(sheet, i);
+  return rest ? rest.bar + rest.bars - 1 : i;
+};
+/** Whether an expression can coexist with a multi-bar rest over `[bar, bar + bars - 1]`. Only
+ * bar-opening words, tempo or feel may stand at the start of the rest; anything inside breaks it. */
+function leavesRest(e: Expression, bar: number, bars: number) {
+  const last = bar + bars - 1;
+  if (e.at.bar > last || endOf(e).bar < bar) return true;
+  if (isSpan(e) || !['text', 'tempo', 'a-tempo', 'feel'].includes(e.kind)) return false;
+  return e.at.bar === bar && !e.at.beat && !e.at.tick;
+}
+/** Whether `[bar, bar + bars - 1]` may be engraved as one multi-bar rest. */
+export function canRest(sheet: DrumSheet, bar: number, bars: number) {
+  if (
+    !Number.isInteger(bar) ||
+    !Number.isInteger(bars) ||
+    bar < 0 ||
+    bars < MULTI_BAR_REST_MIN ||
+    bars > MULTI_BAR_REST_MAX ||
+    bar + bars > sheet.bars.length
+  )
+    return false;
+  const last = bar + bars - 1;
+  const meter = barMeter(sheet, bar);
+  const passage = passageAt(sheet, bar);
+  const stretch = stretchAt(sheet, bar);
+  for (let i = bar; i <= last; i++) {
+    if (
+      barMeter(sheet, i) !== meter ||
+      passageAt(sheet, i) !== passage ||
+      stretchAt(sheet, i) !== stretch ||
+      sheet.bars[i].some((b) => b.hits.length > 0)
+    )
+      return false;
+  }
+  if (
+    sheet.polyrhythms?.some((p) => {
+      const [a, b] = polyrhythmBars(sheet, p);
+      return a <= last && b >= bar;
+    })
+  )
+    return false;
+  if (
+    sheet.signs?.some((s) => {
+      const n = signSize(s);
+      return n > 0 && s.bar <= last && s.bar + n - 1 >= bar;
+    })
+  )
+    return false;
+  if (
+    sheet.jumps?.some((j) => {
+      if (j.bar < bar || j.bar > last) return false;
+      const opens = j.kind === 'segno' || j.kind === 'coda';
+      return opens ? j.bar !== bar : j.bar !== last;
+    })
+  )
+    return false;
+  if (sheet.expressions?.some((e) => !leavesRest(e, bar, bars))) return false;
+  return true;
+}
+export function writeOutRest(sheet: DrumSheet, rest: MultiBarRest) {
+  sheet.rests = (sheet.rests ?? []).filter((r) => r !== rest);
+  if (!sheet.rests.length) delete sheet.rests;
 }
 
 export const signSize = (s: BarSign) => (s.kind === 'two' ? 2 : s.kind === 'one' ? 1 : 0);
@@ -1174,6 +1273,8 @@ export const canLink = (sheet: DrumSheet, bar: number, size: number) =>
  * shows its music written out. */
 export function linkable(sheet: DrumSheet, bar: number, size: number) {
   if (bar < size || bar + size > sheet.bars.length) return false;
+  // A repeat sign never targets or overlaps a multi-bar rest.
+  if (sheet.rests?.some((r) => r.bar < bar + size && r.bar + r.bars > bar - size)) return false;
   // The sign stands for whole bars, so no polyrhythm may cross into or out of either side.
   for (const p of sheet.polyrhythms ?? []) {
     const [a, b] = polyrhythmBars(sheet, p);
@@ -1301,8 +1402,16 @@ export function syncMusic(sheet: DrumSheet) {
         for (let i = s.bar; i < s.bar + size; i++) sheet.bars[i] = sheet.bars[i - size];
         return true;
       });
+  if (sheet.rests) {
+    const valid: MultiBarRest[] = [];
+    for (const r of [...sheet.rests].sort((a, b) => a.bar - b.bar)) {
+      if (valid.some((prev) => prev.bar + prev.bars > r.bar)) continue;
+      if (canRest(sheet, r.bar, r.bars)) valid.push(r);
+    }
+    sheet.rests = valid;
+  }
   if (sheet.jumps) sheet.jumps = keptJumps(sheet);
-  for (const key of ['expressions', 'signs', 'passages', 'jumps', 'polyrhythms'] as const)
+  for (const key of ['expressions', 'signs', 'rests', 'passages', 'jumps', 'polyrhythms'] as const)
     if (!sheet[key]?.length) delete sheet[key];
 }
 /** Insert before index, or delete at index. Never retarget a link. Call before the bars
@@ -1326,6 +1435,18 @@ export function shiftBars(sheet: DrumSheet, index: number, delta: 1 | -1) {
         );
       })
       .map((s) => ({ ...s, bar: shift(s.bar) }));
+  if (sheet.rests)
+    sheet.rests = sheet.rests.flatMap((r) => {
+      if (delta > 0) {
+        if (index <= r.bar) return [{ ...r, bar: r.bar + 1 }];
+        if (index < r.bar + r.bars) return [];
+        return [r];
+      }
+      if (index < r.bar) return [{ ...r, bar: r.bar - 1 }];
+      if (index < r.bar + r.bars)
+        return r.bars - 1 >= MULTI_BAR_REST_MIN ? [{ ...r, bars: r.bars - 1 }] : [];
+      return [r];
+    });
   if (sheet.passages)
     sheet.passages = sheet.passages
       .flatMap((p) => (delta < 0 && p.endings ? withoutBar(p, index) : [p]))

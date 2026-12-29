@@ -13,7 +13,15 @@ import {
   type ReactNode,
 } from 'react';
 import { linkAt, type Range } from '@/lib/drum-clipboard';
-import { barMeter, endingEnd, passageAt, passesText, signSize, type DrumSheet } from '@/lib/drums';
+import {
+  barMeter,
+  endingEnd,
+  passageAt,
+  passesText,
+  restAt,
+  signSize,
+  type DrumSheet,
+} from '@/lib/drums';
 import { prefersReducedMotion } from '@/lib/motion';
 import type { Position } from '@/lib/playback/player';
 import { scoreLines, type StaveLine } from '@/lib/score-lines';
@@ -25,7 +33,7 @@ import { useCrossStick } from './use-cross-stick';
 import styles from './score-repeats.module.css';
 
 type System = ReturnType<typeof computeSystem>;
-type Bar = { bar: number; from: number; left: number; right: number };
+type Bar = { bar: number; endBar: number; from: number; left: number; right: number };
 type Line = { stave: StaveLine; layout: System; bars: Bar[] };
 
 /** Wide enough for the reader's smaller stave, which fits more bars on a line. */
@@ -43,10 +51,11 @@ function layOut(sheet: DrumSheet, width: number): Line[] {
   return scoreLines(sheet, width, width < WIDE).map((stave) => {
     const meter = barMeter(sheet, stave.ranges[0].bar);
     const layout = computeSystem(sheet.bars, meter, stave, false, false, sheet);
-    const bars = layout.parts.map(({ indexBar, from, lead, layouts, closing }) => {
+    const bars = layout.parts.map(({ indexBar, endBar, from, lead, layouts, closing }) => {
       const last = layouts.at(-1)!;
       return {
         bar: indexBar,
+        endBar,
         from,
         left: Math.max(0, layouts[0].start - lead),
         // The closing barline and its dots stand past the last beat.
@@ -287,29 +296,38 @@ export function ScoreLanes({
       return;
     if (event.target.dataset.bar === undefined) return;
     const at = +event.target.dataset.bar;
-    const last = sheet.bars.length - 1;
-    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: last }[event.key];
-    if (to === undefined) return;
-    if (to >= 0 && to <= last) {
-      if (event.shiftKey) extend((on(at) ? held() : undefined) ?? at, to);
-      const button = root.current!.querySelector<HTMLElement>(`[data-bar="${to}"]`);
-      button?.focus({ preventScroll: true });
-      button?.scrollIntoView({ block: 'nearest' });
-    }
+    const allBars = lines.flatMap((l) => l.bars.filter((b) => !b.from));
+    const idx = allBars.findIndex((b) => b.bar === at);
+    if (idx < 0) return;
+    const target = {
+      ArrowLeft: allBars[idx - 1]?.bar,
+      ArrowRight: allBars[idx + 1]?.bar,
+      Home: allBars[0]?.bar,
+      End: allBars.at(-1)?.bar,
+    }[event.key];
+    if (target === undefined) return;
+    if (event.shiftKey) extend((on(at) ? held() : undefined) ?? at, target);
+    const button = root.current!.querySelector<HTMLElement>(`[data-bar="${target}"]`);
+    button?.focus({ preventScroll: true });
+    button?.scrollIntoView({ block: 'nearest' });
     event.preventDefault();
     event.stopPropagation();
   }
 
   // ---- What is lit
   function boxOver({ bars }: Line, lit: (bar: number) => boolean) {
-    const inside = bars.filter(({ bar }) => lit(bar));
+    const inside = bars.filter(({ bar, endBar }) => {
+      for (let i = bar; i <= endBar; i++) if (lit(i)) return true;
+      return false;
+    });
     return inside.length ? { left: inside[0].left, right: inside.at(-1)!.right } : undefined;
   }
   /** The one number that Tab comes to, which stays where the selection was once it is cleared. */
   const chosenAt = selected?.[0];
   const [lastAt, setLastAt] = useState(0);
   if (chosenAt !== undefined && chosenAt !== lastAt) setLastAt(chosenAt);
-  const stop = chosenAt ?? Math.min(lastAt, sheet.bars.length - 1);
+  const stopBar = chosenAt ?? Math.min(lastAt, sheet.bars.length - 1);
+  const stop = restAt(sheet, stopBar)?.bar ?? stopBar;
 
   // ---- Keeping the right line in view
   const reveal = (n: number, block: ScrollLogicalPosition) =>
@@ -317,7 +335,8 @@ export function ScoreLanes({
       block,
       behavior: prefersReducedMotion() ? 'instant' : 'smooth',
     });
-  const lineOf = (bar: number) => lines.findIndex((l) => l.bars.some((b) => b.bar === bar));
+  const lineOf = (bar: number) =>
+    lines.findIndex((l) => l.bars.some((b) => bar >= b.bar && bar <= b.endBar));
   const playingLine = playing === undefined ? -1 : lineOf(playing);
   useEffect(() => {
     if (playingLine >= 0 && performance.now() - touched.current > HANDS_OFF)
@@ -383,22 +402,23 @@ export function ScoreLanes({
             {box && <i className={styles.lit} style={place(box.left, box.right)} />}
             {hold && <i className={styles.held} style={place(hold.left, hold.right)} />}
             <div className={styles.numbers} data-lane>
-              {bars.map(({ bar, from, left, right }) => {
+              {bars.map(({ bar, endBar, from, left, right }) => {
                 if (from) return null;
                 const passage = passageAt(sheet, bar);
                 const ending = passage?.endings?.findIndex((e) => e.bar === bar) ?? -1;
+                const isPlaying = playing !== undefined && playing >= bar && playing <= endBar;
                 return (
                   <span key={bar} style={place(left, right)}>
                     <button
                       type="button"
                       className={styles.number}
                       data-bar={bar}
-                      data-playing={bar === playing || undefined}
+                      data-playing={isPlaying || undefined}
                       aria-label={barName(sheet, bar)}
                       aria-pressed={on(bar)}
                       tabIndex={bar === stop ? 0 : -1}
                     >
-                      <span>{bar + 1}</span>
+                      <span>{endBar > bar ? `${bar + 1}–${endBar + 1}` : bar + 1}</span>
                     </button>
                     {passage?.start === bar && (
                       <Chip
@@ -439,6 +459,9 @@ export function ScoreLanes({
 }
 
 function barName(sheet: DrumSheet, bar: number) {
+  const rest = restAt(sheet, bar);
+  if (rest && rest.bar === bar)
+    return `Bars ${rest.bar + 1}–${rest.bar + rest.bars}, ${rest.bars}-bar rest`;
   const sign = linkAt(sheet, bar);
   if (!sign) return `Bar ${bar + 1}`;
   const { from, to } = { from: sign.bar - signSize(sign) + 1, to: sign.bar };

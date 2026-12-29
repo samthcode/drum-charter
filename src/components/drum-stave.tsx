@@ -8,6 +8,7 @@ import {
   isFoot,
   headOf,
   hasGrace,
+  restAt,
   signAt,
   emptyBar,
   passageAt,
@@ -48,7 +49,14 @@ import {
   type Box,
   type PlacedRegion,
 } from '@/lib/polyrhythm-notation';
-import { isWide, scoreLines, SIGN_SPAN, staveLead, type StaveLine } from '@/lib/score-lines';
+import {
+  isWide,
+  REST_SPAN,
+  scoreLines,
+  SIGN_SPAN,
+  staveLead,
+  type StaveLine,
+} from '@/lib/score-lines';
 import { hasMarks, placeMarks } from '@/lib/score-marks';
 import { curve } from './drum-curves';
 import { beamOffset, glyph, heads, line } from './drum-glyphs';
@@ -449,18 +457,26 @@ export function computeSystem(
 ) {
   const wide = isWide(meter);
   let currentMeter = meter;
-  const parts = stave.ranges.map(({ bar, from, to, change }, index) => {
+  const parts = stave.ranges.map(({ bar, from, to, change, restBars: rangeRest }, index) => {
     if (sheet) currentMeter = barMeter(sheet, bar + offset);
     else if (change) currentMeter = change;
     const lengths = beatLengths(currentMeter);
     const indexBar = bar + offset;
-    const sign = sheet && signAt(sheet, indexBar);
+    const rest =
+      rangeRest !== undefined
+        ? { bar: indexBar, bars: rangeRest }
+        : sheet && !from && to === bars[bar].length
+          ? restAt(sheet, indexBar)
+          : undefined;
+    const restBars = rest && rest.bar === indexBar ? rest.bars : undefined;
+    const endBar = restBars ? indexBar + restBars - 1 : indexBar;
+    const sign = !restBars && sheet ? signAt(sheet, indexBar) : undefined;
     const linked = sign && sign.kind !== 'written' && !from && to === bars[bar].length;
-    const beats = linked ? emptyBar(currentMeter) : bars[bar];
+    const beats = linked || restBars ? emptyBar(currentMeter) : bars[bar];
     const passage = sheet && passageAt(sheet, indexBar);
     const opening = passage?.start === indexBar && !from;
     const closing =
-      passage && closesRepeat(passage, indexBar) && to === beats.length ? passage : undefined;
+      passage && closesRepeat(passage, endBar) && to === beats.length ? passage : undefined;
     // Width of the clef/metre alone, independent of a written first
     // note's grace group. Joined filmstrip cells omit the clef.
     const prefix = change
@@ -474,7 +490,7 @@ export function computeSystem(
           : joined
             ? 0
             : 23;
-    const regions = sheet && !linked ? regionBeats(sheet, indexBar, interactive) : [];
+    const regions = sheet && !linked && !restBars ? regionBeats(sheet, indexBar, interactive) : [];
     // A polyrhythm that crosses the barline keeps its steps even, and draws the barline itself.
     const continued = !!index && !change && !!regions[from] && continues(sheet!, indexBar, from);
     const lead = continued
@@ -499,13 +515,15 @@ export function computeSystem(
     );
     const layouts = measured.slice(from, to).map((l): SystemBeat => ({
       ...l,
-      width: linked ? SIGN_SPAN / beats.length : l.width,
+      width: restBars ? REST_SPAN / beats.length : linked ? SIGN_SPAN / beats.length : l.width,
       geometry: [false, true].map((foot) => voiceGeometry(l, foot, hands && feet)),
       region: undefined,
       at: 0,
     }));
     return {
       indexBar,
+      endBar,
+      restBars,
       prefix,
       sign: linked ? sign : undefined,
       opening,
@@ -540,7 +558,7 @@ export function computeSystem(
     ? engraveRegions(
         sheet,
         parts.flatMap((p) =>
-          p.sign
+          p.sign || p.restBars
             ? []
             : p.layouts.map((l, i) => ({
                 bar: p.indexBar,
@@ -565,7 +583,9 @@ export function computeSystem(
   const first = parts[0],
     last = parts.at(-1)!;
   const startPoint = { bar: first.indexBar, beat: first.from, tick: 0 };
-  const finishPoint = { bar: last.indexBar, beat: last.from + last.layouts.length, tick: 0 };
+  const finishPoint = last.restBars
+    ? { bar: last.endBar + 1, beat: 0, tick: 0 }
+    : { bar: last.indexBar, beat: last.from + last.layouts.length, tick: 0 };
   const expressions =
     sheet?.expressions?.filter(
       (e) => comparePoint(e.at, finishPoint) < 0 && comparePoint(endOf(e), startPoint) >= 0,
@@ -575,6 +595,7 @@ export function computeSystem(
   const inkAbove =
     Math.max(
       14,
+      parts.some((p) => p.restBars) ? 28 : 0,
       ...ties.map((t) => -t.top),
       ...parts.flatMap((p) => (p.hands ? p.layouts.map((l) => l.geometry[0].padding) : [])),
       ...regions.map((r) => 6 - r.top),
@@ -620,17 +641,19 @@ export function computeSystem(
             baseline,
             playsY,
           }),
-          bars: parts.map((p, i) => {
+          bars: parts.flatMap((p, i) => {
             const last = p.layouts.at(-1)!;
             const left = p.layouts[0].start - p.lead;
-            return {
-              bar: p.indexBar,
-              left,
-              right: last.start + last.width + (p.closing ? 13 : 0),
-              starts: !p.from,
-              ends: p.complete,
-              signature: p.change ? left + 13 : !i && stave.showMeter ? 32 : undefined,
-            };
+            const right = last.start + last.width + (p.closing ? 13 : 0);
+            const signature = p.change ? left + 13 : !i && stave.showMeter ? 32 : undefined;
+            if (!p.restBars)
+              return [
+                { bar: p.indexBar, left, right, starts: !p.from, ends: p.complete, signature },
+              ];
+            return [
+              { bar: p.indexBar, left, right, starts: true, ends: false, signature },
+              { bar: p.endBar, left, right, starts: false, ends: true, signature: undefined },
+            ];
           }),
           expressions,
           start: startPoint,
@@ -707,7 +730,7 @@ export function computeSystem(
     sticking,
     expressions,
     startPoint,
-    finishPoint: last.complete ? { bar: last.indexBar + 1, beat: 0, tick: 0 } : finishPoint,
+    finishPoint: last.complete ? { bar: last.endBar + 1, beat: 0, tick: 0 } : finishPoint,
     ties,
     time: (p: Point) => {
       const lengths = beatLengths(sheet ? barMeter(sheet, p.bar) : meter);
@@ -716,8 +739,18 @@ export function computeSystem(
   };
 }
 
-// The preview and filmstrip both need the whole pair to place its shared sign.
+// The preview and filmstrip both need the whole pair or multi-bar rest to place its sign.
 function editorBars(bar: DrumBeat[], sheet: DrumSheet | undefined, index: number) {
+  const rest = sheet && restAt(sheet, index);
+  if (rest) {
+    const first = sheet.bars[rest.bar];
+    return {
+      bars: [first],
+      offset: rest.bar,
+      ranges: [{ bar: 0, from: 0, to: first.length, restBars: rest.bars }],
+      linked: true,
+    };
+  }
   const sign = sheet && signAt(sheet, index);
   const offset = sign?.bar ?? index;
   const bars = sheet && sign?.kind === 'two' ? sheet.bars.slice(offset, offset + 2) : [bar];
@@ -739,11 +772,21 @@ export function computeBarLayout(
 /** The same for a run of bars, with the boxes of all their beats in order. */
 export function computeBarsLayout(sheet: DrumSheet, from: number, to: number): BarLayout {
   const bars = sheet.bars.slice(from, to + 1);
-  const ranges = bars.map((beats, i) => {
-    const meter = barMeter(sheet, from + i);
-    const change = i > 0 && meterChanges(sheet, from + i) ? meter : undefined;
-    return { bar: i, from: 0, to: beats.length, change };
-  });
+  const ranges: StaveLine['ranges'] = [];
+  for (let i = 0; i < bars.length; i++) {
+    const abs = from + i;
+    const rest = restAt(sheet, abs);
+    if (rest && rest.bar !== abs && rest.bar >= from) continue;
+    const meter = barMeter(sheet, abs);
+    const change = ranges.length > 0 && meterChanges(sheet, abs) ? meter : undefined;
+    ranges.push({
+      bar: i,
+      from: 0,
+      to: bars[i].length,
+      ...(change ? { change } : {}),
+      ...(rest && rest.bar === abs ? { restBars: rest.bars } : {}),
+    });
+  }
   const stave = { ranges, showMeter: true, width: 0 };
   return framed(computeSystem(bars, barMeter(sheet, from), stave, true, false, sheet, from));
 }
@@ -785,6 +828,10 @@ function musicInk({
     hands: boolean;
     feet: boolean;
     sign?: BarSign;
+    restBars?: number;
+    prefix: number;
+    lead: number;
+    opening: boolean;
     closing?: Passage;
   })[];
   regions: PlacedRegion[];
@@ -796,9 +843,27 @@ function musicInk({
   playsY: number;
 }): Box[] {
   const ink: Box[] = [];
-  for (const { layouts, hands, feet, sign, indexBar, closing } of parts) {
+  for (const {
+    layouts,
+    hands,
+    feet,
+    sign,
+    restBars,
+    prefix,
+    lead,
+    opening,
+    indexBar,
+    closing,
+  } of parts) {
     const last = layouts.at(-1)!;
     const end = last.start + last.width + (closing ? 13 : 0);
+    if (restBars) {
+      const leftEdge = layouts[0].start - lead + prefix + (opening ? 17 : 0);
+      const rightEdge = end - (closing ? 13 : 0);
+      const mid = (leftEdge + rightEdge) / 2;
+      const halfW = (String(restBars).length * 14.5) / 2 + 2;
+      ink.push([mid - halfW, -27, mid + halfW, -5]);
+    }
     if (sign?.kind === 'two' && sign.bar === indexBar) ink.push([end - 6, -14, end + 6, -2]);
     if (showsPlays(closing))
       ink.push([end - 12 - 8 * `${closing!.plays}`.length, playsY - 7, end, 0]);
@@ -847,8 +912,8 @@ export function staveNotes({ parts, regions }: BarLayout): StaveNote[] {
       });
     }),
   );
-  for (const { indexBar, from, layouts, sign } of parts)
-    for (const [i, l] of sign ? [] : layouts.entries())
+  for (const { indexBar, from, layouts, sign, restBars } of parts)
+    for (const [i, l] of sign || restBars ? [] : layouts.entries())
       for (const { drum, tick } of l.region ? [] : l.beat.hits) {
         const at = l.steps.find((s) => Math.round(s.at) === tick)?.at ?? tick;
         const place = { bar: indexBar, beat: from + i, tick };
@@ -964,7 +1029,20 @@ export function DrumSystem({
       )}
       {parts.map(
         (
-          { indexBar, opening, closing, hands, feet, spans, layouts, from, complete, change, lead },
+          {
+            indexBar,
+            restBars,
+            opening,
+            closing,
+            hands,
+            feet,
+            spans,
+            layouts,
+            from,
+            complete,
+            change,
+            lead,
+          },
           part,
         ) => {
           if (cut && part !== piece) return null;
@@ -983,11 +1061,18 @@ export function DrumSystem({
           const sign = parts[part].sign;
           const pair = sign?.kind === 'two';
           const pairFirst = pair && sign.bar === indexBar;
-          const singleX = singleRepeatX(parts[part], part, repeats);
+          const singleX = restBars ? undefined : singleRepeatX(parts[part], part, repeats);
           const repeat = pair || singleX !== undefined;
           const leftBarline = layouts[0].start - lead;
           const join = !!parts[part - 1]?.closing && !change;
           const openX = leftBarline + parts[part].prefix + (join ? -2 : 3);
+          const restLeftEdge = leftBarline + parts[part].prefix + (opening ? 17 : 0);
+          const restRightEdge = end - (closing ? 13 : 0);
+          const restInset = Math.min(14, Math.max(8, (restRightEdge - restLeftEdge) * 0.14));
+          const restLx = restLeftEdge + restInset;
+          const restRx = restRightEdge - restInset;
+          const restMid = (restLx + restRx) / 2;
+          const restDigits = restBars ? [...String(restBars)] : [];
           return (
             <g key={part}>
               {change && metre(signatureOf(change).split('/')[0], 10, leftBarline + 21)}
@@ -1024,6 +1109,22 @@ export function DrumSystem({
                 !parts[part + 1]?.continued &&
                 line(end, 0, end, 40, 1.8)
               )}
+              {restBars && (
+                <>
+                  {line(restLx, 10, restLx, 30, 2.2)}
+                  {line(restRx, 10, restRx, 30, 2.2)}
+                  {line(restLx, 20, restRx, 20, 6.4)}
+                  {restDigits.map((digit, i) => (
+                    <Fragment key={i}>
+                      {glyph(
+                        digit as keyof typeof symbols,
+                        restMid + (i - (restDigits.length - 1) / 2) * 14.5,
+                        -16,
+                      )}
+                    </Fragment>
+                  ))}
+                </>
+              )}
               {pairFirst && (
                 <>
                   {glyph('repeat2Bars', end, 20)}
@@ -1031,8 +1132,13 @@ export function DrumSystem({
                 </>
               )}
               {singleX !== undefined && glyph('repeat1Bar', singleX, 20)}
-              {!repeat && !hands && !feet && glyph('rest1', (layouts[0].start + end) / 2 - 12, 10)}
-              {!repeat &&
+              {!restBars &&
+                !repeat &&
+                !hands &&
+                !feet &&
+                glyph('rest1', (layouts[0].start + end) / 2 - 12, 10)}
+              {!restBars &&
+                !repeat &&
                 layouts.map((layout, i) => {
                   return (
                     <g key={i}>
@@ -1213,28 +1319,28 @@ export const DrumScore = memo(function DrumScore({
         style={{ aspectRatio: `${layout.width + 2} / ${layout.height}` }}
       >
         <DrumSystem sheet={sheet} bars={sheet.bars} meter={meter} stave={stave} layout={layout} />
-        {layout.parts.map(({ layouts, lead }, part) => {
+        {layout.parts.map(({ layouts, lead, endBar, restBars }, part) => {
           const { bar, from } = stave.ranges[part];
           const left = layouts[0].start - lead;
           const last = layouts.at(-1)!;
+          const label = restBars
+            ? `${barAction ?? (selection ? 'Select' : 'Edit')} bars ${bar + 1}–${endBar + 1}`
+            : `${barAction ?? (selection ? 'Select' : 'Edit')} bar ${bar + 1}${from ? ', beat ' + (from + 1) : ''}`;
           return (
             <button
               type="button"
               key={bar}
               className={styles.target}
-              aria-label={`${barAction ?? (selection ? 'Select' : 'Edit')} bar ${bar + 1}${from ? ', beat ' + (from + 1) : ''}`}
+              aria-label={label}
               aria-describedby={labelId + i + '-' + bar}
-              aria-pressed={selection ? bar >= selection[0] && bar <= selection[1] : undefined}
+              aria-pressed={selection ? endBar >= selection[0] && bar <= selection[1] : undefined}
               style={{
                 left: (left / layout.width) * 100 + '%',
                 width: ((last.start + last.width - left) / layout.width) * 100 + '%',
               }}
               onClick={() => onBar(bar)}
             >
-              <span>
-                {bar + 1}
-                {from ? ' …' : ''}
-              </span>
+              <span>{restBars ? `${bar + 1}–${endBar + 1}` : `${bar + 1}${from ? ' …' : ''}`}</span>
               <span hidden id={labelId + i + '-' + bar}>
                 {describeBar(sheet, bar)}
               </span>
