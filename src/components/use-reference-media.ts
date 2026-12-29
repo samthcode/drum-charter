@@ -56,7 +56,9 @@ import { useWorkspaceActions } from './workspace';
 
 /** The chart stage can put a second set of controls in its open score editor. */
 export const ScoreRecording = createContext<{
-  player: ReferencePlayer;
+  player?: ReferencePlayer;
+  openVideo?: () => void;
+  transport: (element: HTMLDivElement | null) => void;
   mount: (element: HTMLDivElement | null) => void;
 } | null>(null);
 
@@ -71,6 +73,7 @@ export type ReferenceSession = {
   from: MediaSource | null;
   /** On its way off the stage, already stopped. */
   leaving: boolean;
+  editorOnly?: boolean;
 };
 type YouTubeLink = Pick<Song, 'youtubeId' | 'youtubeOffset' | 'youtubeAnchor'>;
 /** How each of a song's recordings is lined up, by the file or video it was set for. */
@@ -122,6 +125,7 @@ export function useReferenceMedia({
   remember,
   timeline,
   heardBeats,
+  editingScore = false,
   standby = false,
   onStart,
 }: {
@@ -135,6 +139,7 @@ export function useReferenceMedia({
   timeline: FollowTimeline | null;
   /** The chart's own names for those beats. */
   heardBeats: HeardBeats | undefined;
+  editingScore?: boolean;
   /** An outgoing or peeking setlist page: silence it without unmounting an open stage mid-turn. */
   standby?: boolean;
   /** The recording has started, whoever pressed Play. Called inside the press when there is one. */
@@ -363,6 +368,7 @@ export function useReferenceMedia({
     source: MediaSource,
     { id, offset, duration }: { id: string; offset: number; duration?: number },
     restoring = false,
+    editorOnly = false,
   ) {
     const next = createReferencePlayer({ source, offset });
     if (duration) next.setDuration(duration);
@@ -375,13 +381,13 @@ export function useReferenceMedia({
       next.setLoop(loop);
       if (!before.clock.atStart()) next.clock.seekSong(before.clock.songTime(performance.now()));
     }
-    lastOut.set(songId, source);
-    if (remember && !restoring) rememberRecording(songId, source, id, true);
+    if (!editorOnly) lastOut.set(songId, source);
+    if (!editorOnly && remember && !restoring) rememberRecording(songId, source, id, true);
     if (source !== 'audio') setSplitMode(false);
     // Replacing a reserved space of the same size needs no opening slide.
     const from = restoring ? source : before && !latest.current!.leaving ? before.source : null;
     if (document.activeElement?.hasAttribute('data-reference-restore')) focusNext.current = 'stage';
-    setCurrent({ songId, source, player: next, id, from, leaving: false });
+    setCurrent({ songId, source, player: next, id, from, leaving: false, editorOnly });
   }
   function show(source: MediaSource) {
     if (session?.source === source) {
@@ -419,6 +425,23 @@ export function useReferenceMedia({
     if (restoring === 'youtube' && youtubeId)
       put('youtube', { offset: youtubeOffset, id: youtubeId }, true);
   });
+
+  // Borrow the stage for an editor opened over a closed chart player. Never
+  // change the remembered recording or fetch a video without an explicit tap.
+  if (!editingScore && session?.editorOnly) setCurrent(null);
+  if (editingScore && ready && !session && audio) {
+    const player = createReferencePlayer({ source: 'audio', offset: audio.offset });
+    if (audio.duration) player.setDuration(audio.duration);
+    setCurrent({
+      songId,
+      source: 'audio',
+      player,
+      id: audio.id,
+      from: null,
+      leaving: false,
+      editorOnly: true,
+    });
+  }
 
   /** Stop it and let the stage close, which then calls `hidden`. */
   function hide() {
@@ -733,6 +756,16 @@ export function useReferenceMedia({
     youtubeId,
     /** The one to bring out first. */
     saved,
+    openVideo:
+      enabled && youtubeId && out !== 'youtube'
+        ? () =>
+            put(
+              'youtube',
+              { offset: youtubeOffset, id: youtubeId },
+              false,
+              !out || session?.editorOnly,
+            )
+        : undefined,
     /** True once local audio lookup has settled for the current song. */
     ready,
     temporary: audio !== null && isTemporary(songId),

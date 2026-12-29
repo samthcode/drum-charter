@@ -429,10 +429,13 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
   await button(page, 'Add sheet music').tap();
   const editor = await nameScore(page, 'Backbeat');
   const fill = button(editor, 'Fill bar · Hi-hat');
+  await button(editor, 'Hi-hat').tap();
   await fill.tap();
   await fill.tap();
   await button(editor, 'Undo hit or change').tap();
+  await button(editor, 'Undo hit or change').tap();
   await expect(button(editor, 'Insert + Save to Sheet Music')).toBeDisabled();
+  await button(editor, 'Redo hit or change').tap();
   await button(editor, 'Redo hit or change').tap();
   await button(editor, 'Beat 4').tap();
   await button(editor, 'Snare').tap();
@@ -967,8 +970,10 @@ test('focus edits one hit and its grace on a phone, then persists an intentional
   await tap('Snare');
   await tap('Focus');
   await tap('Drag');
+  const hint = editor.getByRole('status').filter({ hasText: 'Grace · Snare' });
+  await expect(hint).toBeVisible();
   await tap('Ghost');
-  await expect(editor.getByRole('status').filter({ hasText: 'Grace · Snare' })).toBeVisible();
+  await expect(hint).toBeHidden();
   const grace = editor.locator('[data-grace] rect');
   await expect(button(editor, 'Mid tom')).toBeDisabled();
   await expect(button(editor, 'High tom')).toBeEnabled();

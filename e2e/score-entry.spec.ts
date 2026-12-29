@@ -40,6 +40,33 @@ async function dragStave(
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
+  test('note and count actions share a busy beat without covering the note', async ({ page }) => {
+    const editor = await newScore(page);
+    await button(editor, '1/32').tap();
+    await button(editor, 'Kick').tap();
+    const fill = button(editor, 'Fill bar · Kick');
+    await expect(fill).toBeVisible();
+    const note = editor.locator('svg[data-note="kick0"]');
+    const targets = [fill, button(editor, 'Focus'), button(editor, 'Repeat beat'), note];
+    const boxes = await Promise.all(targets.map(async (target) => (await target.boundingBox())!));
+    for (const [index, a] of boxes.entries()) {
+      for (const b of boxes.slice(index + 1)) {
+        expect(
+          a.x + a.width <= b.x ||
+            b.x + b.width <= a.x ||
+            a.y + a.height <= b.y ||
+            b.y + b.height <= a.y,
+        ).toBe(true);
+      }
+    }
+    await button(editor, 'Accent').tap();
+    await expect(fill).toBeHidden();
+    await expect(button(editor, 'Accent')).toHaveAttribute('aria-pressed', 'true');
+    await button(editor, 'Beat 1').tap();
+    await expect(button(editor, 'Copy beat 1')).toBeEnabled();
+    await expect(fill).toBeHidden();
+  });
+
   test('a brush stays on for new hits until it is tapped again', async ({ page }) => {
     const editor = await newScore(page);
     await button(editor, 'Accent').tap();
@@ -128,9 +155,9 @@ test('steps selected on the stave are marked, moved and repeated', async ({ page
   const range = editor.getByRole('group', { name: /^Change / });
   await expect(range).toBeVisible();
   await button(editor, 'Accent').click();
-  await range.getByRole('button', { name: /^Repeat / }).click();
+  await editor.getByRole('button', { name: /^Repeat / }).click();
   // The repeat stays selected, so it can go on or be cleared.
-  await range.getByRole('button', { name: /^Repeat / }).click();
+  await editor.getByRole('button', { name: /^Repeat / }).click();
   await range.getByRole('button', { name: /^Clear / }).click();
   await page.keyboard.press('Escape');
   await expect(range).toHaveCount(0);

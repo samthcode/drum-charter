@@ -2345,6 +2345,38 @@ async function writeScore(page: Page) {
   return editor;
 }
 
+test('the score editor borrows closed audio without reopening it on the chart', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  await closeSheet(page);
+  await stageOf(page).getByRole('button', { name: 'Hide reference audio' }).click();
+  await expect(stageOf(page)).toHaveCount(0);
+  const editor = await writeScore(page);
+  await expect(editor.locator('[data-reference-tape] canvas')).toBeVisible();
+  await editor.getByRole('button', { name: 'Close sheet music' }).click();
+  await expect(stageOf(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Show reference audio' })).toBeVisible();
+});
+
+test('a closed video waits for a tap in the score editor', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await mockYouTube(page);
+  const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+  await importLibrary(page, library);
+  await page.goto(`/charts/${chart.id}/edit`);
+  await page.locator('.timeline-row [data-field="notes"]').first().click();
+  await page.getByRole('button', { name: 'Add sheet music', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Write sheet music' });
+  await expect(editor.getByLabel('Sheet name')).toBeVisible();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await editor.getByRole('button', { name: 'Video', exact: true }).click();
+  await expect(editor.locator('iframe')).toBeVisible();
+  await editor.getByRole('button', { name: 'Close sheet music' }).click();
+  await expect(stageOf(page)).toHaveCount(0);
+});
+
 test('the score editor shares the recording, switches scrubbers and keeps score playback separate @safari', async ({
   page,
 }) => {
@@ -2360,7 +2392,7 @@ test('the score editor shares the recording, switches scrubbers and keeps score 
   await expect(slider).toHaveAttribute('aria-valuenow', '10');
   const pad = editor.locator('[data-sheet-gesture="pad"]');
   const before = await heightOf(pad);
-  await button('Waveform').click();
+  await expect(button('Waveform')).toHaveAttribute('aria-pressed', 'true');
   await expect(editor.locator('[data-reference-tape] canvas')).toBeVisible();
   await expect(slider).toHaveAttribute('aria-valuenow', '10');
   await slider.press('ArrowLeft');

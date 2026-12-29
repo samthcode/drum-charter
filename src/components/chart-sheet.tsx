@@ -613,7 +613,10 @@ function ChartReader({
   // Play is offered for any chart with sections (pointing to Tempo when there is no BPM) and
   // for lyrics-only songs whose lyrics carry timestamps.
   const playAvailable = lines.some(isFollowSection) || followTimeline !== null;
+  const [scoreHost, setScoreHost] = useState<HTMLDivElement | null>(null);
+  const [scoreTransport, setScoreTransport] = useState<HTMLDivElement | null>(null);
   const reference = useReferenceMedia({
+    editingScore: !!scoreHost,
     audioRef,
     song,
     timeline: followTimeline,
@@ -630,7 +633,6 @@ function ChartReader({
     },
   });
   const { session: referenceSession, clock: referenceClock } = reference;
-  const [scoreHost, setScoreHost] = useState<HTMLDivElement | null>(null);
   const pauseReference = referenceSession?.player.pause;
   const mixer = useChartMixer({
     songId: song?.id ?? '',
@@ -1776,6 +1778,7 @@ function ChartReader({
         key={referenceSession.source}
         session={referenceSession}
         scoreHost={scoreHost}
+        scoreTransport={scoreTransport}
         media={reference}
         title={`${song.title} on YouTube`}
         songLength={songDuration}
@@ -1835,8 +1838,13 @@ function ChartReader({
   const withScoreRecording = (page: ReactNode) => (
     <ScoreRecording
       value={
-        referenceSession && !referenceSession.leaving && !gig
-          ? { player: referenceSession.player, mount: setScoreHost }
+        reference.enabled && !gig
+          ? {
+              player: referenceSession?.leaving ? undefined : referenceSession?.player,
+              mount: setScoreHost,
+              transport: setScoreTransport,
+              openVideo: reference.openVideo,
+            }
           : null
       }
     >

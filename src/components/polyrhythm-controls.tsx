@@ -366,7 +366,7 @@ export function StaveLayers({
 /** Zooms the stave, the beats under it and their grips as one when choosing the beats covered
  * brings other bars into view, so the beats on show before and after stay in line. */
 export function useWindowZoom(
-  view: Pick<BarLayout, 'boxes' | 'viewBoxWidth' | 'above'>,
+  view: Pick<BarLayout, 'boxes' | 'viewBoxWidth' | 'viewBoxHeight' | 'above'>,
   beats: BeatPlace[],
   covering: boolean,
 ) {
@@ -397,7 +397,8 @@ export function useWindowZoom(
           [beats[i].start + beats[i].length - 1, left + (box.left + box.width) * unit],
         ]),
       ),
-      staff: top + view.above * unit,
+      // The music is vertically centred in a fixed-height drag target.
+      staff: top + (stave.offsetHeight - view.viewBoxHeight * unit) / 2 + view.above * unit,
       row: top + row.offsetTop,
       button: left + button.offsetLeft,
     };

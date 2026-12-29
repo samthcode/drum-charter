@@ -1981,3 +1981,45 @@ html:has(.stage[data-aligning]) {
     margin-inline: 0;
   }
 }
+
+.scoreButtons {
+  display: flex;
+  align-items: center;
+  color: var(--text);
+}
+.scoreButtons .skip {
+  display: contents;
+}
+.scoreButtons .play,
+.scoreButtons .skip button {
+  width: 40px;
+  height: 40px;
+  background: none;
+  color: inherit;
+}
+.scoreButtons .play {
+  order: 1;
+}
+.scoreButtons .skip button:last-child {
+  order: 2;
+}
+.scoreButtons .skip button::before,
+.scoreButtons .skip button::after {
+  content: none;
+}
+.scoreButtons .skip button,
+.scoreTransport .skip button {
+  position: relative;
+  font-size: 9px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.scoreButtons .skip svg,
+.scoreTransport .skip svg {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}

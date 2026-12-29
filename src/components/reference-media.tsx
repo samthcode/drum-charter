@@ -17,6 +17,7 @@ import {
 } from 'react';
 import {
   AudioLines,
+  Columns3,
   Check,
   ChevronLeft,
   ExternalLink,
@@ -1039,15 +1040,17 @@ function ScoreTransport({
   here,
   play,
   skip,
+  transport,
   waveform,
   video,
 }: Omit<React.ComponentProps<typeof Rail>, 'tape' | 'stopOnDrag'> & {
   here: MediaSection | null;
   play: ReactNode;
   skip: ReactNode;
+  transport: HTMLDivElement | null;
   video: boolean;
 }) {
-  const [fine, setFine] = useState(false);
+  const [fine, setFine] = useState(true);
   const clock = useRef<HTMLSpanElement>(null);
   const { failure, blocked, status } = usePlayerState(player);
   const showTape = !!waveform && fine;
@@ -1072,8 +1075,20 @@ function ScoreTransport({
   const time = <span ref={clock} className={styles.scoreTime} />;
   return (
     <div className={styles.scoreTransport} role="group" aria-label="Reference playback">
-      {play}
-      {skip}
+      {transport && !video ? (
+        createPortal(
+          <div className={styles.scoreButtons}>
+            {play}
+            {skip}
+          </div>,
+          transport,
+        )
+      ) : (
+        <>
+          {play}
+          {skip}
+        </>
+      )}
       {failure ? (
         <span role="alert" title={failure.message}>
           {hint}
@@ -1112,7 +1127,11 @@ function ScoreTransport({
           title={fine ? 'Show section strip' : 'Show waveform'}
           onClick={() => setFine(!fine)}
         >
-          <AudioLines size={18} aria-hidden="true" />
+          {fine ? (
+            <Columns3 size={16} aria-hidden="true" />
+          ) : (
+            <AudioLines size={18} aria-hidden="true" />
+          )}
           {time}
         </button>
       )}
@@ -1277,6 +1296,7 @@ function paneStyle(height: number) {
 export function ReferenceStage({
   session,
   scoreHost,
+  scoreTransport,
   media,
   title,
   songLength,
@@ -1288,6 +1308,7 @@ export function ReferenceStage({
 }: {
   session: ReferenceSession;
   scoreHost: HTMLDivElement | null;
+  scoreTransport: HTMLDivElement | null;
   media: ReferenceMedia;
   title: string;
   /** The song's own length, until the recording says its own. */
@@ -2069,6 +2090,7 @@ export function ReferenceStage({
             play={play(true)}
             video={!isTape}
             skip={skip}
+            transport={scoreTransport}
             waveform={
               pyramid && (
                 <Tape

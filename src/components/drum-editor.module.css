@@ -128,7 +128,7 @@
   flex: 1;
 }
 
-/* Header: borderless title + pill metre selector */
+/* Header: borderless title or reference recording */
 .top {
   flex: none;
   display: flex;
@@ -136,7 +136,31 @@
   gap: 8px;
   padding-bottom: 4px;
 }
+.top .name {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  position: relative;
+}
+.name[data-wrap] span {
+  grid-area: 1/1;
+  pointer-events: none;
+  align-self: center;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  line-height: 1.2;
+  font-weight: 620;
+  letter-spacing: -0.03em;
+  padding: 4px 2px;
+}
+.name[data-wrap] input:not(:focus) {
+  opacity: 0;
+}
+.name[data-wrap]:focus-within span {
+  visibility: hidden;
+}
 .top input[type='text'] {
+  grid-area: 1/1;
   flex: 1;
   min-width: 0;
   text-overflow: ellipsis;
@@ -147,44 +171,90 @@
   background: none;
   padding: 4px 2px;
 }
-.top select {
-  width: auto;
-  min-height: 32px;
-  padding: 2px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border-subtle);
-  background: var(--drawer-control);
-  font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace;
-  font-variant-numeric: tabular-nums;
-  font-size: 16px;
-  font-weight: 600;
-}
-.top .fullScreen {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 38px;
-  min-height: 32px;
-  margin: 0 -6px 0 -4px;
-  padding: 0;
-  color: var(--muted);
-}
-.top .fullScreen:disabled {
-  opacity: 0.35;
-}
 .top input:focus-visible,
-.top select:focus-visible {
+.metre:focus-within {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-
+.metre {
+  flex: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  height: 100%;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 1px;
+}
+.metre span {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 15px;
+}
+.metre small {
+  font-size: 9.5px;
+  line-height: 1.1;
+}
+.metre select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  height: 100%;
+  cursor: pointer;
+}
+.barOps > select {
+  width: auto;
+  max-width: 21%;
+  padding: 0;
+  border: none;
+  background: var(--canvas);
+  font-size: 11px;
+}
+.stageRow {
+  width: min(100%, var(--stave-h) * var(--stave-ar) + 68px);
+  margin-inline: auto;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.stageRow .flank {
+  width: 32px;
+  height: 40px;
+  min-height: 32px;
+  flex: none;
+  padding: 0;
+  color: var(--muted);
+}
+.stageRow .flank svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+}
+.stageRow:has(.preview:not([hidden])) .flank {
+  margin-bottom: 20px;
+}
+.body:has(.top[data-recording='details']) .stageRow:has(.preview[hidden]) {
+  visibility: hidden;
+}
+.stageRow:has(.preview[hidden]) {
+  justify-content: flex-end;
+  position: absolute;
+  top: 0;
+  right: 64px;
+  width: auto;
+  z-index: 3;
+}
 /* The bars, what can be done to the chosen one, and the stave. */
 .score {
   flex: none;
   min-width: 0;
 }
 
-/* Bar tabs beside Copy and Paste, over one row of actions */
+/* Bar tabs beside reference playback, over one row of actions */
 .barStrip {
   flex: none;
   min-width: 0;
@@ -228,6 +298,9 @@
 .barOps {
   display: flex;
   align-items: center;
+}
+.barOps > div + .metre {
+  flex: 0 0 42px;
 }
 .barOps > .barOp {
   flex: 1 1 0;
@@ -322,19 +395,19 @@
   opacity: 0.35;
 }
 .barOp[data-fam='cymbal'],
-.marks .lockTool[data-fam='cymbal'],
+.popup .lockTool[data-fam='cymbal'],
 .kitDrum[data-fam='cymbal'],
 .sideDrum[data-fam='cymbal'] {
   --fam-tone: var(--kit-cymbal);
 }
 .barOp[data-fam='snare'],
-.marks .lockTool[data-fam='snare'],
+.popup .lockTool[data-fam='snare'],
 .kitDrum[data-fam='snare'],
 .sideDrum[data-fam='snare'] {
   --fam-tone: var(--kit-snare);
 }
 .barOp[data-fam='foot'],
-.marks .lockTool[data-fam='foot'],
+.popup .lockTool[data-fam='foot'],
 .kitDrum[data-fam='foot'],
 .sideDrum[data-fam='foot'] {
   --fam-tone: var(--kit-foot);
@@ -350,6 +423,8 @@
 
 /* Fixed-height bar preview band so adding tall stems/accents never shifts the sheet top edge */
 .preview {
+  width: calc(100% - 64px);
+  min-width: 0;
   flex: none;
   height: calc(var(--stave-h) + 32px);
   display: flex;
@@ -369,6 +444,11 @@
 }
 /* Dragging along the music selects it. An up or down swipe still scrolls the sheet. */
 .staveDrag {
+  /* Keep the count row anchored when a narrower stave scales the music down. */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  height: var(--stave-h);
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
@@ -496,7 +576,7 @@
   display: flex;
   flex-direction: column;
 }
-.controls[data-linked] > :not(.linked) {
+.controls[data-linked] > :not(.linked, .popup) {
   visibility: hidden;
 }
 /* The grids over the brushes: two rows of one height, for Focus and sticking too */
@@ -613,17 +693,11 @@
   background: color-mix(in srgb, var(--kit-cymbal) 18%, transparent);
   color: var(--kit-cymbal);
 }
-.marks .lockTool {
-  gap: 4px;
-  color: var(--muted);
-  background: rgba(255, 255, 255, 0.035);
-}
 .lockTool {
   --fam-tone: var(--kit-shell);
 }
-.marks .lockTool[aria-pressed='true'] {
-  background: var(--hl-fill);
-  color: var(--hl-ink);
+.popup .lockTool[aria-pressed='true'] {
+  color: var(--kit-cymbal);
 }
 .lockHead {
   display: inline-flex;
@@ -635,14 +709,6 @@
   overflow: visible;
 }
 
-.vdivSmall {
-  width: 1px;
-  height: 16px;
-  background: var(--border-subtle);
-  flex: none;
-  margin-inline: 2px;
-}
-
 /* Keep the kit below the pad. The sheet can scroll when both no longer fit. */
 .padZone {
   --step-h: 26px;
@@ -652,58 +718,37 @@
   display: flex;
   flex-direction: column;
   isolation: isolate;
-  padding: 29px 0 4px;
+  padding: 5px 0 6px;
 }
-/* Reserve the same band for hints, alerts and the drag loupe. */
 .statusChip {
   position: absolute;
-  top: 1px;
-  left: 0;
-  right: 0;
-  margin-inline: auto;
-  z-index: 4;
+  left: 50%;
+  bottom: 100%;
+  transform: translateX(-50%);
+  z-index: 6;
+  pointer-events: none;
+  max-width: 100%;
   width: max-content;
-  max-width: calc(100% - 4px);
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: var(--drawer-control);
+  text-align: center;
+  padding: 6px 12px;
+  border-radius: 16px;
   font-size: 11px;
   font-weight: 580;
-  line-height: 1.25;
-  color: var(--muted);
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
-}
-.statusChip[data-empty='true'] {
-  padding: 0;
-  background: transparent;
-}
-.statusChip[data-tone='locked'] {
-  background: var(--drawer-control);
-  color: var(--hl-ink);
+  background: color-mix(in srgb, var(--border) 72%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 .statusChip[data-tone='alert'] {
-  padding-inline: 8px;
-  white-space: normal;
-  line-height: 1.15;
-  background: color-mix(in srgb, var(--warning) 16%, var(--drawer-surface));
   color: var(--warning);
 }
 .padZone:has(.loupe) .statusChip {
   visibility: hidden;
 }
-.padZone:has([data-focus]) .statusChip {
-  margin-inline: auto 0;
-}
-
 .padGrid {
   flex: 1 1 calc(var(--pad-grid-h) + var(--pad-extra, 0px));
   min-height: 146px;
   display: grid;
-  grid-template-columns: 20px repeat(var(--pads, 1), minmax(0, 1fr)) 44px;
+  grid-template-columns: 20px repeat(var(--pads, 1), minmax(0, 1fr));
   grid-template-rows: minmax(0, 1fr);
   gap: 5px;
   align-items: stretch;
@@ -747,6 +792,7 @@
 }
 
 .padCol {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -803,7 +849,7 @@
 }
 .cursor {
   top: -2px;
-  bottom: calc(-1 * var(--step-h));
+  bottom: 3px;
   background: var(--hl-fill);
   border-radius: 12px;
 }
@@ -843,7 +889,7 @@
   z-index: 5;
 }
 
-/* Count strip fused directly inside the bottom of the BeatPad highlight column */
+/* Keep counts aligned with the pad, even when the two tools need to float. */
 .steps {
   position: relative;
   z-index: 1;
@@ -862,7 +908,7 @@
   flex-direction: row;
   gap: 4px;
   padding: 0 2px;
-  border-radius: 0 0 12px 12px;
+  border-radius: 99px;
   font-size: 11.5px;
   font-weight: 620;
   font-variant-numeric: tabular-nums;
@@ -872,7 +918,7 @@
 .steps button[aria-pressed='true'] {
   background: transparent;
 }
-/* The cursor column behind a selected run tints it, on the stave and the counts as one. */
+
 .steps button[data-selected-range]:not([data-range-start]) {
   border-bottom-left-radius: 0;
 }
@@ -881,6 +927,7 @@
 }
 .steps button[data-lit='true'] {
   color: var(--hl-ink);
+  background: var(--hl-fill);
 }
 /* A polyrhythm's steps run true from the first, so each count stands under its note, not in the
    middle of its column. */
@@ -911,37 +958,105 @@
   background: var(--hl-ink);
 }
 
-/* BeatPad right rail (Option A default mode: Clear top, Kit dock toggle middle, Repeat bottom-right) */
-.padRail {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-items: center;
-  min-height: 0;
-}
-.railBtn {
-  width: 34px;
-  min-height: 34px;
-  border-radius: 10px;
-  color: var(--micro-label, var(--muted));
-  background: rgba(255, 255, 255, 0.035);
-}
-.railBtn:disabled {
-  opacity: 0.35;
-}
-.repeatBtn {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.06);
-}
-.dockToggle[aria-pressed='true'],
-.splitBtn[aria-pressed='true'] {
+.dockToggle[aria-pressed='true'] {
   color: var(--hl-ink);
   background: var(--hl-fill);
 }
-.splitBtn {
+.padCol .axis {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  width: 30px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  color: var(--muted);
+}
+.axis[data-axis='clear'] {
+  top: -11px;
+}
+.axis[data-axis='split'] {
+  bottom: -15px;
+}
+.padCol .axis[aria-pressed='true'] {
   color: var(--text);
 }
-
+.countTools,
+.popup {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  z-index: 3;
+}
+.countTools {
+  bottom: 0;
+  height: var(--step-h);
+  gap: 30px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.countTools button {
+  pointer-events: auto;
+}
+.popup {
+  width: max-content;
+  transition:
+    opacity 140ms var(--ease-out),
+    translate 160ms var(--ease-out);
+  gap: 0;
+}
+.popup[inert] {
+  opacity: 0;
+  translate: 0 3px;
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity 130ms,
+    translate 130ms,
+    visibility 0s 130ms;
+}
+.popup[data-fold] {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+}
+.popup[data-mask] {
+  background: var(--canvas);
+  border-radius: 12px;
+}
+.body .popup button,
+.body .countTools button {
+  width: 34px;
+  height: 30px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  color: var(--text);
+  gap: 2px;
+  background: transparent;
+  flex-direction: row;
+}
+.body .popup [data-fam] {
+  width: 40px;
+}
+.popup button small {
+  font-size: 11px;
+}
+.popup .famDot {
+  width: 7px;
+  height: 7px;
+  margin: 2px;
+}
+.body .countTools button,
+.body .popup[data-popup='count'] button {
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .popup,
+  .popup[inert] {
+    transition: none;
+  }
+}
 /* Side-docked 2×5 pitch-ordered drum kit beside BeatPad */
 .sideCol {
   display: flex;
@@ -998,34 +1113,10 @@
 .sideDrum[aria-pressed='true'] .drumName {
   background: var(--hl-fill);
 }
-.sideActions {
-  flex: none;
-  height: 38px;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 3px;
-  padding-top: 2px;
-}
-.sideActions .railBtn {
-  width: 100%;
-  min-height: 24px;
-  height: 100%;
-  border-radius: 8px;
-}
-
 /* Slim kit: three drums and the page switch, in one column or one ribbon row. */
 .sideKit[data-slim='true'] {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: repeat(4, minmax(0, 1fr));
-}
-.sideKit[data-slim='true'] + .sideActions {
-  height: auto;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: 38px;
-  padding-top: 4px;
-}
-.sideKit[data-slim='true'] + .sideActions .repeatBtn {
-  grid-column: 1 / -1;
 }
 .moreDrums {
   flex-direction: column;
@@ -1068,6 +1159,7 @@
 
 /* Unlabelled Shared-Stave Ribbon Kit (Option A bottom mode) */
 .kit {
+  position: relative;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -1169,11 +1261,36 @@
   background: var(--hl-fill);
 }
 
-/* ---- The rail beside the pad */
-.padRail .railBtn {
-  flex: 0 1 44px;
-  width: 44px;
+.kit > .bank,
+.sideCol > .bank {
+  position: absolute;
+  right: -6px;
+  top: 0;
+  transform: translateY(-50%);
+  width: 32px;
   min-height: 28px;
+  height: 28px;
+  gap: 1px;
+  z-index: 4;
+}
+.sideCol {
+  position: relative;
+}
+.kit > .bank svg,
+.sideCol > .bank svg {
+  width: 15px;
+  height: 15px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bank svg {
+    animation: layer-in 200ms var(--ease-out);
+  }
+}
+@keyframes layer-in {
+  from {
+    opacity: 0.45;
+    transform: translateY(-3px) scale(0.85);
+  }
 }
 .railBtn.bank {
   flex-direction: column;
@@ -1611,8 +1728,7 @@
     grid-area: top;
     padding-bottom: 2px;
   }
-  .top input[type='text'],
-  .top select {
+  .top input[type='text'] {
     min-height: var(--short-target);
     height: var(--short-target);
     padding-block: 2px;
@@ -1635,7 +1751,7 @@
     --step-h: 24px;
     grid-area: padZone;
     align-self: stretch;
-    padding-block: 24px 2px;
+    padding-block: 5px 6px;
   }
   .padGrid {
     flex: 1 1 auto;
@@ -1698,9 +1814,6 @@
     align-items: center;
     gap: 2px;
   }
-  .barRow .barOp {
-    width: 64px;
-  }
   .barStrip > .barRow {
     flex: 1;
     min-width: 0;
@@ -1731,7 +1844,6 @@
     flex: none;
     width: 40px;
   }
-  .marks .lockTool,
   .marks .word {
     flex: none;
     width: auto;
@@ -1771,76 +1883,18 @@
   flex: 1;
   min-width: 0;
 }
-.top[data-recording='controls'] select {
-  display: none;
-}
 .top .detailsButton {
   flex: none;
+  width: 40px;
   height: 44px;
-  min-width: 44px;
-  color: var(--text);
   padding: 0;
+  font-size: 17px;
+  font-weight: 620;
+  color: var(--text);
 }
-.detailsButton span {
-  display: flex;
-  gap: 2px;
-  align-items: center;
-  justify-content: center;
-  min-width: 54px;
-  height: 32px;
-  padding-inline: 4px;
-  font:
-    600 15px ui-monospace,
-    monospace;
-  border: 1px solid var(--border-subtle);
-  background: var(--drawer-control);
-  border-radius: var(--selection-radius);
-}
-.top[data-recording] .fullScreen {
-  width: 44px;
-  height: 44px;
-  margin: 0;
-}
-.top[data-recording] input[type='text'] {
-  order: -1;
-}
-@container (max-width: 399px) {
-  /* Reserve room to rename even when 12/8 offers a much longer grouping. */
-  .top[data-recording='details'] select {
-    field-sizing: content;
-    appearance: none;
-    text-align: center;
-    min-width: 44px;
-    letter-spacing: -0.04em;
-  }
-}
-@container (max-width: 310px) {
-  .top[data-recording='details'] select + select {
-    padding-inline: 2px;
-    font-size: 13px;
-    letter-spacing: -0.06em;
-  }
-  .detailsButton span {
-    min-width: 44px;
-    padding-inline: 2px;
-  }
-  .detailsButton span svg {
-    display: none;
-  }
-}
-@container (max-width: 599px) {
-  .top[data-recording='controls'] input[type='text'],
-  .top[data-recording='controls'] .fullScreen {
-    display: none;
-  }
-  .top[data-recording='details'] select {
-    padding-inline: 3px;
-  }
-}
-@container (min-width: 600px) {
-  .top[data-recording='controls'] input[type='text'] {
-    flex: 0 1 32%;
-  }
+.top[data-recording='controls'] .name,
+.recording[hidden] {
+  display: none;
 }
 @media (min-width: 600px) and (max-height: 520px) {
   .editor:not(.withVideo) .top[data-recording] {
@@ -1915,7 +1969,7 @@
 .withVideo[data-video-hidden] .recording {
   display: none;
 }
-.withVideo[data-video-hidden] .top input[type='text'] {
+.withVideo[data-video-hidden] .top .name {
   display: block;
   flex: 1;
 }
@@ -2006,13 +2060,8 @@
 .body[data-video-view='video'] .barStrip > :last-child > button {
   height: 44px;
 }
-/* Lend the bar row its 5px bracket clearance from the hint band, keeping
-   the same space for the pad in both views. */
-.body[data-video-view='score'] .padZone {
-  padding-top: 24px;
-}
 .body[data-video-view='video'] .padZone {
-  padding-top: max(22px, var(--writing-space) - 292px);
+  padding-top: max(3px, var(--writing-space) - 311px);
 }
 .body[data-video-view='video'] .top[data-recording='details'] .recording {
   flex: none;
@@ -2021,29 +2070,7 @@
 .body[data-video-view] .top[data-recording='controls'] {
   gap: 0;
 }
-.top .barOp {
-  width: 44px;
-  height: 44px;
-}
-.body[data-video-view] .detailsButton span {
-  min-width: 44px;
-  padding-inline: 2px;
-}
-.body[data-video-view] .detailsButton span svg {
-  display: none;
-}
-.top .barOp small {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-@container (max-width: 315px) {
-  .top .barOp {
-    display: none;
-  }
-}
 .withVideo[data-video-hidden] [data-video-view='video'] .barRow,
-.withVideo[data-video-hidden] .top .barOp,
 .withVideo[data-video-hidden] .videoSwitch {
   display: none;
 }

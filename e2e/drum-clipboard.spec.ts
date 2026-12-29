@@ -161,6 +161,7 @@ test('steps on the pad select like beats do, to copy and paste', async ({ page }
 
   // A drag, which can stray above the counts. It never writes, even with a drum locked.
   await button(editor, 'Beat 1').click();
+  await count(editor, 1, '1').click();
   await editor.getByRole('button', { name: /^Lock instrument/ }).click();
   await drag(page, count(editor, 1, 'e'), count(editor, 1, 'a'), -40);
   await expect(selected(editor, 'Count')).toHaveCount(3);
@@ -194,6 +195,7 @@ test('steps on the pad select like beats do, to copy and paste', async ({ page }
   await expect(selected(editor, 'Count')).toHaveCount(8);
   await page.keyboard.press('Escape');
   await expect(selected(editor, 'Count')).toHaveCount(0);
+  await button(editor, 'Beat 1').click();
   await expect(button(editor, 'Copy beat 1')).toBeVisible();
   await count(editor, 1, '1').press('Shift+ArrowRight');
   await expect(selected(editor, 'Count')).toHaveCount(2);
@@ -349,6 +351,7 @@ test.describe('touch', () => {
     await expect(selected(editor, 'Count')).toHaveCount(3);
     await button(editor, 'Copy part of beat 1').tap();
     await button(editor, 'Beat 2').tap();
+    await button(editor, 'Hi-hat').tap();
     await editor.getByRole('button', { name: /^Lock instrument/ }).tap();
     await count(editor, 2, '&').tap();
     await button(editor, 'Paste notes').tap();
