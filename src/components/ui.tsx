@@ -2266,6 +2266,7 @@ export function PillSheet({
   hideTitle = false,
   headAction,
   footer,
+  wash,
   morphKey,
   pageKey = morphKey,
   sheetRef,
@@ -2290,6 +2291,8 @@ export function PillSheet({
   headAction?: ReactNode;
   /** Controls that stay put above the bar while the content scrolls. */
   footer?: ReactNode;
+  /** Optional subtle ambient background (e.g. CoverWash) painted behind body, footer, and bar. */
+  wash?: ReactNode;
   /** Change this value to morph the sheet height smoothly on the B2 open spring. */
   morphKey?: string | number;
   /** Keep this stable during in-page resizes to preserve scroll and focus. */
@@ -2499,6 +2502,11 @@ export function PillSheet({
           if (startedOutside && isOnBackdrop(event)) dismiss();
         }}
       >
+        {wash && (
+          <div className="pill-sheet-wash" aria-hidden="true">
+            {wash}
+          </div>
+        )}
         <div ref={bodyRef} className="pill-sheet-body">
           {hideTitle ? (
             <h2 id={titleId} className="sr-only">

@@ -1,16 +1,24 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
-import { ChevronLeft, Search, Zap } from 'lucide-react';
+import { useAppRouter as useRouter } from '@/lib/navigation';
+import { FilePlus2, FileText, Search, Zap } from 'lucide-react';
+import type { Rgb } from '@/lib/cover-colours';
+import { quickInputHref } from '@/lib/new-chart-events';
 import { usePreferences } from './preferences';
 import { useDiscardGuard } from './discard-guard';
+import { CoverWash } from './cover-wash';
 import { Field, PillSheet, type PillSheetHandle } from './ui';
-import { PillHeroButton, PillIconCell } from './pill-dock';
+import { PillHeroButton } from './pill-dock';
 import { useOpenChart } from './use-open-chart';
-import { focusInPlace } from './use-visual-viewport';
 
-export { FIND_SONG, NEW_CHART, requestNewChart } from '@/lib/new-chart-events';
+export { FIND_SONG, NEW_CHART, requestFindSong, requestNewChart } from '@/lib/new-chart-events';
+
+const NEW_CHART_WASH: readonly [Rgb, Rgb, Rgb] = [
+  [120, 165, 148],
+  [150, 100, 220],
+  [96, 132, 118],
+];
 
 export function NewChartDialog({
   onClose,
@@ -19,23 +27,21 @@ export function NewChartDialog({
   onClose: () => void;
   onSearch: () => void;
 }) {
+  const router = useRouter();
   const { blank } = useOpenChart();
   const { prefs } = usePreferences();
-  const directScratch = prefs.newChartFlow !== 'search';
-  const [scratch, setScratch] = useState(directScratch);
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState('');
-  const primary = useRef<HTMLButtonElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const formId = useId();
-  const ready = Boolean(title.trim());
   const sheetRef = useRef<PillSheetHandle>(null);
   const discard = useDiscardGuard({
-    dirty: ready || Boolean(artist.trim()),
+    dirty: Boolean(title.trim() || artist.trim()),
     sheet: sheetRef,
     what: 'This chart has not been created yet.',
   });
   const search = () => discard.guard(onSearch);
+
   const primaryView: 'chart' | 'quick' | 'lyrics' =
     prefs.newChartFlow === 'quick' ? 'quick' : prefs.newChartFlow === 'lyrics' ? 'lyrics' : 'chart';
   const primaryLabel =
@@ -45,142 +51,117 @@ export function NewChartDialog({
         ? 'Quick input'
         : 'Create chart';
 
+  const openQuick = () => {
+    onClose();
+    router.push(quickInputHref(title, artist));
+  };
+
+  const openBlank = () => {
+    onClose();
+    blank(title, false, 'chart', artist);
+  };
+
+  const openLyrics = () => {
+    onClose();
+    blank(title, false, 'lyrics', artist);
+  };
+
+  const runPrimary = () => {
+    if (primaryView === 'quick') openQuick();
+    else if (primaryView === 'lyrics') openLyrics();
+    else openBlank();
+  };
+
   return (
     <>
       <PillSheet
         sheetRef={sheetRef}
         title="New chart"
         className="new-chart-sheet"
-        subtitle={
-          scratch
-            ? 'Start with a blank chart, lyrics sheet, or quick script.'
-            : 'Search for a recording or start from scratch.'
-        }
+        subtitle="Name it now, or jump straight in untitled."
         onClose={onClose}
         onBeforeDismiss={discard.onBeforeDismiss}
         initialFocus="[data-new-chart-primary]"
-        morphKey={scratch ? 'scratch' : 'choose'}
+        wash={
+          <CoverWash
+            songs={[]}
+            fallback={NEW_CHART_WASH}
+            fixedPools
+            className="search-sheet-wash"
+          />
+        }
         actions={
-          scratch ? (
-            <>
-              {directScratch ? (
-                <PillIconCell label="Search for a song" divided onClick={search}>
-                  <Search size={17} aria-hidden="true" />
-                </PillIconCell>
-              ) : (
-                <PillIconCell
-                  label="Back"
-                  divided
-                  onClick={() => {
-                    flushSync(() => setScratch(false));
-                    primary.current?.focus({ preventScroll: true });
-                  }}
-                >
-                  <ChevronLeft size={18} aria-hidden="true" />
-                </PillIconCell>
-              )}
-              {primaryView !== 'lyrics' && (
-                <button
-                  type="button"
-                  className="pill-cell pill-vdiv"
-                  disabled={!ready}
-                  onClick={() => {
-                    onClose();
-                    blank(title, false, 'lyrics', artist);
-                  }}
-                >
-                  <small aria-hidden="true">Mode</small>
-                  <strong>Lyrics only</strong>
-                </button>
-              )}
-              {primaryView !== 'quick' && (
-                <PillIconCell
-                  label="Quick input"
-                  divided
-                  tight
-                  disabled={!ready}
-                  onClick={() => {
-                    onClose();
-                    blank(title, false, 'quick', artist);
-                  }}
-                >
-                  <Zap size={16} aria-hidden="true" />
-                </PillIconCell>
-              )}
-              {primaryView !== 'chart' && (
-                <button
-                  type="button"
-                  className="pill-cell pill-vdiv"
-                  disabled={!ready}
-                  onClick={() => {
-                    onClose();
-                    blank(title, false, 'chart', artist);
-                  }}
-                >
-                  <small aria-hidden="true">Mode</small>
-                  <strong>Create chart</strong>
-                </button>
-              )}
-              <PillHeroButton type="submit" form={formId} disabled={!ready}>
-                {primaryLabel}
-              </PillHeroButton>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="pill-cell pill-flex pill-vdiv"
-                onClick={() => {
-                  flushSync(() => setScratch(true));
-                  focusInPlace(titleInput.current);
-                }}
-              >
-                <small aria-hidden="true">Blank</small>
-                <strong>Start from scratch</strong>
-              </button>
-              <PillHeroButton ref={primary} data-new-chart-primary onClick={search}>
-                <Search size={15} aria-hidden="true" />
-                Search for a song
-              </PillHeroButton>
-            </>
-          )
+          <>
+            <button type="button" className="pill-cell pill-flex pill-vdiv" onClick={search}>
+              <small aria-hidden="true">Have a track?</small>
+              <strong>
+                <Search size={13} aria-hidden="true" /> Search for a song
+              </strong>
+            </button>
+            <PillHeroButton
+              type="submit"
+              form={formId}
+              className={primaryView === 'quick' ? 'new-chart-hero-quick' : ''}
+            >
+              {primaryView === 'quick' && <Zap size={14} aria-hidden="true" />}
+              {primaryLabel}
+            </PillHeroButton>
+          </>
         }
       >
-        {scratch ? (
-          <form
-            id={formId}
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!title.trim()) return;
-              onClose();
-              blank(title, false, primaryView, artist);
-            }}
-          >
-            <Field label="Song name">
-              <input
-                data-new-chart-primary
-                ref={titleInput}
-                value={title}
-                maxLength={300}
-                required
-                placeholder="Song title"
-                onChange={(event) => setTitle(event.target.value)}
-              />
-            </Field>
-            <Field label="Artist (optional)">
-              <input
-                value={artist}
-                maxLength={300}
-                placeholder="Artist name"
-                onChange={(event) => setArtist(event.target.value)}
-              />
-            </Field>
-          </form>
-        ) : (
-          <p className="muted small">
-            Searching pulls song details, lyrics, and audio previews when available.
-          </p>
-        )}
+        <form
+          id={formId}
+          className="new-chart-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            runPrimary();
+          }}
+        >
+          <Field label="Song name">
+            <input
+              data-new-chart-primary
+              ref={titleInput}
+              value={title}
+              maxLength={300}
+              placeholder="Untitled song"
+              onChange={(event) => setTitle(event.target.value)}
+            />
+          </Field>
+          <Field label="Artist (optional)">
+            <input
+              value={artist}
+              maxLength={300}
+              placeholder="Artist name"
+              onChange={(event) => setArtist(event.target.value)}
+            />
+          </Field>
+        </form>
+
+        <div className="new-chart-modes" role="group" aria-label="Creation mode">
+          <button type="button" className="search-tile search-tile-quick" onClick={openQuick}>
+            <Zap size={16} className="search-tile-icon" aria-hidden="true" />
+            <span className="search-tile-copy">
+              <strong>Quick input</strong>
+              <small>Type sections, bars &amp; BPM — straight to chart</small>
+            </span>
+          </button>
+          <div className="search-create-pair">
+            <button type="button" className="search-tile search-tile-blank" onClick={openBlank}>
+              <FilePlus2 size={16} className="search-tile-icon" aria-hidden="true" />
+              <span className="search-tile-copy">
+                <strong>Blank chart</strong>
+                <small>Empty canvas</small>
+              </span>
+            </button>
+            <button type="button" className="search-tile search-tile-lyrics" onClick={openLyrics}>
+              <FileText size={16} className="search-tile-icon" aria-hidden="true" />
+              <span className="search-tile-copy">
+                <strong>Lyrics only</strong>
+                <small>Words sheet</small>
+              </span>
+            </button>
+          </div>
+        </div>
       </PillSheet>
       {discard.prompt}
     </>

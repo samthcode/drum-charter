@@ -146,6 +146,99 @@
   color: var(--muted);
   font-size: 13px;
 }
+.draftHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.draftMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.draftKicker {
+  color: #a9c5b8;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.page input.draftTitle {
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font-size: clamp(22px, 4.5vw, 30px);
+  font-weight: 680;
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+}
+.page input.draftTitle:focus {
+  border-color: transparent;
+  box-shadow: none;
+}
+.page input.draftTitle::placeholder {
+  color: var(--muted);
+  opacity: 0.55;
+}
+.page input.draftArtist {
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.35;
+}
+.page input.draftArtist:focus {
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--text);
+}
+.page input.draftArtist::placeholder {
+  color: var(--muted);
+  opacity: 0.45;
+}
+.scriptScopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.scopeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--selection-radius);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  font-size: 12px;
+}
+.scopeBadge strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.cutOption {
+  flex: none;
+  padding: 0 14px !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.12) !important;
+  color: var(--muted) !important;
+  font-size: 13px;
+  font-weight: 560;
+  white-space: nowrap;
+}
+.cutOption:hover:not(:disabled) {
+  color: var(--text) !important;
+}
 .reset {
   display: flex;
   justify-content: space-between;

@@ -183,7 +183,7 @@ test('Songs searches like Home: the closest name is highlighted, Enter opens it 
   await search.press('ArrowUp');
   await expect(highlighted).toContainText('Create setlist "northbound"');
   await search.press('ArrowUp');
-  await expect(highlighted).toContainText('Create empty chart "northbound"');
+  await expect(highlighted).toContainText('Northbound Nights');
   await search.press('ArrowDown');
   await search.press('ArrowDown');
   await expect(highlighted).toHaveCount(1);
@@ -254,9 +254,10 @@ test('choosing songs gives up on a recording that is still opening', async ({ pa
     results.locator('small', { hasText: 'Preparing lyrics and sections…' }),
   ).toBeVisible();
   const cancelled = page.waitForEvent('requestfailed', isLyrics);
-  await page.getByRole('button', { name: 'Select songs', exact: true }).click();
+  await page.getByRole('button', { name: 'Close search', exact: true }).click();
   await cancelled;
   release();
+  await page.getByRole('button', { name: 'Select songs', exact: true }).click();
   await page.getByRole('checkbox').first().check();
   await expect(page.getByText('1 selected')).toBeVisible();
   await expect(page).toHaveURL(/\/songs$/);
@@ -269,12 +270,12 @@ test('Enter with nothing found opens nothing and makes nothing', async ({ page }
   const search = await openPillSearch(page);
   await search.fill('zznothing');
   const results = page.getByRole('region', { name: 'Search matches', exact: true });
-  await expect(results.getByText('No catalogue matches.')).toBeVisible();
+  await expect(results.getByText(/No catalogue matches/)).toBeVisible();
   await expect(results.locator('[data-highlighted]')).toHaveCount(0);
   await search.press('Enter');
   await expect(search).toHaveValue('zznothing');
   await expect(page).toHaveURL(/\/songs$/);
-  await results.getByRole('button', { name: 'Create empty chart "zznothing"' }).click();
+  await page.getByRole('button', { name: /Blank chart.*zznothing/ }).click();
   await expect(page.getByRole('heading', { name: 'zznothing', exact: true })).toBeVisible();
 });
 

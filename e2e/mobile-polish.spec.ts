@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { newChart, newSong, type Library } from '../src/lib/model';
-import { moreAction, seeWhatIsThere } from './pill-helpers';
+import { moreAction, openPillSearch, seeWhatIsThere } from './pill-helpers';
 import { setlistFixture } from './setlist-fixture';
 
 async function importLibrary(page: Page, library: Library) {
@@ -138,10 +138,7 @@ test('Home searches setlists and hides songs with no working arrangements while 
   fixture.first.song.title = 'Night Drive';
   await importLibrary(page, fixture.library);
   await page.goto('/');
-  const search = page.getByRole('searchbox', {
-    name: 'Search songs, setlists or create',
-    exact: true,
-  });
+  let search = await openPillSearch(page);
   await search.fill('Night');
   await expect.poll(() => calls).toBe(2);
   // The song starts with the query; the setlist only contains it.
@@ -154,6 +151,7 @@ test('Home searches setlists and hides songs with no working arrangements while 
     .getByRole('dialog', { name: 'Delete arrangement?', exact: true })
     .getByRole('button', { name: 'Delete arrangement', exact: true })
     .click();
+  search = await openPillSearch(page);
   await search.fill('Night');
   await expect(page.getByRole('button', { name: /^Night Drive/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Friday Night/ })).toBeVisible();

@@ -13,7 +13,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { flushSync } from 'react-dom';
 import {
   ArrowUpRight,
   ChevronDown,
@@ -50,8 +49,8 @@ import { ArrangementPreview } from './arrangement-preview';
 import { SongArt } from './song-art';
 import { CoverWash } from './cover-wash';
 import { coverWashSongs } from '@/lib/setlists';
-import { PillSearchBar, usePillSearch } from './song-search';
-import { FIND_SONG, requestNewChart } from '@/lib/new-chart-events';
+import { PillSearchTrigger } from './song-search';
+import { requestNewChart } from '@/lib/new-chart-events';
 import { lazyView } from '@/lib/lazy-view';
 import { useSongSort } from './collection-sort';
 import { SongFilterChips, SongFilterSheet, songSortLabel } from './song-filters';
@@ -61,7 +60,6 @@ import { Button, EmptyState } from './ui';
 import { PillCell, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { PillMenuButton } from './shell';
 import { useWorkspace, useWorkspaceActions } from './workspace';
-import { focusInPlace } from './use-visual-viewport';
 import checkbox from './checkbox.module.css';
 import styles from './songs.module.css';
 
@@ -90,7 +88,6 @@ export function SongsView() {
   const [storedFilters, setStoredFilters] = useState(kept.filters);
   const selectButton = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const names = useMemo(() => chartDisplayNames(library.charts), [library.charts]);
   const all = useMemo(
@@ -108,8 +105,6 @@ export function SongsView() {
   const bySong = useMemo(() => new Map(all.map((facts) => [facts.song.id, facts])), [all]);
   const picked = (chosen ?? []).flatMap((id) => bySong.get(id) ?? []);
   const allPicked = songs.length > 0 && songs.every(({ song }) => chosen?.includes(song.id));
-
-  const search = usePillSearch({ active: !selecting });
 
   // The browser puts the page back by distance, but rows off screen only have a guessed height
   // until they are shown, so settle on the row itself.
@@ -150,18 +145,6 @@ export function SongsView() {
     document.addEventListener('keydown', escape);
     return () => document.removeEventListener('keydown', escape);
   }, [selecting, stopSelecting]);
-
-  useEffect(() => {
-    const open = () => {
-      flushSync(() => {
-        setChosen(null);
-        setSheet(null);
-      });
-      focusInPlace(searchInputRef.current);
-    };
-    window.addEventListener(FIND_SONG, open);
-    return () => window.removeEventListener(FIND_SONG, open);
-  }, []);
 
   // Shift-click takes everything between the last choice and this one, as shown.
   const lastChoice = useRef<string | null>(null);
@@ -253,7 +236,6 @@ export function SongsView() {
         </div>
       </div>
       <PillDock
-        above={search.results}
         anchor={<PillMenuButton />}
         modeBar={
           selecting ? (
@@ -346,15 +328,7 @@ export function SongsView() {
         }
         idle={
           <>
-            <PillSearchBar
-              search={search}
-              inputRef={searchInputRef}
-              divided={all.length > 0}
-              onEscape={() => {
-                search.clear();
-                searchInputRef.current?.blur();
-              }}
-            />
+            <PillSearchTrigger divided={all.length > 0} />
             {all.length > 1 && (
               <PillIconCell
                 label={`Sort and filter: ${songSortLabel(order)}${filtering ? `, ${pluralize(filtering, 'filter')}` : ''}`}
@@ -362,10 +336,7 @@ export function SongsView() {
                 className={filtering ? styles.filtering : ''}
                 aria-haspopup="dialog"
                 aria-expanded={sheet === 'filter'}
-                onClick={() => {
-                  search.cancelOpening();
-                  setSheet('filter');
-                }}
+                onClick={() => setSheet('filter')}
               >
                 <ListFilter size={17} aria-hidden="true" />
               </PillIconCell>

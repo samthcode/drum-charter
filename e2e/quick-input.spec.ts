@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
 import { openChart } from './chart-fixture';
-import { openMenu, seeWhatIsThere, skipOnboarding } from './pill-helpers';
+import { openMenu, openPillSearch, seeWhatIsThere, skipOnboarding } from './pill-helpers';
 
 test.beforeEach(({ page }) => skipOnboarding(page));
 
@@ -12,15 +12,16 @@ test('quick input starts a chart, hands off scripted sections to the cut page, a
   await keyboardFixture(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Start from scratch' }).click();
   await page.getByLabel('Song name').fill('Quick rehearsal');
-  await page.getByRole('button', { name: 'Quick input', exact: true }).click();
+  await page.getByRole('button', { name: /^Quick input/ }).click();
+  await expect(page).toHaveURL(/\/charts\/new\/quick\?title=Quick\+rehearsal$/);
+  await expect(page.getByLabel('Song title')).toHaveValue('Quick rehearsal');
   const script = page.getByLabel('Arrangement script');
   await script.fill(
     'intro 8 some notes\nchorus 8\nbridge; 4; floor tom | hold, then stop\noutro, 8',
   );
   await showKeyboard(page, 520, 40);
-  await page.getByRole('button', { name: 'Open cut page', exact: true }).click();
+  await page.getByRole('button', { name: 'Arrange in Cut', exact: true }).click();
   await showKeyboard(page, null);
   await expect(page).toHaveURL(/\/cut\?from=quick$/);
 
@@ -112,9 +113,8 @@ test('cut page supports freeform cutting, boundary moves, heading removal and co
   });
 
   await page.goto('/');
-  await page
-    .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
-    .fill('Quick song');
+  const search = await openPillSearch(page);
+  await search.fill('Quick song');
   await page.getByRole('button', { name: /Quick song.*Test Artist/ }).click();
 
   // Open Cut page directly via the repurposed pencil button in the bottom pill
@@ -149,4 +149,42 @@ test('cut page supports freeform cutting, boundary moves, heading removal and co
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page).toHaveURL(/\/edit$/);
   await expect(page.locator('.timeline-row')).toHaveCount(1);
+});
+
+test('one-step quick input edits title inline, clarifies timing scope, creates straight to chart, and leaves no ghost song on cancel', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('/');
+
+  // Cancelling an untouched draft leaves zero songs in the library.
+  await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
+  await page.getByRole('button', { name: /^Quick input/ }).click();
+  await expect(page).toHaveURL(/\/charts\/new\/quick$/);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByText('No songs yet', { exact: true })).toBeVisible();
+
+  // Cancelling a typed script prompts before discarding and leaves no ghost song.
+  await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
+  await page.getByRole('button', { name: /^Quick input/ }).click();
+  await page
+    .getByLabel('Arrangement script')
+    .fill('120 bpm\nIntro 4\nVerse 8\nChorus 8\nBridge 4, 96 bpm');
+  const scopes = page.getByLabel('Timing scope');
+  await expect(scopes).toContainText('Song tempo 120 BPM');
+  await expect(scopes).toContainText('Bridge only 96 BPM');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const discardDialog = page.getByRole('dialog', { name: 'Discard this script?', exact: true });
+  await expect(discardDialog).toBeVisible();
+  await discardDialog.getByRole('button', { name: 'Keep writing', exact: true }).click();
+  await expect(discardDialog).toHaveCount(0);
+
+  // Committing creates the chart straight to /edit without an empty Cut detour.
+  await page.getByLabel('Song title').fill('Pocket Sketch');
+  await page.getByLabel('Artist (optional)').fill('Studio Trio');
+  await page.getByRole('button', { name: 'Create chart', exact: true }).click();
+  await expect(page).toHaveURL(/\/charts\/[\w-]+\/edit$/);
+  await expect(page.getByRole('heading', { name: 'Pocket Sketch', exact: true })).toBeVisible();
+  await expect(page.locator('.sheet-meta')).toContainText('Studio Trio');
+  await expect(page.locator('.timeline-row')).toHaveCount(4);
 });

@@ -165,14 +165,14 @@ test('Input your notes, Start from scratch, Start blank, Explore demo, and Skip 
   await page.reload();
   await expect(page.getByText('No songs yet', { exact: true })).toBeVisible();
 
-  // 2. Input your notes carries the song title straight to Quick input.
+  // 2. Input your notes carries the song title straight to One-Step Quick input.
   await page.evaluate(() => localStorage.removeItem('drumcharter:onboarding:v1'));
   await page.goto('/');
   await page.getByRole('searchbox', { name: 'Song title', exact: true }).fill('Basement Groove');
   await expect(page.locator('.onboarding-get-note')).toContainText(/No recording match for/);
   await page.getByRole('button', { name: /Input your notes/ }).click();
-  await expect(page).toHaveURL(/\/charts\/[\w-]+\/quick$/);
-  await expect(page.getByRole('heading', { name: 'Basement Groove', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/charts\/new\/quick\?title=Basement\+Groove$/);
+  await expect(page.getByLabel('Song title')).toHaveValue('Basement Groove');
 });
 
 test('Start from scratch and Start blank without title work directly from onboarding', async ({

@@ -6,12 +6,18 @@ import type { Script } from '@/lib/quick-input';
 import { sheetDisplayRole } from '@/lib/sheet';
 import styles from './quick-input.module.css';
 
+export type TimingScopeBadge = {
+  label: string;
+  value: string;
+};
+
 /** The script itself, with what was understood marked behind the text. */
 export function SetScript({
   formId,
   text,
   script,
   summary,
+  scopes = [],
   notice,
   canReview,
   onChange,
@@ -22,6 +28,8 @@ export function SetScript({
   script: Script;
   /** What the script comes to, beside its label. */
   summary: string;
+  /** Clarifies whether tempo/metre applies to the whole song or specific sections. */
+  scopes?: readonly TimingScopeBadge[];
   notice?: string;
   canReview: boolean;
   onChange: (text: string) => void;
@@ -69,7 +77,7 @@ export function SetScript({
               autoCapitalize="off"
               autoCorrect="off"
               rows={5}
-              placeholder={'124 bpm\nIntro 4\nV1 16, cross-stick\nCh 8, open hats'}
+              placeholder={'120 bpm\nIntro 4\nVerse 8\nChorus 8'}
               onChange={(event) => onChange(event.target.value)}
               onKeyDown={(event) => {
                 if (
@@ -86,6 +94,15 @@ export function SetScript({
           </div>
         </div>
       </div>
+      {scopes.length > 0 && (
+        <div className={styles.scriptScopes} aria-label="Timing scope">
+          {scopes.map((scope, index) => (
+            <span key={`${scope.label}-${scope.value}-${index}`} className={styles.scopeBadge}>
+              {scope.label} <strong>{scope.value}</strong>
+            </span>
+          ))}
+        </div>
+      )}
       {notice && (
         <p className={styles.scriptNotice} role="alert">
           {notice}
@@ -97,10 +114,11 @@ export function SetScript({
         <span data-part="tempo">Tempo or metre</span>
         <span data-part="notes">Notes</span>
         <p>
-          A section to a line, or several with commas: <code>V1 8, Ch 16, 7/4, 124bpm</code>. V, Ch,
-          PC, Br and Inst all work.
+          Put a song tempo or metre on its own first line, then one section per line:{' '}
+          <code>120 bpm</code>, <code>Intro 4</code>, <code>Verse 8</code>, <code>Chorus 8</code>.
+          V, Ch, PC, Br and Inst all work.
         </p>
-        <p>A tempo or time signature beside a section is for that section only.</p>
+        <p>A tempo or time signature beside a section applies to that section only.</p>
       </div>
     </form>
   );

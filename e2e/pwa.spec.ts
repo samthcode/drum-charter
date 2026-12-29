@@ -99,7 +99,6 @@ test('the first tab can create a chart and detect sections offline', async ({ pa
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await goOffline(page);
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Start from scratch' }).click();
   await page.getByLabel('Song name').fill('Offline draft');
   await page.getByRole('button', { name: 'Create chart', exact: true }).click();
   await moreAction(page, /^(Add|Edit) lyrics/);

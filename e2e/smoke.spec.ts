@@ -3,6 +3,7 @@ import {
   expectSheetView,
   moreAction,
   openMenu,
+  openPillSearch,
   pickStartAgain,
   skipOnboarding,
   switchSheetView,
@@ -13,7 +14,6 @@ test.beforeEach(({ page }) => skipOnboarding(page));
 
 async function createBlank(page: Page) {
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Start from scratch' }).click();
   await page.getByLabel('Song name').fill('Untitled song');
   await page.getByRole('button', { name: 'Create chart', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Untitled song', exact: true })).toBeVisible();
@@ -36,7 +36,7 @@ const recording = {
 test('blank chart opens in the editor and the song hub switches arrangements', async ({ page }) => {
   await page.goto('/');
   await expect(
-    page.getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true }),
+    page.getByRole('button', { name: 'Search songs, setlists or create', exact: true }),
   ).toBeVisible();
   await expect(page.getByRole('link', { name: /sign in|sign up/i })).toHaveCount(0);
   await createBlank(page);
@@ -98,10 +98,7 @@ test('search opens a saved or catalog song and can create an empty chart or setl
     }),
   );
   await page.goto('/');
-  const search = page.getByRole('searchbox', {
-    name: 'Search songs, setlists or create',
-    exact: true,
-  });
+  let search = await openPillSearch(page);
   await search.fill('Original');
   await page.getByRole('button', { name: /Original Provider Song/ }).click();
   await expect(
@@ -110,21 +107,23 @@ test('search opens a saved or catalog song and can create an empty chart or setl
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   const chartUrl = page.url();
   await page.goto('/');
+  search = await openPillSearch(page);
   await search.fill('Original');
   const matches = page.getByRole('region', { name: 'Search matches' });
   await expect(matches.getByText('Your songs')).toBeVisible();
   await expect(matches.getByRole('button', { name: /Original Provider Song/ })).toHaveCount(1);
-  await expect(matches.getByText('No catalogue matches.')).toBeVisible();
+  await expect(matches.getByText(/No catalogue matches/)).toBeVisible();
   await matches.getByRole('button', { name: /Original Provider Song/ }).click();
   await expect(page).toHaveURL(chartUrl);
   await page.goto('/');
+  search = await openPillSearch(page);
   await search.fill('Garage sketch');
   await expect(page.getByRole('button', { name: /Lyrics only/ })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Create empty chart "Garage sketch"' }).click();
+  await page.getByRole('button', { name: /Blank chart.*Garage sketch/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Garage sketch' })).toBeVisible();
-  await page.getByRole('button', { name: 'Search songs', exact: true }).click();
+  search = await openPillSearch(page);
   await search.fill('Sunday set');
-  await expect(page.getByRole('button', { name: 'Create empty chart "Sunday set"' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Blank chart.*Sunday set/ })).toBeVisible();
   await page.getByRole('button', { name: 'Create setlist "Sunday set"' }).click();
   await expect(page).toHaveURL(/\/setlists\/[\w-]+$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Sunday set' })).toBeVisible();
@@ -303,9 +302,8 @@ test('lyrics on a chart are detected once and the chip stays off afterwards', as
 test('new chart can open a lyrics-only song', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Start from scratch', exact: true }).click();
   await page.getByLabel('Song name').fill('Garage lyrics');
-  await page.getByRole('button', { name: 'Lyrics only', exact: true }).click();
+  await page.getByRole('button', { name: /^Lyrics only/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Garage lyrics' })).toBeVisible();
   await expectSheetView(page, 'Lyrics');
   await expect(page.getByRole('textbox', { name: 'Song lyrics' })).toHaveCount(0);

@@ -6442,33 +6442,35 @@ html[data-scroll-locked='true'] .sheet-head {
     appearance: none;
     display: none;
   }
-  .pill-results {
-    pointer-events: auto;
-    width: 100%;
-    margin-bottom: 8px;
-    /* One limit throughout the glide keeps the list from first growing as the keyboard opens. */
-    max-height: max(64px, min(46vh, calc(var(--viewport-height, 100dvh) - 96px)));
-    overscroll-behavior-y: contain;
-    overflow-y: auto;
-    border: 1px solid var(--border-control);
-    border-radius: 22px;
-    background: var(--drawer-surface);
-    padding: 8px;
-    transform-origin: bottom center;
-    animation: pill-results-in 220ms var(--pill-ease) both;
-    transition:
-      opacity 180ms ease,
-      transform 220ms var(--pill-ease);
+  .pill-search-trigger {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0 12px 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: #8d8d96;
+    font: inherit;
+    font-size: 15px;
+    text-align: left;
   }
-  @keyframes pill-results-in {
-    from {
-      opacity: 0;
-      transform: translateY(10px) scale(0.985);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
+  .pill-search-trigger > svg {
+    flex: none;
+    color: var(--muted);
+  }
+  .pill-search-trigger > span {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pill-search-trigger:hover {
+    color: var(--text);
   }
 
   /* Upward-morphing Living Pill Sheet (<dialog class="modal pill-sheet">)
@@ -6704,8 +6706,18 @@ html[data-scroll-locked='true'] .sheet-head {
       opacity: 0;
     }
   }
+  .pill-sheet-wash {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+    border-radius: inherit;
+  }
   .pill-sheet-body {
     --pill-sheet-pad-end: 14px;
+    position: relative;
+    z-index: 1;
     /* Where there is a footer, this gives way to it. */
     flex: 1 9999 0%;
     min-height: 0;
@@ -6720,6 +6732,8 @@ html[data-scroll-locked='true'] .sheet-head {
   /* Stays put between the scrolling body and the bar. It only shrinks once a closing sheet has
      no body left, and fades with the body as the sheet is pulled down. */
   .pill-sheet-footer {
+    position: relative;
+    z-index: 1;
     flex: 0 1 auto;
     min-height: 0;
     overflow: hidden;
@@ -6742,6 +6756,8 @@ html[data-scroll-locked='true'] .sheet-head {
     color: var(--muted);
   }
   .pill-sheet-bar {
+    position: relative;
+    z-index: 1;
     flex: none;
     height: calc(var(--pill-height) - 1px);
     min-height: calc(var(--pill-height) - 1px);
@@ -9389,6 +9405,369 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
       --onboarding-results-height: 194px;
     }
   }
+  /* Search PillSheet ("Living Spotlight") & streamlined New Chart sheet */
+  .search-sheet-wash {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    z-index: 0;
+    pointer-events: none;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 62%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0, #000 62%, transparent 100%);
+  }
+  .search-sheet-wash .cover-wash-pools {
+    inset: -14% -10%;
+    width: 120%;
+    height: 128%;
+    filter: blur(38px);
+    opacity: 0.28;
+  }
+  .search-sheet-wash .cover-wash-pools rect,
+  .search-sheet-wash .cover-wash-pools ellipse {
+    transition: fill 650ms var(--ease-out);
+  }
+  .search-sheet-wash::after {
+    background: linear-gradient(
+      to bottom,
+      rgba(8, 8, 12, 0.24) 0,
+      rgba(8, 8, 12, 0.08) 45%,
+      rgba(8, 8, 12, 0) 100%
+    );
+  }
+  .modal.pill-sheet.search-pill-sheet .pill-sheet-body {
+    padding: 16px 14px 12px;
+    gap: 12px;
+  }
+  .modal.pill-sheet.search-pill-sheet .pill-sheet-footer {
+    padding: 8px 10px;
+    border-top: 1px solid var(--border-subtle);
+    background: rgba(8, 8, 12, 0.86);
+  }
+  .modal.pill-sheet.search-pill-sheet .pill-sheet-actions {
+    overflow-x: hidden;
+    justify-content: stretch;
+  }
+  .modal.pill-sheet.search-pill-sheet[open] .pill-sheet-actions > .search-sheet-form {
+    animation: none;
+    width: 100%;
+    padding-right: 4px;
+  }
+  .search-sheet-clear {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .search-zero {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .search-zero-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .search-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .search-pill-sheet .search-label {
+    margin: 0 2px;
+    font-size: 11px;
+    font-weight: 620;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--micro-label);
+  }
+  .search-kbd {
+    display: none;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    line-height: 1;
+    padding: 3px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--border-control);
+    color: var(--micro-label);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .search-kbd {
+      display: inline-flex;
+      align-items: center;
+    }
+  }
+  .search-jump-shelf {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    padding: 2px 2px 4px;
+    margin: -2px -2px 0;
+    scrollbar-width: none;
+  }
+  .search-jump-shelf::-webkit-scrollbar {
+    display: none;
+  }
+  .search-jump-card {
+    flex: 0 0 92px;
+    width: 92px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    border-radius: 13px;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+  }
+  .search-jump-card:focus-visible {
+    outline-offset: 2px;
+  }
+  .search-jump-art.song-art {
+    width: 92px;
+    height: 92px;
+    border-radius: 13px;
+    transition: transform var(--dur-instant) var(--ease-out);
+  }
+  .search-jump-card:hover .search-jump-art.song-art {
+    transform: translateY(-1px);
+  }
+  .search-jump-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .search-jump-meta {
+    margin-top: -3px;
+    font-size: 11px;
+    color: var(--micro-label);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .search-pill-sheet .search-results {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+  .search-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .search-group .search-label {
+    margin-bottom: 4px;
+  }
+  .search-rec-card {
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 18px;
+    background: rgba(16, 16, 22, 0.72);
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .search-rec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 6px 5px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .search-rec-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .search-rec-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: #e2bb75;
+    flex: none;
+  }
+  .search-rec-meta {
+    color: var(--micro-label);
+    font-weight: 500;
+  }
+  .search-rec-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 224px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+  }
+  .search-pill-sheet .search-hit {
+    border-radius: 12px;
+  }
+  .search-pill-sheet .search-hit::after {
+    display: none;
+  }
+  .search-pill-sheet .search-hit:focus-visible {
+    outline-offset: -2px;
+  }
+  .search-rec-note {
+    margin: 0;
+    padding: 10px 8px;
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .search-quoted {
+    color: var(--text);
+    display: inline-block;
+    max-width: 100%;
+    vertical-align: bottom;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .search-pill-sheet .search-error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 6px;
+  }
+  .search-retry {
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border-control);
+    background: transparent;
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 600;
+    flex: none;
+  }
+  .search-retry:hover {
+    background: var(--selection-fill);
+  }
+  .search-skel-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .search-create-pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .search-tile {
+    width: 100%;
+    min-width: 0;
+    min-height: 48px;
+    padding: 8px 11px;
+    border-radius: 14px;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transition:
+      background-color var(--dur-instant) ease,
+      border-color var(--dur-instant) ease;
+  }
+  .search-tile:focus-visible {
+    outline-offset: -2px;
+  }
+  .search-tile-icon {
+    flex: none;
+  }
+  .search-tile-copy {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .search-tile-copy strong {
+    font-size: 12.5px;
+    font-weight: 620;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .search-tile-copy small {
+    font-size: 11px;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .search-tile-quick {
+    border: 1px solid rgba(169, 197, 184, 0.34);
+    background: rgba(169, 197, 184, 0.13);
+    color: #e8f3ee;
+  }
+  .search-tile-quick:hover:not(:disabled) {
+    background: rgba(169, 197, 184, 0.2);
+  }
+  .search-tile-quick .search-tile-icon,
+  .search-tile-quick .search-tile-copy small {
+    color: var(--role-verse);
+  }
+  .search-tile-blank {
+    border: 1px dashed rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.025);
+    color: var(--text);
+  }
+  .search-tile-blank:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .search-tile-blank .search-tile-icon,
+  .search-tile-blank .search-tile-copy small {
+    color: var(--muted);
+  }
+  .search-tile-lyrics {
+    border: 1px solid var(--border-subtle);
+    background: rgba(255, 255, 255, 0.025);
+    color: var(--text);
+  }
+  .search-tile-lyrics:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .search-tile-lyrics .search-tile-icon,
+  .search-tile-lyrics .search-tile-copy small {
+    color: var(--muted);
+  }
+
+  .new-chart-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .new-chart-modes {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 2px;
+  }
+  .new-chart-sheet .pill-cell strong {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .new-chart-hero-quick {
+    background: var(--role-verse) !important;
+    color: #0b1411 !important;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .onboarding-get-card,
     .onboarding-result,
@@ -9399,6 +9778,10 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     .onboarding-skel-box::after {
       display: none;
     }
+    .search-sheet-wash .cover-wash-pools rect,
+    .search-sheet-wash .cover-wash-pools ellipse {
+      transition: none;
+    }
   }
   html[data-motion='reduced'] .onboarding-get-card,
   html[data-motion='reduced'] .onboarding-result,
@@ -9408,5 +9791,9 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
   }
   html[data-motion='reduced'] .onboarding-skel-box::after {
     display: none;
+  }
+  html[data-motion='reduced'] .search-sheet-wash .cover-wash-pools rect,
+  html[data-motion='reduced'] .search-sheet-wash .cover-wash-pools ellipse {
+    transition: none;
   }
 }

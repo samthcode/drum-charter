@@ -469,12 +469,10 @@ test('a sheet closed with the keyboard up comes down to meet the dock', async ({
 test('focus mode moves the chart one way only, in and out', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Start from scratch' }).click();
   await page.getByLabel('Song name').fill('Harbour lights');
-  await page.getByRole('button', { name: 'Quick input', exact: true }).click();
+  await page.getByRole('button', { name: /^Quick input/ }).click();
   await page.getByLabel('Arrangement script').fill('intro 8\nchorus 8');
-  await page.getByRole('button', { name: 'Open cut page', exact: true }).click();
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('button', { name: 'Create chart', exact: true }).click();
   const row = page.locator('.timeline-row').first();
   await expect(row).toBeVisible();
   await page.waitForTimeout(600);

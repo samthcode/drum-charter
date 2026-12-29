@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { pushUrl, replaceUrl } from '@/lib/navigation';
-import { FIND_SONG } from '@/lib/new-chart-events';
+import { requestFindSong } from '@/lib/new-chart-events';
 import { prefersReducedMotion } from '@/lib/motion';
 import { levelLabel, levelWords } from '@/lib/playback/mix';
 import { OFF, topOf } from '@/lib/playback/settings';
@@ -49,7 +49,6 @@ import { useToast } from './toast';
 import { PillSheet, usedKeyboardLast } from './ui';
 import { PillAnchorLink, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { PillMenuButton } from './shell';
-import { PillSearchBar, usePillSearch } from './song-search';
 import { PageLayout, ScrubTile, SettingsModeBarContext, SwitchTile } from './settings-controls';
 import { PresetBar, PresetSheet, usePresets } from './settings-presets';
 import { SettingsSpecimen, useSpecimen, type SpecimenTarget } from './settings-specimen';
@@ -305,12 +304,9 @@ export function SettingsView({ page }: { page?: SettingsPageId }) {
   const { prefs, updatePrefs, resetAllPrefs } = usePreferences();
   const { showToast } = useToast();
   const [query, setQuery] = useState('');
-  const [dockPanel, setDockPanel] = useState<'idle' | 'search'>('idle');
   const [modeBar, setModeBar] = useState<ReactNode>(null);
   const [resetOpen, setResetOpen] = useState(false);
   const settingsSearchRef = useRef<HTMLInputElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const search = usePillSearch();
   const trimmed = query.trim();
   const Body = page ? PAGE_BODIES[page] : null;
 
@@ -350,20 +346,8 @@ export function SettingsView({ page }: { page?: SettingsPageId }) {
   );
 
   const openSongSearch = useCallback(() => {
-    flushSync(() => setDockPanel('search'));
-    focusInPlace(searchInputRef.current);
+    requestFindSong();
   }, []);
-
-  const closeSongSearch = useCallback(() => {
-    search.clear();
-    searchInputRef.current?.blur();
-    setDockPanel('idle');
-  }, [search]);
-
-  useEffect(() => {
-    window.addEventListener(FIND_SONG, openSongSearch);
-    return () => window.removeEventListener(FIND_SONG, openSongSearch);
-  }, [openSongSearch]);
 
   function reset() {
     const before: Preferences = structuredClone(prefs);
@@ -408,9 +392,6 @@ export function SettingsView({ page }: { page?: SettingsPageId }) {
 
       <PillDock
         modeBar={modeBar ?? undefined}
-        activePanel={dockPanel}
-        onClosePanel={closeSongSearch}
-        above={dockPanel === 'search' ? search.results : undefined}
         anchor={
           page ? (
             <PillAnchorLink href="/settings" label="Back to Settings">
@@ -473,14 +454,6 @@ export function SettingsView({ page }: { page?: SettingsPageId }) {
             )}
           </>
         }
-        panels={[
-          {
-            id: 'search',
-            content: (
-              <PillSearchBar search={search} inputRef={searchInputRef} onEscape={closeSongSearch} />
-            ),
-          },
-        ]}
       />
 
       {resetOpen && (

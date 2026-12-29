@@ -13,6 +13,7 @@ import {
 } from '@/lib/model-core';
 import { api } from '@/lib/music-api';
 import type { LyricsMatch } from '@/lib/lyrics';
+import { addScript, type Script } from '@/lib/quick-input';
 import { setLookedUpBpm, setSongMeter } from '@/lib/song-tempo';
 import { useWorkspaceActions } from './workspace';
 import { usePreferences } from './preferences';
@@ -83,6 +84,40 @@ export function useOpenChart() {
       const href = `/charts/${chart.id}/${view === 'quick' ? 'quick' : 'edit'}`;
       if (replace) router.replace(href);
       else router.push(href);
+    },
+    [bpmDiscovery, createChart, discovery, getLibrary, mutate, router],
+  );
+
+  const createFromScript = useCallback(
+    (title: string, artist: string, script: Script, destination: 'edit' | 'cut' = 'edit') => {
+      const current = getLibrary();
+      const song = newSong(title.trim() || 'Untitled song', artist.trim());
+      if (prefsRef.current.autoFetchPreview) {
+        void discovery.ensure(song);
+        if (canLookupBpm(song)) {
+          const cached = readCachedBpm(song);
+          if (cached?.status === 'found') {
+            song.bpm = cached.bpm;
+            song.bpmSource = cached.source;
+          } else {
+            void bpmDiscovery.ensure(song);
+          }
+        }
+      }
+      const chart = createChart(song.id, current);
+      if (song.bpm != null) {
+        setLookedUpBpm(chart.content, song.bpm);
+      }
+      addScript(chart, script);
+      chart.reviewed = true;
+      chart.view = 'chart';
+      mutate((lib) => {
+        lib.songs.unshift(song);
+        lib.charts.unshift(chart);
+      });
+      const href =
+        destination === 'cut' ? `/charts/${chart.id}/cut?from=quick` : `/charts/${chart.id}/edit`;
+      router.replace(href);
     },
     [bpmDiscovery, createChart, discovery, getLibrary, mutate, router],
   );
@@ -328,5 +363,5 @@ export function useOpenChart() {
     }
   }, [getLibrary, mutate, router]);
 
-  return { blank, openRecording, cancelOpening, trySampleSong, demo, opening };
+  return { blank, createFromScript, openRecording, cancelOpening, trySampleSong, demo, opening };
 }

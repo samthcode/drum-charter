@@ -44,7 +44,13 @@ const ShareViewLazy = lazyView(() => import('./share-view').then((m) => m.ShareV
 const PlayViewLazy = lazyView(() => import('./play-view').then((m) => m.PlayView));
 export const NotFoundPageLazy = lazyView(() => import('./not-found').then((m) => m.NotFoundPage));
 
-import { CutPageLazy, GigDockLazy, QuickInputLazy, SectionEditSheetLazy } from './chart-subviews';
+import {
+  CutPageLazy,
+  GigDockLazy,
+  NewQuickInputLazy,
+  QuickInputLazy,
+  SectionEditSheetLazy,
+} from './chart-subviews';
 
 function preloadRouteForHref(href: string) {
   let pathname = href;
@@ -115,6 +121,10 @@ function preloadRouteForHref(href: string) {
     void EditorViewLazy.preload();
     void CutPageLazy.preload();
     void SectionEditSheetLazy.preload();
+    return;
+  }
+  if (pathname === '/charts/new/quick') {
+    void NewQuickInputLazy.preload();
     return;
   }
   if (/^\/charts\/[\w-]+\/quick$/.test(pathname)) {
@@ -380,6 +390,7 @@ function ActiveRoute({ path, hasMusicProviders }: { path: string; hasMusicProvid
         view={standaloneGig[2] as 'chart' | 'lyrics' | undefined}
       />
     );
+  if (path === '/charts/new/quick') return <NewQuickInputLazy />;
   const chart = path.match(/^\/charts\/([\w-]+)\/(edit|quick|cut)$/);
   if (chart)
     return (

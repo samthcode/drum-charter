@@ -144,14 +144,14 @@ export async function expectSheetView(page: Page, expected: 'Chart' | 'Lyrics' |
   ).toBeVisible();
 }
 
-/** Open the inline Search panel on Songs, Setlists, Chart, or Settings and return the searchbox. */
+/** Open the shared Search PillSheet on any page and return its focused searchbox. */
 export async function openPillSearch(page: Page) {
   const searchbox = page.getByRole('searchbox', {
     name: 'Search songs, setlists or create',
     exact: true,
   });
   const trigger = page.getByRole('button', {
-    name: /^(Search songs|Search songs or setlists|Library Find song|Find song)/,
+    name: /^(Search songs, setlists or create|Search songs|Search songs or setlists|Library Find song|Find song)/,
   });
   await expect(searchbox.or(trigger.first())).toBeVisible();
   if (!(await searchbox.isVisible())) {
