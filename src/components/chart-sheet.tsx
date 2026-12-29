@@ -140,7 +140,7 @@ import {
 import { keepBeats } from '@/lib/reference-media/anchor';
 import { ScoreRecording, useReferenceMedia, type MovedStart } from './use-reference-media';
 import type { StageSplitControls } from './reference-media';
-import { ReferenceRestore } from './reference-restore';
+import { ReferenceRestore, RestoringStage } from './reference-restore';
 import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
 import { sectionStart } from '@/lib/section-tempo';
 import {
@@ -365,7 +365,8 @@ function ChartReader({
     [onGigFocus],
   );
   const [activeSection, setActiveSection] = useState<string | null>('song');
-  const { past, setPast, future, setFuture } = useChartHistory(id, clearRecalcToast);
+  const history = useChartHistory(id, clearRecalcToast);
+  const { past, setPast, future, setFuture } = history;
   const [sourceOpen, setSourceOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [lyricsEditOpen, setLyricsEditOpen] = useState(false);
@@ -620,7 +621,8 @@ function ChartReader({
     song,
     timeline: followTimeline,
     heardBeats: chart?.heardBeats,
-    enabled: !gig?.shared && !snapshot && !quick && !cut && Boolean(chart),
+    enabled: !gig?.shared && !snapshot && !quick && Boolean(chart),
+    remember: !gig,
     standby,
     onStart: (source) => {
       playWaitingRef.current = false;
@@ -676,7 +678,7 @@ function ChartReader({
     return done;
   };
   const stageSplit: StageSplitControls | undefined =
-    chart && !gig && !snapshot && !quick && !cut
+    chart && !gig && !snapshot && !quick
       ? {
           chart,
           canUndo: past.length > 0,
@@ -1173,8 +1175,9 @@ function ChartReader({
     fn: (chart: Chart) => void,
     remember = true,
     options?: { fromScaling?: boolean; onlySectionChanges?: boolean },
-  ): Chart | null {
-    if (gig || snapshot) return null;
+  ): { captured: Chart | null; notice: string } {
+    if (gig || snapshot) return { captured: null, notice: '' };
+    let notice = '';
     if (!options?.fromScaling && scalingSheetId) {
       scaleSessionRef.current = null;
       setScalingSheetId(null);
@@ -1199,9 +1202,9 @@ function ChartReader({
         setPast((history) => [...history.slice(-29), previous]);
       }
       setFuture([]);
-      announceRemovedMusic(previous, current, silencedRef.current);
+      notice = announceRemovedMusic(previous, current, silencedRef.current);
     });
-    return captured;
+    return { captured, notice };
   }
 
   function startScaling(target: DrumSheet) {
@@ -1244,7 +1247,7 @@ function ChartReader({
     if (gig || snapshot) return;
     const session = scaleSessionRef.current;
     const remember = session ? session.snapshot === null : true;
-    const captured = change(
+    const { captured } = change(
       (current) => {
         const sheet = allSheets(current.content).find((s) => s.id === target.id);
         if (!sheet) return;
@@ -1306,10 +1309,11 @@ function ChartReader({
     const said = [count && `${pluralize(count, 'sheet')} removed from chart`, silenced]
       .filter(Boolean)
       .join('. ');
-    if (!said) return;
+    if (!said) return '';
     recalcToastIdRef.current = showToast(said, {
       action: { label: 'Undo', onClick: () => undoRef.current(false) },
     });
+    return said;
   }
 
   function holdPlaces() {
@@ -1758,11 +1762,106 @@ function ChartReader({
     chooseView(nextView);
   };
 
+  const reserved = reference.restoring ?? referenceSession?.from;
+  const placeholder = reserved && <RestoringStage source={reserved} />;
+  const stage = referenceSession ? (
+    <Suspense fallback={placeholder}>
+      <ReferenceStage
+        key={referenceSession.source}
+        session={referenceSession}
+        scoreHost={scoreHost}
+        media={reference}
+        title={`${song.title} on YouTube`}
+        songLength={songDuration}
+        timeline={followTimeline}
+        roles={sectionRoles}
+        tempo={referenceTempo}
+        standby={standby}
+        split={stageSplit}
+      />
+    </Suspense>
+  ) : (
+    placeholder
+  );
+  const restore = !reference.restoring &&
+    (!referenceSession || referenceSession.leaving) &&
+    (reference.saved || (!gig && reference.enabled)) && <ReferenceRestore media={reference} />;
+  const mediaSheet = reference.sheetOpen && !gig?.standby && !gig?.shared && !snapshot && (
+    <Suspense fallback={null}>
+      <ReferenceMediaSheet
+        media={reference}
+        song={song}
+        chart={chart}
+        timeline={followTimeline}
+        readOnly={Boolean(gig)}
+        onUnsilence={mixer.unsilence}
+        onUseBpm={
+          gig
+            ? undefined
+            : (bpm) => {
+                changeBpm(bpm);
+                reference.tell(
+                  withSilenced(`Tempo set to ${bpmLabel({ ...chart.content, bpm }, '')}`),
+                  () => undoRef.current(false),
+                );
+              }
+        }
+        onUseMeter={
+          gig
+            ? undefined
+            : (meter) => {
+                change((current) => {
+                  setSongMeter(current.content, meter);
+                  if (current.content.bpm != null) {
+                    applyAutoTimingToChart(current, {
+                      duration: song.duration,
+                      allowTempoAdjustment: false,
+                    });
+                  }
+                });
+                reference.tell(withSilenced(`Metre set to ${meter}`), () => undoRef.current(false));
+              }
+        }
+      />
+    </Suspense>
+  );
+
+  const withScoreRecording = (page: ReactNode) => (
+    <ScoreRecording
+      value={
+        referenceSession && !referenceSession.leaving && !gig
+          ? { player: referenceSession.player, mount: setScoreHost }
+          : null
+      }
+    >
+      {page}
+    </ScoreRecording>
+  );
+
   if (cut)
-    return (
+    return withScoreRecording(
       <Suspense fallback={null}>
-        <CutPage chart={chart} song={song} timing={timing} />
-      </Suspense>
+        <CutPage
+          chart={chart}
+          song={song}
+          timing={timing}
+          stage={stage}
+          restore={restore}
+          editor={{
+            history,
+            change: (edit) =>
+              change((current) => {
+                edit(current);
+                current.reviewed = true;
+              }).notice,
+            arrange: arrangeSection,
+            undo,
+            recalcToastIdRef,
+            clearRecalcToast,
+          }}
+        />
+        {mediaSheet}
+      </Suspense>,
     );
   if (quick)
     return (
@@ -1952,7 +2051,7 @@ function ChartReader({
       ? (visibleSheets.find((s) => s.id === scalingSheetId) ?? null)
       : null;
 
-  const page = (
+  return withScoreRecording(
     <div
       className="sheet-page"
       data-view={view}
@@ -1977,23 +2076,7 @@ function ChartReader({
       {(prefs.visualBeatFlash || prefs.clickSound === 'silent') && (
         <div className="beat-flash-edge" data-beat={beatPulse ?? undefined} aria-hidden="true" />
       )}
-      {referenceSession && (
-        <Suspense fallback={null}>
-          <ReferenceStage
-            key={referenceSession.source}
-            session={referenceSession}
-            scoreHost={scoreHost}
-            media={reference}
-            title={`${song.title} on YouTube`}
-            songLength={songDuration}
-            timeline={followTimeline}
-            roles={sectionRoles}
-            tempo={referenceTempo}
-            standby={standby}
-            split={stageSplit}
-          />
-        </Suspense>
-      )}
+      {stage}
       <header className="sheet-head" inert={focused} aria-hidden={focused}>
         <div className="sheet-identity">
           {gig ? (
@@ -2057,10 +2140,7 @@ function ChartReader({
             </span>
           )
         )}
-        {(!referenceSession || referenceSession.leaving) &&
-          (reference.saved || (!gig && reference.enabled)) && (
-            <ReferenceRestore media={reference} />
-          )}
+        {restore}
         <span className="sr-only" role="status">
           {timing.loadingTempo ? 'Estimating tempo' : ''}
         </span>
@@ -2615,47 +2695,7 @@ function ChartReader({
           />
         </Suspense>
       )}
-      {reference.sheetOpen && !gig?.standby && !gig?.shared && !snapshot && (
-        <Suspense fallback={null}>
-          <ReferenceMediaSheet
-            media={reference}
-            song={song}
-            chart={chart}
-            timeline={followTimeline}
-            readOnly={Boolean(gig)}
-            onUnsilence={mixer.unsilence}
-            onUseBpm={
-              gig
-                ? undefined
-                : (bpm) => {
-                    changeBpm(bpm);
-                    reference.tell(
-                      withSilenced(`Tempo set to ${bpmLabel({ ...chart.content, bpm }, '')}`),
-                      () => undoRef.current(false),
-                    );
-                  }
-            }
-            onUseMeter={
-              gig
-                ? undefined
-                : (meter) => {
-                    change((current) => {
-                      setSongMeter(current.content, meter);
-                      if (current.content.bpm != null) {
-                        applyAutoTimingToChart(current, {
-                          duration: song.duration,
-                          allowTempoAdjustment: false,
-                        });
-                      }
-                    });
-                    reference.tell(withSilenced(`Metre set to ${meter}`), () =>
-                      undoRef.current(false),
-                    );
-                  }
-            }
-          />
-        </Suspense>
-      )}
+      {mediaSheet}
       {sharing && (
         <Suspense fallback={null}>
           <ShareSheet target={{ kind: 'chart', id }} onClose={() => setSharing(false)} />
@@ -2765,18 +2805,7 @@ function ChartReader({
           />
         </Suspense>
       )}
-    </div>
-  );
-  return (
-    <ScoreRecording
-      value={
-        referenceSession && !referenceSession.leaving && !gig
-          ? { player: referenceSession.player, mount: setScoreHost }
-          : null
-      }
-    >
-      {page}
-    </ScoreRecording>
+    </div>,
   );
 }
 

@@ -15,6 +15,39 @@
   }
 }
 
+/* Keep the section label below the player and, where it sticks, the song header. */
+@property --cut-carried-head {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+.page:has(> [data-reference-stage]) {
+  --cut-head-offset: calc(var(--reference-stage, 0px) + 60px);
+}
+@media (max-width: 760px), (max-height: 600px) {
+  .page:has(> [data-reference-stage]) {
+    --cut-head-offset: calc(var(--reference-stage, 0px) + var(--cut-carried-head, 0px));
+  }
+}
+@media (max-height: 560px) and (min-width: 560px) {
+  .page:has(> [data-reference-stage][data-source='youtube']) {
+    --cut-head-offset: var(--cut-carried-head, 0px);
+  }
+}
+
+/* The pinned section paints separately from the player or song header above it.
+   Cover the seam if their edges round apart without moving either hit area. */
+.page > [data-reference-stage],
+.page > :global(.sheet-head) {
+  box-shadow: 0 2px var(--canvas);
+}
+
+/* Bound the clip on both axes as a precaution against the sticky jitter
+   seen in older versions of WebKit (webkit.org/b/247130). */
+.page > :global(.sheet-scroll) {
+  overflow: clip;
+}
+
 .introBar {
   display: flex;
   flex-wrap: wrap;
@@ -201,9 +234,10 @@
   background: rgba(255, 255, 255, 0.045);
 }
 
-.summaryNameBtn:focus-visible {
+.summaryNameBtn:focus-visible,
+.cueSummary:focus-visible {
   outline: 2px solid var(--text);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .cueSummary {
@@ -440,9 +474,12 @@
   .sectionSummary {
     gap: 5px;
   }
+  .summaryName {
+    gap: 1px;
+  }
   .summaryNameBtn {
     grid-template-columns: calc(var(--cut-text-col) - 6px) auto;
-    padding-right: 2px;
+    padding-right: 4px;
   }
   .sectionName {
     font-size: 14.5px;

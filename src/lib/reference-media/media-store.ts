@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { clearCopies, dropCopy } from '../kept';
 import type { Library, SyncAnchor } from '../model-core';
 import type { Analysis } from './analysis';
 import type { Peaks } from './peaks';
@@ -30,6 +31,7 @@ interface MediaDatabase extends DBSchema {
   files: { key: string; value: { bytes: ArrayBuffer; type: string } };
 }
 
+export const OPEN_RECORDING = 'drumcharter:open-recording:v1:';
 export const MAX_AUDIO_BYTES = 100 * 1024 * 1024;
 
 const AUDIO_NAME = /\.(?:mp3|m4a|aac|mp4|wav|wave|flac|ogg|oga|opus|weba|webm|aif|aiff|caf)$/i;
@@ -139,11 +141,14 @@ export async function dropAudioOf(
     ...library.songs.map((song) => song.id),
     ...(library.deleted ?? []).flatMap((item) => ('song' in item ? [item.song.id] : [])),
   ]);
-  await Promise.all(songIds.filter((id) => !kept.has(id)).map(dropAudio));
+  const removed = songIds.filter((id) => !kept.has(id));
+  for (const id of removed) dropCopy(OPEN_RECORDING + id);
+  await Promise.all(removed.map(dropAudio));
 }
 
 /** Delete every file, along with the library they belonged to. */
 export async function clearAudio() {
+  clearCopies(OPEN_RECORDING);
   unsaved.clear();
   const tx = (await database()).transaction(['details', 'files'], 'readwrite');
   await Promise.all([tx.objectStore('details').clear(), tx.objectStore('files').clear(), tx.done]);

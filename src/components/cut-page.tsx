@@ -13,6 +13,8 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
+  type RefObject,
 } from 'react';
 import {
   ArrowDown,
@@ -50,7 +52,6 @@ import {
 import { artistLabel, bpmLabel, pluralize, removedCueMessage } from '@/lib/format';
 import { plainLyrics } from '@/lib/lyrics';
 import {
-  restoreChartSnapshot,
   lostSheetIds,
   roleLabel,
   type Chart,
@@ -59,7 +60,6 @@ import {
   type Section,
   type Song,
 } from '@/lib/model-core';
-import { scorePlaces, silencedNote } from '@/lib/score-moves';
 import { linkReused } from '@/lib/score-reuse';
 import { sectionTimings } from '@/lib/section-tempo';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
@@ -84,11 +84,11 @@ import { SongArt } from './song-art';
 import { ChartMusic, useChartMusic, useMusicWarning } from './sheet-music';
 import { useToast, type ToastOptions } from './toast';
 import { Button, ErrorMessage, PillSheet, type PillSheetHandle } from './ui';
-import { useChartHistory, useWorkspaceActions } from './workspace';
+import { type useChartHistory, useWorkspaceActions } from './workspace';
 import { ROLE_TONES, SectionEditSheet, type SectionEditField } from './section-edit-sheet';
 import { EditLyricsSheet } from './edit-lyrics-sheet';
 import { StartAgainSheet } from './start-again-sheet';
-import { useArrange } from './use-arrange';
+import type { Arrange } from './use-arrange';
 import { useStartAgain } from './use-start-again';
 import styles from './cut-page.module.css';
 
@@ -116,17 +116,31 @@ export function CutPage({
   chart,
   song,
   timing,
+  stage,
+  restore,
+  editor,
 }: {
   chart: Chart;
   song: Song;
   timing: TimingController;
+  stage: ReactNode;
+  restore: ReactNode;
+  editor: {
+    history: ReturnType<typeof useChartHistory>;
+    change: (edit: (current: Chart) => void) => string;
+    arrange: Arrange;
+    undo: (redo: boolean) => void;
+    recalcToastIdRef: RefObject<number | null>;
+    clearRecalcToast: () => void;
+  };
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { editChart, getLibrary, mutate } = useWorkspaceActions();
   const { prefs } = usePreferences();
-  const { showToast, dismissToast } = useToast();
-  const recalcToastIdRef = useRef<number | null>(null);
+  const { showToast } = useToast();
+  const { history, change, arrange, undo: onUndo, recalcToastIdRef, clearRecalcToast } = editor;
+  const { past, future, setPast, setFuture } = history;
 
   const fromQuick = searchParams.get('from') === 'quick';
   const [clipboard, setClipboard] = useState<SectionMetadataClipboard | null>(null);
@@ -194,63 +208,15 @@ export function CutPage({
     return map;
   }, [chart.content.lyricCues]);
 
-  const clearRecalcToast = useCallback(() => {
-    if (recalcToastIdRef.current !== null) {
-      dismissToast(recalcToastIdRef.current);
-      recalcToastIdRef.current = null;
-    }
-  }, [dismissToast]);
-
-  useEffect(() => clearRecalcToast, [clearRecalcToast]);
-  const { past, setPast, future, setFuture } = useChartHistory(chart.id, clearRecalcToast);
-
   const undoRef = useRef<(redo?: boolean) => void>(() => {});
-  const change = useCallback(
-    (fn: (current: Chart) => void, remember = true) => {
-      clearRecalcToast();
-      let removed = 0;
-      let silenced = '';
-      editChart(chart.id, (current) => {
-        const snapshot = remember ? structuredClone(current) : null;
-        const places = scorePlaces(current.content.sections);
-        if (snapshot) {
-          setPast((history) => [...history.slice(-29), snapshot]);
-          setFuture([]);
-        }
-        fn(current);
-        current.reviewed = true;
-        if (snapshot) removed = lostSheetIds(snapshot.content, current.content).length;
-        silenced = silencedNote(places, current.content.sections);
-      });
-      const said = [removed && `${pluralize(removed, 'sheet')} removed from chart`, silenced]
-        .filter(Boolean)
-        .join('. ');
-      if (said)
-        recalcToastIdRef.current = showToast(said, {
-          action: { label: 'Undo', onClick: () => undoRef.current(false) },
-        });
-      return said;
-    },
-    [chart.id, clearRecalcToast, editChart, showToast, setFuture, setPast],
-  );
-
+  // Use the same Undo as the waveform, including moves to the start of a recording.
   const undo = useCallback(
     (redo = false) => {
-      const source = redo ? future : past;
-      const previous = source.at(-1);
-      if (!previous) return;
-      clearRecalcToast();
-      if (redo) {
-        setFuture((history) => history.slice(0, -1));
-        setPast((history) => [...history, structuredClone(chart)]);
-      } else {
-        setPast((history) => history.slice(0, -1));
-        setFuture((history) => [...history, structuredClone(chart)]);
-      }
-      mutate((lib) => restoreChartSnapshot(lib, previous));
+      if (!(redo ? future : past).length) return;
+      onUndo(redo);
       setAnnouncement(redo ? 'Redid change.' : 'Undid last change.');
     },
-    [chart, clearRecalcToast, future, mutate, past, setFuture, setPast],
+    [future, onUndo, past],
   );
 
   useEffect(() => {
@@ -265,12 +231,6 @@ export function CutPage({
     onUndo: () => undoRef.current(false),
     onError: setError,
   });
-  const arrange = useArrange({
-    change,
-    duration: song.duration,
-    onUndo: () => undoRef.current(false),
-    undoToastRef: recalcToastIdRef,
-  });
   const chartMusic = useChartMusic(
     chart.id,
     song.title,
@@ -278,27 +238,6 @@ export function CutPage({
     undoRef,
     recalcToastIdRef,
   );
-
-  // Keyboard Undo / Redo (Cmd/Ctrl+Z)
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('input, textarea, select, [contenteditable], dialog')) return;
-      if ((event.metaKey || event.ctrlKey) && !event.altKey) {
-        const key = event.key.toLowerCase();
-        if (key === 'z') {
-          event.preventDefault();
-          undoRef.current(event.shiftKey);
-        } else if (key === 'y' && event.ctrlKey) {
-          event.preventDefault();
-          undoRef.current(true);
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
 
   function handleGapTap(lineIndex: number) {
     if (nextStampSection) {
@@ -643,6 +582,7 @@ export function CutPage({
           onClose={() => setStartingAgain(false)}
         />
       )}
+      {stage}
       <header className="sheet-head">
         <div className="sheet-identity">
           <SongArt song={song} big />
@@ -660,6 +600,7 @@ export function CutPage({
           {[bpmLabel(chart.content, ''), chart.content.meter].filter(Boolean).join(' · ') ||
             pluralize(displayedRows.length, 'section')}
         </span>
+        {restore}
         <span className="sr-only" role="status">
           {timing.loadingTempo ? 'Estimating tempo' : ''}
         </span>

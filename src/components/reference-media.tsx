@@ -45,13 +45,13 @@ import { formatElapsed, type FollowTimeline, type Tempo } from '@/lib/play-follo
 import { sectionTimings } from '@/lib/section-tempo';
 import type { Analysis } from '@/lib/reference-media/analysis';
 import { peakPyramid } from '@/lib/reference-media/peaks';
-import type { MediaSource, ReferencePlayer } from '@/lib/reference-media/player';
+import type { ReferencePlayer } from '@/lib/reference-media/player';
 import {
+  mostHere,
   HEIGHTS,
   nextHeight,
   readStage,
   settle,
-  tallest,
   writeStage,
   type StageLook,
 } from '@/lib/reference-media/stage';
@@ -1261,56 +1261,6 @@ function isNearFirstBoundary(
   return Math.abs(time - offset) < Math.abs(time - firstSeam);
 }
 
-/** What the stage has besides the waveform or the video: its rail, its controls and its handle. */
-const FURNITURE = { audio: 25, youtube: 77 };
-/** Chart always left in view between the stage and the dock. */
-const CHART_ROOM = 96;
-/** The song's header under a stage, where it sticks there. It takes a moment to shrink to this. */
-const HEAD = 60;
-
-/** The tallest the waveform or the video can be on this screen, with some chart left below it. */
-function mostHere(source: MediaSource, stage?: HTMLElement) {
-  const head = document.querySelector('.sheet-head');
-  // Derive the resting dock top directly from `.pill-dock` minus any visible persistent
-  // `.pill-shelf-inner` (like `.play-transport`), never from `.pill-dock-stage`'s animated box,
-  // so opening, holding, or spring-closing a toast never moves the stage by even 1px.
-  const stageDock = document.querySelector('.pill-dock-stage');
-  const pillRect = stageDock?.querySelector('.pill-dock')?.getBoundingClientRect();
-  let dockTop = window.innerHeight;
-  if (pillRect?.height) {
-    dockTop = pillRect.top;
-    const shelf = stageDock?.querySelector('.pill-shelf:not([data-hidden="true"])');
-    const persistent = shelf?.querySelector('.pill-shelf-inner:not([hidden])');
-    const shelfRect = persistent?.getBoundingClientRect();
-    if (shelf && shelfRect?.height) {
-      const style = getComputedStyle(shelf);
-      const padTop = parseFloat(style.paddingTop) || 0;
-      const marginBottom = parseFloat(style.marginBottom) || 0;
-      dockTop -= shelfRect.height + padTop + marginBottom;
-    }
-  } else {
-    const stageRect = stageDock?.getBoundingClientRect();
-    if (stageRect?.height) dockTop = stageRect.top;
-  }
-  // While it is on its way in or out it sticks for that long only.
-  const sticks = head && !stage?.dataset.carrying && getComputedStyle(head).position === 'sticky';
-  const notch = stage ? parseFloat(getComputedStyle(stage).paddingTop) : 0;
-  const available =
-    dockTop -
-    (sticks ? Math.min(HEAD, head.getBoundingClientRect().height) : 0) -
-    notch -
-    FURNITURE[source];
-  // Keep the full 96px chart margin whenever the chips bar fits; on short landscape screens
-  // (~331–350px tall), allow the chips floor (128px) while still leaving >= 74px (one row + clearance).
-  const room =
-    source === 'audio' &&
-    available - CHART_ROOM < HEIGHTS.audio.chips &&
-    available - HEIGHTS.audio.chips >= 74
-      ? HEIGHTS.audio.chips
-      : available - CHART_ROOM;
-  return tallest(source, room);
-}
-
 /** How tall it is, and how much of the controls below the waveform that uncovers, from 0 to 1. */
 function paneStyle(height: number) {
   const { bare, chips } = HEIGHTS.audio;
@@ -1529,7 +1479,13 @@ export function ReferenceStage({
   // It opens and closes in step with the chart below it. Beside the chart it slides in and out,
   // and the page, its header and the dock make way on the same clock.
   const { from, leaving } = session;
-  const cut = useRef<{ stage: Keyframe; inset: string; head: string; body: string }>(null);
+  const cut = useRef<{
+    stage: Keyframe;
+    inset: string;
+    head: string;
+    body: string;
+    carried: string;
+  }>(null);
   const slide = useEffectEvent((closing: boolean) => {
     const element = stage.current!;
     // How the header sits is only known once the stage is above it, which is after `most` was.
@@ -1592,6 +1548,7 @@ export function ReferenceStage({
       inset: closing === beside ? inset : '0px',
       head: closing ? headOpen : headClosed,
       body: closing ? '0px 0px' : awayY,
+      carried: closing ? '0px' : `${head.offsetHeight}px`,
     };
     cut.current = null;
     const timing = { duration: 340, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' };
@@ -1617,6 +1574,15 @@ export function ReferenceStage({
     const bodyMotions = followers.map((child) =>
       child.animate({ translate: [start.body, closing ? awayY : '0px 0px'] }, { ...timing, fill }),
     );
+    // On a scrolled Cut page the sticky section must follow the returning song header,
+    // including when a landscape video slides sideways instead of moving the page down.
+    if (carries && page.hasAttribute('data-cut-page'))
+      bodyMotions.push(
+        page.animate(
+          { '--cut-carried-head': [start.carried, closing ? `${head.offsetHeight}px` : '0px'] },
+          { ...timing, fill },
+        ),
+      );
     const readTranslate = (el: Element) => {
       const value = getComputedStyle(el).translate;
       return !value || value === 'none' ? '0px 0px' : value;
@@ -1657,6 +1623,7 @@ export function ReferenceStage({
           inset: getComputedStyle(shell).getPropertyValue('--beside-video'),
           head: headMotion ? readTranslate(head) : start.head,
           body: followers[0] ? readTranslate(followers[0]) : start.body,
+          carried: getComputedStyle(page).getPropertyValue('--cut-carried-head'),
         };
       }
       motion.cancel();

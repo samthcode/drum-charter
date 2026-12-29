@@ -225,8 +225,7 @@ html:has(.stage:not([data-leaving])) {
   opacity: 0.4;
 }
 .play:focus-visible,
-.close:focus-visible,
-.handle:focus-visible {
+.close:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: -4px;
   border-radius: 8px;
@@ -592,6 +591,8 @@ html:has(.stage:not([data-leaving])) {
   gap: 8px;
 }
 .controls {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -630,12 +631,11 @@ html:has(.stage:not([data-leaving])) {
   font-size: 12px;
 }
 
-/* The grip sits on the seam. Its upper half uses the space below the controls,
-   leaving the chart free to scroll on either side. */
+/* The grip sits in the space below the controls. Keep the hit area behind
+   those controls and clear of the sticky section buttons below it. */
 .handle {
   position: absolute;
-  z-index: 2;
-  bottom: -11px;
+  bottom: -6px;
   left: 50%;
   translate: -50% 0;
   width: 112px;
@@ -648,13 +648,24 @@ html:has(.stage:not([data-leaving])) {
 .handle::before {
   content: '';
   position: absolute;
-  top: 13px;
+  top: 14px;
   left: 50%;
   width: 42px;
   height: 4px;
   border-radius: 999px;
   background: var(--muted);
   translate: -50% -50%;
+}
+/* Start the video grip at the edge of the controls row, matching the gap above the pills. */
+.stage[data-source='youtube'] .handle::before {
+  top: 50%;
+}
+.handle:focus-visible {
+  outline: none;
+}
+.handle:focus-visible::before {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
 }
 .handle:hover::before,
 .handle:active::before {
