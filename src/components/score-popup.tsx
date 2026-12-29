@@ -49,6 +49,9 @@ function place(
       : 'svg[data-note], [data-ghost]',
   );
   const tools = boxes(stave ? 'button, [data-layer]' : '[data-axis], [data-popup="count"]');
+  // In landscape the palette's badge hangs into the bottom of the stave.
+  const badge = stave && host.closest('dialog')?.querySelector('[data-kit-badge]');
+  if (badge && badge.getBoundingClientRect().width) tools.push(local(badge));
   const guides = boxes('[data-guide]').map((box) => box.left);
   const target = stave
     ? host.querySelector('[data-highlight]')
@@ -231,10 +234,15 @@ export function PadNotice({
   onDismiss: (message: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const lastHint = useRef('');
   useLayoutEffect(() => {
     const chip = ref.current!;
-    chip.hidden = !text;
-    if (!text) return;
+    // A copy or warning can temporarily replace a selection hint. When it
+    // expires, don't announce the same hint all over again.
+    const repeated = !event && lastHint.current === text;
+    if (!event) lastHint.current = text;
+    chip.hidden = !text || repeated;
+    if (chip.hidden) return;
     const dismiss = () => {
       chip.hidden = true;
       if (tone === 'alert') onDismiss('');

@@ -480,7 +480,7 @@ function MoreRhythms({
   );
 }
 
-/** Small family-tinted SMuFL notehead glyph used on the Lock tool and side-kit legend. */
+/** Small family-tinted SMuFL notehead glyph used on the Fill tool and side-kit legend. */
 function MiniNotehead({ drum }: { drum: Drum }) {
   return (
     <svg
@@ -750,6 +750,51 @@ function BeatPad({
       },
     };
   }
+  // Keep both tools on a common centre line. Where a guide or a note at
+  // either edge occupies it, use the nearest clear gap for the pair.
+  function toolPosition() {
+    const middle = padSize.width / 2;
+    const half = Math.max(10, Math.min(15, stepWidth / 2 - 2));
+    const blocked: { left: number; right: number; top: number; bottom: number }[] = [];
+    const reserve = (x: number, radius: number, top: number, bottom: number) => {
+      const reach = radius + half + 1;
+      blocked.push({ left: x - reach, right: x + reach, top, bottom });
+    };
+    const guide = (i: number) => inset + (i + (counter ? 0 : 0.5)) * stepWidth;
+    // Leave the crash and pedal lanes available even before a note is written.
+    const edge = (padSize.height * 0.75) / 7;
+    if (edge < 28) {
+      for (let i = 0; i < n; i++) reserve(guide(i), 0, edge, edge);
+    }
+    const avoid = (drum: Drum, x: number, width: number) => {
+      const y = ((KIT[drum].y + 1.75) / 7) * padSize.height;
+      const radius = (width * 8) / 22;
+      const top = y - radius;
+      const bottom = padSize.height - y - radius;
+      if (top < 22 || bottom < 27) reserve(x, width / 2, top, bottom);
+    };
+    for (const { hit, dx, width } of hitLayouts.values()) {
+      avoid(hit.drum, guide(gridStep(hit.tick - cell.start, cell.length, n)) + dx, width);
+    }
+    for (const { hit, at } of ghosts) avoid(hit.drum, inset + at * (padSize.width - inset), 24);
+
+    const candidates = [middle, ...blocked.flatMap(({ left, right }) => [left, right])];
+    const at = (x: number) => blocked.filter(({ left, right }) => x > left && x < right);
+    const centre = candidates
+      .sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle))
+      .find(
+        (x) =>
+          Math.abs(x - middle) <= 36 && x >= half && x <= padSize.width - half && !at(x).length,
+      );
+    // On solid rows leave only the obstructed control outside the notes.
+    const crowded = centre === undefined ? at(middle) : [];
+    return {
+      '--axis-x': centre === undefined ? '50%' : `${centre}px`,
+      '--axis-width': `${half * 2}px`,
+      '--clear-top': `${Math.max(-13, Math.min(-3, ...crowded.map((r) => r.top - 25)))}px`,
+      '--split-bottom': crowded.some((r) => r.bottom < 27) ? '-15px' : undefined,
+    } as CSSProperties;
+  }
   const gracePointer = useRef<{ hit: DrumHit; x: number; y: number } | null>(null);
   const [dragTo, setDragTo] = useState<{ hit: DrumHit; drum: Drum }>();
   function destination(e: PointerEvent<HTMLDivElement>, hit: DrumHit) {
@@ -787,7 +832,10 @@ function BeatPad({
           );
         })}
       </div>
-      <div className={styles.padCol}>
+      <div
+        className={styles.padCol}
+        style={actions && step !== undefined ? toolPosition() : undefined}
+      >
         <div
           ref={padRef}
           className={styles.pad}
@@ -3342,6 +3390,22 @@ export function DrumEditor({
     } else hit({ step, drum: d });
   }
 
+  // Read the new selection after React has moved the cursor. A popup button
+  // that becomes inert would otherwise leave keyboard focus on the document.
+  function restorePopupFocus(event: KeyboardEvent, toStave = false) {
+    if (!(event.target instanceof Element && event.target.closest('[data-popup]'))) return;
+    focusSoon(() => {
+      const selected = (label: string) => {
+        const button = controls.current?.querySelector<HTMLButtonElement>(
+          `[aria-label="${label}"] [aria-pressed="true"]`,
+        );
+        return button?.offsetWidth && getComputedStyle(button).visibility === 'visible'
+          ? button
+          : null;
+      };
+      return (toStave && selected('Select beat')) || selected('Count') || selected('Bars');
+    });
+  }
   /** Go some steps, beats or bars on through the score, or stretch the selection as far. */
   function travel(kind: Selection['kind'], by: -1 | 1, stretch = false) {
     menu(kind === 'steps' ? 'pad' : 'stave');
@@ -3389,26 +3453,27 @@ export function DrumEditor({
       if (sticking && !event.shiftKey && !event.ctrlKey && !event.altKey) {
         const to = nextStroke(arrow);
         if (to !== undefined) toStroke(to, arrow > 0 ? 'forward' : 'back');
-      } else travel(event.ctrlKey || event.altKey ? 'beats' : 'steps', arrow, event.shiftKey);
+      } else {
+        const byBeat = event.ctrlKey || event.altKey;
+        restorePopupFocus(event, byBeat);
+        travel(byBeat ? 'beats' : 'steps', arrow, event.shiftKey);
+      }
       return true;
     }
     if (event.ctrlKey || event.metaKey) return false;
     if (key === ' ') return false;
-    if (!event.repeat && (key.length === 1 || key === 'Backspace' || key === 'Delete')) {
-      if (event.target instanceof Element && event.target.closest('[data-popup]')) {
-        focusSoon(
-          () =>
-            controls.current?.querySelector<HTMLButtonElement>(
-              '[aria-label="Count"] [aria-pressed="true"]',
-            ) ?? beatBtns.current[beatIndex],
-        );
-      }
+    const bars = { '[': -1, ']': 1, PageUp: -1, PageDown: 1 }[event.key] as -1 | 1 | undefined;
+    if (bars) {
+      restorePopupFocus(event, true);
+      travel('bars', bars);
+      return true;
+    }
+    if (event.repeat) return /^(\S|Backspace|Delete)$/.test(key);
+    if (key.length === 1 || key === 'Backspace' || key === 'Delete') {
+      restorePopupFocus(event);
       menu();
     }
-    const bars = { '[': -1, ']': 1, PageUp: -1, PageDown: 1 }[event.key] as -1 | 1 | undefined;
-    if (bars) travel('bars', bars);
-    else if (event.repeat) return /^(\S|Backspace|Delete)$/.test(key);
-    else if (key === '?') setPanel('keys');
+    if (key === '?') setPanel('keys');
     else if (letter === 'n') addBar();
     else if (barLocked) return false;
     else if (sticking && (letter === 'l' || letter === 'r')) writeHand(letter === 'l' ? 'L' : 'R');
@@ -3483,6 +3548,7 @@ export function DrumEditor({
     const inPopup =
       event.target instanceof Element &&
       event.target.closest('[data-popup="note"],[data-popup="stave"]');
+    const closePopup = inPopup || (!selection && popup);
     if (
       confirmKind ||
       panel ||
@@ -3496,7 +3562,7 @@ export function DrumEditor({
         (event.key === 'Escape' &&
           !repeating &&
           !event.isComposing &&
-          (details || inPopup || covering || selection || (sticking && !focused)))
+          (details || closePopup || covering || selection || (sticking && !focused)))
       )
     )
       return;
@@ -3505,15 +3571,9 @@ export function DrumEditor({
       event.preventDefault();
       event.stopPropagation();
       if (details) return closeDetails();
-      if (inPopup) {
+      if (closePopup) {
         menu();
-        focusSoon(() =>
-          inPopup.getAttribute('data-popup') === 'stave'
-            ? beatBtns.current[beatIndex]
-            : controls.current?.querySelector<HTMLButtonElement>(
-                '[aria-label="Count"] [aria-pressed="true"]',
-              ),
-        );
+        if (inPopup) restorePopupFocus(event, popup === 'stave');
         return;
       }
       if (selection) {
@@ -3545,6 +3605,7 @@ export function DrumEditor({
     }
     if (key !== 'z' && !(event.ctrlKey && key === 'y')) return;
     event.preventDefault();
+    restorePopupFocus(event, popup === 'stave');
     menu();
     undo(event.shiftKey || key === 'y');
   });
@@ -3590,7 +3651,7 @@ export function DrumEditor({
           : group && !rhythm
             ? `Grouped ${group}`
             : '');
-  const statusChip = (
+  const statusChip = !repeating && (
     <PadNotice event={alert ?? done} text={statusText} tone={statusTone} onDismiss={setNotice} />
   );
   const rangeOff = new Set<RangeAction>();
@@ -3767,6 +3828,7 @@ export function DrumEditor({
     <button
       type="button"
       className={`${styles.railBtn} ${styles.bank}`}
+      data-kit-badge
       aria-label={bankLabel}
       title={bankLabel}
       onClick={nextLayer}
@@ -3821,7 +3883,7 @@ export function DrumEditor({
       aria-label={`Fill ${selection ? scopeName : rhythm ? 'steps' : 'bar'} · ${KIT[drum].name}`}
       title={`Fill ${selection ? scopeName : rhythm ? 'steps' : 'bar'} with ${KIT[drum].name}`}
     >
-      <span className={styles.famDot} aria-hidden="true" />
+      <MiniNotehead drum={drum} />
       <small aria-hidden="true">Fill</small>
     </button>
   );
@@ -3895,7 +3957,6 @@ export function DrumEditor({
               <button
                 type="button"
                 className={styles.lockTool}
-                data-fam={drumFamily(drum)}
                 aria-pressed={locked}
                 aria-label={`Lock instrument · ${KIT[drum].name}`}
                 title={locked ? `Unlock ${KIT[drum].name}` : `Lock ${KIT[drum].name} to tap counts`}
@@ -3905,9 +3966,6 @@ export function DrumEditor({
                 }}
               >
                 {locked ? <LockKeyhole size={13} /> : <Unlock size={13} />}
-                <span className={styles.lockHead} aria-hidden="true">
-                  <MiniNotehead drum={drum} />
-                </span>
               </button>
               {clipButtons}
             </>

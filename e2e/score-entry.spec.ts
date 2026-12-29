@@ -246,6 +246,9 @@ test('Space activates a popup button reached by Tab', async ({ page }) => {
   await expect(lock).toBeFocused();
   await page.keyboard.press('Space', { delay: 100 });
   await expect(lock).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Control+z');
+  const count = editor.getByRole('group', { name: 'Count', exact: true });
+  await expect(count.getByRole('button', { pressed: true })).toBeFocused();
 });
 
 test('a groove can be written from the keyboard', async ({ page }) => {

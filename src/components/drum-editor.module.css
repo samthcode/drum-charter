@@ -207,11 +207,32 @@
 }
 .barOps > select {
   width: auto;
-  max-width: 21%;
-  padding: 0;
+  flex: none;
+  field-sizing: content;
+  appearance: none;
+  letter-spacing: -0.04em;
+  padding: 0 2px;
   border: none;
   background: var(--canvas);
   font-size: 11px;
+}
+/* Share the remaining room around the labels when a grouping is present. */
+.barOps:has(> select) > .barOp {
+  flex-basis: auto;
+}
+@container (width < 320px) {
+  .barOps:has(> select) small {
+    font-size: 9px;
+    letter-spacing: -0.04em;
+    font-weight: 500;
+  }
+  .barOps > select {
+    font-size: 10px;
+    letter-spacing: -0.06em;
+  }
+  .barOps:has(> select) .metre {
+    font-size: 11px;
+  }
 }
 .stageRow {
   width: 100%;
@@ -304,6 +325,7 @@
   display: none;
 }
 .barOps {
+  container-type: inline-size;
   display: flex;
   align-items: center;
 }
@@ -373,6 +395,7 @@
 }
 /* One shape for everything that acts on bars. Each names itself, or what it holds, under its icon. */
 .barOp {
+  --fam-tone: var(--kit-shell);
   flex: none;
   flex-direction: column;
   gap: 1px;
@@ -403,32 +426,20 @@
   opacity: 0.35;
 }
 .barOp[data-fam='cymbal'],
-.popup .lockTool[data-fam='cymbal'],
 .kitDrum[data-fam='cymbal'],
 .sideDrum[data-fam='cymbal'] {
   --fam-tone: var(--kit-cymbal);
 }
 .barOp[data-fam='snare'],
-.popup .lockTool[data-fam='snare'],
 .kitDrum[data-fam='snare'],
 .sideDrum[data-fam='snare'] {
   --fam-tone: var(--kit-snare);
 }
 .barOp[data-fam='foot'],
-.popup .lockTool[data-fam='foot'],
 .kitDrum[data-fam='foot'],
 .sideDrum[data-fam='foot'] {
   --fam-tone: var(--kit-foot);
 }
-.famDot {
-  width: 9px;
-  height: 9px;
-  /* As tall as the icons beside it. */
-  margin: 3px;
-  border-radius: 99px;
-  background: var(--fam-tone);
-}
-
 /* Fixed-height bar preview band so adding tall stems/accents never shifts the sheet top edge */
 .preview {
   width: min(100% - 64px, var(--stave-h) * var(--preview-ar) + 4px);
@@ -702,16 +713,8 @@
   background: color-mix(in srgb, var(--kit-cymbal) 18%, transparent);
   color: var(--kit-cymbal);
 }
-.lockTool {
-  --fam-tone: var(--kit-shell);
-}
 .popup .lockTool[aria-pressed='true'] {
   color: var(--kit-cymbal);
-}
-.lockHead {
-  display: inline-flex;
-  align-items: center;
-  color: var(--fam-tone);
 }
 .miniHead {
   display: block;
@@ -973,20 +976,21 @@
 }
 .padCol .axis {
   position: absolute;
-  left: 50%;
+  left: var(--axis-x, 50%);
   transform: translateX(-50%);
   z-index: 3;
-  width: 30px;
+  width: var(--axis-width);
   height: 24px;
   min-height: 0;
   padding: 0;
   color: var(--muted);
 }
+/* The 15px icons sit 3.5px inside the selection, above the detached counts. */
 .axis[data-axis='clear'] {
-  top: -11px;
+  top: var(--clear-top);
 }
 .axis[data-axis='split'] {
-  bottom: -15px;
+  bottom: var(--split-bottom, calc(var(--step-h) + 2px));
 }
 .padCol .axis[aria-pressed='true'] {
   color: var(--text);
@@ -1049,16 +1053,18 @@
   background: transparent;
   flex-direction: row;
 }
+/* Keep the two leading actions equal when folded around a step guide. */
+.body .popup .lockTool,
 .body .popup [data-fam] {
   width: var(--tool-width, 40px);
 }
 .popup button small {
   font-size: 11px;
 }
-.popup .famDot {
-  width: 7px;
-  height: 7px;
-  margin: 2px;
+.popup .miniHead {
+  min-width: 0;
+  flex-shrink: 1;
+  color: var(--fam-tone);
 }
 .body .countTools button,
 .body .popup[data-popup='count'] button {
@@ -1439,6 +1445,10 @@
   padding: 26px 0 8px;
   gap: 12px;
   border-top: 1px solid var(--border-subtle);
+}
+.linked .statusChip {
+  top: 4px;
+  bottom: auto;
 }
 .linked button {
   min-height: 44px;
