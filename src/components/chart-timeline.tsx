@@ -681,7 +681,7 @@ const TimelineRow = memo(function TimelineRow({
           {fermataMeta.countIn && (
             <>
               {' · '}
-              <span className="timeline-ramp-token">1-bar cue</span>
+              <span className="timeline-ramp-token">1-bar</span> cue
             </>
           )}
         </>

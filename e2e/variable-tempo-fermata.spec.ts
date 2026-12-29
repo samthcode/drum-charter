@@ -246,7 +246,14 @@ test('ramp text wraps cleanly inside the sheet at 360px with long section names 
       barsAuto: false,
       changes: [{ id: 'r1', bar: 10, toBar: 'end', bpm: 102.5, meter: '', note: '' }],
     });
-    Object.assign(second, { role: 'chorus', bars: 8, barsAuto: false });
+    Object.assign(second, {
+      role: 'breakdown',
+      bars: null,
+      barsAuto: false,
+      fermata: true,
+      fermataUntil: 36,
+      fermataCountIn: true,
+    });
   });
 
   const assertRampContained = async () => {
@@ -269,17 +276,39 @@ test('ramp text wraps cleanly inside the sheet at 360px with long section names 
         .closest('.timeline-row')
         ?.querySelector('.timeline-row-lyrics')
         ?.getBoundingClientRect();
+      const hintEl = document.querySelector('.timeline-fermata-hint');
+      const hintRects = hintEl ? [...hintEl.getClientRects()] : [];
+      const hintToken = hintEl?.querySelector('.timeline-ramp-token');
+      const hintTokenLines = hintToken
+        ? new Set([...hintToken.getClientRects()].map((r) => Math.round(r.top))).size
+        : 1;
+      const hintMaxRight = hintRects.length ? Math.max(...hintRects.map((r) => r.right)) : null;
+      const hintLyricsLeft =
+        hintEl
+          ?.closest('.timeline-row')
+          ?.querySelector('.timeline-row-lyrics')
+          ?.getBoundingClientRect().left ?? null;
       return {
         maxRight,
         maxTokenLines,
         sheetRight: sheet.right,
         lyricsLeft: lyricsBtn?.left ?? null,
+        hintMaxRight,
+        hintTokenLines,
+        hintLyricsLeft,
       };
     });
     expect(geom.maxTokenLines).toBe(1);
     expect(geom.maxRight).toBeLessThanOrEqual(geom.sheetRight + 1);
     if (geom.lyricsLeft !== null) {
       expect(geom.maxRight).toBeLessThanOrEqual(geom.lyricsLeft + 1);
+    }
+    if (geom.hintMaxRight !== null) {
+      expect(geom.hintTokenLines).toBe(1);
+      expect(geom.hintMaxRight).toBeLessThanOrEqual(geom.sheetRight + 1);
+      if (geom.hintLyricsLeft !== null) {
+        expect(geom.hintMaxRight).toBeLessThanOrEqual(geom.hintLyricsLeft + 1);
+      }
     }
   };
 
