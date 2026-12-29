@@ -2,6 +2,7 @@
 
 import {
   type RefObject,
+  createContext,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -52,6 +53,12 @@ import { uid } from '@/lib/uid';
 import { useAudioActions } from './audio';
 import { useToast } from './toast';
 import { useWorkspaceActions } from './workspace';
+
+/** The chart stage can put a second set of controls in its open score editor. */
+export const ScoreRecording = createContext<{
+  player: ReferencePlayer;
+  mount: (element: HTMLDivElement | null) => void;
+} | null>(null);
 
 /** A recording that is out on the stage. */
 export type ReferenceSession = {

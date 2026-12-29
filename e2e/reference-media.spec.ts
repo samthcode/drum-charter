@@ -13,6 +13,7 @@ import {
 import { parseLyrics } from '../src/lib/sectioning';
 import { addChartsToSetlist } from '../src/lib/setlists';
 import { silentPreview } from './audio-fixture';
+import { keyboardFixture, showKeyboard } from './keyboard-fixture';
 import { moreAction, pillAtRest, seeWhatIsThere } from './pill-helpers';
 import { audioState, watchAudio, drumWav, mockYouTube, youTubeCalls } from './reference-fixture';
 
@@ -84,6 +85,35 @@ async function openWithAudio(
 async function closeSheet(page: Page) {
   await sheetOf(page).getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(sheetOf(page)).toHaveCount(0);
+  await pillAtRest(page);
+}
+
+/** At hand-off the closing copy should meet the pill in both axes. */
+async function closeToDock(page: Page, button: Locator) {
+  // Measure at the hand-off itself. A slow frame can miss the entire fade.
+  const [{ height, offset }] = await Promise.all([
+    page.evaluate(
+      () =>
+        new Promise<{ height: number; offset: number }>((resolve) => {
+          const observer = new MutationObserver(() => {
+            const copy = document.querySelector('.pill-sheet-ghost[data-landing]');
+            const dock = document.querySelector('.pill-dock-stage .pill-dock');
+            if (!copy || !dock) return;
+            observer.disconnect();
+            const a = copy.getBoundingClientRect();
+            const b = dock.getBoundingClientRect();
+            resolve({
+              height: a.height / b.height,
+              offset: Math.abs(a.left + a.width / 2 - b.left - b.width / 2),
+            });
+          });
+          observer.observe(document.body, { subtree: true, attributeFilter: ['data-landing'] });
+        }),
+    ),
+    button.click(),
+  ]);
+  expect(height).toBeLessThan(1.5);
+  expect(offset).toBeLessThan(12);
   await pillAtRest(page);
 }
 
@@ -286,16 +316,18 @@ test('a phone on its side keeps the chart in view beside either kind of recordin
 async function watch(page: Page, act: () => Promise<void>) {
   const watching = await page.evaluateHandle(() => {
     const seen: (Record<'row' | 'title' | 'dockRight' | 'header', number> &
-      Record<'video' | 'sheet', number | null>)[] = [];
+      Record<'video' | 'sheet' | 'sheetRight', number | null>)[] = [];
     const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
     let on = true;
     const look = () => {
+      const sheet = box('dialog.pill-sheet[open]:not([data-covered])');
       seen.push({
         video: box('[data-reference-video]')?.right ?? null,
         row: box('[data-section-id]')!.x,
         title: box('.sheet-title')!.x,
         dockRight: box('.pill-dock-stage')!.right,
-        sheet: box('dialog.pill-sheet[open]')?.x ?? null,
+        sheet: sheet?.left ?? null,
+        sheetRight: sheet?.right ?? null,
         // How much of the song's header shows below whatever is pinned above it.
         header: Math.max(
           0,
@@ -339,7 +371,7 @@ for (const width of [560, 667, 844])
       expect(Math.max(...places) - Math.min(...places)).toBeLessThan(1);
     };
     await still(['YouTube', 'Local audio', 'Hidden', 'YouTube']);
-    await closeSheet(page);
+    await closeToDock(page, sheet.getByRole('button', { name: 'Close dialog', exact: true }));
     await stageOf(page).getByRole('button', { name: 'Reference settings' }).click();
     await still(['Local audio', 'YouTube', 'Hidden', 'YouTube']);
     await closeSheet(page);
@@ -2215,4 +2247,328 @@ test('changing the beat still suggests its time when bar 1 falls before the reco
   await sheet.getByRole('button', { name: 'Back to reference settings' }).click();
   await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('−0:00.10');
   await expect.poll(async () => (await audioState(page)).time).toBeCloseTo(0, 2);
+});
+
+async function writeScore(page: Page) {
+  await page.locator('.timeline-row [data-field="notes"]').first().click();
+  await page.getByRole('button', { name: 'Add sheet music', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Write sheet music' });
+  await expect(editor.getByRole('group', { name: 'Reference playback' })).toBeVisible();
+  await pillAtRest(page);
+  return editor;
+}
+
+test('the score editor shares the recording, switches scrubbers and keeps score playback separate @safari', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  await closeSheet(page);
+  await railOf(page).press('PageUp');
+  const editor = await writeScore(page);
+  const slider = editor.getByRole('slider', { name: 'Place in the recording' });
+  const button = (name: string) => editor.getByRole('button', { name, exact: true });
+  await expect(slider).toHaveAttribute('aria-valuenow', '8');
+  await button('Skip forward 2 seconds').click();
+  await expect(slider).toHaveAttribute('aria-valuenow', '10');
+  const pad = editor.locator('[data-sheet-gesture="pad"]');
+  const before = await heightOf(pad);
+  await button('Waveform').click();
+  await expect(editor.locator('[data-reference-tape] canvas')).toBeVisible();
+  await expect(slider).toHaveAttribute('aria-valuenow', '10');
+  await slider.press('ArrowLeft');
+  await expect(slider).toHaveAttribute('aria-valuenow', '9.9');
+  await button('Skip back 2 seconds').click();
+  await expect(slider).toHaveAttribute('aria-valuenow', '7.9');
+  await drag(page, slider, { x: -30 });
+  await expect
+    .poll(async () => Number(await slider.getAttribute('aria-valuenow')))
+    .toBeGreaterThan(7.9);
+  await slider.press('s');
+  await expect(editor.getByText(/^Bar 1, beat 1,/)).toContainText('Snare');
+  await button('Score details, 4/4').click();
+  expect(await heightOf(pad)).toBe(before);
+  await editor.getByLabel('Sheet name').fill('Quiet verse');
+  await page.keyboard.press('Escape');
+  await expect(button('Score details, 4/4')).toBeFocused();
+  await expect(button('Waveform')).toHaveAttribute('aria-pressed', 'true');
+  expect(await heightOf(pad)).toBe(before);
+  await button('Play the recording').click();
+  await expect.poll(async () => (await audioState(page)).playing).toBe(1);
+  await button('Waveform').click();
+  await expect(button('Pause the recording')).toBeVisible();
+  await button('Play').click();
+  await expect(button('Pause')).toBeVisible();
+  await expect.poll(async () => (await audioState(page)).playing).toBe(0);
+  await button('Play the recording').click();
+  await expect(button('Play')).toBeVisible();
+  await expect.poll(async () => (await audioState(page)).playing).toBe(1);
+  await button('Insert + Save to Sheet Music').click();
+  await expect(editor).toHaveCount(0);
+  await expect.poll(async () => (await audioState(page)).playing).toBe(0);
+  await expect(page.getByText('Quiet verse', { exact: true }).first()).toBeVisible();
+});
+
+test('video stays visible in the score editor and returns to the chart at the same place', async ({
+  page,
+}) => {
+  await keyboardFixture(page);
+  await page.setViewportSize(PHONE);
+  await mockYouTube(page);
+  const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+  await importLibrary(page, library);
+  await page.goto(`/charts/${chart.id}/edit`);
+  await page.getByRole('button', { name: 'Show YouTube video' }).click();
+  await railOf(page).press('PageUp');
+  const editor = await writeScore(page);
+  await expect(editor.getByRole('button', { name: 'Waveform' })).toHaveCount(0);
+  const frame = editor.locator('iframe');
+  await expect(frame).toBeVisible();
+  const button = (name: string) => editor.getByRole('button', { name, exact: true });
+  await button('Kick').click();
+  const pad = editor.locator('[data-sheet-gesture="pad"]');
+  const position = await pad.boundingBox();
+  await button('Score details, 4/4').click();
+  await expect(editor.getByLabel('Sheet name')).toBeFocused();
+  await button('Close score details').click();
+  expect(await pad.boundingBox()).toEqual(position);
+  await button('Play the recording').click();
+  await expect(button('Pause the recording')).toBeVisible();
+  for (const [size, height, reducedMotion] of [
+    [PHONE, 440, 'reduce'],
+    [{ width: 375, height: 553 }, 290, 'no-preference'],
+    [LANDSCAPE, 190, 'no-preference'],
+  ] as const) {
+    await page.emulateMedia({ reducedMotion });
+    await page.setViewportSize(size);
+    await button('Kick').scrollIntoViewIfNeeded();
+    const beforeKeyboard = await pad.boundingBox();
+    await button('Score details, 4/4').click();
+    const name = editor.getByLabel('Sheet name');
+    await expect(name).toBeFocused();
+    await showKeyboard(page, height);
+    await expect(frame).toBeHidden();
+    await name.click({ trial: true });
+    await button('Insert + Save to Sheet Music').click({ trial: true });
+    await name.press('Enter');
+    await showKeyboard(page, null);
+    await expect(frame).toBeVisible();
+    await button('Close score details').click();
+    await expect(button('Play the recording')).toBeVisible();
+    await expect.poll(() => pad.boundingBox()).toEqual(beforeKeyboard);
+  }
+  // If the drummer scrolls while the video is tucked away, keep the new place.
+  await page.setViewportSize({ ...LANDSCAPE, height: 287 });
+  await expect(frame).toBeHidden();
+  const body = editor.locator('.pill-sheet-body');
+  const scrolled = await body.evaluate((el) => {
+    el.scrollTop = (el.scrollHeight - el.clientHeight) / 2;
+    return el.scrollTop;
+  });
+  await page.setViewportSize(LANDSCAPE);
+  await expect(frame).toBeVisible();
+  expect(await body.evaluate((el) => el.scrollTop)).toBe(scrolled);
+  for (const size of [PHONE, LANDSCAPE, DESKTOP]) {
+    await page.setViewportSize(size);
+    await pillAtRest(page);
+    await expect(frame).toBeInViewport({ ratio: 0.99 });
+    await expect(button('Play the recording')).toBeInViewport({ ratio: 0.99 });
+  }
+  await button('Play the recording').click();
+  await expect.poll(async () => (await youTubeCalls(page)).at(-1)).toBe('play');
+  await button('Play full screen').click();
+  await expect.poll(async () => (await youTubeCalls(page)).at(-1)).toBe('pause');
+  await page.getByRole('button', { name: 'Close full screen' }).click();
+  await expect(page).toHaveURL(`/charts/${chart.id}/edit`);
+  await editor.getByRole('slider').press('Home');
+  await editor.getByRole('slider').press('PageUp');
+  await button('Skip forward 2 seconds').click();
+  await expect(editor.getByRole('slider')).toHaveAttribute('aria-valuenow', '10');
+  await button('Insert + Save to Sheet Music').click();
+  await expect(stageOf(page).locator('iframe')).toBeVisible();
+  await expect(railOf(page)).toHaveAttribute('aria-valuenow', '10');
+});
+
+test.describe('video in the phone score editor', () => {
+  // WebKit's service worker can bypass the YouTube API fixture after navigation.
+  test.use({ serviceWorkers: 'block' });
+
+  async function openLandscapeSection(page: Page) {
+    await page.setViewportSize(LANDSCAPE);
+    await mockYouTube(page);
+    const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+    await importLibrary(page, library);
+    await page.goto(`/charts/${chart.id}/edit`);
+    await page.getByRole('button', { name: 'Show YouTube video' }).click();
+    await expect(stageOf(page).locator('iframe')).toBeVisible();
+    await pillAtRest(page);
+    await page.locator('.timeline-row [data-field="notes"]').first().click();
+    await pillAtRest(page);
+    await expect(page.locator('dialog.pill-sheet[data-morphing]')).toHaveCount(0);
+  }
+
+  test('a pull during the landscape score editor’s opening slide leaves it centred', async ({
+    page,
+  }) => {
+    await openLandscapeSection(page);
+    // Watch before clicking so the pull catches the very first frame of the slide.
+    await Promise.all([
+      page.waitForFunction(() => {
+        const sheet = document.querySelector('dialog[data-morphing="true"]:not([data-covered])');
+        const bar = sheet?.querySelector('.pill-sheet-bar');
+        if (!sheet || !bar || sheet.getBoundingClientRect().left <= innerWidth / 4) return false;
+        const touch = (type: string, clientY: number) => {
+          const point = new Touch({ identifier: 1, target: bar, clientY });
+          bar.dispatchEvent(
+            new TouchEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              touches: [point],
+              changedTouches: [point],
+            }),
+          );
+        };
+        const y = bar.getBoundingClientRect().top;
+        touch('touchstart', y);
+        touch('touchmove', y + 12);
+        const grabbed = sheet.hasAttribute('data-dragging');
+        touch('touchcancel', y + 12);
+        return grabbed;
+      }),
+      page.getByRole('button', { name: 'Add sheet music', exact: true }).click(),
+    ]);
+    const editor = page.getByRole('dialog', { name: 'Write sheet music' });
+    await expect
+      .poll(async () => {
+        const box = (await editor.boundingBox())!;
+        return Math.abs(box.x + box.width / 2 - LANDSCAPE.width / 2);
+      })
+      .toBeLessThan(1);
+    await expect(editor).toBeInViewport({ ratio: 0.99 });
+  });
+
+  test('the landscape score editor moves smoothly between the video and section sheets @safari', async ({
+    page,
+  }) => {
+    await openLandscapeSection(page);
+
+    // The section sits beside the video. The editor takes it in and centres itself.
+    // The surface must travel between the two positions without jumping or clipping.
+    const swap = async (button: Locator) => {
+      const frames = await watch(page, () => button.click());
+      const bounds = frames.flatMap(({ sheet, sheetRight }) =>
+        sheet === null || sheetRight === null ? [] : [{ left: sheet, right: sheetRight }],
+      );
+      expect(Math.min(...bounds.map((b) => b.left))).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...bounds.map((b) => b.right))).toBeLessThanOrEqual(LANDSCAPE.width);
+      const centres = bounds.map((b) => (b.left + b.right) / 2);
+      const distance = Math.max(...centres) - Math.min(...centres);
+      const steps = centres.slice(1).map((x, i) => Math.abs(x - centres[i]));
+      expect(Math.max(...steps)).toBeLessThan(distance * 0.75);
+    };
+    const add = page.getByRole('button', { name: 'Add sheet music', exact: true });
+    await swap(add);
+    const editor = page.getByRole('dialog', { name: 'Write sheet music' });
+    await editor.getByRole('button', { name: 'Kick', exact: true }).click();
+    await expect(editor.locator('iframe')).toBeInViewport({ ratio: 0.99 });
+    await editor.getByRole('button', { name: 'Repeats', exact: true }).click();
+    const repeats = page.getByRole('dialog', { name: 'Repeats', exact: true });
+    await pillAtRest(page);
+    await expect(repeats.getByRole('button', { name: 'Select', exact: true })).toBeInViewport({
+      ratio: 0.99,
+    });
+    await repeats.getByRole('button', { name: 'Back to the score' }).click();
+    await pillAtRest(page);
+    await editor.getByRole('button', { name: 'Cancel sheet music' }).click();
+    const warning = page.getByRole('dialog', { name: 'Discard changes?' });
+    await pillAtRest(page);
+    const box = (await warning.boundingBox())!;
+    expect(Math.abs(box.x + box.width / 2 - LANDSCAPE.width / 2)).toBeLessThan(1);
+    await swap(warning.getByRole('button', { name: 'Discard', exact: true }));
+    await swap(add);
+    await editor.getByRole('button', { name: 'Kick', exact: true }).click();
+    await swap(editor.getByRole('button', { name: 'Insert + Save to Sheet Music' }));
+  });
+
+  test('closing the score editor with video shrinks all the way to the dock', async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await mockYouTube(page);
+    const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+    const score = { ...newDrumSheet('4/4'), name: 'Pocket' };
+    score.bars[0][0].hits = [{ tick: 0, drum: 'kick' }];
+    chart.content.sections[0].sheets = [score];
+    await importLibrary(page, library);
+    await page.goto(`/charts/${chart.id}/edit`);
+    await page.getByRole('button', { name: 'Show YouTube video' }).click();
+    for (const size of [PHONE, LANDSCAPE]) {
+      await page
+        .getByRole('button', { name: /^Preview Pocket/ })
+        .first()
+        .click();
+      const preview = page.getByRole('dialog', { name: 'Pocket', exact: true });
+      await preview.getByRole('button', { name: 'Edit', exact: true }).click();
+      const editor = page.getByRole('dialog', { name: 'Write sheet music' });
+      await expect(editor.locator('iframe')).toBeVisible();
+      await page.setViewportSize(size);
+      await pillAtRest(page);
+
+      await closeToDock(page, editor.getByRole('button', { name: 'Cancel sheet music' }));
+      await expect(stageOf(page).locator('iframe')).toBeVisible();
+    }
+  });
+
+  test('the phone score editor can scrub and change bars beside the playing video @safari', async ({
+    page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    await mockYouTube(page);
+    const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+    await importLibrary(page, library);
+    await page.goto(`/charts/${chart.id}/edit`);
+    await page.getByRole('button', { name: 'Show YouTube video' }).click();
+    const editor = await writeScore(page);
+    const button = (name: string) => editor.getByRole('button', { name, exact: true });
+    const frame = editor.locator('iframe');
+    const slider = editor.getByRole('slider');
+    const pad = editor.locator('[data-sheet-gesture="pad"]');
+    await expect(frame).toBeInViewport({ ratio: 0.99 });
+    // Compare the two views once the opening spring has settled.
+    await expect(editor).not.toHaveAttribute('data-morphing', 'true');
+    const player = (await frame.boundingBox())!;
+    const bars = (await editor.getByRole('group', { name: 'Bars', exact: true }).boundingBox())!;
+    const seek = (await slider.boundingBox())!;
+    const skip = (await button('Skip forward 2 seconds').boundingBox())!;
+    // The scrubber spans both columns. No control overlaps the playing video.
+    expect(skip.y + skip.height).toBeLessThanOrEqual(player.y);
+    expect(bars.x).toBeGreaterThanOrEqual(player.x + player.width);
+    expect(seek.y).toBeGreaterThanOrEqual(player.y + player.height);
+    expect(seek.width).toBeGreaterThanOrEqual(player.width + bars.width);
+    expect((await button('Add bar').boundingBox())!.y).toBeGreaterThanOrEqual(seek.y + seek.height);
+    await drag(page, slider, { x: seek.width / 2 }, 0.1);
+    await expect
+      .poll(async () => Number(await slider.getAttribute('aria-valuenow')))
+      .toBeGreaterThan(0);
+    const before = await pad.boundingBox();
+    await button('Kick').click();
+    // The stave is hidden, but the beat summary must still be announced.
+    await expect(editor.getByText(/^Bar 1, beat 1,.*Kick/)).toBeVisible();
+    await button('Play the recording').click();
+    await expect(button('Pause the recording')).toBeVisible();
+    await button('Duplicate bar').click();
+    await button('Add bar').click();
+    await button('Bar 1').click();
+    await button('Bar 1').press('ArrowDown');
+    await expect(button('Bar 2')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button('Pause the recording')).toBeVisible();
+    await button('Show score and pause video').click();
+    await expect(frame).toBeHidden();
+    await expect.poll(async () => (await youTubeCalls(page)).at(-1)).toBe('pause');
+    await expect(editor.getByText(/^Bar 2, beat 1,/)).toContainText('Kick');
+    expect(await pad.boundingBox()).toEqual(before);
+    await button('Play the recording').click();
+    await expect(frame).toBeVisible();
+    await expect(button('Pause the recording')).toBeVisible();
+    await expect(button('Bar 2')).toHaveAttribute('aria-pressed', 'true');
+    expect(await pad.boundingBox()).toEqual(before);
+  });
 });

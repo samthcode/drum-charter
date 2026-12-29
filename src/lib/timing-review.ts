@@ -135,6 +135,9 @@ function trackedPulse({ bpm, meter, tempoUnit }: Chart['content'], tracked: numb
   return [1, 1 / 3, 2 / 3].reduce((best, pulse) => (off(pulse) < off(best) ? pulse : best));
 }
 
+// Splitting a passage differently can shift the estimated tempo by a few BPM.
+export const tempoTolerance = (bpm: number) => Math.max(3, bpm * 0.04);
+
 export function proposeTiming(
   chart: Chart,
   duration: number,
@@ -157,8 +160,7 @@ export function proposeTiming(
     windows: tracked.windows.map((window) => ({ ...window, bpm: window.bpm * pulse })),
   };
   const changeSong =
-    !bpm ||
-    Math.abs(map.bpm - bpm) > (initial && hasManualTempo(chart) ? 0 : Math.max(3, bpm * 0.04));
+    !bpm || Math.abs(map.bpm - bpm) > (initial && hasManualTempo(chart) ? 0 : tempoTolerance(bpm));
   // Only a lookup already under way when the drummer chose a BPM can offer to replace it.
   if (!initial && changeSong && hasManualTempo(chart)) return null;
   const main = changeSong ? map.bpm : bpm;

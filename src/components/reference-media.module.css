@@ -747,8 +747,10 @@ html:has(.stage:not([data-leaving])) {
     :global(.pill-backdrop) {
     width: calc(100vw - var(--page-inset-left) - var(--page-inset-right) + 28px);
   }
-  :global(.app-shell):has(.stage[data-source='youtube']:not([data-standby]))
-    :global(.modal.pill-sheet) {
+  /* Outgoing layers are already inside their new sheet. The editor and its
+     warning stay centred even as the player mounts or leaves with them. */
+  :global(.app-shell):has(.stage[data-source='youtube']:not([data-standby])):not(:has(.scoreVideo))
+    :global(.modal.pill-sheet):not(:where(:global(.pill-sheet-swap-out), .overVideo)) {
     left: var(--page-inset-left);
     right: var(--page-inset-right);
   }
@@ -787,10 +789,8 @@ html:has(.stage:not([data-leaving])) {
     right: var(--page-inset-right);
   }
   :global(.app-shell) :global(.modal.pill-sheet):is(.placed, .placedBeside)[data-closing='true'] {
+    /* The closing spring moves both the width and centre to the dock. */
     max-width: none;
-    transition:
-      left 340ms var(--pill-ease),
-      right 340ms var(--pill-ease);
   }
   /* As wide as ever where there is room: the usual limit would take the video off twice. */
   :global(.sheet-page:not([data-paired='true'])):has(
@@ -1790,5 +1790,190 @@ html:has(.stage[data-aligning]) {
   .placed :global(.pill-sheet-bar) .quiet,
   .placedBeside :global(.pill-sheet-bar) .quiet {
     padding-inline: 4px;
+  }
+}
+
+.scoreTransport {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  gap: 2px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.scoreTransport .play,
+.scoreTransport .play:hover:enabled {
+  background: var(--text);
+  color: var(--canvas);
+  background-clip: padding-box;
+  border: 4px solid transparent;
+  border-radius: 50%;
+}
+.scoreTransport .skip button {
+  height: 44px;
+  width: 44px;
+  gap: 2px;
+}
+.scoreTransport .skip button::after {
+  content: none;
+}
+.scoreTransport .skip {
+  height: 30px;
+}
+.scoreSeek {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  margin-inline: 4px;
+  height: 44px;
+}
+.scoreSeek .rail {
+  height: 44px;
+  padding-block: 22px 12px;
+  border-radius: 5px;
+}
+.scoreSeek .track {
+  height: 10px;
+  border-radius: 3px;
+}
+.scoreSeek .needle {
+  top: 22px;
+  bottom: 12px;
+}
+.scoreSeek .rail::after {
+  content: none;
+}
+.scoreLabel {
+  position: absolute;
+  top: 3px;
+  display: flex;
+  width: 100%;
+  gap: 4px;
+  justify-content: center;
+  font-weight: 600;
+  font-size: 11px;
+}
+.scoreLabel .block {
+  position: static;
+  color: var(--role);
+  background: none;
+  border: 0;
+  opacity: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.scoreLabel .scoreTime {
+  margin-right: auto;
+}
+.scoreSeek[data-waveform] :is(.scoreLabel, .track, .needle) {
+  visibility: hidden;
+}
+@media (min-width: 600px) and (max-height: 520px) {
+  /* Keep the waveform within the short header and the full tape available to drag. */
+  .scoreSeek .canvas {
+    clip-path: inset(5px 0);
+  }
+}
+.scoreTransport button.scoreSwitch {
+  color: var(--text);
+  flex: none;
+  width: 44px;
+  padding: 0;
+  height: 44px;
+  flex-direction: column;
+  gap: 0;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 14px;
+  background: var(--drawer-control);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+.scoreTransport .scoreSwitch[aria-pressed='true'] {
+  background-color: var(--accent-soft);
+}
+.scoreTransport [role='alert'] {
+  margin-left: 4px;
+}
+@container (max-width: 310px) {
+  .scoreTransport {
+    gap: 0;
+  }
+  .scoreSeek {
+    margin-inline: 0;
+  }
+  .scoreLabel {
+    font-size: 10px;
+    letter-spacing: -0.02em;
+  }
+}
+@container (min-width: 600px) {
+  .scoreTransport button.scoreSwitch {
+    flex-direction: row;
+    gap: 6px;
+    width: 78px;
+    font-size: 13px;
+    border-radius: 999px;
+    border-width: 6px 3px;
+  }
+  .scoreLabel {
+    font-size: 12px;
+  }
+}
+.scoreVideo {
+  position: absolute;
+  top: 6px;
+  inset-inline: 10px;
+  --pane: 200px;
+  max-width: 356px;
+  margin: auto;
+}
+@media (min-width: 1024px), (min-width: 520px) and (max-height: 520px) {
+  .scoreVideo {
+    inset: 0 auto 0 8px;
+    width: calc(var(--editor-video) - 10px);
+    height: 200px;
+  }
+}
+@media (min-width: 520px) and (max-height: 520px) {
+  .scoreVideo {
+    bottom: var(--pill-height);
+  }
+}
+/* The closing copy has no iframe. Leave no empty video panel over the dock. */
+:global(.pill-sheet-ghost) .scoreVideo,
+[data-video-hidden] .scoreVideo,
+:global(dialog):has([data-video-view='score']) .scoreVideo {
+  display: none;
+}
+:global(dialog):has([data-video-view='video']) .scoreVideo {
+  inset: 48px auto auto 10px;
+  width: var(--player-width);
+}
+[data-video-view='video'] [data-recording='details'] .scoreTransport > :is(.play, .skip) {
+  display: none;
+}
+[data-video-view='video'] .scoreTransport [role='alert'],
+[data-video-view='video'] .scoreSeek {
+  position: absolute;
+  inset: 248px 0 auto;
+  margin: 0;
+}
+[data-video-view] .scoreLabel {
+  /* Keep both ends of the text inside the slider's focus outline. */
+  padding-inline: 3px;
+  gap: 2px;
+}
+[data-video-view='video'] .scoreLabel {
+  font-size: 12px;
+}
+@container (max-width: 399px) {
+  /* Keep numbered section names readable beside the Video button. */
+  [data-video-view='score'] .scoreTransport {
+    gap: 0;
+  }
+  [data-video-view='score'] .scoreSeek {
+    margin-inline: 0;
   }
 }

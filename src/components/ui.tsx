@@ -486,6 +486,17 @@ function settleStack() {
   });
 }
 
+function centreX(rect: DOMRect) {
+  return rect.left + rect.width / 2;
+}
+
+// Auto margins stop centring a sheet while it is wider than the column it is
+// returning to. Carry its centre and width on the same spring across columns.
+function centreSheet(el: HTMLElement, centre: number, width: number) {
+  el.style.left = `${(centre - width / 2).toFixed(2)}px`;
+  el.style.right = 'auto';
+}
+
 /** Where a sheet opens from and closes into: the dock, or the search results above it. */
 function measurePillOrigin(fromSearch: boolean) {
   const searchStackHeight = fromSearch ? measureSearchStackHeight() : null;
@@ -495,6 +506,7 @@ function measurePillOrigin(fromSearch: boolean) {
   return {
     height: searchStackHeight ?? 54,
     width,
+    centre: dockRect && width ? centreX(dockRect) : null,
     fromSearch: searchStackHeight !== null,
   };
 }
@@ -776,6 +788,12 @@ function runPillCloseMorph(
   let vr = velocity < 0 ? ((targetRadiusOf() - startRadius) / initialSpan) * -velocity : 0;
   let w = startWidth;
   let vw = 0;
+  let x = centreX(rect);
+  let vx = 0;
+  // An interrupted open may have left the copy positioned by its left edge.
+  const slide = !!el.style.left || (origin.centre !== null && Math.abs(x - origin.centre) > 1);
+  // Changing to the closing styles releases any fixed video inset immediately.
+  if (slide) centreSheet(el, x, w);
   let up = raised > 1 ? raised : 0;
   let vUp = 0;
   const restBottom = parseFloat(getComputedStyle(el).bottom) || 0;
@@ -792,7 +810,7 @@ function runPillCloseMorph(
 
   const stop = () => {
     finished = true;
-    el.removeEventListener('animationend', onClockGuardEnd);
+    el.removeEventListener('animationiteration', checkClock);
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
     clearTimeout(fallback);
@@ -803,15 +821,21 @@ function runPillCloseMorph(
     onFinish();
   };
 
-  // Compositor-clock safety fallback: fires even when JS timers/RAF are frozen
-  // (e.g. Playwright page.clock.install()) or the tab is backgrounded.
-  const onClockGuardEnd = (event: AnimationEvent) => {
-    if (event.target === el && event.animationName === 'pill-close-clock') finish();
+  // A busy page can take longer than one clock cycle to reach the dock. Only
+  // give up if frames stop, even when JS timers are frozen along with them.
+  let lastCheckedTime = 0;
+  const checkClock = (event: AnimationEvent) => {
+    if (event.target !== el || event.animationName !== 'pill-close-clock') return;
+    if (lastTime === lastCheckedTime) finish();
+    lastCheckedTime = lastTime;
   };
-  el.addEventListener('animationend', onClockGuardEnd);
+  el.addEventListener('animationiteration', checkClock);
+  let fallback = setTimeout(finish, 640);
 
   const tick = (now: number) => {
     if (finished) return;
+    clearTimeout(fallback);
+    fallback = setTimeout(finish, 640);
     const dt = lastTime ? Math.min((now - lastTime) / 1000, 1 / 30) : 0;
     lastTime = now;
     fadeContent(dt);
@@ -847,12 +871,20 @@ function runPillCloseMorph(
       vr = nextR.velocity;
     }
 
-    let widthDone = true;
+    let horizontalDone = true;
     if (animateWidth) {
       const nextW = stepSpring(w, targetWidthOf(), vw, B2_SPRINGS.close, dt, 0.35);
       w = nextW.value;
       vw = nextW.velocity;
-      widthDone = nextW.done;
+      horizontalDone = nextW.done;
+    }
+
+    if (slide) {
+      const next = stepSpring(x, origin.centre ?? x, vx, B2_SPRINGS.close, dt, 0.35);
+      x = next.value;
+      vx = next.velocity;
+      centreSheet(el, x, w);
+      horizontalDone &&= next.done;
     }
 
     if (up) {
@@ -862,7 +894,7 @@ function runPillCloseMorph(
       place();
     }
 
-    if (heightDone && widthDone && Math.abs(r - targetRadius) <= 0.5) {
+    if (heightDone && horizontalDone && Math.abs(r - targetRadius) <= 0.5) {
       r = targetRadius;
       radiusDone = true;
     }
@@ -875,14 +907,18 @@ function runPillCloseMorph(
 
     if (
       !landing &&
-      Math.max(h - targetHeight, up, animateWidth ? Math.abs(w - targetWidthOf()) : 0) <=
-        SHEET_LANDING.gap
+      Math.max(
+        h - targetHeight,
+        up,
+        slide ? Math.abs(x - (origin.centre ?? x)) : 0,
+        animateWidth ? Math.abs(w - targetWidthOf()) : 0,
+      ) <= SHEET_LANDING.gap
     ) {
       landing = true;
       onLanding?.();
     }
 
-    if (heightDone && radiusDone && widthDone && !up) {
+    if (heightDone && radiusDone && horizontalDone && !up) {
       finish();
       return;
     }
@@ -890,8 +926,6 @@ function runPillCloseMorph(
   };
 
   frame = requestAnimationFrame(tick);
-  // Safety fallback so a backgrounded tab still completes cleanly.
-  const fallback = setTimeout(finish, 640);
   return { cancel: stop };
 }
 
@@ -977,13 +1011,13 @@ function cloneAsSeen(part: HTMLElement): HTMLElement {
   return copy;
 }
 
-/** Rails scrolled sideways, each with its twin in the copy. A copy starts every rail afresh. */
+/** Keep the position of each rail, including the score editor’s vertical bar list. */
 function scrolledRails(part: HTMLElement, copy: HTMLElement) {
   return [...part.children].flatMap((child, index) => {
     const twins = copy.children[index].querySelectorAll('*');
     if (!twins.length) return [];
-    return [...child.querySelectorAll('*')].flatMap(({ scrollLeft }, at) =>
-      scrollLeft ? [{ twin: twins[at], scrollLeft }] : [],
+    return [...child.querySelectorAll('*')].flatMap(({ scrollLeft, scrollTop }, at) =>
+      scrollLeft || scrollTop ? [{ twin: twins[at], scrollLeft, scrollTop }] : [],
     );
   });
 }
@@ -1019,6 +1053,8 @@ function copySheet(dialog: HTMLDialogElement): SheetGhost | null {
     const copy = cloneAsSeen(child as HTMLElement);
     rails.push(...scrolledRails(child as HTMLElement, copy));
     copy.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
+    // A closing sheet must not load a second copy of an embedded player.
+    copy.querySelectorAll('iframe').forEach((frame) => frame.remove());
     ghost.append(copy);
   }
   const ghostBody = ghost.querySelector<HTMLElement>('.pill-sheet-body');
@@ -1037,7 +1073,7 @@ function copySheet(dialog: HTMLDialogElement): SheetGhost | null {
     ghost,
   );
   if (ghostBody && body) ghostBody.scrollTop = body.scrollTop;
-  for (const { twin, scrollLeft } of rails) twin.scrollLeft = scrollLeft;
+  for (const { twin, scrollLeft, scrollTop } of rails) twin.scrollTo(scrollLeft, scrollTop);
   // Fresh elements replay their entrance animations (the bar's actions sliding in, and
   // so on). Skip each to its end so the copy starts exactly as the sheet looked.
   for (const animation of ghost.getAnimations({ subtree: true })) {
@@ -1264,7 +1300,9 @@ function swapSheetContent(
     const rect = part.getBoundingClientRect();
     const scrollTop = part.scrollTop;
     const rails = [...part.querySelectorAll('*')].flatMap((rail) =>
-      rail.scrollLeft ? [{ rail, scrollLeft: rail.scrollLeft }] : [],
+      rail.scrollLeft || rail.scrollTop
+        ? [{ rail, left: rail.scrollLeft, top: rail.scrollTop }]
+        : [],
     );
     const wrap = document.createElement('div');
     wrap.className = copy.ghost.className.replace('pill-sheet-ghost', 'pill-sheet-swap-out');
@@ -1297,7 +1335,7 @@ function swapSheetContent(
     dialog.append(wrap);
     // Moving it put everything inside back to its start.
     part.scrollTop = scrollTop;
-    for (const { rail, scrollLeft } of rails) rail.scrollLeft = scrollLeft;
+    for (const { rail, left, top } of rails) rail.scrollTo(left, top);
     return wrap;
   };
   const layers: HTMLElement[] = [];
@@ -1560,14 +1598,16 @@ function useDialogLifecycle({
     let stopFit: (() => void) | undefined;
     let openFallbackTimer: ReturnType<typeof setTimeout> | null = null;
     let openNaturalHeight = 0;
-    const stopOpenMorph = () => {
+    let slideOnly = false;
+    const stopOpenMorph = (reason?: 'drag') => {
+      slideOnly = reason === 'drag' && !!openFrame && !!d?.style.left;
       releaseScroll?.();
       stopFit?.();
-      if (openFrame) {
+      if (openFrame && !slideOnly) {
         cancelAnimationFrame(openFrame);
         openFrame = 0;
       }
-      if (openFallbackTimer) {
+      if (openFallbackTimer && !slideOnly) {
         clearTimeout(openFallbackTimer);
         openFallbackTimer = null;
       }
@@ -1575,14 +1615,25 @@ function useDialogLifecycle({
       startFade?.();
       startFade = null;
     };
+    const clearHorizontal = () => {
+      if (d) {
+        d.style.width = '';
+        d.style.maxWidth = '';
+        d.style.left = '';
+        d.style.right = '';
+      }
+      if (body) {
+        body.style.width = '';
+        body.style.alignSelf = '';
+      }
+    };
     const clearMorph = () => {
       stopOpenMorph();
+      clearHorizontal();
       if (d) {
         d.style.transition = '';
         d.style.height = '';
         d.style.maxHeight = '';
-        d.style.width = '';
-        d.style.maxWidth = '';
         d.style.bottom = '';
         d.style.borderRadius = '';
       }
@@ -1591,8 +1642,6 @@ function useDialogLifecycle({
         body.style.transition = '';
         body.style.opacity = '';
         body.style.transform = '';
-        body.style.width = '';
-        body.style.alignSelf = '';
       }
     };
     stopOpenMorphRef.current = stopOpenMorph;
@@ -1602,6 +1651,11 @@ function useDialogLifecycle({
     // has already moved on, and bring it into view if it sits below the fold (a running
     // order's current song) without moving a sheet whose control already shows.
     const land = () => {
+      if (slideOnly) {
+        stopOpenMorph();
+        clearHorizontal();
+        return;
+      }
       clearMorph();
       const target = landingFocus;
       landingFocus = null;
@@ -1647,6 +1701,10 @@ function useDialogLifecycle({
             ? origin.width
             : targetWidth;
         const animateWidth = Math.abs(targetWidth - startWidth) > 1;
+        const targetX = centreX(targetRect);
+        let x = replacedRect ? centreX(replacedRect) : (origin.centre ?? targetX);
+        let vx = 0;
+        const slide = Math.abs(x - targetX) > 1;
         const heightChanged = Math.abs(naturalHeight - startHeight) > 4;
         // A sheet replaced while a keyboard still held it up starts from there too.
         const restBottom = parseFloat(getComputedStyle(d).bottom) || 0;
@@ -1654,7 +1712,7 @@ function useDialogLifecycle({
         if (Math.abs(raised) < 1) raised = 0;
 
         // A replacing sheet always springs, however little its height changes.
-        if (replacedRect || heightChanged || origin.fromSearch || animateWidth) {
+        if (replacedRect || heightChanged || origin.fromSearch || animateWidth || slide) {
           const startRadius = replacedRect ? 24 : origin.fromSearch ? 22 : 27;
           const targetRadius = 24;
           lockMorphSections(body);
@@ -1671,6 +1729,7 @@ function useDialogLifecycle({
             d.style.width = `${startWidth}px`;
             d.style.maxWidth = 'none';
           }
+          if (slide) centreSheet(d, x, startWidth);
           d.style.borderRadius = `${startRadius}px ${startRadius}px var(--pill-radius) var(--pill-radius)`;
           // Keep a focused field in layout coordinates as its window grows.
           // A replacing sheet already cross-fades its content in place.
@@ -1727,6 +1786,30 @@ function useDialogLifecycle({
             lastTime = now;
             armFallback();
 
+            let horizontalDone = true;
+            if (animateWidth) {
+              const nextW = stepSpring(w, targetWidth, vw, B2_SPRINGS.open, dt, 0.1);
+              w = nextW.value;
+              vw = nextW.velocity;
+              horizontalDone = nextW.done;
+            }
+
+            if (slide) {
+              const next = stepSpring(x, targetX, vx, B2_SPRINGS.open, dt, 0.1);
+              x = next.value;
+              vx = next.velocity;
+              centreSheet(d, x, w);
+              horizontalDone &&= next.done;
+            }
+            if (animateWidth) d.style.width = `${Math.max(54, w).toFixed(2)}px`;
+            // A pull takes over the height, but the sides should finish moving
+            // to their column without snapping to full width under the finger.
+            if (slideOnly) {
+              if (horizontalDone) land();
+              else openFrame = requestAnimationFrame(tickOpen);
+              return;
+            }
+
             if (raised) {
               // The height's own spring, so the top edge travels straight to its place too.
               const nextRaised = stepSpring(raised, 0, vRaised, B2_SPRINGS.open, dt, 0.35);
@@ -1768,18 +1851,9 @@ function useDialogLifecycle({
             r = nextR.value;
             vr = nextR.velocity;
 
-            let widthDone = true;
-            if (animateWidth) {
-              const nextW = stepSpring(w, targetWidth, vw, B2_SPRINGS.open, dt, 0.1);
-              w = nextW.value;
-              vw = nextW.velocity;
-              widthDone = nextW.done;
-            }
-
             const clampedH = Math.max(54, Math.min(bounds.overshootCeiling, h));
             // A later viewport callback can still add room in this frame.
             d.style.height = springSheetHeight(naturalHeight, clampedH - liveTargetH, clampedH);
-            if (animateWidth) d.style.width = `${Math.max(54, w).toFixed(2)}px`;
             d.style.borderRadius = `${Math.max(20, Math.min(27, r)).toFixed(2)}px ${Math.max(20, Math.min(27, r)).toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
 
             if (liftBody) {
@@ -1790,7 +1864,7 @@ function useDialogLifecycle({
               body.style.transform = `translateY(${ty.toFixed(2)}px) scale(${scale.toFixed(4)})`;
             }
 
-            if (nextH.done && nextR.done && widthDone && liftDone && !raised) {
+            if (nextH.done && nextR.done && horizontalDone && liftDone && !raised) {
               land();
               return;
             }
@@ -1911,7 +1985,7 @@ function useDialogLifecycle({
         const wasSpringing = heightSpringRef.current !== null;
         const wasMorphing = Boolean(d.dataset.morphing);
         stopHeightSpring();
-        stopOpenMorph();
+        stopOpenMorph('drag');
         const liveHeight = d.getBoundingClientRect().height;
         if (wasSpringing && d.style.height) {
           // The keyboard may have moved since the previous release.
@@ -1928,14 +2002,9 @@ function useDialogLifecycle({
               : bounds.restingMax;
           dragOriginHeight = liveHeight;
           d.style.maxHeight = '';
-          d.style.width = '';
-          d.style.maxWidth = '';
+          if (!slideOnly) clearHorizontal();
           d.style.bottom = '';
-          if (body) {
-            body.style.transform = '';
-            body.style.width = '';
-            body.style.alignSelf = '';
-          }
+          if (body) body.style.transform = '';
         } else {
           dragStartHeight = liveHeight;
           dragOriginHeight = liveHeight;
@@ -2142,7 +2211,9 @@ function revealFocusedSheetField(container: HTMLElement, opening = false) {
   if (
     !(active instanceof HTMLElement) ||
     !isTextEntryElement(active) ||
-    !container.contains(active)
+    !container.contains(active) ||
+    // Scrolling the body can't move a field pinned above it.
+    active.closest('[data-sheet-pinned]')
   )
     return;
   const box = container.getBoundingClientRect();

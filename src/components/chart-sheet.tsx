@@ -138,7 +138,7 @@ import {
   planTapSplit,
 } from '@/lib/reference-media/tap-split';
 import { keepBeats } from '@/lib/reference-media/anchor';
-import { useReferenceMedia, type MovedStart } from './use-reference-media';
+import { ScoreRecording, useReferenceMedia, type MovedStart } from './use-reference-media';
 import type { StageSplitControls } from './reference-media';
 import { ReferenceRestore, RestoringStage } from './reference-restore';
 import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
@@ -633,6 +633,7 @@ function ChartReader({
     },
   });
   const { session: referenceSession, clock: referenceClock } = reference;
+  const [scoreHost, setScoreHost] = useState<HTMLDivElement | null>(null);
   const pauseReference = referenceSession?.player.pause;
   const mixer = useChartMixer({
     songId: song?.id ?? '',
@@ -1768,6 +1769,7 @@ function ChartReader({
       <ReferenceStage
         key={referenceSession.source}
         session={referenceSession}
+        scoreHost={scoreHost}
         media={reference}
         title={`${song.title} on YouTube`}
         songLength={songDuration}
@@ -1824,8 +1826,20 @@ function ChartReader({
     </Suspense>
   );
 
+  const withScoreRecording = (page: ReactNode) => (
+    <ScoreRecording
+      value={
+        referenceSession && !referenceSession.leaving && !gig
+          ? { player: referenceSession.player, mount: setScoreHost }
+          : null
+      }
+    >
+      {page}
+    </ScoreRecording>
+  );
+
   if (cut)
-    return (
+    return withScoreRecording(
       <Suspense fallback={null}>
         <CutPage
           chart={chart}
@@ -1847,7 +1861,7 @@ function ChartReader({
           }}
         />
         {mediaSheet}
-      </Suspense>
+      </Suspense>,
     );
   if (quick)
     return (
@@ -2037,7 +2051,7 @@ function ChartReader({
       ? (visibleSheets.find((s) => s.id === scalingSheetId) ?? null)
       : null;
 
-  return (
+  return withScoreRecording(
     <div
       className="sheet-page"
       data-view={view}
@@ -2791,7 +2805,7 @@ function ChartReader({
           />
         </Suspense>
       )}
-    </div>
+    </div>,
   );
 }
 

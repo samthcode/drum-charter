@@ -143,8 +143,12 @@ test('tap, inherit and explicit zero work without recording beats', async ({ pag
   await expect(bpm).toHaveAttribute('placeholder', '100');
 });
 
-test('keeping current timing leaves the chart unchanged', async ({ page }) => {
-  await openChart(page);
+test('keeping current timing leaves the chart unchanged and sticks on Cut', async ({ page }) => {
+  const id = await openChart(page, true, (chart) => {
+    const middle = { ...chart.source.lines[0], id: 'mid-intro', time: 10, text: 'Still here' };
+    chart.source.lines.splice(1, 0, middle);
+    chart.content.sections[0].lines.push(middle);
+  });
   await moreAction(page, /^Tempo & preview/);
   await page
     .getByRole('dialog', { name: 'Preview & tempo' })
@@ -154,6 +158,86 @@ test('keeping current timing leaves the chart unchanged', async ({ page }) => {
   await expect(page.getByLabel('Tempo', { exact: true })).toHaveValue('100');
   await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
   await expect(page.locator('.timeline-bpm')).toHaveCount(0);
+  const beats = page.waitForResponse(/action=beats/);
+  await page.goto('/charts/' + id + '/cut');
+  await (await beats).finished();
+  await expect(page.getByText('100 BPM · 4/4', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
+  // Splitting the slow passage creates a new section ID with the same suggested tempo.
+  await page.getByRole('button', { name: 'Cut after line 1', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Edit .* details/ })).toHaveCount(4);
+  await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit Intro details' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /^Timing/ }).click();
+  await page.getByLabel('Section BPM').fill('96');
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await seeWhatIsThere(page);
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/96 BPM/).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
+});
+
+test('Undo and Redo remember the tempos declined on both sides of a cut', async ({ page }) => {
+  const id = await openChart(page, false, (chart, song) => {
+    song.duration = 120;
+    song.bpm = chart.content.bpm = 156;
+    const [intro, verse, last] = chart.content.sections;
+    intro.lines.push(...verse.lines);
+    chart.content.sections = [intro, last];
+  });
+  // Two 20-second passages at 90 and 102 BPM, followed by the main tempo.
+  const beats = Array.from({ length: 274 }, (_, i) =>
+    i < 30 ? (i * 60) / 90 : i < 64 ? 20 + ((i - 30) * 60) / 102 : 40 + ((i - 64) * 60) / 156,
+  );
+  await page.route('**/api/music?action=beats**', (route) =>
+    route.fulfill({ json: { data: { mbid: 'test', sequences: [beats] } } }),
+  );
+  await page.goto('/charts/' + id + '/cut');
+  const offer = page.getByRole('button', { name: /Review timing/ });
+  const keep = async (suggestion: RegExp) => {
+    await offer.click();
+    await expect(page.getByRole('dialog')).toContainText(suggestion);
+    await page.getByRole('button', { name: 'Keep current' }).click();
+    await expect(offer).toHaveCount(0);
+  };
+  await keep(/96 BPM/);
+  await page.getByRole('button', { name: 'Cut after line 1', exact: true }).click();
+  await keep(/90 BPM.*102 BPM/s);
+  for (const name of ['Undo', 'Redo']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(offer).toHaveCount(0);
+  }
+});
+
+test('keeping a nearby typed tempo dismisses the section suggestions too', async ({ page }) => {
+  await openChart(page, true, (chart) => {
+    chart.initialTimingPending = true;
+    chart.content.bpm = 154;
+    chart.content.bpmAuto = false;
+  });
+  await page.getByRole('button', { name: /Review timing.*154 → 156 BPM/ }).click();
+  await expect(page.getByRole('dialog')).toContainText('96 BPM');
+  await page.getByRole('button', { name: 'Keep current' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
+  await expect(page.getByText('154 BPM · 4/4', { exact: true })).toBeVisible();
+});
+
+test('an artistless song skips recording beats even with a MusicBrainz ID', async ({ page }) => {
+  const beats: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('action=beats')) beats.push(request.url());
+  });
+  await openChart(page, true, (_, song) => {
+    song.artist = ' ';
+    song.provider = 'musicbrainz';
+    song.providerId = '7fd935bc-b8b2-4850-9d53-b68792bb41e7';
+  });
+  await moreAction(page, /^Tempo & preview/);
+  await expect(page.getByLabel('Tempo', { exact: true })).toHaveValue('100');
+  expect(beats).toEqual([]);
+  await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
 });
 
 test('review is one tap from the chart and Cut, with Undo on Cut', async ({ page }) => {

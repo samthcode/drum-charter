@@ -11,7 +11,7 @@ import { downloadLibraryBackup } from '@/lib/backup';
 import { useRecoveryFiles } from './recovery-files';
 import { pluralize } from '@/lib/format';
 import { backupMusic } from '@/lib/drums';
-import { hasScoreDrafts } from '@/lib/kept';
+import { clearCopies, DISMISSED_TIMING, hasScoreDrafts } from '@/lib/kept';
 import { clearAudio } from '@/lib/reference-media/media-store';
 import { clearScoreDrafts } from '@/lib/score-drafts';
 import { MAX_PRESETS, mergePresets, parsePreferences } from '@/lib/preferences-core';
@@ -486,6 +486,7 @@ export function BackupPage() {
               clearAudio().catch(() => {});
               forgetUnsaved();
               clearScoreDrafts();
+              clearCopies(DISMISSED_TIMING);
               forgetLibraryEdits();
               closeDelete();
               showToast('Local library cleared');
