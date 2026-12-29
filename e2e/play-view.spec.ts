@@ -97,6 +97,11 @@ async function watch(page: Page, order: number[], seconds: number) {
       const seen: number[] = [];
       let frames = 0;
       let missing = 0;
+      // Wait for cold kit loading before starting the timed observation window.
+      const startDeadline = performance.now() + 10_000;
+      while (head.style.opacity !== '1' && performance.now() < startDeadline) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
       const until = performance.now() + seconds * 1000;
       while (performance.now() < until) {
         await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -572,9 +577,13 @@ test.describe('without motion', () => {
     await page.goto(`/sheet-music/${sheet}/play`);
     await button(fullScreen(page), 'Play').click();
     const places = await page.evaluate(async () => {
-      const track = document.querySelector<HTMLElement>(
-        'dialog[open] [data-mode] [class*="track"]',
-      )!;
+      const stage = document.querySelector('dialog[open] [data-mode]')!;
+      const head = stage.querySelector<HTMLElement>('[class*="playhead"]')!;
+      const track = stage.querySelector<HTMLElement>('[class*="track"]')!;
+      const startDeadline = performance.now() + 10_000;
+      while (head.style.opacity !== '1' && performance.now() < startDeadline) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
       const found = new Set<string>();
       const until = performance.now() + 6500;
       while (performance.now() < until) {

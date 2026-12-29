@@ -1648,19 +1648,26 @@ export function ReferenceStage({
   }, [leaving, sheetOpen, takeFocus]);
 
   // The song's header sticks under the stage, whatever height that is just now.
+  function measureStage() {
+    const element = stage.current;
+    const page = element?.parentElement;
+    if (!element || !page) return;
+    page.style.setProperty('--reference-stage', `${element.getBoundingClientRect().height}px`);
+  }
   useLayoutEffect(() => {
     const element = stage.current!;
     const page = element.parentElement!;
-    const measure = () =>
-      page.style.setProperty('--reference-stage', `${element.getBoundingClientRect().height}px`);
-    measure();
-    const observer = new ResizeObserver(measure);
+    measureStage();
+    const observer = new ResizeObserver(measureStage);
     observer.observe(element);
     return () => {
       observer.disconnect();
       page.style.removeProperty('--reference-stage');
     };
   }, []);
+  useLayoutEffect(() => {
+    measureStage();
+  }, [height, source, alignment]);
 
   // A loop follows its section when the chart around it is edited, and goes when it does.
   const loopId = loop?.id;
@@ -1689,6 +1696,7 @@ export function ReferenceStage({
     for (const [name, value] of Object.entries(paneStyle(to)))
       pane.current!.style.setProperty(name, value);
     handle.current!.setAttribute('aria-valuenow', String(Math.round(to)));
+    measureStage();
   }
   function toggleHeight() {
     setSettling(true);

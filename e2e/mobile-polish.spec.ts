@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { newChart, newSong, type Library } from '../src/lib/model';
-import { moreAction, openPillSearch, seeWhatIsThere } from './pill-helpers';
+import { moreAction, openPillSearch, pillAtRest, seeWhatIsThere } from './pill-helpers';
 import { setlistFixture } from './setlist-fixture';
 
 async function importLibrary(page: Page, library: Library) {
@@ -103,6 +103,7 @@ test('whole-song editing and the lyric-size slider save independently of section
   await slider.press('End');
   for (let i = 0; i < 4; i++) await slider.press('ArrowLeft');
   await expect(slider).toHaveValue('26');
+  await pillAtRest(page);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await saved(page);

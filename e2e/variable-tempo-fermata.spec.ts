@@ -149,7 +149,7 @@ test('fermata warns cleanly on overlap when an earlier section grows past the pi
   await holdRow.getByRole('button', { name: 'Edit Breakdown fermata' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: /^Timing/ }).click();
-  await seeWhatIsThere(page);
+  await pillAtRest(page);
   await expect(dialog.getByRole('alert')).toContainText('ends at 0:16.0');
 
   // Stability check: slider, nudge buttons, and count-in switch hold their vertical position

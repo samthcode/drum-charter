@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { DEMO_LYRICS } from '../src/lib/demo';
 import { emptyLibrary, newChart, newSong, type Library } from '../src/lib/model';
 import { analyzeStructure, parseLyrics } from '../src/lib/sectioning';
+import { pillAtRest } from './pill-helpers';
 import { setlistFixture } from './setlist-fixture';
 
 async function importLibrary(page: Page, library: Library) {
@@ -61,6 +62,7 @@ test('in-place chart edits modify notes, bars, and types with #35 recalculation 
   const sheet = page.getByRole('dialog');
   const notesInput = sheet.getByLabel('Section notes');
   await expect(notesInput).toBeFocused();
+  await pillAtRest(page);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await notesInput.fill('Tight hats on 8ths');
   await sheet.getByRole('button', { name: 'Save', exact: true }).click();
@@ -128,6 +130,7 @@ test('standalone gig mode is strictly read-only, reuses GigDock, and never mutat
   await expect(dock.getByRole('button', { name: 'Exit focus view', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dock.getByRole('button', { name: 'Focus view', exact: true })).toBeVisible();
+  await pillAtRest(page);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
   // Exit gig mode returns cleanly to editable chart view
