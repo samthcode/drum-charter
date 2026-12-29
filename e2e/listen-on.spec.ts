@@ -6,7 +6,6 @@ test.beforeEach(({ page }) => skipOnboarding(page));
 async function createBlank(page: Page, title: string) {
   await page.goto('/');
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Start from scratch' }).click();
   await page.getByLabel('Song name').fill(title);
   await page.getByRole('button', { name: 'Create chart', exact: true }).click();
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();

@@ -1,18 +1,30 @@
 'use client';
 
-import { useAppRouter as useRouter } from '@/lib/navigation';
-import { ChevronRight, Plus } from 'lucide-react';
-import { useDeferredValue, useId, useMemo, useRef, useState } from 'react';
+import { guardDraftNavigation, openedFrom, useAppRouter as useRouter } from '@/lib/navigation';
+import { ChevronRight, Plus, Scissors } from 'lucide-react';
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Chart, Song } from '@/lib/model';
+import { newChartForSong } from '@/lib/chart-names';
+import { newSong } from '@/lib/model-core';
 import { pluralize } from '@/lib/format';
-import { addScript, parseScript, scriptBars, scriptTooLong } from '@/lib/quick-input';
+import {
+  addScript,
+  parseScript,
+  scriptBars,
+  scriptTimingScopes,
+  scriptTooLong,
+  type Script,
+} from '@/lib/quick-input';
 import { leaveAdded } from '@/lib/just-added';
 import { noteText, sheetLabel, sheetLines } from '@/lib/sheet';
-import { songTempo } from '@/lib/song-tempo';
+import { setSongMeter, songTempo } from '@/lib/song-tempo';
 import { tempoText } from '@/lib/tempo-unit';
 import { ChartTimeline } from './chart-timeline';
 import { usePreferences } from './preferences';
-import { Button } from './ui';
+import { useWorkspace } from './workspace';
+import { useOpenChart } from './use-open-chart';
+import { Button, PillSheet, type PillSheetHandle } from './ui';
+import { PillHeroButton } from './pill-dock';
 import { SongArt } from './song-art';
 import { SetScript } from './set-script';
 import { useVisualViewport } from './use-visual-viewport';
@@ -22,36 +34,137 @@ type Change = (update: (chart: Chart) => void) => void;
 
 const CHART_LIMIT = 300;
 
+function readInitialDraftParams() {
+  if (typeof window === 'undefined') return { title: '', artist: '' };
+  const params = new URLSearchParams(window.location.search);
+  return {
+    title: (params.get('title') ?? '').slice(0, 300),
+    artist: (params.get('artist') ?? '').slice(0, 300),
+  };
+}
+
 /**
- * A chart typed as a list. It only ever adds: a new chart goes on to the Cut page to place its
- * lyrics, and an existing one keeps every section it has. The preview is the chart as it would
- * be, so what was understood is plain before anything is added.
+ * One-Step Quick Input for a brand-new chart (`/charts/new/quick`):
+ * inline editable title/artist + script together, creating the chart only on commit so cancelling
+ * never leaves empty ghost songs in the library.
  */
-export function QuickInput({ chart, song, change }: { chart: Chart; song: Song; change: Change }) {
+export function NewQuickInput() {
+  const router = useRouter();
+  const { library } = useWorkspace();
+  const { prefs } = usePreferences();
+  const { createFromScript } = useOpenChart();
+  const [initial] = useState(readInitialDraftParams);
+  const [title, setTitle] = useState(initial.title);
+  const [artist, setArtist] = useState(initial.artist);
+
+  // Keep the temporary preview chart stable while typing title or artist so timeline rows never remount.
+  const draftChart = useMemo(() => {
+    const chart = newChartForSong(
+      'draft-song',
+      [],
+      undefined,
+      library.looks?.defaultProfile ?? undefined,
+    );
+    setSongMeter(chart.content, prefs.defaultMeter);
+    return chart;
+  }, [library.looks?.defaultProfile, prefs.defaultMeter]);
+
+  const draftSong = useMemo(
+    () => newSong(title.trim() || 'Untitled song', artist.trim()),
+    [title, artist],
+  );
+
+  return (
+    <QuickInput
+      chart={draftChart}
+      song={draftSong}
+      draft={{
+        title,
+        artist,
+        initialTitle: initial.title,
+        initialArtist: initial.artist,
+        onTitleChange: setTitle,
+        onArtistChange: setArtist,
+        onCancel: () => {
+          if (openedFrom()) router.back();
+          else router.replace('/');
+        },
+        onCommit: (script, destination) => createFromScript(title, artist, script, destination),
+      }}
+    />
+  );
+}
+
+/**
+ * A chart typed as a list. It only ever adds: a lyric-free fresh chart commits straight to the
+ * chart (with Arrange in Cut optional), a chart with lyrics goes on to Cut to place words, and
+ * an existing chart keeps every section it has.
+ */
+export function QuickInput({
+  chart,
+  song,
+  change,
+  draft,
+}: {
+  chart: Chart;
+  song: Song;
+  change?: Change;
+  draft?: {
+    title: string;
+    artist: string;
+    initialTitle: string;
+    initialArtist: string;
+    onTitleChange: (value: string) => void;
+    onArtistChange: (value: string) => void;
+    onCancel: () => void;
+    onCommit: (script: Script, destination: 'edit' | 'cut') => void;
+  };
+}) {
   const router = useRouter();
   const { prefs } = usePreferences();
   const page = useRef<HTMLDivElement>(null);
+  const discardSheetRef = useRef<PillSheetHandle>(null);
+  const unguardRef = useRef<(() => void) | null>(null);
   const formId = useId();
   const keyboardInteractions = useVisualViewport(page);
   const [text, setText] = useState('');
   const [announcement, setAnnouncement] = useState('');
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const rows = sheetLines(chart.content.sections);
   // Decided once, so the page does not change its mind as its own sections arrive.
-  const [adding] = useState(rows.length > 0);
+  const [adding] = useState(!draft && rows.length > 0);
   const [after, setAfter] = useState<string | null>(() => rows.at(-1)?.id ?? null);
 
+  const dirty = Boolean(
+    draft &&
+    (text.trim() || draft.title !== draft.initialTitle || draft.artist !== draft.initialArtist),
+  );
+
+  useEffect(() => {
+    if (!dirty) return;
+    const unguard = guardDraftNavigation(() => setConfirmDiscard(true));
+    unguardRef.current = unguard;
+    return () => {
+      if (unguardRef.current === unguard) {
+        unguardRef.current = null;
+        unguard();
+      }
+    };
+  }, [dirty]);
+
   const chartHref = `/charts/${chart.id}/edit`;
+  const hasLyrics = chart.source.lines.length > 0;
   const script = useMemo(() => parseScript(text), [text]);
   const shown = useDeferredValue(script);
   const preview = useMemo(() => {
     if (!shown.entries.length) return null;
-    const draft: Chart = {
+    const next: Chart = {
       ...chart,
       content: { ...chart.content, sections: structuredClone(chart.content.sections) },
     };
-    const ids = addScript(draft, shown, adding ? after : undefined);
-    const added = draft.content.sections.filter((section) => ids.includes(section.id));
-    return { ids, added, content: draft.content };
+    const ids = addScript(next, shown, adding ? after : undefined);
+    const added = next.content.sections.filter((section) => ids.includes(section.id));
+    return { ids, added, content: next.content };
   }, [shown, chart, adding, after]);
 
   const count = script.entries.length;
@@ -75,48 +188,119 @@ export function QuickInput({ chart, song, change }: { chart: Chart; song: Song; 
         .filter(Boolean)
         .join(' · ');
 
-  function apply() {
+  const scopes = useMemo(
+    () =>
+      preview
+        ? scriptTimingScopes(
+            shown,
+            preview.content,
+            preview.added,
+            adding,
+            prefs.sectionNumbering,
+            chart.content.bpm,
+          )
+        : [],
+    [preview, shown, adding, prefs.sectionNumbering, chart.content.bpm],
+  );
+
+  function releaseGuard() {
+    unguardRef.current?.();
+    unguardRef.current = null;
+  }
+
+  function commit(destination: 'edit' | 'cut') {
     if (!canContinue) {
       setAnnouncement(notice ?? '');
       return;
     }
+    if (draft) {
+      releaseGuard();
+      draft.onCommit(script, destination);
+      return;
+    }
+    if (!change) return;
     let ids: string[] = [];
     change((current) => {
       ids = addScript(current, script, adding ? after : undefined);
       current.reviewed = true;
       current.view = 'chart';
     });
-    if (!adding) {
+    if (!adding && destination === 'cut') {
       router.replace(`/charts/${chart.id}/cut?from=quick`);
       return;
     }
-    leaveAdded(chart.id, ids);
+    if (adding) leaveAdded(chart.id, ids);
     router.replace(chartHref);
   }
+
+  const primaryDestination: 'edit' | 'cut' = !adding && hasLyrics ? 'cut' : 'edit';
+  const showCutOption = !adding && !hasLyrics;
 
   const nextActionLabel = adding
     ? count
       ? `Add ${pluralize(count, 'section')}`
       : 'Add sections'
-    : chart.source.lines.length > 0
+    : hasLyrics
       ? 'Cut & assign lyrics'
-      : 'Open cut page';
+      : 'Create chart';
+
+  function handleDismiss() {
+    if (draft) {
+      if (dirty) {
+        setConfirmDiscard(true);
+        return;
+      }
+      draft.onCancel();
+      return;
+    }
+    router.replace(chartHref);
+  }
 
   return (
-    <div ref={page} {...keyboardInteractions} className={styles.page} data-quick-input>
+    <div
+      ref={page}
+      {...keyboardInteractions}
+      className={styles.page}
+      data-quick-input
+      data-draft-dirty={dirty || Boolean(text.trim()) ? 'true' : undefined}
+    >
       <div className={styles.scroll}>
-        <header className={styles.header}>
-          <SongArt song={song} />
-          <div>
-            <p>{adding ? 'Quick input · adds to this chart' : 'Quick input'}</p>
-            <h1>{song.title}</h1>
-            {song.artist && <p>{song.artist}</p>}
-          </div>
+        <header className={draft ? styles.draftHeader : styles.header}>
+          {!draft && <SongArt song={song} />}
+          {draft ? (
+            <div className={styles.draftMeta}>
+              <h1 className={styles.draftKicker}>Quick input</h1>
+              <input
+                type="text"
+                className={styles.draftTitle}
+                aria-label="Song title"
+                placeholder="Untitled song"
+                maxLength={300}
+                value={draft.title}
+                onChange={(event) => draft.onTitleChange(event.target.value)}
+              />
+              <input
+                type="text"
+                className={styles.draftArtist}
+                aria-label="Artist (optional)"
+                placeholder="Artist (optional)"
+                maxLength={300}
+                value={draft.artist}
+                onChange={(event) => draft.onArtistChange(event.target.value)}
+              />
+            </div>
+          ) : (
+            <div>
+              <p>{adding ? 'Quick input · adds to this chart' : 'Quick input'}</p>
+              <h1>{song.title}</h1>
+              {song.artist && <p>{song.artist}</p>}
+            </div>
+          )}
           <Button
-            onClick={() => router.replace(chartHref)}
-            title={adding ? 'Back to the chart' : 'Skip quick input'}
+            onClick={handleDismiss}
+            title={draft ? 'Cancel quick input' : adding ? 'Back to the chart' : 'Skip quick input'}
           >
-            {adding ? 'Cancel' : 'Skip'}
+            {draft || adding ? 'Cancel' : 'Skip'}
           </Button>
         </header>
         <p className={styles.status} role="status">
@@ -142,13 +326,14 @@ export function QuickInput({ chart, song, change }: { chart: Chart; song: Song; 
           text={text}
           script={script}
           summary={summary}
+          scopes={scopes}
           notice={notice}
           canReview={canContinue}
           onChange={(nextText) => {
             setText(nextText);
             setAnnouncement('');
           }}
-          onReview={apply}
+          onReview={() => commit(primaryDestination)}
         />
         {preview && (
           <section className={styles.preview} aria-label="Preview">
@@ -164,6 +349,17 @@ export function QuickInput({ chart, song, change }: { chart: Chart; song: Song; 
         )}
       </div>
       <footer className={`gig-dock ${styles.footer}`}>
+        {showCutOption && (
+          <button
+            type="button"
+            className={styles.cutOption}
+            disabled={!canContinue}
+            onClick={() => commit('cut')}
+          >
+            <Scissors size={15} aria-hidden="true" />
+            <span>Arrange in Cut</span>
+          </button>
+        )}
         <button type="submit" form={formId} className="gig-next" disabled={!canContinue}>
           <span>
             <strong>{nextActionLabel}</strong>
@@ -175,6 +371,41 @@ export function QuickInput({ chart, song, change }: { chart: Chart; song: Song; 
           )}
         </button>
       </footer>
+      {confirmDiscard && draft && (
+        <PillSheet
+          sheetRef={discardSheetRef}
+          title="Discard changes?"
+          subtitle="This chart has not been created yet."
+          initialFocus=".pill-sheet-dismiss"
+          onClose={() => setConfirmDiscard(false)}
+          closeLabel="Cancel"
+          actions={
+            <>
+              <button
+                type="button"
+                className="pill-sheet-close-label"
+                onClick={() => discardSheetRef.current?.close()}
+              >
+                Keep editing
+              </button>
+              <PillHeroButton
+                onClick={() =>
+                  discardSheetRef.current?.close({
+                    onAfterClose: () => {
+                      releaseGuard();
+                      draft.onCancel();
+                    },
+                  })
+                }
+              >
+                Discard
+              </PillHeroButton>
+            </>
+          }
+        >
+          {null}
+        </PillSheet>
+      )}
     </div>
   );
 }

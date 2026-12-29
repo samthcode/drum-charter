@@ -1,7 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useId, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { Suspense, useId, useRef, useState } from 'react';
 import {
   ArrowUpDown,
   Copy,
@@ -33,9 +32,7 @@ import { CoverWash } from './cover-wash';
 import { setlistCoverSongs, setlistsWashSongs } from '@/lib/setlists';
 import { PillDock, PillHeroButton, PillIconCell, PillSortStrip, sortLongLabel } from './pill-dock';
 import { PillMenuButton } from './shell';
-import { FIND_SONG } from '@/lib/new-chart-events';
-import { PillSearchBar, usePillSearch } from './song-search';
-import { focusInPlace } from './use-visual-viewport';
+import { PillSearchTrigger } from './song-search';
 
 const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.DeleteItemDialog));
 
@@ -50,7 +47,6 @@ export function SetlistsView() {
   const [deleting, setDeleting] = useState<string | null>(null);
   const [panel, setPanel] = useState<'idle' | 'sort'>('idle');
   const heading = useRef<HTMLHeadingElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
   const renameFormId = useId();
   const renameSheetRef = useRef<PillSheetHandle>(null);
   const discardRename = useDiscardGuard({
@@ -63,19 +59,6 @@ export function SetlistsView() {
     name: setlist.name,
     updatedAt: setlist.updatedAt,
   }));
-  const search = usePillSearch({
-    prioritizeSetlists: true,
-    active: panel === 'idle',
-  });
-
-  useEffect(() => {
-    const open = () => {
-      flushSync(() => setPanel('idle'));
-      focusInPlace(searchInputRef.current);
-    };
-    window.addEventListener(FIND_SONG, open);
-    return () => window.removeEventListener(FIND_SONG, open);
-  }, []);
 
   function duplicateSetlist(source: Setlist) {
     const copy: Setlist = {
@@ -186,22 +169,13 @@ export function SetlistsView() {
         </section>
       )}
       <PillDock
-        above={search.results}
         anchor={<PillMenuButton />}
         activePanel={panel}
         onClosePanel={() => setPanel('idle')}
         backLabel="Close sort"
         idle={
           <>
-            <PillSearchBar
-              search={search}
-              inputRef={searchInputRef}
-              divided={library.setlists.length > 1}
-              onEscape={() => {
-                search.clear();
-                searchInputRef.current?.blur();
-              }}
-            />
+            <PillSearchTrigger prioritizeSetlists divided={library.setlists.length > 1} />
             {library.setlists.length > 1 && (
               <PillIconCell
                 label={`Sort setlists: ${sortLongLabel(order)}`}

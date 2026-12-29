@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { ChevronRight, Download, Library, Pin, Play, Plus, Sparkles, X } from 'lucide-react';
 import { AppLink as Link } from './app-link';
 import {
@@ -33,10 +33,9 @@ import { PillDock, PillHeroButton } from './pill-dock';
 import { PillMenuButton } from './shell';
 import { CoverStack, SongArt } from './song-art';
 import { CoverWash } from './cover-wash';
-import { FIND_SONG, requestNewChart } from '@/lib/new-chart-events';
-import { PillSearchBar, usePillSearch } from './song-search';
+import { requestNewChart } from '@/lib/new-chart-events';
+import { PillSearchTrigger } from './song-search';
 import { SAMPLE_SONG, useOpenChart } from './use-open-chart';
-import { focusInPlace } from './use-visual-viewport';
 
 /** The pinned card's wash for a setlist with no covers yet: the orchid of the chart's anchor. */
 const PINNED_FALLBACK: Rgb = [150, 100, 220];
@@ -66,8 +65,6 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
   const { backupReminder, markBackupDone, dismissBackupNudge } = useBackupHealth();
   const { reportBackup } = useBackupCheck();
   const { trySampleSong, demo, opening } = useOpenChart();
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const search = usePillSearch({ prioritizeSetlists: true });
   const [grid, setGrid] = useState<HTMLUListElement | null>(null);
   const columns = useGridColumns(grid);
   const { latest, rest } = homeRecents(
@@ -91,12 +88,6 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
       markOnboardingSeen();
     }
   }, [ready, library]);
-
-  useEffect(() => {
-    const focus = () => focusInPlace(searchInputRef.current);
-    window.addEventListener(FIND_SONG, focus);
-    return () => window.removeEventListener(FIND_SONG, focus);
-  }, []);
 
   /** The chart a recent song opens (main arrangement when preferred, else its latest edit). */
   const recentChart = (song: Song, latestChart: Chart) =>
@@ -138,7 +129,7 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
               )
             }
           >
-            Search for a song below, or tap + in the pill to start from scratch.
+            Search below, or tap + to write a chart.
           </EmptyState>
         ) : (
           <ul className="home-grid" ref={setGrid}>
@@ -314,23 +305,19 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
         )}
       </div>
       <PillDock
-        above={search.results}
         anchor={<PillMenuButton />}
         idle={
-          <PillSearchBar
-            search={search}
-            inputRef={searchInputRef}
-            suffix={
-              <PillHeroButton
-                aria-label="New chart"
-                iconOnly
-                disabled={!ready}
-                onClick={requestNewChart}
-              >
-                <Plus size={18} aria-hidden="true" />
-              </PillHeroButton>
-            }
-          />
+          <>
+            <PillSearchTrigger prioritizeSetlists />
+            <PillHeroButton
+              aria-label="New chart"
+              iconOnly
+              disabled={!ready}
+              onClick={requestNewChart}
+            >
+              <Plus size={18} aria-hidden="true" />
+            </PillHeroButton>
+          </>
         }
       />
       {creatingSetlist && <NewSetlistSheet onClose={() => setCreatingSetlist(false)} />}

@@ -13,6 +13,7 @@ import {
 } from '@/lib/model-core';
 import { api } from '@/lib/music-api';
 import type { LyricsMatch } from '@/lib/lyrics';
+import { addScript, type Script } from '@/lib/quick-input';
 import { setLookedUpBpm, setSongMeter } from '@/lib/song-tempo';
 import { useWorkspaceActions } from './workspace';
 import { usePreferences } from './preferences';
@@ -55,8 +56,8 @@ export function useOpenChart() {
     return chart;
   }, []);
 
-  const blank = useCallback(
-    (title = '', replace = false, view?: 'chart' | 'lyrics' | 'quick', artist = '') => {
+  const prepareNewSongChart = useCallback(
+    (title: string, artist: string) => {
       const current = getLibrary();
       const song = newSong(title.trim() || 'Untitled song', artist.trim());
       if (prefsRef.current.autoFetchPreview) {
@@ -75,6 +76,14 @@ export function useOpenChart() {
       if (song.bpm != null) {
         setLookedUpBpm(chart.content, song.bpm);
       }
+      return { song, chart };
+    },
+    [bpmDiscovery, createChart, discovery, getLibrary],
+  );
+
+  const blank = useCallback(
+    (title = '', replace = false, view?: 'chart' | 'lyrics' | 'quick', artist = '') => {
+      const { song, chart } = prepareNewSongChart(title, artist);
       if (view === 'lyrics') chart.view = 'lyrics';
       mutate((lib) => {
         lib.songs.unshift(song);
@@ -84,7 +93,24 @@ export function useOpenChart() {
       if (replace) router.replace(href);
       else router.push(href);
     },
-    [bpmDiscovery, createChart, discovery, getLibrary, mutate, router],
+    [mutate, prepareNewSongChart, router],
+  );
+
+  const createFromScript = useCallback(
+    (title: string, artist: string, script: Script, destination: 'edit' | 'cut' = 'edit') => {
+      const { song, chart } = prepareNewSongChart(title, artist);
+      addScript(chart, script);
+      chart.reviewed = true;
+      chart.view = 'chart';
+      mutate((lib) => {
+        lib.songs.unshift(song);
+        lib.charts.unshift(chart);
+      });
+      const href =
+        destination === 'cut' ? `/charts/${chart.id}/cut?from=quick` : `/charts/${chart.id}/edit`;
+      router.replace(href);
+    },
+    [mutate, prepareNewSongChart, router],
   );
 
   /** Say that the words couldn't be fetched, and fetch them into the open chart on Retry. */
@@ -328,5 +354,5 @@ export function useOpenChart() {
     }
   }, [getLibrary, mutate, router]);
 
-  return { blank, openRecording, cancelOpening, trySampleSong, demo, opening };
+  return { blank, createFromScript, openRecording, cancelOpening, trySampleSong, demo, opening };
 }

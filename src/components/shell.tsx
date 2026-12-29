@@ -28,8 +28,8 @@ import { downloadLibraryBackup } from '@/lib/backup';
 import { useRecoveryFiles } from './recovery-files';
 import { artistLabel, pluralize } from '@/lib/format';
 import { lazyView } from '@/lib/lazy-view';
-import { preloadRoute, useAppPathname, useAppRouter } from '@/lib/navigation';
-import { FIND_SONG, NEW_CHART } from '@/lib/new-chart-events';
+import { preloadRoute, useAppPathname, useAppRouter, usePlayingPath } from '@/lib/navigation';
+import { FIND_SONG, NEW_CHART, type FindSongDetail } from '@/lib/new-chart-events';
 import {
   useWorkspace,
   useWorkspaceActions,
@@ -44,12 +44,10 @@ import { PillAnchorButton, PillHeroButton, PillIconCell, PillPortalContext } fro
 import { AppLink } from './app-link';
 import { KeptWork } from './left-behind';
 import { SongArt } from './song-art';
+import { SearchSheet } from './song-search';
 import { focusInPlace } from './use-visual-viewport';
 
-const SEARCH_LABEL = 'Search songs, setlists or create';
-
 const NewChartDialog = lazyView(() => import('./new-chart').then((m) => m.NewChartDialog));
-const SongSearch = lazyView(() => import('./song-search').then((m) => m.SongSearch));
 
 const navLinks = [
   { href: '/', label: 'Home', icon: Home, kind: 'home' as const },
@@ -94,20 +92,42 @@ export function PillMenuButton({
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = useAppPathname();
+  const playing = usePlayingPath();
   const ready = useWorkspaceReady();
   const { status, error } = useWorkspaceStatus();
   const { reload, retry, getLibrary } = useWorkspaceActions();
   const { prefs } = usePreferences();
   const { markBackupDone } = useBackupHealth();
   const { reportBackup } = useBackupCheck();
+  const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [openedFromDrawer, setOpenedFromDrawer] = useState(false);
-  const [extraSearch, setExtraSearch] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchPrioritizeSetlists, setSearchPrioritizeSetlists] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
+
+  const openSearch = useCallback(
+    (detail?: FindSongDetail) => {
+      const prioritize =
+        detail?.prioritizeSetlists ??
+        (path === '/' || path === '/setlists' || path.startsWith('/setlists/'));
+      // Commit opening in this gesture so iOS raises the keyboard on the search input immediately.
+      flushSync(() => {
+        setCreating(false);
+        setOpenedFromDrawer(false);
+        setOpen(false);
+        setSearchPrioritizeSetlists(prioritize);
+        setSearchOpen(true);
+      });
+      focusInPlace(document.querySelector<HTMLInputElement>('[data-search-input]'));
+    },
+    [path],
+  );
 
   useEffect(() => {
     const open = () => {
       void NewChartDialog.preload();
+      setSearchOpen(false);
       setOpenedFromDrawer(false);
       setCreating(true);
     };
@@ -115,28 +135,57 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(NEW_CHART, open);
   }, []);
 
-  function findSong() {
-    const selector = `input[aria-label="${SEARCH_LABEL}"]`;
-    // Commit closing/revealing in this gesture so iOS can open the keyboard.
-    flushSync(() => {
-      setCreating(false);
-      setOpenedFromDrawer(false);
-      window.dispatchEvent(new Event(FIND_SONG));
-      if (!document.querySelector(selector)) {
-        void SongSearch.preload();
-        setExtraSearch(path);
-      }
-    });
-    focusInPlace(document.querySelector<HTMLInputElement>(selector));
-  }
+  useEffect(() => {
+    const onFind = (event: Event) => {
+      const detail =
+        event instanceof CustomEvent ? (event.detail as FindSongDetail | undefined) : undefined;
+      openSearch(detail);
+    };
+    window.addEventListener(FIND_SONG, onFind);
+    return () => window.removeEventListener(FIND_SONG, onFind);
+  }, [openSearch]);
 
-  const [open, setOpen] = useState(false);
+  // Global desktop search shortcuts: ⌘K / Ctrl+K or `/` outside text fields, modals, and stage views.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented) return;
+      if (playing || path.includes('/play')) return;
+      const isCmdK =
+        (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k';
+      const isSlash = event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey;
+      if (!isCmdK && !isSlash) return;
+
+      const target = event.target instanceof Element ? event.target : null;
+      const inField = Boolean(
+        target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'),
+      );
+      if (isSlash && inField) return;
+
+      // Toggle closed if SearchSheet is already open and user presses ⌘K / Ctrl+K.
+      if (searchOpen && isCmdK) {
+        event.preventDefault();
+        setSearchOpen(false);
+        return;
+      }
+
+      // Never hijack another open modal dialog, first-visit onboarding, or an unsaved draft page.
+      if (document.querySelector('dialog[open], .onboarding, [data-draft-dirty="true"]')) return;
+      if (isCmdK && inField && !target?.closest('[data-search-input]')) return;
+
+      event.preventDefault();
+      openSearch();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openSearch, path, playing, searchOpen]);
+
   const [drawerPath, setDrawerPath] = useState(path);
   const [reloadError, setReloadError] = useState('');
   const menuRef = useRef<HTMLButtonElement>(null);
   if (drawerPath !== path) {
     setDrawerPath(path);
     setOpen(false);
+    setSearchOpen(false);
   }
   const closeDrawer = useCallback(() => {
     setOpen(false);
@@ -234,12 +283,11 @@ export function Shell({ children }: { children: ReactNode }) {
             {children}
             <div ref={setPillPortal} className="pill-dock-portal" />
           </main>
-          {extraSearch === path && (
-            <div className="revealed-song-search">
-              <Suspense fallback={null}>
-                <SongSearch />
-              </Suspense>
-            </div>
+          {searchOpen && (
+            <SearchSheet
+              prioritizeSetlists={searchPrioritizeSetlists}
+              onClose={() => setSearchOpen(false)}
+            />
           )}
           {creating && (
             <Suspense fallback={null}>
@@ -250,7 +298,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   setOpenedFromDrawer(false);
                   if (returnToMenu) requestAnimationFrame(() => menuRef.current?.focus());
                 }}
-                onSearch={findSong}
+                onSearch={() => openSearch()}
               />
             </Suspense>
           )}

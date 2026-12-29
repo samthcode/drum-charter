@@ -3,8 +3,7 @@
 import { AppLink as Link } from './app-link';
 import { settingsHref } from '@/lib/settings-catalogue';
 import { useAppRouter as useRouter } from '@/lib/navigation';
-import { Suspense, useEffect, useId, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { Suspense, useId, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -70,9 +69,8 @@ import {
 import { NotFoundPage } from './not-found';
 import { CoverStack, SongArt } from './song-art';
 import { CoverWash } from './cover-wash';
-import { FIND_SONG } from '@/lib/new-chart-events';
-import { PillSearchBar, usePillSearch } from './song-search';
-import { focusInPlace } from './use-visual-viewport';
+import { requestFindSong } from '@/lib/new-chart-events';
+import { PillSearchTrigger } from './song-search';
 
 const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.DeleteItemDialog));
 const SetlistSongPicker = lazyView(() =>
@@ -93,7 +91,6 @@ export function SetlistView({ id }: { id: string }) {
   const pinnedToHome = pinnedId === id;
   const [adding, setAdding] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [dockPanel, setDockPanel] = useState<'idle' | 'search'>('idle');
   const [sharing, setSharing] = useState(false);
   const [options, setOptions] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -114,26 +111,9 @@ export function SetlistView({ id }: { id: string }) {
   const [notice, setNotice] = useState('');
   const listRef = useRef<HTMLOListElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const inlineSearchRef = useRef<HTMLInputElement>(null);
-  const panelSearchRef = useRef<HTMLInputElement>(null);
-  const search = usePillSearch({ prioritizeSetlists: true });
   const detailsFormId = useId();
   const detailsSheetRef = useRef<PillSheetHandle>(null);
   const entrySheetRef = useRef<PillSheetHandle>(null);
-  const hasEntries = (setlist?.entries.length ?? 0) > 0;
-
-  useEffect(() => {
-    const focusSearch = () => {
-      if (hasEntries) {
-        flushSync(() => setDockPanel('search'));
-        focusInPlace(panelSearchRef.current);
-      } else {
-        focusInPlace(inlineSearchRef.current);
-      }
-    };
-    window.addEventListener(FIND_SONG, focusSearch);
-    return () => window.removeEventListener(FIND_SONG, focusSearch);
-  }, [hasEntries]);
   const entryFormId = useId();
 
   const reorder = useDragReorder({
@@ -440,13 +420,6 @@ export function SetlistView({ id }: { id: string }) {
         )}
         <PillDock
           className="pill-setlist-dock"
-          activePanel={items.length > 0 ? dockPanel : 'idle'}
-          onClosePanel={() => {
-            search.clear();
-            panelSearchRef.current?.blur();
-            setDockPanel('idle');
-          }}
-          above={items.length === 0 || dockPanel === 'search' ? search.results : undefined}
           anchor={
             <PillAnchorLink href="/setlists" label="Back to Setlists">
               <ChevronLeft size={20} aria-hidden="true" />
@@ -460,10 +433,7 @@ export function SetlistView({ id }: { id: string }) {
                   label="Search songs"
                   divided
                   tight
-                  onClick={() => {
-                    flushSync(() => setDockPanel('search'));
-                    focusInPlace(panelSearchRef.current);
-                  }}
+                  onClick={() => requestFindSong({ prioritizeSetlists: true })}
                 >
                   <Search size={16} aria-hidden="true" />
                 </PillIconCell>
@@ -496,15 +466,7 @@ export function SetlistView({ id }: { id: string }) {
               </>
             ) : (
               <>
-                <PillSearchBar
-                  search={search}
-                  inputRef={inlineSearchRef}
-                  divided
-                  onEscape={() => {
-                    search.clear();
-                    inlineSearchRef.current?.blur();
-                  }}
-                />
+                <PillSearchTrigger prioritizeSetlists divided />
                 <PillIconCell
                   label="Setlist options"
                   divided
@@ -525,26 +487,6 @@ export function SetlistView({ id }: { id: string }) {
                 </PillHeroButton>
               </>
             )
-          }
-          panels={
-            items.length > 0
-              ? [
-                  {
-                    id: 'search',
-                    content: (
-                      <PillSearchBar
-                        search={search}
-                        inputRef={panelSearchRef}
-                        onEscape={() => {
-                          search.clear();
-                          panelSearchRef.current?.blur();
-                          setDockPanel('idle');
-                        }}
-                      />
-                    ),
-                  },
-                ]
-              : []
           }
         />
       </>

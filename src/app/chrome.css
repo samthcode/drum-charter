@@ -376,41 +376,6 @@
     border-radius: 4px;
     font-size: 16px;
   }
-  .search-dock {
-    position: fixed;
-    left: 50%;
-    bottom: var(--dock-bottom);
-    z-index: 15;
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    width: min(560px, calc(100% - var(--page-inset-left) - var(--page-inset-right)));
-    margin: 0;
-    padding: 0;
-    transform: translateX(-50%);
-    background: transparent;
-  }
-  .search-results {
-    max-height: min(52vh, 420px);
-    margin-bottom: 10px;
-    padding: 8px;
-    overflow: auto;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 12px;
-    background: #0b0b10;
-    box-shadow: none;
-    animation: search-results-enter var(--dur-fast) var(--ease-out) both;
-  }
-  @keyframes search-results-enter {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
   .search-label {
     margin: 8px 8px 4px;
     color: #fff;
@@ -495,9 +460,6 @@
     font-size: 13px;
     font-weight: 600;
   }
-  .search-status[data-waiting] {
-    color: var(--text);
-  }
   .search-hit .song-art {
     width: 44px;
     height: 44px;
@@ -509,9 +471,6 @@
   }
   .search-create svg {
     flex: none;
-  }
-  .search-pill-wrap {
-    position: relative;
   }
   .search-pill {
     position: relative;
@@ -545,25 +504,6 @@
   }
   .search-pill input[type='search']::placeholder {
     color: #7a7a7a;
-  }
-  .search-add {
-    width: 36px;
-    height: 36px;
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 999px;
-    background: #08080c;
-    color: var(--text);
-    transition: background-color var(--dur-instant) ease;
-  }
-  .search-add:hover {
-    background: #0b0b10;
-  }
-  .search-status {
-    margin: 4px 10px 8px;
   }
 }
 
@@ -604,13 +544,6 @@
   }
   .home-section {
     margin-top: 0;
-  }
-  .search-dock {
-    align-items: center;
-  }
-  .search-results,
-  .search-pill-wrap {
-    width: min(560px, 100%);
   }
 }
 
@@ -4429,39 +4362,6 @@ html[data-scroll-locked='true'] .sheet-head {
   }
 }
 
-.revealed-song-search {
-  position: fixed;
-  bottom: 0;
-  left: var(--page-gutter, 20px);
-  right: var(--page-gutter, 20px);
-  z-index: 20;
-  animation: reveal-song-search var(--dur-dock) var(--ease-out) both;
-}
-.revealed-song-search .search-dock:not([data-keyboard='true']) {
-  position: static;
-  left: auto;
-  bottom: auto;
-  width: min(560px, 100%);
-  margin: 0 auto;
-  padding: 0 0 var(--dock-bottom);
-  transform: none;
-}
-@keyframes reveal-song-search {
-  from {
-    opacity: 0;
-    transform: translateY(28px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .revealed-song-search {
-    animation: none;
-  }
-}
-
 /* The lyric picker uses the same neutral selection tokens as shared menus. */
 @media screen {
   .lyric-command {
@@ -5194,27 +5094,10 @@ html[data-scroll-locked='true'] .sheet-head {
   --keyboard-gap: calc(var(--dock-bottom) + (8px - var(--dock-bottom)) * var(--keyboard-progress));
   --keyboard-bottom: calc(var(--viewport-bottom) + var(--keyboard-gap));
 }
-.search-dock[data-keyboard='true'] {
-  position: fixed;
-  left: 50%;
-  bottom: var(--keyboard-bottom);
-  width: min(560px, calc(100% - var(--page-inset-left) - var(--page-inset-right)));
-  padding: 0;
-  margin: 0;
-  transform: translateX(-50%);
-  transition: none;
-}
 .sheet-dock[data-open='true'][data-keyboard='true'] {
   bottom: var(--keyboard-bottom);
   /* Follow keyboard animation frames directly, without a second trailing animation. */
   transition-property: gap;
-}
-.sheet-dock[data-keyboard='true'] .search-results {
-  max-height: max(64px, min(420px, calc(var(--viewport-height, 100dvh) - 100px)));
-}
-.revealed-song-search:has(.search-dock[data-keyboard='true']) {
-  animation: none;
-  transform: none;
 }
 .modal {
   --drawer-viewport-height: var(--viewport-height, 100dvh);
@@ -5407,7 +5290,6 @@ html[data-scroll-locked='true'] .sheet-head {
 @media (prefers-reduced-motion: reduce) {
   .toast-pill,
   .toast-pill[data-closing='true'],
-  .search-results,
   .song-arrangement-panel {
     animation: none !important;
   }
@@ -5567,19 +5449,6 @@ html[data-scroll-locked='true'] .sheet-head {
     opacity: 0;
     pointer-events: none;
     transition: none;
-  }
-  .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage .pill-results,
-  .app-shell:has(> .pill-sheet-ghost:not([data-landing])) .pill-dock-stage .pill-results {
-    /* The entrance animation's fill would otherwise hold the results visible. Dropping it
-       also means the results replay that entrance once when the sheet closes; a separate
-       return animation would restart it again when the pill stops returning (a blink). */
-    animation: none;
-    opacity: 0;
-    transform: translateY(6px) scale(0.985);
-    pointer-events: none;
-    transition:
-      opacity 150ms ease,
-      transform 200ms var(--pill-ease);
   }
   .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage *,
   .app-shell:has(> .pill-sheet-ghost:not([data-landing])) .pill-dock-stage * {
@@ -6465,33 +6334,35 @@ html[data-scroll-locked='true'] .sheet-head {
     appearance: none;
     display: none;
   }
-  .pill-results {
-    pointer-events: auto;
-    width: 100%;
-    margin-bottom: 8px;
-    /* One limit throughout the glide keeps the list from first growing as the keyboard opens. */
-    max-height: max(64px, min(46vh, calc(var(--viewport-height, 100dvh) - 96px)));
-    overscroll-behavior-y: contain;
-    overflow-y: auto;
-    border: 1px solid var(--border-control);
-    border-radius: 22px;
-    background: var(--drawer-surface);
-    padding: 8px;
-    transform-origin: bottom center;
-    animation: pill-results-in 220ms var(--pill-ease) both;
-    transition:
-      opacity 180ms ease,
-      transform 220ms var(--pill-ease);
+  .pill-search-trigger {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0 12px 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: #8d8d96;
+    font: inherit;
+    font-size: 15px;
+    text-align: left;
   }
-  @keyframes pill-results-in {
-    from {
-      opacity: 0;
-      transform: translateY(10px) scale(0.985);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
+  .pill-search-trigger > svg {
+    flex: none;
+    color: var(--muted);
+  }
+  .pill-search-trigger > span {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pill-search-trigger:hover {
+    color: var(--text);
   }
 
   /* Upward-morphing Living Pill Sheet (<dialog class="modal pill-sheet">)
@@ -6560,6 +6431,9 @@ html[data-scroll-locked='true'] .sheet-head {
   .modal.pill-sheet[data-morphing='true'] .pill-sheet-bar {
     animation: pill-sheet-bar-in 150ms var(--ease-out) 50ms both;
   }
+  .modal.pill-sheet[data-morphing='true'] .pill-sheet-wash {
+    animation: pill-sheet-wash-in 280ms var(--ease-out) 30ms both;
+  }
   .modal.pill-sheet[data-closing='true'],
   .modal.pill-sheet[data-closing='reduced'] {
     pointer-events: none;
@@ -6593,6 +6467,14 @@ html[data-scroll-locked='true'] .sheet-head {
     }
   }
   @keyframes pill-sheet-bar-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes pill-sheet-wash-in {
     from {
       opacity: 0;
     }
@@ -6680,6 +6562,7 @@ html[data-scroll-locked='true'] .sheet-head {
   /* A sheet opening in place of another (R3·2): the backdrop is already there, and the
      content and actions cross-fade from ui.tsx instead of playing their entrances. */
   .modal.pill-sheet[open][data-swap='true']:not([data-closing])::backdrop,
+  .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-wash,
   .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-body,
   .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-footer,
   .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-bar,
@@ -6726,6 +6609,27 @@ html[data-scroll-locked='true'] .sheet-head {
     to {
       opacity: 0;
     }
+  }
+  .pill-sheet-wash {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+    border-radius: inherit;
+    opacity: var(--sheet-backdrop, 1);
+  }
+  .modal.pill-sheet:has(.pill-sheet-wash) > .pill-sheet-body,
+  .modal.pill-sheet:has(.pill-sheet-wash) > .pill-sheet-footer,
+  .modal.pill-sheet:has(.pill-sheet-wash) > .pill-sheet-bar {
+    z-index: 1;
+  }
+  .modal.pill-sheet:has(.pill-sheet-wash) > .pill-sheet-bar {
+    background: transparent;
+    border-top-color: rgba(255, 255, 255, 0.1);
+  }
+  .modal.pill-sheet[data-closing='true']:has(.pill-sheet-wash) > .pill-sheet-bar {
+    border-top-color: transparent;
   }
   .pill-sheet-body {
     --pill-sheet-pad-end: 14px;
@@ -7899,11 +7803,27 @@ html[data-scroll-locked='true'] .sheet-head {
     animation: cover-wash-in 600ms ease both;
   }
   /* Colours already read this session appear at once; only a first read fades in. */
-  [data-instant] > .cover-wash-pools {
+  [data-instant] > .cover-wash-pools:not(.cover-wash-entering):not(.cover-wash-leaving) {
     animation: none;
+  }
+  .cover-wash-pools.cover-wash-entering {
+    animation: cover-wash-crossfade-in 600ms var(--ease-out) both;
+  }
+  .cover-wash-pools.cover-wash-leaving {
+    animation: cover-wash-crossfade-out 600ms var(--ease-out) forwards;
   }
   @keyframes cover-wash-in {
     from {
+      opacity: 0;
+    }
+  }
+  @keyframes cover-wash-crossfade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes cover-wash-crossfade-out {
+    to {
       opacity: 0;
     }
   }
@@ -8400,7 +8320,6 @@ html[data-scroll-locked='true'] .sheet-head {
     .pill-dock-stage[data-returning='true'] .pill-shelf:not([data-hidden='true']),
     .pill-anchor-back svg,
     .pill-shelf,
-    .pill-results,
     .pill-dock,
     .pill-panel,
     .pill-mode-bar,
@@ -9412,24 +9331,454 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
       --onboarding-results-height: 194px;
     }
   }
+  /* Search PillSheet ("Living Spotlight") & streamlined New Chart sheet */
+  .search-sheet-wash {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    z-index: 0;
+    pointer-events: none;
+  }
+  .search-sheet-wash .cover-wash-pools {
+    inset: -14% -10%;
+    width: 120%;
+    height: 128%;
+    filter: blur(38px);
+    opacity: 0.3;
+  }
+  .search-sheet-wash .cover-wash-pools rect,
+  .search-sheet-wash .cover-wash-pools ellipse {
+    transition: fill 650ms var(--ease-out);
+  }
+  .search-sheet-wash::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      to bottom,
+      rgba(8, 8, 12, 0.2) 0%,
+      rgba(8, 8, 12, 0.12) 55%,
+      rgba(8, 8, 12, 0.28) 100%
+    );
+  }
+  .modal.pill-sheet.search-pill-sheet .pill-sheet-body {
+    padding: 16px 14px 12px;
+    gap: 12px;
+  }
+  .modal.pill-sheet.search-pill-sheet .pill-sheet-footer {
+    padding: 8px 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.09);
+    background: transparent;
+  }
+  .modal.pill-sheet.search-pill-sheet .pill-sheet-actions {
+    overflow-x: hidden;
+    justify-content: stretch;
+  }
+  .modal.pill-sheet.search-pill-sheet[open] .pill-sheet-actions > .search-sheet-form {
+    animation: none;
+    width: 100%;
+    padding-right: 4px;
+  }
+  .search-sheet-clear {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .search-zero {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .search-zero-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .search-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .search-pill-sheet .search-label {
+    margin: 0 2px;
+    font-size: 11px;
+    font-weight: 620;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--micro-label);
+  }
+  .search-kbd {
+    display: none;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    line-height: 1;
+    padding: 3px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--border-control);
+    color: var(--micro-label);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .search-kbd {
+      display: inline-flex;
+      align-items: center;
+    }
+  }
+  .search-jump-shelf {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    margin-inline: -14px;
+    padding: 4px 14px 6px;
+    scrollbar-width: none;
+  }
+  .search-jump-shelf::-webkit-scrollbar {
+    display: none;
+  }
+  .search-jump-card {
+    flex: 0 0 92px;
+    width: 92px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    border-radius: 13px;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+  }
+  .search-jump-card:focus-visible {
+    outline-offset: 2px;
+  }
+  .search-jump-art.song-art {
+    width: 92px;
+    height: 92px;
+    border-radius: 13px;
+    transition: transform var(--dur-instant) var(--ease-out);
+  }
+  .search-jump-card:hover .search-jump-art.song-art {
+    transform: translateY(-1px);
+  }
+  .search-jump-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .search-jump-meta {
+    margin-top: -3px;
+    font-size: 11px;
+    color: var(--micro-label);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .search-pill-sheet .search-results {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: visible;
+    animation: none;
+  }
+  .search-pill-sheet .search-results > * {
+    flex-shrink: 0;
+  }
+  .search-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .search-group .search-label {
+    margin-bottom: 4px;
+  }
+  .search-rec-head {
+    margin-bottom: 4px;
+  }
+  .search-rec-group .search-label {
+    margin-bottom: 0;
+  }
+  .search-rec-meta {
+    font-size: 11.5px;
+    color: var(--micro-label);
+    font-weight: 500;
+  }
+  .search-rec-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .search-pill-sheet .search-hit {
+    border-radius: 12px;
+  }
+  .search-pill-sheet .search-rec-hit {
+    animation: onboarding-slide-in 320ms var(--ease-out) var(--stagger-delay, 0ms) backwards;
+  }
+  .search-pill-sheet .search-create > span {
+    min-width: 0;
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .search-pill-sheet .search-hit::after {
+    display: none;
+  }
+  .search-pill-sheet .search-hit:focus-visible {
+    outline-offset: -2px;
+  }
+  .search-rec-note {
+    margin: 0;
+    padding: 10px 8px;
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .search-quoted {
+    color: var(--text);
+    display: inline-block;
+    max-width: 100%;
+    vertical-align: bottom;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .search-pill-sheet .search-error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 6px;
+  }
+  .search-retry {
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border-control);
+    background: transparent;
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 600;
+    flex: none;
+  }
+  .search-retry:hover {
+    background: var(--selection-fill);
+  }
+  .search-skel-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  /* Matches .search-hit geometry 1:1 (44px cover, 8px 10px padding -> 60px row height). */
+  .search-skel-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 60px;
+    padding: 8px 10px;
+    border-radius: 12px;
+  }
+  .search-skel-art {
+    width: 44px;
+    height: 44px;
+    border-radius: 4px;
+    flex: none;
+  }
+  .search-skel-lines {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .search-skel-l1 {
+    height: 15px;
+    width: var(--skel-w, 68%);
+    border-radius: 6px;
+  }
+  .search-skel-l2 {
+    height: 11px;
+    width: var(--skel-w, 44%);
+    border-radius: 5px;
+    opacity: 0.72;
+  }
+
+  .search-create-pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .search-tile {
+    width: 100%;
+    min-width: 0;
+    min-height: 48px;
+    padding: 8px 11px;
+    border-radius: 14px;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transition:
+      background-color var(--dur-instant) ease,
+      border-color var(--dur-instant) ease;
+  }
+  .search-tile:focus-visible {
+    outline-offset: -2px;
+  }
+  .search-tile-icon {
+    flex: none;
+  }
+  .search-tile-copy {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .search-tile-copy strong {
+    font-size: 12.5px;
+    font-weight: 620;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .search-tile-copy small {
+    font-size: 11px;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .search-tile-quick {
+    border: 1px solid rgba(169, 197, 184, 0.34);
+    background: rgba(169, 197, 184, 0.13);
+    color: #e8f3ee;
+  }
+  .search-tile-quick:hover:not(:disabled) {
+    background: rgba(169, 197, 184, 0.2);
+  }
+  .search-tile-quick .search-tile-icon,
+  .search-tile-quick .search-tile-copy small {
+    color: var(--role-verse);
+  }
+  .search-tile-blank {
+    border: 1px dashed rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.025);
+    color: var(--text);
+  }
+  .search-tile-blank:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .search-tile-blank .search-tile-icon,
+  .search-tile-blank .search-tile-copy small {
+    color: var(--muted);
+  }
+  .search-tile-lyrics {
+    border: 1px solid var(--border-subtle);
+    background: rgba(255, 255, 255, 0.025);
+    color: var(--text);
+  }
+  .search-tile-lyrics:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .search-tile-lyrics .search-tile-icon,
+  .search-tile-lyrics .search-tile-copy small {
+    color: var(--muted);
+  }
+
+  .new-chart-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .new-chart-form .field {
+    margin: 0;
+  }
+  @media (max-height: 460px) and (min-width: 520px) {
+    .new-chart-form {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+  }
+  .new-chart-modes {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 2px;
+  }
+  .new-chart-sheet .pill-cell strong {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  @media (max-width: 360px) {
+    .new-chart-sheet .pill-cell {
+      padding-inline: 6px;
+    }
+    .new-chart-sheet .pill-cell small {
+      display: none;
+    }
+    .new-chart-sheet .pill-hero {
+      padding-inline: 10px;
+      font-size: 13px;
+    }
+  }
+  @media (max-width: 340px) {
+    .new-chart-sheet .pill-hero svg {
+      display: none;
+    }
+  }
+  .new-chart-hero-quick {
+    background: var(--role-verse) !important;
+    color: #0b1411 !important;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .onboarding-get-card,
     .onboarding-result,
     .onboarding-tile,
-    .onboarding-skel-box::after {
+    .onboarding-skel-box::after,
+    .search-pill-sheet .search-rec-hit,
+    .modal.pill-sheet[data-morphing='true'] .pill-sheet-wash,
+    .cover-wash-pools.cover-wash-entering,
+    .cover-wash-pools.cover-wash-leaving {
       animation: none;
     }
     .onboarding-skel-box::after {
       display: none;
     }
+    .search-sheet-wash .cover-wash-pools rect,
+    .search-sheet-wash .cover-wash-pools ellipse {
+      transition: none;
+    }
   }
   html[data-motion='reduced'] .onboarding-get-card,
   html[data-motion='reduced'] .onboarding-result,
   html[data-motion='reduced'] .onboarding-tile,
-  html[data-motion='reduced'] .onboarding-skel-box::after {
+  html[data-motion='reduced'] .onboarding-skel-box::after,
+  html[data-motion='reduced'] .search-pill-sheet .search-rec-hit,
+  html[data-motion='reduced'] .modal.pill-sheet[data-morphing='true'] .pill-sheet-wash,
+  html[data-motion='reduced'] .cover-wash-pools.cover-wash-entering,
+  html[data-motion='reduced'] .cover-wash-pools.cover-wash-leaving {
     animation: none;
   }
   html[data-motion='reduced'] .onboarding-skel-box::after {
     display: none;
+  }
+  html[data-motion='reduced'] .search-sheet-wash .cover-wash-pools rect,
+  html[data-motion='reduced'] .search-sheet-wash .cover-wash-pools ellipse {
+    transition: none;
   }
 }

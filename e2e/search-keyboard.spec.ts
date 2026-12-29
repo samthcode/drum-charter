@@ -44,7 +44,7 @@ test('Home, Songs, setlists, chart and Settings pill search stay operable above 
   ]) {
     await page.goto(route);
     const input = await openPillSearch(page);
-    await expect(input).toHaveAttribute('placeholder', 'Search songs, setlists or create…');
+    await expect(input).toHaveAttribute('placeholder', 'Search or create…');
     await input.click();
     await showKeyboard(page, 400);
     await input.click();
@@ -199,8 +199,11 @@ test.describe('touch with the keyboard up', () => {
       return route.fulfill({ json: { data: action === 'search' ? [song] : [] } });
     });
     await page.goto('/');
-    const input = page.getByRole('searchbox');
-    await input.tap();
+    await page.getByRole('button', { name: 'Search or create…', exact: true }).tap();
+    const input = page.getByRole('searchbox', {
+      name: 'Search songs, setlists or create',
+      exact: true,
+    });
     await input.fill('North');
     await showKeyboard(page, 360);
     const hit = page.getByRole('button', { name: /^Northbound / });
@@ -377,32 +380,21 @@ test.describe('touch with the keyboard up', () => {
     await expect(page.getByRole('button', { name: /^Second take/ })).toBeVisible();
   });
 
-  test('new chart hands focus from Back to the title without reopening the dialog', async ({
+  test('new chart keeps both fields reachable above the keyboard and submits cleanly', async ({
     page,
   }) => {
     await keyboardFixture(page);
     await page.goto('/');
     await page.getByRole('button', { name: 'New chart', exact: true }).first().tap();
     const editor = page.getByRole('dialog', { name: 'New chart' });
-    const scratch = editor.getByRole('button', { name: 'Start from scratch' });
-    await scratch.tap();
     const title = editor.getByLabel('Song name');
     await expect(title).toBeFocused();
     await showKeyboard(page, 360);
-    // The keyboard can arrive mid-transition from the shorter choice page.
-    // Both fields should fit without tapping (and auto-scrolling) the second.
     await expect
       .poll(() => editor.evaluate((d) => d.getBoundingClientRect().bottom))
       .toBeLessThanOrEqual(360);
     await expect(editor.getByLabel('Artist (optional)')).toBeInViewport({ ratio: 1 });
     await title.fill('Hold the line');
-    await editor.getByRole('button', { name: 'Back', exact: true }).tap();
-    await showKeyboard(page, null);
-    await expect(editor.getByRole('button', { name: 'Search for a song' })).toBeFocused();
-    await scratch.tap();
-    await expect(title).toBeFocused();
-    await expect(title).toHaveValue('Hold the line');
-    await showKeyboard(page, 360);
     await editor.getByLabel('Artist (optional)').tap();
     await expect(editor.getByLabel('Artist (optional)')).toBeFocused();
     await editor.getByRole('button', { name: 'Create chart', exact: true }).tap();

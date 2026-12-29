@@ -39,7 +39,6 @@ import { setModalOpen, SHEET_DRAG } from '@/lib/modal-open';
 export { durationLabel };
 
 let lastInputWasKeyboard = false;
-let lastPointerTarget: EventTarget | null = null;
 let lastPointer: { x: number; y: number; time: number } | null = null;
 let inputTrackerInstalled = false;
 
@@ -57,7 +56,6 @@ function ensureInputModalityTracker() {
     'pointerdown',
     (event) => {
       lastInputWasKeyboard = false;
-      lastPointerTarget = event.target;
       lastPointer = { x: event.clientX, y: event.clientY, time: event.timeStamp };
     },
     { capture: true, passive: true },
@@ -393,36 +391,6 @@ export function usePillSheetClose() {
   return useContext(PillSheetCloseContext);
 }
 
-function measureSearchStackHeight() {
-  const results = document.querySelector<HTMLElement>('.pill-dock-stage .pill-results');
-  if (!results) return null;
-  const resultsRect = results.getBoundingClientRect();
-  if (resultsRect.height < 8) return null;
-  const dock = document.querySelector<HTMLElement>('.pill-dock-stage .pill-dock');
-  const bottom = dock ? dock.getBoundingClientRect().bottom : resultsRect.bottom;
-  const height = Math.round(bottom - resultsRect.top);
-  return height > 62 ? Math.min(height, window.innerHeight - 24) : null;
-}
-
-/**
- * Whether a sheet opening now comes from the search stack: a tap on a search result,
- * or a key press from a result or the search field. Other controls (Menu, New chart)
- * open from the resting pill even while results are showing.
- */
-function openingFromSearchStack(): boolean {
-  const results = document.querySelector('.pill-dock-stage .pill-results');
-  if (!results) return false;
-  const source = lastInputWasKeyboard ? document.activeElement : lastPointerTarget;
-  if (!(source instanceof Element) || !source.isConnected) return false;
-  if (results.contains(source)) return true;
-  // Enter in the search field acts on the results too.
-  return (
-    lastInputWasKeyboard &&
-    source instanceof HTMLInputElement &&
-    Boolean(results.closest('.pill-dock-stage')?.contains(source))
-  );
-}
-
 /** Open sheets in top-layer order, the last on top (DOM order can differ). */
 const openSheets: HTMLDialogElement[] = [];
 
@@ -497,17 +465,15 @@ function centreSheet(el: HTMLElement, centre: number, width: number) {
   el.style.right = 'auto';
 }
 
-/** Where a sheet opens from and closes into: the dock, or the search results above it. */
-function measurePillOrigin(fromSearch: boolean) {
-  const searchStackHeight = fromSearch ? measureSearchStackHeight() : null;
+/** Where a sheet opens from and closes into: the resting bottom dock. */
+function measurePillOrigin() {
   const dock = document.querySelector<HTMLElement>('.pill-dock-stage .pill-dock');
   const dockRect = dock ? dock.getBoundingClientRect() : null;
   const width = dockRect && dockRect.width > 40 ? Math.round(dockRect.width) : 0;
   return {
-    height: searchStackHeight ?? 54,
+    height: 54,
     width,
     centre: dockRect && width ? centreX(dockRect) : null,
-    fromSearch: searchStackHeight !== null,
   };
 }
 
@@ -726,7 +692,6 @@ function runPillCloseMorph(
   {
     velocity = 0,
     trackDock = false,
-    fromSearch = false,
     raised = 0,
     onLanding,
     onFinish,
@@ -734,8 +699,6 @@ function runPillCloseMorph(
     /** Initial height velocity in px/s (negative shrinks). */
     velocity?: number;
     trackDock?: boolean;
-    /** Land on the search stack the sheet opened from instead of the resting pill. */
-    fromSearch?: boolean;
     /** How far above its resting place the surface starts, in px. */
     raised?: number;
     /** Called once, when the surface is about to meet the pill (`SHEET_LANDING.gap`). */
@@ -746,10 +709,9 @@ function runPillCloseMorph(
   const rect = el.getBoundingClientRect();
   const startHeight = Math.max(54, rect.height);
   const startWidth = rect.width;
-  let origin = measurePillOrigin(fromSearch);
-  const landOnSearch = fromSearch && origin.fromSearch && startHeight > origin.height;
-  const targetHeightOf = () => (landOnSearch ? origin.height : 54);
-  const targetRadiusOf = () => (landOnSearch ? 22 : 27);
+  let origin = measurePillOrigin();
+  const targetHeightOf = () => 54;
+  const targetRadiusOf = () => 27;
   const targetWidthOf = () => (origin.width > 0 ? origin.width : startWidth);
   const animateWidth = trackDock || Math.abs(targetWidthOf() - startWidth) > 1;
   const computedRadius = parseFloat(getComputedStyle(el).borderTopLeftRadius);
@@ -758,10 +720,12 @@ function runPillCloseMorph(
     : 24;
 
   // The content fades on the surface's own clock, so a slow frame never leaves the sheet
-  // standing tall and empty. The body starts from wherever a pull-down drag had faded it.
+  // standing tall and empty. The body and wash start from wherever a pull-down drag faded them.
   const actions = el.querySelector<HTMLElement>('.pill-sheet-actions');
   const footer = el.querySelector<HTMLElement>(':scope > .pill-sheet-footer');
+  const wash = el.querySelector<HTMLElement>(':scope > .pill-sheet-wash');
   const bodyOpacity = body ? parseFloat(getComputedStyle(body).opacity) : 1;
+  const washOpacity = wash ? parseFloat(getComputedStyle(wash).opacity) : 1;
   let faded = 0;
   const fadeContent = (dt: number) => {
     if (faded === 1) return;
@@ -769,6 +733,7 @@ function runPillCloseMorph(
     const eased = faded * faded * (3 - 2 * faded);
     for (const part of [body, footer])
       if (part) part.style.opacity = `${(bodyOpacity * (1 - eased)).toFixed(3)}`;
+    if (wash) wash.style.opacity = `${(washOpacity * (1 - eased)).toFixed(3)}`;
     if (!actions) return;
     actions.style.opacity = `${(1 - eased).toFixed(3)}`;
     actions.style.transform = `translateX(${(SHEET_LANDING.contentShift * eased).toFixed(2)}px)`;
@@ -840,7 +805,7 @@ function runPillCloseMorph(
     lastTime = now;
     fadeContent(dt);
     // The returning dock bumps, so its size stops being a guide once it shows.
-    if (trackDock && !landing) origin = measurePillOrigin(landOnSearch);
+    if (trackDock && !landing) origin = measurePillOrigin();
     const targetHeight = targetHeightOf();
     const targetRadius = targetRadiusOf();
 
@@ -930,7 +895,7 @@ function runPillCloseMorph(
 }
 
 /** How a sheet asked to close: read from it by the copy that plays the close. */
-type SheetExit = { velocity: number; fromSearch: boolean; bump: boolean };
+type SheetExit = { velocity: number; bump: boolean };
 const sheetExits = new WeakMap<HTMLDialogElement, SheetExit>();
 
 /** A second tap this soon after the first, on the same spot, belongs to it. */
@@ -1166,7 +1131,6 @@ function closeSheetCopy(copy: SheetGhost, onFinish?: () => void): { cancel: () =
   const morph = runPillCloseMorph(ghost, ghostBody, {
     velocity: exit?.velocity,
     trackDock: true,
-    fromSearch: exit?.fromSearch,
     raised: ghost.getBoundingClientRect().bottom - bottom,
     onLanding: land,
     onFinish: land,
@@ -1287,6 +1251,7 @@ function swapSheetContent(
   const oldBody = copy.ghostBody;
   const oldFooter = copy.ghost.querySelector<HTMLElement>(':scope > .pill-sheet-footer');
   const oldBar = copy.ghost.querySelector<HTMLElement>('.pill-sheet-bar');
+  const oldWash = copy.ghost.querySelector<HTMLElement>(':scope > .pill-sheet-wash');
   const held = (['h2', '.pill-sheet-subtitle'] as const).filter((selector) => {
     const before = oldBody ? headText(oldBody, selector) : null;
     return before !== null && before === (body ? headText(body, selector) : null);
@@ -1340,6 +1305,13 @@ function swapSheetContent(
   };
   const layers: HTMLElement[] = [];
   // A copy already closing has faded its content: only the new content needs to arrive.
+  if (!closing && oldWash && ghostRect.height > 0) {
+    oldWash.classList.add('pill-sheet-swap-out');
+    oldWash.setAttribute('aria-hidden', 'true');
+    oldWash.inert = true;
+    dialog.prepend(oldWash);
+    layers.push(oldWash);
+  }
   if (!closing && oldBody && ghostRect.height > 0) {
     for (const selector of held) {
       const node = oldBody.querySelector<HTMLElement>(`.pill-sheet-head ${selector}`);
@@ -1380,7 +1352,7 @@ function swapSheetContent(
   }
   incoming.push(
     ...dialog.querySelectorAll(
-      ':scope > .pill-sheet-footer, :scope > .pill-sheet-bar > .pill-sheet-actions',
+      ':scope > .pill-sheet-wash, :scope > .pill-sheet-footer, :scope > .pill-sheet-bar > .pill-sheet-actions',
     ),
   );
   for (const element of incoming) {
@@ -1446,7 +1418,6 @@ function useDialogLifecycle({
   const previousFocusRef = useRef<Element | null>(null);
   const closingRef = useRef(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const fromSearchRef = useRef(false);
   const stopOpenMorphRef = useRef<(() => void) | null>(null);
   const clearOpenMorphRef = useRef<(() => void) | null>(null);
   const stopHeightSpring = useCallback(() => {
@@ -1497,7 +1468,6 @@ function useDialogLifecycle({
           sheetExits.set(d, {
             // Feed downward swipe velocity (px/ms) into the height-shrinking close spring (px/s).
             velocity: -Math.min(3200, Math.max(0, (options?.initialVelocityPxMs ?? 0) * 1000)),
-            fromSearch: fromSearchRef.current,
             bump: options?.bump !== false,
           });
         }
@@ -1530,9 +1500,8 @@ function useDialogLifecycle({
     closingRef.current = false;
     const d = ref.current;
     const body = bodyRef.current;
-    // Measure the resting pill or search stack before showModal hides the dock.
-    fromSearchRef.current = openingFromSearchStack();
-    const origin = measurePillOrigin(fromSearchRef.current);
+    // Measure the resting pill before showModal hides the dock.
+    const origin = measurePillOrigin();
     previousFocusRef.current = document.activeElement;
     if (d && previousFocusRef.current) sheetOpeners.set(d, previousFocusRef.current);
     const openedPath = window.location.pathname;
@@ -1712,8 +1681,8 @@ function useDialogLifecycle({
         if (Math.abs(raised) < 1) raised = 0;
 
         // A replacing sheet always springs, however little its height changes.
-        if (replacedRect || heightChanged || origin.fromSearch || animateWidth || slide) {
-          const startRadius = replacedRect ? 24 : origin.fromSearch ? 22 : 27;
+        if (replacedRect || heightChanged || animateWidth || slide) {
+          const startRadius = replacedRect ? 24 : 27;
           const targetRadius = 24;
           lockMorphSections(body);
           d.dataset.morphing = 'true';
@@ -2266,6 +2235,7 @@ export function PillSheet({
   hideTitle = false,
   headAction,
   footer,
+  wash,
   morphKey,
   pageKey = morphKey,
   sheetRef,
@@ -2290,6 +2260,8 @@ export function PillSheet({
   headAction?: ReactNode;
   /** Controls that stay put above the bar while the content scrolls. */
   footer?: ReactNode;
+  /** Optional subtle ambient background (e.g. CoverWash) painted behind body, footer, and bar. */
+  wash?: ReactNode;
   /** Change this value to morph the sheet height smoothly on the B2 open spring. */
   morphKey?: string | number;
   /** Keep this stable during in-page resizes to preserve scroll and focus. */
@@ -2499,6 +2471,11 @@ export function PillSheet({
           if (startedOutside && isOnBackdrop(event)) dismiss();
         }}
       >
+        {wash && (
+          <div className="pill-sheet-wash" aria-hidden="true">
+            {wash}
+          </div>
+        )}
         <div ref={bodyRef} className="pill-sheet-body">
           {hideTitle ? (
             <h2 id={titleId} className="sr-only">

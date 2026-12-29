@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { newSong, type Library } from '../src/lib/model';
 import { setlistFixture } from './setlist-fixture';
 import { silentPreview } from './audio-fixture';
-import { moreAction, skipOnboarding } from './pill-helpers';
+import { moreAction, openPillSearch, skipOnboarding } from './pill-helpers';
 
 test.beforeEach(({ page }) => skipOnboarding(page));
 
@@ -67,9 +67,8 @@ test('creation discovers a recording without blocking the chart or starting audi
     return route.fulfill({ json: { data: action === 'search' ? [song] : [] } });
   });
   await page.goto('/');
-  await page
-    .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
-    .fill('Night');
+  const search = await openPillSearch(page);
+  await search.fill('Night');
   await page.getByRole('button', { name: /^Night Drive Example Artist/ }).click();
   await expect(page.getByRole('heading', { name: 'Night Drive', exact: true })).toBeVisible();
   await expect.poll(() => searches).toBe(1);

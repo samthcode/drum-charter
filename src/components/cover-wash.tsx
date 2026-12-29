@@ -11,6 +11,7 @@ import {
   washPools,
   type Rgb,
 } from '@/lib/cover-colours';
+import { prefersReducedMotion } from '@/lib/motion';
 import type { Song } from '@/lib/model';
 
 /** Songs without usable artwork lend the wash one of the monogram tones, made brighter. */
@@ -120,7 +121,6 @@ export function CoverWash({
   });
   const ready = urls.every((url) => !url || palettes.has(url));
   const [instant] = useState(ready);
-  const [held, setHeld] = useState<{ key: string; colours: Rgb[] } | null>(null);
   const fallbackPalette = fallback
     ? typeof fallback[0] === 'number'
       ? ([[fallback as Rgb]] as Rgb[][])
@@ -132,23 +132,106 @@ export function CoverWash({
     const suit = beside.length ? washColours(beside.map(paletteOf))[0] : undefined;
     colours = washColours(songs.length ? songs.map(paletteOf) : fallbackPalette!, suit);
   }
-  const colourKey = colours.map((tone) => tone.join(',')).join('|');
-  if (keepPrevious && colours.length === 3 && held?.key !== colourKey) {
-    setHeld({ key: colourKey, colours });
+  const seed = fixedPools ? 0 : washSeed(songs.map((song) => song.id).join());
+  const colourKey =
+    colours.length === 3 ? `${seed}:${colours.map((tone) => tone.join(',')).join('|')}` : '';
+
+  type WashLayer = { id: number; key: string; colours: Rgb[]; seed: number; crossfaded: boolean };
+  const [layers, setLayers] = useState<{
+    current: WashLayer | null;
+    previous: WashLayer | null;
+  }>(() => ({
+    current:
+      keepPrevious && colours.length === 3
+        ? { id: 0, key: colourKey, colours, seed, crossfaded: false }
+        : null,
+    previous: null,
+  }));
+
+  if (keepPrevious && colours.length === 3) {
+    if (!layers.current) {
+      setLayers({
+        current: { id: 0, key: colourKey, colours, seed, crossfaded: false },
+        previous: null,
+      });
+    } else if (layers.current.key !== colourKey) {
+      const reduced = prefersReducedMotion();
+      setLayers({
+        current: {
+          id: layers.current.id + 1,
+          key: colourKey,
+          colours,
+          seed,
+          crossfaded: !reduced,
+        },
+        previous: reduced ? null : layers.current,
+      });
+    }
   }
+
+  const leavingId = layers.previous?.id ?? null;
+  useEffect(() => {
+    if (leavingId === null) return;
+    const timer = window.setTimeout(() => {
+      setLayers((state) =>
+        state.previous?.id === leavingId ? { ...state, previous: null } : state,
+      );
+    }, 750);
+    return () => window.clearTimeout(timer);
+  }, [leavingId]);
+
   if (songs.length === 0 && !fallback) return null;
-  const shown = colours.length === 3 ? colours : keepPrevious && held ? held.colours : [];
-  const pools = washPools(fixedPools ? 0 : washSeed(songs.map((song) => song.id).join()));
+
+  const renderLayer = (
+    layer: { colours: Rgb[]; seed: number },
+    key: string | undefined,
+    extraClass: string,
+    onAnimationEnd?: (event: React.AnimationEvent<SVGSVGElement>) => void,
+  ) => {
+    const pools = washPools(layer.seed);
+    const baseFill = cssColour(layer.colours[0]);
+    return (
+      <svg
+        key={key}
+        className={`cover-wash-pools${extraClass ? ` ${extraClass}` : ''}`}
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        onAnimationEnd={onAnimationEnd}
+      >
+        <rect width="100" height="100" fill={baseFill} style={{ fill: baseFill }} opacity="0.55" />
+        {pools.map((pool, index) => {
+          const fill = cssColour(layer.colours[index]);
+          return <ellipse key={index} {...pool} fill={fill} style={{ fill }} />;
+        })}
+      </svg>
+    );
+  };
+
+  if (keepPrevious) {
+    const activeLayer =
+      layers.current ??
+      (colours.length === 3 ? { id: 0, key: colourKey, colours, seed, crossfaded: false } : null);
+    return (
+      <div className={className} data-instant={instant || undefined} aria-hidden="true">
+        {layers.previous &&
+          renderLayer(layers.previous, `prev-${layers.previous.id}`, 'cover-wash-leaving')}
+        {activeLayer &&
+          renderLayer(
+            activeLayer,
+            `curr-${activeLayer.id}`,
+            activeLayer.crossfaded ? 'cover-wash-entering' : '',
+            (event) => {
+              if (event.animationName !== 'cover-wash-crossfade-in') return;
+              setLayers((state) => (state.previous ? { ...state, previous: null } : state));
+            },
+          )}
+      </div>
+    );
+  }
+
   return (
     <div className={className} data-instant={instant || undefined} aria-hidden="true">
-      {shown.length === 3 && (
-        <svg className="cover-wash-pools" viewBox="0 0 100 100" preserveAspectRatio="none">
-          <rect width="100" height="100" fill={cssColour(shown[0])} opacity="0.55" />
-          {pools.map((pool, index) => (
-            <ellipse key={index} {...pool} fill={cssColour(shown[index])} />
-          ))}
-        </svg>
-      )}
+      {colours.length === 3 && renderLayer({ colours, seed }, undefined, '')}
     </div>
   );
 }

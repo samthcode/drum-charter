@@ -15,7 +15,6 @@ import {
   type RefObject,
   type ReactNode,
 } from 'react';
-import { flushSync } from 'react-dom';
 import {
   ArrowLeftRight,
   ChevronLeft,
@@ -156,8 +155,7 @@ import { PillMenuButton } from './shell';
 import { ChartNotFound } from './not-found';
 import { SongArt } from './song-art';
 import { ListenCover } from './listen-on';
-import { FIND_SONG } from '@/lib/new-chart-events';
-import { PillSearchBar, usePillSearch } from './song-search';
+import { requestFindSong } from '@/lib/new-chart-events';
 import { Button, ErrorMessage, IconButton, MetronomeIcon } from './ui';
 import {
   PillCell,
@@ -226,7 +224,6 @@ import {
   unpinAllLyrics,
   upsertLyricCue,
 } from '@/lib/cut';
-import { focusInPlace } from './use-visual-viewport';
 
 /** Warm the More sheet and the sheets it morphs into, so its first open isn't a chunk fetch. */
 function preloadMoreSheets() {
@@ -309,7 +306,7 @@ function ChartReader({
   useEffect(() => clearRecalcToast, [clearRecalcToast]);
   const router = useRouter();
   const audioActions = useAudioActions();
-  const [dockMode, setDockMode] = useState<'idle' | 'search' | 'audio' | 'view'>('idle');
+  const [dockMode, setDockMode] = useState<'idle' | 'audio' | 'view'>('idle');
   const [audioDetails, setAudioDetails] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -2983,8 +2980,8 @@ function SheetDock({
 }: {
   chart: Chart;
   song: Song;
-  mode: 'idle' | 'search' | 'audio' | 'view';
-  onMode: (mode: 'idle' | 'search' | 'audio' | 'view') => void;
+  mode: 'idle' | 'audio' | 'view';
+  onMode: (mode: 'idle' | 'audio' | 'view') => void;
   cutProminent: boolean;
   onOpenCut: () => void;
   onOpenMore: () => void;
@@ -3019,11 +3016,6 @@ function SheetDock({
   scalingBar?: ReactNode;
 }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const search = usePillSearch({
-    active: !focused && mode === 'search',
-    onNavigate: () => onMode('idle'),
-  });
   const tempoSuggestion = useMemo(
     () => analyzeChartTempoSuggestion(chart, song.duration),
     [chart, song.duration],
@@ -3057,23 +3049,10 @@ function SheetDock({
   );
 
   const openSearch = useCallback(() => {
-    flushSync(() => {
-      if (focused) onFocus();
-      onMode('search');
-    });
-    focusInPlace(searchInputRef.current);
-  }, [focused, onFocus, onMode]);
-
-  const closeSearch = useCallback(() => {
-    search.clear();
-    searchInputRef.current?.blur();
+    if (focused) onFocus();
     onMode('idle');
-  }, [search, onMode]);
-
-  useEffect(() => {
-    window.addEventListener(FIND_SONG, openSearch);
-    return () => window.removeEventListener(FIND_SONG, openSearch);
-  }, [openSearch]);
+    requestFindSong();
+  }, [focused, onFocus, onMode]);
 
   const available = availableSongViews(chart);
   const canSwitch = available.chart && available.lyrics;
@@ -3167,7 +3146,6 @@ function SheetDock({
         style={{ '--pill-focused-width': `${focusedWidth}px` } as CSSProperties}
         compact={focused}
         focused={focused}
-        above={search.results}
         shelf={shelf}
         shelfHidden={shelfHidden}
         indicator={
@@ -3180,13 +3158,9 @@ function SheetDock({
         }
         anchor={<PillMenuButton />}
         activePanel={effectiveMode}
-        onClosePanel={() => (effectiveMode === 'search' ? closeSearch() : onMode('idle'))}
+        onClosePanel={() => onMode('idle')}
         backLabel={
-          effectiveMode === 'search'
-            ? 'Close search'
-            : effectiveMode === 'audio'
-              ? 'Close preview and tap tempo'
-              : 'Close view switcher'
+          effectiveMode === 'audio' ? 'Close preview and tap tempo' : 'Close view switcher'
         }
         modeBar={modeBar}
         idle={
@@ -3264,12 +3238,6 @@ function SheetDock({
           </>
         }
         panels={[
-          {
-            id: 'search',
-            content: (
-              <PillSearchBar search={search} inputRef={searchInputRef} onEscape={closeSearch} />
-            ),
-          },
           {
             id: 'audio',
             content: audio.ribbon,

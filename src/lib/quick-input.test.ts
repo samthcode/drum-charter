@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { newChart, newSong, type Chart } from './model-core';
-import { addScript, parseScript, scriptBars, scriptTooLong } from './quick-input';
+import {
+  addScript,
+  parseScript,
+  scriptBars,
+  scriptTimingScopes,
+  scriptTooLong,
+} from './quick-input';
 import { sectionBars } from './bar-count';
 import { sectionTimings } from './section-tempo';
 import { barText, noteText, sheetLabel, timelineTempoChanges } from './sheet';
@@ -342,5 +348,54 @@ describe('adding to a chart', () => {
     };
     expect(scriptBars(sections('V 8\ncue stop\nCh 4+4'))).toBe(16);
     expect(scriptBars(sections('V 8\nCh'))).toBeNull();
+  });
+
+  it('reports accurate timing scope badges in compound metres and when adding to an existing chart', () => {
+    const made68 = chart();
+    const s68 = parseScript('6/8\n120 bpm\nIntro 4\nBridge 4, 96 bpm');
+    const ids68 = addScript(made68, s68);
+    const added68 = made68.content.sections.filter((s) => ids68.includes(s.id));
+    expect(scriptTimingScopes(s68, made68.content, added68, false, 'auto')).toEqual([
+      { label: 'Song tempo', value: '♩. = 120' },
+      { label: 'Song metre', value: '6/8' },
+      { label: 'Bridge only', value: '♩. = 96' },
+    ]);
+
+    const made78 = chart();
+    const s78 = parseScript('7/8\n120 bpm\nIntro 4');
+    const ids78 = addScript(made78, s78);
+    const added78 = made78.content.sections.filter((s) => ids78.includes(s.id));
+    expect(scriptTimingScopes(s78, made78.content, added78, false, 'auto')).toEqual([
+      { label: 'Song tempo', value: '♪ = 120' },
+      { label: 'Song metre', value: '7/8' },
+    ]);
+
+    // Carried tempo deferred past a section with its own tempo still labels where it takes effect.
+    const deferred = chart();
+    const sDef = parseScript('Intro 4\n100 bpm\nVerse 8, 120 bpm\nChorus 8');
+    const idsDef = addScript(deferred, sDef);
+    const addedDef = deferred.content.sections.filter((s) => idsDef.includes(s.id));
+    expect(scriptTimingScopes(sDef, deferred.content, addedDef, false, 'auto')).toEqual([
+      { label: 'Verse 1 only', value: '120 BPM' },
+      { label: 'From Chorus 1', value: '100 BPM' },
+    ]);
+
+    // Adding to an existing 6/8 chart inherits dotted-quarter beat units and never claims unchanged song tempo.
+    const ext = existing();
+    ext.content.meter = '6/8';
+    ext.content.tempoUnit = 'dotted-quarter';
+    const prevBpm = ext.content.bpm;
+    const sExt = parseScript('90 bpm\nCh 8\nBr 8');
+    const idsExt = addScript(ext, sExt, ext.content.sections[1].id);
+    const addedExt = ext.content.sections.filter((s) => idsExt.includes(s.id));
+    expect(scriptTimingScopes(sExt, ext.content, addedExt, true, 'auto', prevBpm)).toEqual([
+      { label: 'From Chorus 1', value: '♩. = 90' },
+    ]);
+
+    const noChange = existing();
+    const sSame = parseScript('120 bpm\nCh 8');
+    const idsSame = addScript(noChange, sSame);
+    const addedSame = noChange.content.sections.filter((s) => idsSame.includes(s.id));
+    expect(scriptTimingScopes(sSame, noChange.content, addedSame, true, 'auto', 120)).toEqual([]);
   });
 });

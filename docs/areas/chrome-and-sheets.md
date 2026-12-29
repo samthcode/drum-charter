@@ -4,7 +4,7 @@ Screen chrome, bottom navigation, dialogs, focus mode, visual viewport handling 
 
 ## Key files
 
-- `src/components/pill-dock.tsx` — universal 54 px bottom pill, Shape-shifter inline panels (`Search`, `Sort`, `View`, `Audio`), inset shelf and active mode bars.
+- `src/components/pill-dock.tsx` — universal 54 px bottom pill, Shape-shifter inline panels (`Sort`, `View`, `Audio`), inset shelf and active mode bars.
 - `src/components/ui.tsx` — `PillSheet` native `<dialog>`, shared controls and icons.
 - `src/components/discard-guard.tsx` — asks before a sheet with typed text is dismissed.
 - `src/components/use-drag-reorder.ts`, `src/lib/reorder.ts` — drag and keyboard reordering for any list (setlists, Settings).

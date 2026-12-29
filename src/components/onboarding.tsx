@@ -5,6 +5,8 @@ import { FileText, LoaderCircle, Search, X, Zap } from 'lucide-react';
 import type { Rgb } from '@/lib/cover-colours';
 import { artistLabel, compactDuration, pluralize } from '@/lib/format';
 import type { Song } from '@/lib/model-core';
+import { useAppRouter as useRouter } from '@/lib/navigation';
+import { quickInputHref } from '@/lib/new-chart-events';
 import { markOnboardingSeen } from '@/lib/onboarding';
 import { CoverWash } from './cover-wash';
 import { PillDock } from './pill-dock';
@@ -34,6 +36,7 @@ export function FirstVisitOnboarding({
   hasMusicProviders: boolean;
   onSkip: () => void;
 }) {
+  const router = useRouter();
   const { blank, openRecording, cancelOpening, demo, opening } = useOpenChart();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
@@ -109,7 +112,7 @@ export function FirstVisitOnboarding({
     cancelOpening();
     setWaiting(false);
     markOnboardingSeen();
-    blank(trimmed, false, 'quick');
+    router.push(quickInputHref(trimmed));
   }
 
   function handleStartFromScratch() {

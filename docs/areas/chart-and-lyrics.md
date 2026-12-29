@@ -14,7 +14,7 @@ The song sheet, section editing, Cut page, whole-song lyrics, section copies, pi
 - `src/components/section-lyric-editor.tsx`, `src/components/section-lyrics.tsx` — per-section lyric copies and reader.
 - `src/components/lyric-cue-sheet.tsx`, `src/lib/lyric-links.ts` — pinned-line migration and lyric/cue remapping.
 - `src/lib/lrclib-source.ts`, `lyric-fingerprint.ts`, `lyric-wording.ts`, `lyric-reference.ts`, `lyric-hydration.ts` — take LRCLIB’s words out of a chart that is leaving the device, and fetch them again on the other side.
-- `src/components/quick-input.tsx`, `src/lib/quick-input.ts` — Quick input script: starts a chart (handing off to `/charts/:id/cut?from=quick`) or adds sections to one.
+- `src/components/quick-input.tsx`, `src/lib/quick-input.ts` — Quick input script: one-step `/charts/new/quick` creates straight to the chart (with Arrange in Cut optional), or `/charts/:id/quick` adds sections to an existing chart (or hands off to Cut when lyrics exist).
 - `src/lib/sectioning.ts`, `src/lib/analyze-client.ts`, `src/workers/sectioning.worker.ts` — section detection and role recalculation.
 - `src/components/chart-actions.tsx`, `src/lib/sheet.ts` — More menu and shared sheet behaviour.
 - `src/components/start-again-sheet.tsx`, `src/components/use-start-again.ts`, `src/lib/start-again.ts` — Start again: re-estimate, find or clear a chart's sections.
