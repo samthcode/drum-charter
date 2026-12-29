@@ -388,7 +388,10 @@ export function SectionChanges({
                     onClick={() => setOpenId(open ? null : change.id)}
                   >
                     <strong>{changeTitle(change)}</strong>
-                    <span>{summary || 'Choose what changes'}</span>
+                    <span>
+                      {summary ||
+                        (change.toBar !== undefined ? 'Set a target' : 'Choose what changes')}
+                    </span>
                     {open ? (
                       <ChevronUp size={15} aria-hidden="true" />
                     ) : (

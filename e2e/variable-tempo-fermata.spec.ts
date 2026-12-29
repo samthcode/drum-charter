@@ -149,7 +149,34 @@ test('fermata warns cleanly on overlap when an earlier section grows past the pi
   await holdRow.getByRole('button', { name: 'Edit Breakdown fermata' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: /^Timing/ }).click();
+  await seeWhatIsThere(page);
   await expect(dialog.getByRole('alert')).toContainText('ends at 0:16.0');
+
+  // F1 stability check: slider, nudge buttons, and count-in switch hold their vertical position
+  // across typing valid/overlap/invalid times and tapping controls right after typing (no swallowed taps).
+  const slider = dialog.getByRole('slider', { name: /When .* starts/ });
+  const plusHalf = dialog.getByRole('button', { name: '+0.5s' });
+  const cueSwitch = dialog.getByRole('switch', { name: /1-bar count-in/ });
+  const nextInput = dialog.getByLabel(/Timestamp when .* starts, or \+seconds/);
+  const snapshotY = async () => ({
+    slider: Math.round((await slider.boundingBox())!.y),
+    nudge: Math.round((await plusHalf.boundingBox())!.y),
+    toggle: Math.round((await cueSwitch.boundingBox())!.y),
+  });
+  const baseY = await snapshotY();
+
+  await nextInput.fill('0:05.0');
+  expect(await snapshotY()).toEqual(baseY);
+  // Tapping +0.5s directly from the focused input must not be swallowed by blur.
+  await plusHalf.click();
+  await expect(nextInput).toHaveValue('0:05.5');
+  expect(await snapshotY()).toEqual(baseY);
+
+  await nextInput.fill('0:20.0');
+  expect(await snapshotY()).toEqual(baseY);
+  await cueSwitch.click();
+  await expect(cueSwitch).toHaveAttribute('aria-checked', 'true');
+  expect(await snapshotY()).toEqual(baseY);
 });
 
 test('Pick in waveform preserves unsaved section draft fields and saves both timestamp and notes', async ({

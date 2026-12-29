@@ -460,33 +460,33 @@ export function SectionTiming({
             ))}
           </div>
 
-          {!typingUntil && (untilInvalid || untilOverlap) && (
-            <p className={styles.fermataError} role="alert">
-              {untilInvalid
-                ? 'Write a timestamp like 1:50.2 or a duration like +8s.'
-                : `${prevLabel} ends at ${formatClock(prevEndDisplay)} — enter a later time or +seconds.`}
-            </p>
-          )}
-
           <div className={styles.fermataCueRow}>
             <div className={styles.fermataCueCopy}>
               <span id={`${formId}-fermata-cue`}>1-bar count-in before {nextLabel}</span>
-              <small>
-                {untilInvalid
-                  ? 'Enter a valid time to preview count-in'
-                  : fermataUntil === undefined
-                    ? 'Add a timestamp to time playback and count-in'
-                    : !fermataCountIn
-                      ? 'Off · click stays silent until beat 1'
-                      : cueFits && oneBarSec !== null
-                        ? `${oneBarSec.toFixed(1)}s${
-                            fermataInfo?.nextBpmLabel
-                              ? ` at ${tempoText(fermataInfo.nextBpmLabel)}`
-                              : ''
-                          } · shaded at end of hold`
-                        : oneBarSec !== null
-                          ? `Hold shorter than 1 bar (${oneBarSec.toFixed(1)}s) — count-in skips`
-                          : 'On · counts 1 bar when click is active'}
+              <small
+                className={styles.fermataStatusSlot}
+                role={!typingUntil && (untilInvalid || untilOverlap) ? 'alert' : undefined}
+                data-error={!typingUntil && (untilInvalid || untilOverlap) ? 'true' : undefined}
+              >
+                {!typingUntil && untilInvalid
+                  ? 'Write a time like 1:50.2 or +8s.'
+                  : !typingUntil && untilOverlap
+                    ? `${prevLabel.length <= 16 ? `${prevLabel} ends` : 'Ends'} at ${formatClock(prevEndDisplay)} — enter a later time.`
+                    : untilInvalid
+                      ? 'Enter a valid time to preview count-in'
+                      : fermataUntil === undefined
+                        ? 'Add a timestamp to time playback and count-in'
+                        : !fermataCountIn
+                          ? 'Off · click stays silent until beat 1'
+                          : cueFits && oneBarSec !== null
+                            ? `${oneBarSec.toFixed(1)}s${
+                                fermataInfo?.nextBpmLabel
+                                  ? ` at ${tempoText(fermataInfo.nextBpmLabel)}`
+                                  : ''
+                              } · shaded at end of hold`
+                            : oneBarSec !== null
+                              ? `Hold shorter than 1 bar (${oneBarSec.toFixed(1)}s) — skips`
+                              : 'On · counts 1 bar when click is active'}
               </small>
             </div>
             <Switch
@@ -673,8 +673,9 @@ function FermataGapRuler({
     !invalid && !overlap && untilDisplay !== null
       ? Math.max(0, untilDisplay - prevEndDisplay)
       : null;
+  const sliderMin = Math.round((prevEndDisplay + 0.1) * 10) / 10;
   const sliderVal =
-    !invalid && untilDisplay !== null ? Math.max(prevEndDisplay, untilDisplay) : prevEndDisplay;
+    !invalid && untilDisplay !== null ? Math.max(sliderMin, untilDisplay) : sliderMin;
 
   // Previous section occupies 0..22%, the linear hold range maps 22%..82%, next section takes 82%..100%.
   const PREV_PCT = 22;
@@ -703,8 +704,12 @@ function FermataGapRuler({
   const cuePx = (cuePct / 100) * railWidth;
   const silentPx = Math.max(0, holdPx - cuePx);
   const prevPx = (PREV_PCT / 100) * railWidth;
-  const prevLabelPx = overlap && !invalid ? (targetPct / 100) * railWidth : prevPx;
   const targetPx = (targetPct / 100) * railWidth;
+  const prevLabelPx = overlap && !invalid ? targetPx : prevPx;
+  const nextLabelPx = railWidth - (overlap ? prevPx : targetPx);
+  // Hide short section names unless they fit whole; only allow ellipsis for long custom names in wide zones.
+  const zoneLabelFits = (label: string, availablePx: number) =>
+    label.length <= 12 ? availablePx >= label.length * 7.2 + 16 : availablePx >= 88;
   const labelsClose = Math.abs(targetPx - prevPx) < 52;
 
   const summaryText = invalid
@@ -735,7 +740,7 @@ function FermataGapRuler({
       </div>
       <div ref={measure} className={styles.gapRail} aria-hidden="true">
         <div className={`${styles.gapZone} ${styles.gapPrev}`} style={prevStyle}>
-          {prevLabelPx >= 48 && (
+          {zoneLabelFits(prevLabel, prevLabelPx) && (
             <span
               style={
                 overlap && !invalid
@@ -788,7 +793,7 @@ function FermataGapRuler({
           </div>
         )}
         <div className={`${styles.gapZone} ${styles.gapNext}`} style={nextStyle}>
-          {railWidth - (overlap ? prevPx : targetPx) >= 48 && <span>{nextLabel}</span>}
+          {zoneLabelFits(nextLabel, nextLabelPx) && <span>{nextLabel}</span>}
         </div>
         {overlap && !invalid && (
           <span className={styles.gapOverlapLine} style={{ left: `${targetPct}%` }} />
@@ -826,7 +831,7 @@ function FermataGapRuler({
             marginLeft: `calc(${PREV_PCT}% - 8px)`,
             width: `calc(${RANGE_PCT}% + 16px)`,
           }}
-          min={prevEndDisplay}
+          min={sliderMin}
           max={sliderMax}
           step={0.1}
           value={Math.min(sliderMax, sliderVal)}

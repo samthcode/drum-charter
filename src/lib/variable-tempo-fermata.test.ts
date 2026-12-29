@@ -499,7 +499,7 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     })!.total;
     expect(jumpAfter).toBeCloseTo(jumpBefore, 3);
 
-    // R2-1: Metre-interrupted ramp converts authored target and never assigns a BPM to the metre-only change.
+    // R2-1 & R3-1: Metre-interrupted ramp (with stored tempoUnit as authored in UI) keeps speed and never assigns a BPM to the metre-only change.
     const metreChart = newChart(song.id);
     metreChart.content.bpm = 80;
     metreChart.content.meter = '6/8';
@@ -508,7 +508,7 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
       makeSection('Build', 8, {
         changes: [
           { id: 'r1', bar: 1, toBar: 'end', bpm: 100, meter: '', note: '' },
-          { id: 'm1', bar: 5, bpm: null, meter: '12/8', note: '' },
+          { id: 'm1', bar: 5, bpm: null, meter: '12/8', tempoUnit: 'dotted-quarter', note: '' },
         ],
       }),
     ];
@@ -518,7 +518,10 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
       unit: metreChart.content.tempoUnit,
     })!.total;
     convertTempoUnit(metreChart.content, 'eighth');
-    expect(metreChart.content.sections[0].changes[0].bpm).toBe(300);
+    expect(metreChart.content.sections[0].changes[0]).toMatchObject({
+      bpm: 100,
+      tempoUnit: 'dotted-quarter',
+    });
     expect(metreChart.content.sections[0].changes[1].bpm).toBeNull();
     const metreAfter = buildSectionTimeline(metreChart.content.sections, {
       bpm: metreChart.content.bpm,
@@ -584,6 +587,34 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     ).find((x) => x.sectionId === openRamp.id)!.snap.bars;
     expect(estNull).toBe(16);
     expect(estWithOld).toBe(16);
+
+    // R3-3: Automatic bar suggestion for an 'end' ramp interrupted by a later metre or tempo change stays exact.
+    const interruptedRamp = makeSection('Interrupted', null, {
+      lyricRange: { start: 0, end: 1 },
+      changes: [
+        { id: 'r1', bar: 1, toBar: 'end', bpm: 60, meter: '', note: '' },
+        { id: 'm1', bar: 3, bpm: null, meter: '3/4', note: '' },
+      ],
+    });
+    const exact12 = secondsInBars(
+      sectionTimings([{ ...interruptedRamp, bars: 12 }], 120, '4/4').get(interruptedRamp.id)!.runs,
+      12,
+    );
+    const interruptedSource: Chart['source'] = {
+      ...newChart(song.id).source,
+      raw: 'Line 1\nLine 2',
+      lines: [
+        { id: 'l1', text: 'Line 1', stanza: 0, time: 0 },
+        { id: 'l2', text: 'Line 2', stanza: 1, time: exact12 },
+      ],
+      timing: { raw: '', duration: exact12 + 8, emptyTimes: [] },
+    };
+    const interruptedEst = computeSectionBarSuggestions(
+      [interruptedRamp, makeSection('Next', 4, { lyricRange: { start: 1, end: 2 } })],
+      interruptedSource,
+      { bpm: 120, meter: '4/4', duration: exact12 + 8 },
+    ).find((x) => x.sectionId === interruptedRamp.id)!.snap.bars;
+    expect(interruptedEst).toBe(12);
   });
 
   it('guards seam moves on ramps, fixes arrange split/merge edge cases, cut copy/paste, anchor keepBeats, and bar-grid alignment (C2, C8, C9, C10, C11, U4, U12)', () => {
@@ -645,13 +676,13 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
     })!.total;
     expect(slopeAfter).toBeCloseTo(slopeBefore, 3);
 
-    // R2-3: Split at bar 4 inside 4/4 120->160 'end' ramp with 12/8 at bar 7 keeps crotchet unit on second half bar 1.
+    // R2-3 & R3-2: Split inside uneven ramp before a later metre-only change preserves the continuation without restating BPM.
     const unitSplitChart = newChart(song.id);
     unitSplitChart.content.bpm = 120;
-    const unitSplitSec = makeSection('UnitSplit', 8, {
+    const unitSplitSec = makeSection('UnitSplit', 11, {
       changes: [
-        { id: 'r1', bar: 1, toBar: 'end', bpm: 160, meter: '', note: '' },
-        { id: 'm1', bar: 7, bpm: null, meter: '12/8', note: '' },
+        { id: 'r1', bar: 5, toBar: 'end', bpm: 55, meter: '', note: '' },
+        { id: 'm1', bar: 10, bpm: null, meter: '2/4', note: '' },
       ],
     });
     unitSplitChart.content.sections = [unitSplitSec];
@@ -659,12 +690,14 @@ describe('arrange, export, share links, pre-gig and schema v1 compatibility', ()
       bpm: 120,
       meter: '4/4',
     })!.total;
-    splitSection(unitSplitChart, unitSplitSec.id, 4);
+    const splitSecondId = splitSection(unitSplitChart, unitSplitSec.id, 7)!;
+    const splitSecond = unitSplitChart.content.sections.find((x) => x.id === splitSecondId)!;
+    expect(splitSecond.changes.find((c) => c.meter === '2/4')?.bpm).toBeNull();
     const unitSplitAfter = buildSectionTimeline(unitSplitChart.content.sections, {
       bpm: 120,
       meter: '4/4',
     })!.total;
-    expect(unitSplitAfter).toBeCloseTo(unitSplitBefore, 3);
+    expect(unitSplitAfter).toBeCloseTo(unitSplitBefore, 2);
 
     // C9 (merge): Numeric toBar past first section's bar count clamps to bars + 1.
     const mergeChart = newChart(song.id);

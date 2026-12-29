@@ -78,7 +78,7 @@ export function keepTempos(chart: Chart, wanted: SectionRuns) {
     if (!want || !runs.has(section.id)) continue;
     const restate = (at: Pick<Section, 'bpm' | 'meter' | 'tempoUnit'>, offset: number) => {
       const before = want.find((run) => run.offset === offset);
-      if (!before) return;
+      if (!before || before.rampContinue) return;
       const read = () => runAt(runs.get(section.id)!, offset);
       if (matches(read(), before)) return;
       if (read().meter !== before.meter) at.meter = before.meter;

@@ -4,8 +4,10 @@ import {
   barLength,
   barsInSeconds,
   buildSectionRuns,
+  isGradualChange,
   secondsInBars,
   sectionTimings,
+  type Run,
   type SectionTiming,
   type Tempo,
 } from './section-tempo';
@@ -1429,6 +1431,41 @@ export function timingWindow(
 }
 
 /**
+ * Build estimation runs for a section's span without depending on its previously stored bar count.
+ * When an `'end'` ramp is interrupted by a later tempo or metre change, its slope depends on the
+ * section length `n`, so search for the whole bar count `n` whose exact duration matches `seconds`.
+ */
+function estimationRuns(start: Tempo, changes: Section['changes'], seconds: number): Run[] {
+  const hasInterruptedEndRamp = changes.some(
+    (c) =>
+      isGradualChange(c) &&
+      c.toBar === 'end' &&
+      changes.some((other) => other.bar > c.bar && (other.bpm || other.meter || other.tempoUnit)),
+  );
+  if (!hasInterruptedEndRamp || seconds <= 0) {
+    return buildSectionRuns(start, changes, null).runs;
+  }
+  const lastChangeBar = Math.max(...changes.map((c) => c.bar));
+  const maxN = Math.min(256, Math.max(32, lastChangeBar + 16, Math.ceil(seconds / 0.25) + 4));
+  let bestN = 1;
+  let bestDiff = Infinity;
+  let bestRuns = buildSectionRuns(start, changes, 1).runs;
+  for (let n = 1; n <= maxN; n++) {
+    const candidate = buildSectionRuns(start, changes, n).runs;
+    const dur = secondsInBars(candidate, n);
+    const diff = Math.abs(dur - seconds);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestN = n;
+      bestRuns = candidate;
+    }
+    if (n > lastChangeBar && dur > seconds && diff > bestDiff) break;
+  }
+  void bestN;
+  return bestRuns;
+}
+
+/**
  * Compute bar-count suggestions for every section with reliable timestamps and BPM.
  */
 export function computeSectionBarSuggestions(
@@ -1450,16 +1487,19 @@ export function computeSectionBarSuggestions(
   for (const section of visibleStructuralSections(sections)) {
     const span = spans.get(section.id);
     const timing = timings.get(section.id);
-    // Build estimation runs with limit = null so an 'end' ramp's estimate never depends on the old bar count.
-    const runs =
-      timing && section.changes.length
-        ? buildSectionRuns(timing.start, section.changes, null).runs
-        : timing?.runs;
-    if (!span || !runs?.[0].bpm) continue;
-    const raw = barsInSeconds(runs, span.end - span.start);
+    if (!span || !timing?.runs[0].bpm) continue;
+    const spanSeconds = span.end - span.start;
+    const runs = section.changes.length
+      ? estimationRuns(timing.start, section.changes, spanSeconds)
+      : timing.runs;
+    const raw = barsInSeconds(runs, spanSeconds);
     const snap = snapBarCount(raw);
     if (!snap) continue;
-    const unalignedRaw = barsInSeconds(runs, span.rawEnd - span.rawStart);
+    const rawSpanSeconds = span.rawEnd - span.rawStart;
+    const unalignedRuns = section.changes.length
+      ? estimationRuns(timing.start, section.changes, rawSpanSeconds)
+      : timing.runs;
+    const unalignedRaw = barsInSeconds(unalignedRuns, rawSpanSeconds);
     const confident = snap.confident && Math.abs(snap.bars - unalignedRaw) <= INT_CONFIDENT_ERROR;
     results.push({
       sectionId: section.id,
