@@ -24,6 +24,23 @@ npx --no-install prettier --check README.md AGENTS.md CONTRIBUTING.md 'docs/**/*
 git diff --check
 ```
 
+## Working on a shared machine
+
+During an edit or review, check the smallest part that answers the question. For example, after changing search behaviour, run the relevant unit tests and one browser spec. Pick an unused port for your worktree.
+
+```sh
+npm test -- --changed origin/main --maxWorkers=2
+PLAYWRIGHT_PORT=3101 npm run test:e2e -- e2e/search-keyboard.spec.ts --project=chromium --workers=1
+```
+
+Vitest follows imports from changed files. Name the test file directly if the change affects a fixture, configuration or a dependency it cannot trace. Use `npx prettier --write <file>` for a small edit.
+
+- When several agents are reviewing, share the commit, local edits, test commands and results. Report failures with the failing spec and relevant error lines. Keep long logs local.
+- Playwright workers add up across processes. On a busy machine run the specs together in one command and avoid overlapping them with a build. Leave sharding to CI.
+- Reuse a successful production build for further browser runs with `PLAYWRIGHT_PRODUCTION=1` in that worktree while the app, assets, worker, dependencies, build configuration and environment are unchanged. Test-only edits usually need no rebuild. A new build replaces the files served by an active production server.
+
+These iteration checks supplement the [pre-push checks](../AGENTS.md#global-rules).
+
 ## Offline checks
 
 Run `npm run build` then `PLAYWRIGHT_PRODUCTION=1 npm run test:e2e -- e2e/pwa.spec.ts`. Deploy the generated `public/sw.js` alongside the same Next build. Development does not register a worker. Use a separate port or browser profile if you have already tested a production worker locally.
