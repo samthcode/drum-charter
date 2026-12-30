@@ -176,25 +176,18 @@ test('the lines of the stave and the pad run straight on past the drum names', a
       await expect
         .poll(() =>
           editor.locator('[data-sheet-gesture="tape"]').evaluate((tape) => {
-            const roll = tape.querySelector('[data-tape-roll]')!;
-            const seam = roll.getBoundingClientRect().left;
-            const lines = [...tape.querySelectorAll('[data-staff-line]')].map((line) => {
-              const { left, right, top, height } = line.getBoundingClientRect();
-              return { fixed: !roll.contains(line), left, right, at: `${top}/${height}` };
-            });
-            const fixed = lines.filter((l) => l.fixed);
+            const roll = tape.querySelector('[data-tape-roll]')!.getBoundingClientRect();
+            const names = tape.querySelector('[aria-label="Drum kit"]')!.getBoundingClientRect();
+            const lines = [...tape.querySelectorAll('[data-staff-line]')].map((line) =>
+              line.getBoundingClientRect(),
+            );
             return {
-              lines: fixed.length,
-              // Each runs up to the seam, and one at the same height goes on from there.
-              joined: fixed.every(
-                (l) =>
-                  Math.abs(l.right - seam) < 0.01 &&
-                  lines.some((m) => !m.fixed && m.at === l.at && m.left <= seam && m.right > seam),
-              ),
+              lines: lines.length,
+              whole: lines.every((l) => l.left <= names.left && l.right >= roll.right),
             };
           }),
         )
-        .toEqual({ lines: 10, joined: true });
+        .toEqual({ lines: 10, whole: true });
     }
   }
 });

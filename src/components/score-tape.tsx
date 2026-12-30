@@ -152,16 +152,12 @@ function layTape(sheet: DrumSheet, spread: boolean, shape: ReturnType<typeof sha
   return { tape, k, top: Math.round(above * k + Math.max(0, spare) / 2) };
 }
 
-/** Five lines, from one edge of its place to the other. The fixed column and the music that slides
- * past it both draw them from here, so they always meet and always match. */
+/** Five lines, all the way across. They look the same wherever the music has slid to, so the fixed
+ * column and the music share the ones behind them both. */
 function Staff({ y, thick, quiet }: { y: (line: number) => number; thick: number; quiet?: true }) {
-  return (
-    <span className={styles.staff} data-quiet={quiet} aria-hidden="true">
-      {LINES.map((line) => (
-        <i key={line} data-staff-line style={{ top: y(line), height: thick }} />
-      ))}
-    </span>
-  );
+  return LINES.map((line) => (
+    <i key={line} data-staff-line data-quiet={quiet} style={{ top: y(line), height: thick }} />
+  ));
 }
 
 const BARE = { ranges: [], showMeter: false, width: 0 };
@@ -506,7 +502,6 @@ function DrumNames({
   });
   return (
     <div className={styles.names} role="group" aria-label="Drum kit" style={{ height: pad.height }}>
-      <Staff y={(line) => pad.y(line)} thick={1} quiet />
       {pad.places.map(({ y, drum, others, top, bottom, line }) => (
         <div
           key={y}
@@ -877,9 +872,12 @@ export function ScoreTape({
         } as CSSProperties
       }
     >
+      <div className={styles.staff} aria-hidden="true">
+        <Staff y={(line) => waveHeight + staffY(line)} thick={k > 1.35 ? 1.5 : 1} />
+        <Staff y={(line) => waveHeight + zone + shape.counts + pad.y(line)} thick={1} quiet />
+      </div>
       <div className={styles.side}>
         <div className={styles.head}>
-          <Staff y={staffY} thick={k > 1.35 ? 1.5 : 1} />
           <span style={{ top: staveTop - 10 * k }}>
             <StaveHead meter={seat} scale={k} />
           </span>
@@ -921,6 +919,7 @@ export function ScoreTape({
       </div>
       <div ref={roll} className={styles.roll} onScroll={look} data-tape-roll>
         <div className={styles.music} style={{ width: end + 132 }}>
+          <span className={styles.beyond} style={{ left: end }} />
           {lit && (
             <span
               className={styles.lit}
@@ -956,7 +955,6 @@ export function ScoreTape({
               pull.current = null;
             }}
           >
-            <Staff y={staffY} thick={k > 1.35 ? 1.5 : 1} />
             {pieces.map(
               ({ left, right, reach }, i) =>
                 px(reach) > from &&
@@ -1062,7 +1060,6 @@ export function ScoreTape({
             onHit={onHit}
             onHold={onHold}
           >
-            <Staff y={(line) => pad.y(line)} thick={1} quiet />
             {visible(columns).map(
               (c) =>
                 !c.step &&
