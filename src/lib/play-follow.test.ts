@@ -11,7 +11,7 @@ import {
   formatElapsed,
   meterAt,
   positionAt,
-  scrubSpeed,
+  scrubPoint,
   timeAtY,
   segmentStart,
   songClicks,
@@ -91,13 +91,22 @@ describe('elapsed time to bars to section', () => {
   it('ramps scrolling symmetrically inside the reading band and caps it beyond the edges', () => {
     for (const height of [100, 700]) {
       const top = 140;
-      const speed = (y: number) => scrubSpeed(top + y, top, height);
+      const speed = (y: number) => scrubPoint(top + y, 0, top + height / 2, top, height).speed;
       expect(speed(height / 2)).toBe(0);
       expect(speed(10)).toBeLessThan(0);
       expect(speed(10)).toBe(-speed(height - 10));
       expect(speed(height - 10)).toBeLessThan(speed(height));
       expect(speed(height + 100)).toBe(speed(height));
     }
+  });
+
+  it('keeps the handle inside the reading area without jumping on a grab near its edges', () => {
+    const point = (pointer: number, previous = 250) => scrubPoint(pointer, 5, previous, 100, 300);
+    expect(point(0).y).toBeGreaterThan(100);
+    expect(point(600).y).toBeLessThan(400);
+    expect(point(600).speed).toBeGreaterThan(point(point(600).y).speed);
+    expect(point(111, 104).y).toBe(106);
+    expect(point(385, 385).y).toBe(380);
   });
 
   it('stops at the end instead of running past the last section', () => {

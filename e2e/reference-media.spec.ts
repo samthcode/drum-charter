@@ -2820,13 +2820,60 @@ test('the chart dot previews a landscape video and commits the latest position o
   await expect.poll(() => youTubeCalls(page)).toContainEqual(expect.stringMatching(/^seek /));
   await dot.row(1, 0.65);
   await expect.poll(() => placeOf(page)).toBeGreaterThan(15);
+  await expect(dot.label).toHaveText(/Verse 1 · bar/);
+  await expect(dot.label).toBeInViewport({ ratio: 1 });
   const dropped = await placeOf(page);
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await page.mouse.move(10, 10);
   await page.mouse.up();
+  await expect(dot.label).toBeHidden();
   await expect.poll(() => placeOf(page)).toBeGreaterThan(dropped);
   await expect(transportOf(page)).toContainText('Verse');
   const calls = await youTubeCalls(page);
   expect(calls.slice(-2)).toEqual([expect.stringMatching(/^seek /), 'play']);
   expect(calls.filter((c) => c === 'pause')).toHaveLength(1);
+});
+
+test('a paused chart dot stops scrolling at the offset video end and reverses immediately', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await mockYouTube(page);
+  const { library, chart } = chartLibrary({ youtubeId: VIDEO, youtubeOffset: 10 });
+  chart.content.sections = Array.from({ length: 36 }, (_, i) => ({
+    ...newSection(`Part ${i + 1}`, 'verse'),
+    bars: 4,
+    notes: 'Keep it steady',
+  }));
+  await importLibrary(page, library);
+  await page.goto(`/charts/${chart.id}/edit`);
+  await page.getByRole('button', { name: 'Show YouTube video' }).click();
+  const stage = stageOf(page);
+  await expect(stage).not.toHaveAttribute('data-sliding');
+  await stage.getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(() => placeOf(page)).toBeGreaterThan(8);
+  await stage.getByRole('button', { name: 'Pause the recording' }).click();
+  const dot = await grabPlayhead(page);
+  const dock = (await page.locator('.pill-dock-stage').boundingBox())!;
+  await dot.move(dock.y + dock.height / 2);
+  await expect.poll(() => placeOf(page)).toBe(150);
+  // Keep holding past the end. The rest of the chart has no recording.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        let frames = 30;
+        const frame = () => (--frames ? requestAnimationFrame(frame) : resolve());
+        requestAnimationFrame(frame);
+      }),
+  );
+  await expect(dot.label).toHaveText(/Verse 18 · bar/);
+  await expect(dot.label).toBeInViewport({ ratio: 1 });
+  const video = (await stage.boundingBox())!;
+  const label = (await dot.label.boundingBox())!;
+  expect(label.y).toBeGreaterThan(video.y + video.height);
+  expect(label.y + label.height).toBeLessThan(dock.y);
+  await dot.move((dock.y + video.y + video.height) / 2);
+  await expect.poll(() => placeOf(page)).toBeLessThan(150);
+  await page.mouse.up();
+  await expect(stage.getByRole('button', { name: 'Play the recording' })).toBeVisible();
 });

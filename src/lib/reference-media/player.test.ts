@@ -260,17 +260,50 @@ describe('a recording beside a chart', () => {
     expect(media).toMatchObject({ time: 16.5, playing: false });
   });
 
-  it('does not restart a short recording when dragging beyond it', () => {
-    const { player, ready, at, media } = setUp({ duration: 10 });
-    ready();
-    player.play();
-    player.clock.scrubStart();
-    player.clock.scrubSong(20);
-    player.clock.scrubEnd();
-    expect(at()).toBe(10);
-    expect(player.clock.ended()).toBe(true);
-    expect(media.playing).toBe(false);
-  });
+  it.each([true, false])(
+    'ends a short recording on release and replays on demand (playing %s)',
+    (playing) => {
+      const { player, ready, at, media } = setUp({ duration: 10, offset: 3 });
+      ready();
+      expect(player.clock.songRange()).toEqual({ start: -3, end: 7 });
+      if (playing) player.play();
+      player.clock.scrubStart();
+      player.clock.scrubSong(20);
+      player.clock.scrubEnd();
+      expect(at()).toBe(10);
+      expect(player.clock.ended()).toBe(true);
+      expect(media.playing).toBe(false);
+      player.play();
+      expect(media).toMatchObject({ time: 1, playing: true });
+      expect(at()).toBe(1);
+    },
+  );
+
+  it.each([true, false])(
+    'ignores late video notifications from an end preview (playing %s)',
+    (playing) => {
+      const { player, ready, at, media, events, run } = setUp({ source: 'youtube', lag: 500 });
+      ready();
+      if (playing) player.play();
+      player.clock.scrubStart();
+      player.clock.scrubSong(105);
+      media.time = 100;
+      player.clock.scrubSong(20);
+      player.clock.scrubEnd();
+      run(0.1);
+      events.ended();
+      events.playing();
+      run(0.6);
+      expect(player.get().status).toBe(playing ? 'playing' : 'paused');
+      expect(media.playing).toBe(playing);
+      expect(at()).toBeCloseTo(playing ? 20.7 : 20);
+      run(2);
+      events.playing();
+      expect(player.running()).toBe(true);
+      events.ended();
+      expect(player.clock.ended()).toBe(true);
+    },
+  );
 
   it('ignores stale video time on resuming a drag and holds the beat until playback', () => {
     const { player, ready, run, at } = setUp({ source: 'youtube', lag: 500 });

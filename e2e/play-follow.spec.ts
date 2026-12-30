@@ -473,8 +473,11 @@ test('the playing dot follows a drag through Both and releases without losing th
   await expect(page.locator('.timeline-row[aria-current="step"]')).toContainText('Chorus');
   await expect(shelf).toContainText('Chorus');
   await expect(shelf).toContainText(/bar [67]/);
+  await expect(dot.label).toHaveText(/Chorus 1 · bar [67]/);
+  await expect(dot.label).toBeInViewport({ ratio: 1 });
   const landed = await dot.time();
   await page.mouse.up();
+  await expect(dot.label).toBeHidden();
   await expect(shelf.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
   await expect.poll(dot.time).toBeGreaterThan(landed);
   await expect(shelf).toContainText('Chorus');
@@ -495,7 +498,12 @@ test('a stationary finger at either edge keeps scrubbing a paused gig chart unti
   const dot = await grabPlayhead(page);
   const dock = (await page.locator('.pill-dock-stage').boundingBox())!;
   const header = (await page.locator('.sheet-head').boundingBox())!;
-  await dot.move(dock.y - 5);
+  await dot.move(dock.y + dock.height / 2);
+  await expect(dot.label).toBeVisible();
+  await expect(shelf.getByRole('button', { name: 'Start again' })).toBeVisible();
+  const label = (await dot.label.boundingBox())!;
+  expect(label.y + label.height).toBeLessThan(dock.y);
+  await expect(dot.label).toBeInViewport({ ratio: 1 });
   const scroll = () => page.evaluate(() => scrollY);
   await expect.poll(scroll).toBeGreaterThan(0);
   const midway = await scroll();
@@ -505,6 +513,7 @@ test('a stationary finger at either edge keeps scrubbing a paused gig chart unti
   await dot.move(header.y + header.height + 5);
   await expect.poll(scroll).toBeLessThan(midway);
   await expect.poll(dot.time).toBeLessThan(down);
+  expect((await dot.label.boundingBox())!.y).toBeGreaterThan(header.y + header.height);
   await dot.row(1);
   await expect(shelf).toContainText('Intro');
   await page.mouse.up();
@@ -517,4 +526,36 @@ test('a stationary finger at either edge keeps scrubbing a paused gig chart unti
   await expect.poll(dot.time).toBe(1);
   await shelf.getByRole('button', { name: 'Start again' }).click();
   await expect(dot.head).toHaveCount(0);
+});
+
+test('a long press picks up the live beat and a low release glides back into follow', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.clock.install();
+  const { library, chart } = timedLibrary(120, 4);
+  await importLibrary(page, library);
+  await skipCountIn(page);
+  await page.goto(`/charts/${chart.id}/edit`);
+  await page.locator('.pill-shelf').getByRole('button', { name: 'Play', exact: true }).click();
+  const dot = await grabPlayhead(page);
+  const initial = (await dot.head.boundingBox())!;
+  await page.clock.runFor(2500);
+  const beat = await dot.time();
+  await dot.move(initial.y + initial.height);
+  await page.clock.runFor(50);
+  await expect(dot.label).toBeVisible();
+  expect(await dot.time()).toBeGreaterThanOrEqual(beat);
+  const dock = (await page.locator('.pill-dock-stage').boundingBox())!;
+  await dot.move(dock.y / 2);
+  await page.evaluate(() => window.scrollBy(0, innerHeight));
+  const scrolled = await page.evaluate(() => window.scrollY);
+  await dot.move(dock.y + dock.height / 2);
+  await page.clock.runFor(200);
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(scrolled);
+  await page.mouse.up();
+  await page.clock.runFor(150);
+  await expect(dot.label).toBeHidden();
+  expect((await dot.head.boundingBox())!.y).toBeGreaterThan(dock.y / 2);
 });

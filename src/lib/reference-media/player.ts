@@ -1,5 +1,5 @@
 import type { BufferPlayback } from './buffer-playback';
-import { createSmoothClock } from './clock';
+import { createSmoothClock, SEEK_WAIT } from './clock';
 import { clamp, loopIsOver, RATES, startPoint, toMedia, type Range } from './sync';
 
 export type MediaSource = 'audio' | 'youtube';
@@ -73,6 +73,7 @@ export type PlayerEvent = 'start' | 'stop' | 'seek' | 'move' | 'change';
 export type MediaClock = {
   subscribe: (listener: (event: PlayerEvent) => void) => () => void;
   songTime: (now: number) => number;
+  songRange: () => Range;
   /** Whether it is, or is about to be, moving. */
   running: () => boolean;
   scrubbing: () => boolean;
@@ -127,8 +128,11 @@ export function createReferencePlayer({
   };
   /** Asked to play. It stays true while loading holds the sound up. */
   let wanted = false;
-  let scrub: { time: number; resume: boolean } | null = null;
+  let scrub: { time: number; resume: boolean; touchedEnd: boolean } | null = null;
   let resumingScrub = false;
+  // A YouTube preview at the end can report playing or ended even after the
+  // final seek has been issued. Give it the same grace as stale time reports.
+  let settlingEndUntil = 0;
   let lastTick = 0;
   let pausedSinceSeek = false;
   let run: object = {};
@@ -214,7 +218,8 @@ export function createReferencePlayer({
       if (wanted && !scrub) engine?.play();
     },
     playing() {
-      if (scrub) return engine?.pause();
+      if (scrub || (!wanted && now() < settlingEndUntil)) return engine?.pause();
+      if (state.status === 'playing' && now() < settlingEndUntil) return;
       resumingScrub = false;
       // YouTube's own controls can start it, with nothing asked of this player.
       const fresh = !wanted;
@@ -243,7 +248,7 @@ export function createReferencePlayer({
       halt('paused');
     },
     ended() {
-      if (scrub) return;
+      if (scrub || (now() < settlingEndUntil && clock.read(now()) < length() - 0.05)) return;
       const loop = mediaLoop();
       if (loop && wanted) {
         go(loop.start, 'move');
@@ -341,7 +346,11 @@ export function createReferencePlayer({
       state = { ...state, loop: null };
       engine?.setLoop?.(null);
     }
+    // Playing an element parked at its exact end would start it over at zero.
+    const ended = to >= length() && state.status !== 'loading';
+    if (ended && wanted && state.status === 'playing') engine?.pause();
     go(to);
+    if (ended) halt('ended');
   }
 
   const player = {
@@ -421,7 +430,7 @@ export function createReferencePlayer({
     /** Hold the recording and move by hand; `scrubEnd` leaves it there and plays on if it was. */
     scrubStart() {
       if (scrub) return;
-      scrub = { time: time(now()), resume: wanted };
+      scrub = { time: time(now()), resume: wanted, touchedEnd: false };
       holdBuffer();
       if (wanted) engine?.pause();
       clock.stop(now());
@@ -431,13 +440,15 @@ export function createReferencePlayer({
     scrubTo(to: number) {
       if (!scrub) return;
       const next = clamp(to, 0, length());
+      if (next >= length()) scrub.touchedEnd = true;
       if (scrub.time === next) return;
       scrub.time = next;
       emit('move');
     },
     scrubEnd(keep = true) {
       if (!scrub) return;
-      const { time: to, resume } = scrub;
+      const { time: to, resume, touchedEnd } = scrub;
+      if (source === 'youtube' && touchedEnd) settlingEndUntil = now() + SEEK_WAIT;
       scrub = null;
       // Hold the click and drums even for the seek notification, until sound really starts.
       const restart = resume && state.status !== 'loading';
@@ -447,9 +458,7 @@ export function createReferencePlayer({
       }
       if (keep) seek(to);
       else emit('change');
-      // Playing an element parked at its exact end would start it over at zero.
-      if (restart && keep && to >= length()) halt('ended');
-      else if (restart) engine?.play();
+      if (restart && wanted) engine?.play();
     },
     destroy() {
       if (destroyed) return;
@@ -462,6 +471,7 @@ export function createReferencePlayer({
     clock: {
       subscribe,
       songTime: (at) => time(at) - state.offset,
+      songRange: () => ({ start: -state.offset, end: length() - state.offset }),
       running: () => wanted,
       scrubbing: () => scrub !== null,
       scrubStart: () => player.scrubStart(),

@@ -16,7 +16,7 @@ import {
   countInBeat,
   followScrollTarget,
   formatElapsed,
-  scrubSpeed,
+  scrubPoint,
   timeAtY,
   positionAt,
   segmentStart,
@@ -26,6 +26,7 @@ import {
   type Tempo,
 } from '@/lib/play-follow';
 import type { MediaClock } from '@/lib/reference-media/player';
+import type { ChartPlayheadController } from './score-stage';
 
 export type PlayStatus = 'idle' | 'countin' | 'playing' | 'paused' | 'ended';
 
@@ -143,7 +144,7 @@ export function usePlayFollow({
   rootRef,
   lineAnchors = true,
   media = null,
-  keepInView,
+  scorePlayheadRef,
 }: {
   timeline: FollowTimeline | null;
   rootRef: RefObject<HTMLElement | null>;
@@ -153,15 +154,21 @@ export function usePlayFollow({
    */
   lineAnchors?: boolean;
   media?: MediaClock | null;
-  /** Optional bounds of a playing inline score/line that Play & follow should keep in view. */
-  keepInView?: RefObject<((time: number, countIn: boolean) => readonly Rect[] | null) | null>;
+  /** Keep a playing score in view and repaint it on paused seeks. */
+  scorePlayheadRef?: RefObject<ChartPlayheadController | null>;
 }) {
   const [state, setState] = useState<PlayFollowState>(IDLE);
   const [readout] = useState(createReadoutStore);
   const playheadRef = useRef<HTMLSpanElement>(null);
   const currentRow = useRef<HTMLElement | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
-  const drag = useRef<{ y: number; offset: number; resume: boolean } | null>(null);
+  const drag = useRef<{
+    y: number;
+    offset: number;
+    handle: number;
+    direction: number;
+    resume: boolean;
+  } | null>(null);
   const releasePointer = useRef<(() => void) | null>(null);
   // A deliberate seek to zero while paused keeps the transport and handle available.
   const pausedSeek = useRef(false);
@@ -182,7 +189,14 @@ export function usePlayFollow({
   // The follow's own scroll: where it has the page (fractional), how fast it is moving, the
   // part of a pixel it shows by shifting the sheet (the window only scrolls by whole steps),
   // and the total distance it has scrolled the window itself, to tell a reader's scroll apart.
-  const scroll = useRef({ pos: 0, velocity: 0, shift: 0, own: 0, repositionUntil: 0 });
+  const scroll = useRef({
+    pos: 0,
+    velocity: 0,
+    shift: 0,
+    own: 0,
+    repositionUntil: 0,
+    gliding: false,
+  });
   // Set by Play, Resume and From here: go straight to the estimated point in one move.
   const reposition = useRef(false);
   // Bumped whenever following (re)starts, so a hand-scroll check from before it is ignored.
@@ -354,15 +368,32 @@ export function usePlayFollow({
       if (!held) return;
       const { top, height, scrollingHeader } = area;
       const s = scroll.current;
-      const speed = scrubSpeed(held.y, top, height);
-      if (speed && dt) {
+      const { y, speed } = scrubPoint(held.y, held.offset, held.handle, top, height);
+      held.handle = y;
+      // Pulling in from an edge should never scroll against the hand.
+      if (speed * held.direction >= 0) held.direction = 0;
+      const actual = window.scrollY + s.shift;
+      if (Math.abs(actual - s.pos) > 4) s.pos = actual;
+      const box = (segment: FollowSegment) => rowOf(segment)?.getBoundingClientRect() ?? null;
+      if (speed && !held.direction && dt) {
+        // Stop when the last reachable point meets the handle, even if the chart
+        // continues well beyond the recording (or begins before it).
+        const range = mediaRef.current?.songRange();
+        const end = positionAt(line, speed > 0 ? (range?.end ?? line.total) : (range?.start ?? 0));
+        const row = box(line.segments[end.index]);
+        if (!row) return;
+        const room = row.top + end.progress * row.height - y;
+        const travel = speed * Math.min(dt, 0.05);
+        const delta =
+          speed > 0 ? Math.min(travel, Math.max(0, room)) : Math.max(travel, Math.min(0, room));
         const limit = document.documentElement.scrollHeight - window.innerHeight;
-        s.pos = Math.max(0, Math.min(limit, s.pos + speed * Math.min(dt, 0.05)));
+        s.pos = Math.max(0, Math.min(limit, s.pos + delta));
+        const before = window.scrollY;
         window.scrollTo({ top: Math.floor(s.pos), behavior: 'instant' });
+        s.own += window.scrollY - before;
         setShift(Math.max(0, Math.min(1, s.pos - window.scrollY)), scrollingHeader);
       }
-      const y = Math.max(top, Math.min(top + height, held.y - held.offset));
-      const time = timeAtY(line, y, (segment) => rowOf(segment)?.getBoundingClientRect() ?? null);
+      const time = timeAtY(line, y, box);
       if (time === null) return;
       if (mediaRef.current) mediaRef.current.scrubSong(time);
       else clock.current.base = time;
@@ -382,6 +413,10 @@ export function usePlayFollow({
         published.current = { status, following };
         setState(published.current);
       };
+      if (!line) {
+        currentRow.current?.removeAttribute('aria-current');
+        currentRow.current = null;
+      }
       if (!line && media) {
         // Nothing says where its sections are, so the recording plays and the page stays put.
         const t = media.songTime(now);
@@ -536,7 +571,7 @@ export function usePlayFollow({
         // the score or its current stave line) inside the reading band so a looping groove never
         // scrolls behind the header before its last bar finishes. In paired Both view, let the page
         // scroll down once long lyrics in the paired lyrics column need the band.
-        const stave = keepInView?.current?.(t, status === 'countin') ?? null;
+        const stave = scorePlayheadRef?.current?.activeBox(t, status === 'countin') ?? null;
         if (stave?.length) {
           const margin = Math.min(16, bandHeight * 0.05);
           const room = bandHeight - margin * 2;
@@ -609,7 +644,12 @@ export function usePlayFollow({
         const point = anchorPoint === null ? null : anchorPoint - scrollY - s.shift;
         const offScreen =
           staveOffScreen ?? (point !== null && (point < bandTop || point > bandTop + bandHeight));
-        const far = reposition.current || offScreen || Math.abs(target - s.pos) > bandHeight;
+        // A release near the dock can be a long way from the usual reading
+        // position. Glide back at follow speed, including with reduced motion.
+        const distant = offScreen || Math.abs(target - s.pos) > bandHeight;
+        if (reposition.current || (!offScreen && Math.abs(target - s.pos) < bandHeight / 4))
+          s.gliding = false;
+        const far = reposition.current || (distant && !s.gliding);
         reposition.current = false;
         if (far && Math.abs(target - scrollY) > 2) {
           // After Play, Resume, From here or a view switch, or whenever the estimated point is
@@ -646,6 +686,7 @@ export function usePlayFollow({
         currentRow.current = activeRow;
       }
       if (layer) {
+        layer.toggleAttribute('data-scrubbing', !!held);
         layer.dataset.state = status;
         layer.dataset.following = String(following);
         // The spine draws the trail above the dot (a pseudo-element of the spine itself, so it
@@ -658,6 +699,15 @@ export function usePlayFollow({
             spine.style.setProperty('--follow-y', `${Math.max(0, playheadY).toFixed(1)}px`);
           const head = layer.firstElementChild as HTMLElement;
           head.style.transform = `translateY(${playheadY.toFixed(1)}px)`;
+          if (held) {
+            const caption = head.firstElementChild!;
+            const name = line.segments[position.index].label;
+            const bar = position.bar === null ? '' : ` · bar ${position.bar}`;
+            if (caption.firstElementChild!.textContent !== name)
+              caption.firstElementChild!.textContent = name;
+            if (caption.lastElementChild!.textContent !== bar)
+              caption.lastElementChild!.textContent = bar;
+          }
           const seconds = Math.max(0, Math.min(line.total, Math.floor(t)));
           const label = `${line.segments[position.index].label}, ${formatElapsed(seconds)}`;
           if (head.getAttribute('aria-valuetext') !== label) {
@@ -701,7 +751,18 @@ export function usePlayFollow({
       if (!more) setShift(0);
       return more;
     },
-    [anchorAt, band, elapsed, keepInView, markLines, ownRect, scrubFrame, readout, rowOf, setShift],
+    [
+      anchorAt,
+      band,
+      elapsed,
+      scorePlayheadRef,
+      markLines,
+      ownRect,
+      scrubFrame,
+      readout,
+      rowOf,
+      setShift,
+    ],
   );
   const stepRef = useRef(step);
   useLayoutEffect(() => {
@@ -760,6 +821,7 @@ export function usePlayFollow({
   // position, even when the finger is stationary at an edge.
   function onPointerDown(event: ReactPointerEvent<HTMLSpanElement>) {
     if (
+      !enabled ||
       !event.isPrimary ||
       event.button !== 0 ||
       releasePointer.current ||
@@ -770,20 +832,28 @@ export function usePlayFollow({
     event.preventDefault();
     const { pointerId, clientY: startY } = event;
     const head: HTMLSpanElement = event.currentTarget;
-    const box = head.getBoundingClientRect();
-    const offset = startY - (box.top + box.height / 2);
     head.setPointerCapture(pointerId);
     const controller = new AbortController();
     const { signal } = controller;
     const move = (e: PointerEvent) => {
       if (e.pointerId !== pointerId) return;
       if (drag.current) {
+        if (drag.current.direction * (e.clientY - drag.current.y) < 0) drag.current.direction = 0;
         drag.current.y = e.clientY;
         return;
       }
       if (Math.abs(e.clientY - startY) < 3) return;
       const resume = media ? media.running() : clock.current.startedAt !== null;
-      drag.current = { y: e.clientY, offset, resume };
+      // A long press can span several beats before the first deliberate move.
+      const box = head.getBoundingClientRect();
+      const handle = box.top + box.height / 2;
+      drag.current = {
+        y: e.clientY,
+        offset: startY - handle,
+        handle,
+        direction: Math.sign(e.clientY - startY),
+        resume,
+      };
       if (media) media.scrubStart();
       else clock.current = { base: elapsed(performance.now()), startedAt: null };
       const s = scroll.current;
@@ -811,6 +881,8 @@ export function usePlayFollow({
           base: clock.current.base,
           startedAt: held.resume ? performance.now() : null,
         };
+      scroll.current.gliding = true;
+      epoch.current++;
       pausedSeek.current = !held.resume;
       drag.current = null;
       setScrubbing(false);
@@ -850,6 +922,7 @@ export function usePlayFollow({
 
   function onKeyDown(event: ReactKeyboardEvent) {
     if (
+      !enabled ||
       !timeline ||
       media?.scrubbing() ||
       event.altKey ||
@@ -871,7 +944,7 @@ export function usePlayFollow({
     };
     if (!Object.hasOwn(keys, event.key)) return;
     event.preventDefault();
-    const to = Math.max(0, Math.min(timeline.total, keys[event.key]));
+    const to = Math.max(Math.min(t, 0), Math.min(timeline.total, keys[event.key]));
     if (media) media.seekSong(to);
     else
       clock.current = {
@@ -879,6 +952,7 @@ export function usePlayFollow({
         startedAt: clock.current.startedAt === null ? null : performance.now(),
       };
     pausedSeek.current = media ? !media.running() : clock.current.startedAt === null;
+    if (!media && pausedSeek.current) scorePlayheadRef?.current?.repaint();
     scroll.current.repositionUntil = 0;
     followingRef.current = true;
     reposition.current = true;
@@ -905,6 +979,11 @@ export function usePlayFollow({
     (count?: CountIn) => {
       const line = timelineRef.current;
       const media = mediaRef.current;
+      if (drag.current) {
+        drag.current.resume = true;
+        media?.play();
+        return;
+      }
       if (media) {
         // Stopped after the chart's last bar, it has some of its own ending left to play.
         if (published.current.status === 'ended' && !media.ended()) media.restart();
@@ -1064,10 +1143,14 @@ export function usePlayFollow({
   /** The current run of the clock: a new object whenever it starts, pauses or stops. */
   const run = useCallback(() => mediaRef.current?.run() ?? clock.current, []);
 
+  const enabled = visible && state.status !== 'countin';
+  useLayoutEffect(() => {
+    if (!enabled) (playheadRef.current?.firstElementChild as HTMLElement | null)?.blur();
+  }, [enabled]);
   const playhead = timeline
     ? {
         attach: attachPlayhead,
-        enabled: visible && state.status !== 'countin',
+        enabled,
         total: timeline.total,
         onPointerDown,
         onKeyDown,

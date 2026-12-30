@@ -768,7 +768,7 @@ function ChartReader({
           },
         }
       : undefined;
-  const keepInViewRef = useRef<ChartPlayheadController['activeBox'] | null>(null);
+  const scorePlayheadRef = useRef<ChartPlayheadController | null>(null);
   const follow = usePlayFollow({
     media: referenceClock,
     timeline: followTimeline,
@@ -776,7 +776,7 @@ function ChartReader({
     // Without a main source the lyrics view assembles section copies; their lines don't
     // match the timeline's, so only section rows can be followed.
     lineAnchors: Boolean(chartSource?.lines.length),
-    keepInView: keepInViewRef,
+    scorePlayheadRef,
   });
   // An editor opened over a closed stage has its own clock. Keep the chart's
   // timer and its paused position, stopping it only when that recording plays.
@@ -826,7 +826,7 @@ function ChartReader({
     media: referenceClock,
   });
   useLayoutEffect(() => {
-    keepInViewRef.current = scorePlayhead?.activeBox ?? null;
+    scorePlayheadRef.current = scorePlayhead;
   }, [scorePlayhead]);
 
   // A song on its way out of the gig stage stops with it. Before paint, so its follow never

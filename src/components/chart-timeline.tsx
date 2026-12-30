@@ -96,7 +96,12 @@ function TimelinePlayhead({
         tabIndex={enabled ? 0 : -1}
         onPointerDown={onPointerDown}
         onKeyDown={onKeyDown}
-      />
+      >
+        <span className="timeline-scrub-label" aria-hidden="true">
+          <span />
+          <span />
+        </span>
+      </span>
     </span>
   );
 }

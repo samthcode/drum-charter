@@ -1,3 +1,4 @@
+import { edgeScrollSpeed } from './reorder';
 import { sectionBars } from './bar-count';
 import { computeSectionSpans, hasValidLyricTiming } from './bar-detection';
 import {
@@ -354,13 +355,22 @@ export function timeAtY(
   return timeline.segments[low]?.start ?? timeline.total;
 }
 
-/** Pixels per second, easing up towards either edge of the visible chart. */
-export function scrubSpeed(y: number, top: number, height: number): number {
-  const zone = Math.min(80, height * 0.22);
-  if (zone <= 0) return 0;
-  const distance = Math.min(y - top, top + height - y);
-  const strength = 1 - Math.max(0, Math.min(1, distance / zone));
-  return Math.sign(y - top - height / 2) * 720 * strength ** 2;
+/** The finger can travel over the header or dock at full speed. The handle
+ * stays clear of both, easing in from its existing position if grabbed there. */
+export function scrubPoint(
+  pointer: number,
+  offset: number,
+  previous: number,
+  top: number,
+  height: number,
+) {
+  const bottom = top + height;
+  const min = Math.min(top + 16, previous);
+  const max = Math.max(bottom - 50, previous);
+  return {
+    y: Math.max(min, Math.min(max, pointer - offset)),
+    speed: edgeScrollSpeed(pointer, top, bottom, Math.min(80, height * 0.22), 720),
+  };
 }
 
 /** Elapsed seconds at which a segment starts, for restarting from a chosen section. */

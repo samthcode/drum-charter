@@ -2192,9 +2192,6 @@ html[data-scroll-locked='true'] .sheet-head {
   outline: 2px solid var(--accent);
   outline-offset: 5px;
 }
-.timeline-row[aria-current='step'] .timeline-section {
-  color: color-mix(in srgb, var(--node-tone) 38%, var(--text));
-}
 /* Hollow while the reader has scrolled away; dimmed while paused. */
 .timeline-follow[data-following='false'] .timeline-follow-head {
   background: var(--canvas);
@@ -2211,6 +2208,52 @@ html[data-scroll-locked='true'] .sheet-head {
   box-shadow:
     0 0 0 3px var(--canvas),
     inset 0 0 0 1.5px color-mix(in srgb, var(--text) 60%, var(--canvas));
+}
+.timeline-follow-head:focus-visible,
+.timeline-follow[data-scrubbing] .timeline-follow-head {
+  background: var(--text);
+  box-shadow:
+    0 0 0 2px var(--text),
+    0 0 0 5px var(--canvas),
+    0 0 0 10px rgba(244, 244, 246, 0.16);
+}
+@media (hover: hover) {
+  .timeline-follow:not([data-scrubbing]) .timeline-follow-head[aria-hidden='false']:hover {
+    background: var(--text);
+    box-shadow:
+      0 0 0 3px var(--canvas),
+      0 0 0 8px rgba(244, 244, 246, 0.2);
+  }
+}
+.timeline-scrub-label {
+  display: none;
+  position: absolute;
+  pointer-events: none;
+  top: 50%;
+  transform: translateY(-50%);
+  /* Cover the section text underneath, leaving thumb room beside the dot. */
+  left: 18px;
+  min-width: 136px;
+  max-width: 210px;
+  padding: 4px 8px 4px 40px;
+  background: var(--canvas);
+  box-shadow: 0 0 8px 4px var(--canvas);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 550;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+.timeline-follow[data-scrubbing] .timeline-scrub-label {
+  display: flex;
+}
+.timeline-scrub-label > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.timeline-scrub-label > :last-child {
+  color: var(--muted);
 }
 .sheet-page[data-gig-columns='true'] .timeline-follow {
   display: none;
