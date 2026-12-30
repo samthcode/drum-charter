@@ -780,11 +780,15 @@ function BeatPad({
   });
   const tickAt = (i: number) => cell.start + gridTick(i, cell.length, n);
   const where = cell.part === undefined ? '' : `, ${partName(cell.part)},`;
-  // Give each cymbal above the top line a full row on the input pad.
-  // Focus keeps the usual staff spacing and its note-based hit targets.
+  // The hi-hat sits halfway between the crash guide and the top line.
+  // Leave more room above the guide for Crash 2 and its ledger line.
   const spaces = focus ? PAD_SPACES : 8.5;
   const space = padSize.height / spaces;
-  const row = (y: number) => (focus ? y + 1.75 : 3.5 + (y < 0 ? y * 2 : y));
+  const row = (y: number) => {
+    if (focus) return y + 1.75;
+    if (y < -1) return 2 + (y + 1) * 3;
+    return 3.5 + (y < 0 ? y * 1.5 : y);
+  };
   const percent = (units: number) => (units / spaces) * 100 + '%';
   const padTop = (y: number) => percent(row(y));
   const cy = (d: Drum) => padTop(KIT[d].y);
@@ -792,8 +796,9 @@ function BeatPad({
     ((row(to) - row(KIT[from].y)) * space * 22) / width;
   const staffY = (fraction: number) => {
     if (focus) return fraction * PAD_SPACES - 1.75;
-    const y = fraction * spaces - 3.5;
-    return y < 0 ? y / 2 : y;
+    const at = fraction * spaces;
+    if (at < 2) return (at - 2) / 3 - 1;
+    return at < 3.5 ? (at - 3.5) / 1.5 : at - 3.5;
   };
   function position(e: PointerEvent<HTMLDivElement>) {
     const r = e.currentTarget.getBoundingClientRect();
@@ -881,13 +886,12 @@ function BeatPad({
             const base = lane[0];
             const y = KIT[base.drum].y;
             if (focus && (y < -0.5 || Number.isInteger(y))) return null;
-            // Share the height down to the Ride/High tom boundary equally
-            // among the four cymbals. Give High tom the same touch area.
             const selectable = !focus && lane.length > 1;
-            const height = selectable ? row(0.25) / 4 : 1;
-            const start = selectable ? i * height : row(y) - height / 2;
-            // Separate the two closest labels by another quarter-space.
-            const label = row(y) + (y === 0 ? -0.125 : y === 0.5 ? 0.125 : 0);
+            // The first cymbal can give its neighbours a little of its space.
+            // Keep the hit areas contiguous down to the high tom.
+            const height = selectable ? (i === 0 ? 1.125 : 0.875) : 1;
+            const start = selectable ? (i === 0 ? 0 : 1.125 + (i - 1) * height) : row(y) - 0.5;
+            const label = row(y) + (y === 0.5 ? 0.125 : i === 0 ? 0 : -0.125);
             const current = laneChoices[base.drum] ?? base;
             const lit = lane.some(({ drum }) =>
               dragTo ? dragTo.drum === drum : hover ? hover.drum === drum : activeDrums.has(drum),
@@ -1000,6 +1004,7 @@ function BeatPad({
               right: `calc(100% - ${columnStart((hover?.step ?? lastStep ?? 0) + 1)})`,
             }}
           />
+          <span className={styles.crashGuide} style={{ top: cy('crash') }} />
           {[0, 1, 2, 3, 4].map((y) => (
             <span key={y} className={styles.staff} style={{ top: padTop(y) }} />
           ))}
@@ -2380,6 +2385,23 @@ export function DrumEditor({
   const barRange = selection?.kind === 'bars' ? range : undefined;
   /** Beats or notes that fill their bars are called those bars, and repeat as they do. */
   const fillsBars = !!selection && wholeSelection(sheet, selection).kind === 'bars';
+  // Reflect the actual hit even after kit entry, moving the cursor or Undo.
+  // When both variants are present, keep both and only switch the input sound.
+  const padChoices = { ...laneChoices };
+  const laneHits: Partial<Record<Drum, DrumHit>> = {};
+  if (!selection && !barLocked && !focused) {
+    for (const lane of LANE_ANCHORS) {
+      if (lane.length === 1) continue;
+      const hits = active.filter((hit) => lane.some((option) => option.drum === hit.drum));
+      if (hits.length !== 1) continue;
+      const hit = hits[0];
+      const base = lane[0].drum;
+      laneHits[base] = hit;
+      padChoices[base] = lane.find((option) =>
+        hit.technique === 'half-open' ? option.technique === 'half-open' : option.drum === hit.drum,
+      );
+    }
+  }
   const player = useEditorPlayer({
     sheet,
     chartId,
@@ -3452,13 +3474,23 @@ export function DrumEditor({
     updateHit(hit, { graceFrom: d === hit.drum ? undefined : d });
   }
   function changeLane(base: Drum, choice: LaneOption) {
+    const current = laneHits[base];
+    if (current) {
+      // Variants share a staff position. Preserve the hit and its markings,
+      // changing the hat technique only when cycling hat sounds.
+      updateHit(current, {
+        drum: choice.drum,
+        ...(base === 'hat' && { technique: choice.technique }),
+      });
+    } else {
+      audition([{ tick: 0, drum: choice.drum, technique: choice.technique }]);
+    }
     setLaneChoices((prev) => ({ ...prev, [base]: choice }));
     setInstrument(choice);
     if (base === 'hat' && (brush.technique === 'half-open' || brush.technique === 'bark'))
       setBrush(toggleBrush(brush, { technique: brush.technique }));
     setNotice('');
     setDone({ action: 'lane', text: soundName(choice) });
-    audition([{ tick: 0, drum: choice.drum, technique: choice.technique }]);
   }
   function chooseKitLayer(to: number) {
     if (to === layer || to < 0 || to >= layers) return;
@@ -4930,7 +4962,7 @@ export function DrumEditor({
                     lanes={!i}
                     counter={counter}
                     motion={motion}
-                    laneChoices={laneChoices}
+                    laneChoices={padChoices}
                     onLaneChange={changeLane}
                     locked={locked && !focused ? instrument : undefined}
                     activeDrums={activeDrums}

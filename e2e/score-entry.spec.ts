@@ -87,7 +87,7 @@ test.describe('phone', () => {
     await written(editor, /beat 4, .*High tom/);
   });
 
-  test('switching a shared lane changes new hits without rewriting the bar', async ({ page }) => {
+  test('a lane label changes its active hit and sets the sound for new hits', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 780 });
     const editor = await newScore(page);
     await expect(editor).not.toHaveAttribute('data-morphing');
@@ -101,14 +101,16 @@ test.describe('phone', () => {
     await button(editor, 'Hi-hat · switch to Open hat').tap();
     await expect(button(editor, 'Undo hit or change')).toBeDisabled();
     await tap('OH', 0);
+    await tap('OH', 1);
     await button(editor, 'Open hat · switch to Half-open hi-hat').tap();
-    await tap('½H', 1);
     await written(editor, /1 of 2 Open hat, 2 of 2 half-open Hi-hat/);
     await button(editor, 'Half-open hi-hat · switch to Hi-hat').tap();
-    await tap('HH', 0);
-    await written(editor, /beat 1, 2 of 2 half-open Hi-hat$/);
+    await written(editor, /1 of 2 Open hat, 2 of 2 Hi-hat$/);
     await button(editor, 'Undo hit or change').tap();
     await written(editor, /1 of 2 Open hat, 2 of 2 half-open Hi-hat/);
+    await expect(button(editor, 'Half-open hi-hat · switch to Hi-hat')).toBeVisible();
+    await tap('½H', 1);
+    await written(editor, /beat 1, 1 of 2 Open hat$/);
 
     await button(editor, 'Beat 2').tap();
     await button(editor, 'Crash 2 · switch to Splash').tap();
@@ -126,6 +128,45 @@ test.describe('phone', () => {
     await tap('SP', 0);
     await tap('HH', 1);
     await written(editor, /1 of 2 Splash, 2 of 2 Hi-hat/);
+  });
+
+  test('switching Crash 2 preserves the count, accent and other notes through Undo and Redo', async ({
+    page,
+  }) => {
+    const editor = await newScore(page);
+    const tap = (name: string) => button(editor, name).tap();
+    await tap('Show extra kit');
+    await tap('Crash 2');
+    await tap('Beat 1 step 2 · &');
+    await tap('Kick');
+    await tap('Accent');
+    await tap('Crash 2');
+    await tap('Accent');
+    await tap('Crash 2 · switch to Splash');
+    const switched = /1 of 2 Crash 2, 2 of 2 accent Splash and Kick$/;
+    await written(editor, switched);
+    await expect(button(editor, 'Fill bar · Splash')).toBeVisible();
+    await tap('Undo hit or change');
+    await written(editor, /1 of 2 Crash 2, 2 of 2 accent Crash 2 and Kick$/);
+    await expect(button(editor, 'Crash 2 · switch to Splash')).toBeVisible();
+    await tap('Redo hit or change');
+    await written(editor, switched);
+    await tap('Beat 1 step 1 · 1');
+    await tap('Crash 2 · switch to Splash');
+    await written(editor, /1 of 2 Splash, 2 of 2 accent Splash and Kick$/);
+  });
+
+  test('two sounds already sharing a line stay intact when choosing the next sound', async ({
+    page,
+  }) => {
+    const editor = await newScore(page);
+    await button(editor, 'Show extra kit').tap();
+    await button(editor, 'Crash 2').tap();
+    await button(editor, 'Splash').tap();
+    await button(editor, 'Crash 2 · switch to Splash').tap();
+    await written(editor, /1 of 2 Crash 2 and Splash$/);
+    await button(editor, 'Undo hit or change').tap();
+    await written(editor, /1 of 2 Crash 2$/);
   });
 
   test('Fill and locked counts follow the chosen hi-hat sound', async ({ page }) => {

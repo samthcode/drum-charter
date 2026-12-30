@@ -894,12 +894,16 @@
 .padLayer {
   inset: 0;
 }
-.staff {
+.staff,
+.crashGuide {
   left: 0;
   right: 0;
   height: 1px;
   background: currentColor;
   opacity: 0.44;
+}
+.crashGuide {
+  opacity: 0.1;
 }
 .guide {
   height: 86%;
