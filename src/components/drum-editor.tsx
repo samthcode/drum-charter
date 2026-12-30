@@ -617,12 +617,17 @@ function PadNotice({
     keepVisible();
     body?.addEventListener('scroll', keepVisible);
     const area = chip.closest('dialog');
-    area?.addEventListener('pointerdown', dismiss);
+    // Leave the DOM alone while a touch becomes a click. A drag or a pad
+    // gesture can also create a new notice on release, before that click.
+    const armDismiss = () =>
+      area?.addEventListener('click', dismiss, { capture: true, once: true });
+    area?.addEventListener('pointerdown', armDismiss);
     const timer = window.setTimeout(dismiss, tone === 'alert' ? 4000 : 2300);
     return () => {
       clearTimeout(timer);
       body?.removeEventListener('scroll', keepVisible);
-      area?.removeEventListener('pointerdown', dismiss);
+      area?.removeEventListener('pointerdown', armDismiss);
+      area?.removeEventListener('click', dismiss, true);
     };
   }, [text, event, tone, onDismiss]);
   return <div ref={ref} role="status" className={styles.statusChip} data-tone={tone} />;
@@ -1931,13 +1936,17 @@ export function DrumEditor({
   const lift = useRef<Lift>(undefined);
   const [alert, setAlert] = useState<{ text: string }>();
   const notice = alert?.text ?? '';
-  const setNotice = useCallback((text: string) => setAlert(text ? { text } : undefined), []);
   const { prefs } = usePreferences();
   // The whole bar until a beat is touched, as a score often opens at a chosen bar.
   const [scope, setScope] = useState<Scope>({ kind: 'bars' });
   const [clipboard, setClipboard] = useState(readDrumClipboard);
   const [copiedScope, setCopiedScope] = useState<Scope>();
   const [done, setDone] = useState<{ action: 'copy' | 'paste' | 'lane'; text: string }>();
+  const setNotice = useCallback((text: string) => {
+    // A warning supersedes the previous confirmation even if its timer is still running.
+    if (text) setDone(undefined);
+    setAlert(text ? { text } : undefined);
+  }, []);
   useEffect(() => {
     if (!done) return;
     const timer = window.setTimeout(() => setDone(undefined), 1800);

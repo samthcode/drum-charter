@@ -40,6 +40,24 @@ async function dragStave(
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
+  test('a notice leaves the next tap free, even over the score title', async ({ page }) => {
+    const editor = await newScore(page);
+    const title = editor.getByRole('textbox', { name: 'Sheet name' });
+    const status = editor.getByRole('status');
+    await button(editor, 'Snare').tap();
+    await button(editor, 'Copy beat 1').tap();
+    await expect(status).toHaveText('Copied beat 1');
+    await button(editor, 'Paste 1 beat').tap();
+    await expect(status).toContainText('Already here');
+    await title.tap();
+    await expect(title).toBeFocused();
+    await expect(status).toBeEmpty();
+    await button(editor, 'Paste 1 beat').tap();
+    await expect(status).toContainText('Already here');
+    await button(editor, 'Kick').tap();
+    await expect(button(editor, 'Kick')).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('a second hi-hat and the first kick reach the pad with a beat ready to paste', async ({
     page,
   }) => {
