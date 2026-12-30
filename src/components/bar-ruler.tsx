@@ -15,7 +15,7 @@ import { HOLD_MS, HOLD_SLOP } from './use-claim-touch';
 import styles from './bar-ruler.module.css';
 
 /** How many bars a number stands for, by the room each bar has. */
-const every = (room: number) => (room >= 22 ? 1 : room >= 12 ? 2 : room >= 5.6 ? 4 : 8);
+const every = (room: number) => [1, 2, 4, 8, 16, 32, 64].find((n) => n * room >= 22) ?? 128;
 const name = ({ start, end, rest }: BarUnit) =>
   rest ? `Bars ${start + 1}–${end + 1}, ${rest.bars}-bar rest` : `Bar ${start + 1}`;
 
@@ -157,7 +157,7 @@ export function BarRuler({
             data-selected={inside(unit, selected) || undefined}
             data-rest={unit.rest && ''}
             data-playing={
-              (playing !== undefined && playing >= unit.start && playing <= unit.end) || undefined
+              playing !== undefined && playing >= unit.start && playing <= unit.end ? '' : undefined
             }
             data-numbered={i % step === 0 || undefined}
             onClick={(event) => !event.detail && onSelect(unit.start)}
@@ -187,7 +187,12 @@ export function BarRuler({
         ))}
         <span ref={windowRef} className={styles.window} aria-hidden="true" />
         {scrub !== undefined && (
-          <b className={styles.loupe} style={{ left: `${((scrub + 0.5) / units.length) * 100}%` }}>
+          <b
+            className={styles.loupe}
+            style={{
+              left: `clamp(24px, ${((scrub + 0.5) / units.length) * 100}%, 100% - 24px)`,
+            }}
+          >
             {name(units[scrub])}
           </b>
         )}

@@ -97,7 +97,8 @@
 .loupe {
   position: absolute;
   z-index: 9;
-  top: -26px;
+  /* Under the row where nothing of the sheet is above it. */
+  top: var(--loupe-top, -26px);
   padding: 6px 11px;
   border-radius: 99px;
   background: var(--text);

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { beatOf, button, count, newScore, repeatLastBar, tool } from './score-editor';
+import { barOf, beatOf, button, count, drag, newScore, repeatLastBar, tool } from './score-editor';
 
 test('a polyrhythm is added, stretched over a barline, saved and exported', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
@@ -72,4 +72,16 @@ test('sixteen steps on a phone are each chosen by their own number', async ({ pa
     await steps.getByText(`${step}`, { exact: true }).click();
     await expect(button(steps, `Step ${step}`)).toHaveAttribute('aria-pressed', 'true');
   }
+});
+
+test('ordinary counts beside a polyrhythm are selected as themselves', async ({ page }) => {
+  const editor = await newScore(page);
+  await button(editor, 'New bar').click();
+  await barOf(editor, 1).click();
+  await button(editor, 'Done with selection').click();
+  await tool(editor, 'Polyrhythm');
+  await expect(button(editor, /^\d+ over 4, bar 1$/)).toHaveAttribute('aria-pressed', 'true');
+  await drag(page, count(editor, 1, '1', 2), count(editor, 2, '2', 2));
+  await expect(button(editor, /^\d+ over 4, bar 1$/)).toHaveAttribute('aria-pressed', 'false');
+  await expect(button(editor, 'Copy part of beats 1–2')).toBeVisible();
 });

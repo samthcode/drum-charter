@@ -519,7 +519,7 @@ export function DrumEditor({
   /** Whether the Repeats page is open over the editor. It works on the same draft and selection. */
   const [repeating, setRepeating] = useState(false);
   /** A metre picked for this bar, until it is clear what it covers and keeps. */
-  const [metre, setMetre] = useState<DrumMeter>();
+  const [metre, setMetre] = useState<{ meter: DrumMeter; bar: number }>();
   /** The drum that every tap on the counts and the pad enters. */
   const [locked, setLocked] = useState<Drum>();
   /** Whether each step has the room to tap it, or the score its own spacing. */
@@ -558,6 +558,8 @@ export function DrumEditor({
   const landscape = useMedia(LANDSCAPE_QUERY);
   /** Whether the tools have the space under a video to themselves. */
   const stacked = useMedia(STACK_QUERY) && video;
+  /** Whether that is room for every one of them. */
+  const tallStack = useMedia('(min-height: 740px)') && stacked;
   const undoBtn = useRef<HTMLButtonElement>(null);
   const redoBtn = useRef<HTMLButtonElement>(null);
   const focusFrame = useRef<number | null>(null);
@@ -791,6 +793,9 @@ export function DrumEditor({
   };
   const selection = !focused && !covering && scopeEnd !== undefined ? place : undefined;
   const barRange = selection?.kind === 'bars' ? range : undefined;
+  /** Whether the stave may go along with the music: not while something on it is being worked on. A
+   * chosen bar is only where to start from. */
+  const canFollow = (!selection || !!barRange) && !focused && !covering && !sticking;
   const player = useEditorPlayer({
     sheet,
     chartId,
@@ -834,7 +839,7 @@ export function DrumEditor({
       referencePlayer?.pause();
     else {
       player.stop();
-      if (!selection && !focused && !covering && !sticking) setFollow(true);
+      if (canFollow) setFollow(true);
     }
   });
   useEffect(() => {
@@ -978,7 +983,7 @@ export function DrumEditor({
     setCovering(false);
   }
   function togglePlay() {
-    if (!player.active && !selection && !focused && !covering && !sticking) setFollow(true);
+    if (!player.active && canFollow) setFollow(true);
     player.toggle();
   }
   /** Go to a step on the pad. The score follows one of a polyrhythm to its bar. */
@@ -1092,7 +1097,7 @@ export function DrumEditor({
       to: to === from ? undefined : to,
     });
   }
-  function extendSteps(from: number, to: number, layer = draft.rhythm) {
+  function extendSteps(from: number, to: number, layer: number | undefined) {
     extend(layer === undefined ? pointPlace(sheet, steps[from]) : stepPlace(sheet, layer, from), {
       kind: 'steps',
       to: to === from ? undefined : to,
@@ -1477,15 +1482,15 @@ export function DrumEditor({
     });
     if (kept && loose) setNotice(LOST_MARKS);
   }
-  function pickMetre(meter: DrumMeter) {
-    const plain = plainChange(sheet, barIndex, meter);
+  function pickMetre(meter: DrumMeter, bar: number) {
+    const plain = plainChange(sheet, bar, meter);
     if (plain) takeMetre(plain);
     else if (
-      signatureOf(meter) === signatureOf(activeMeter) &&
-      !changeMetre(sheet, barIndex, meter, 'bar', 'fit')
+      signatureOf(meter) === signatureOf(barMeter(sheet, bar)) &&
+      !changeMetre(sheet, bar, meter, 'bar', 'fit')
     )
       setNotice('A rhythm in this bar runs across those groups.');
-    else setMetre(meter);
+    else setMetre({ meter, bar });
   }
   /** A blank bar after this one, or after the selected ones. */
   function addBar() {
@@ -1637,7 +1642,7 @@ export function DrumEditor({
       if (to < 0 || to >= count) return;
       if (unit === 'bars') extendBars(from, to);
       else if (unit === 'beats') extendBeats(from, to);
-      else extendSteps(from, to);
+      else extendSteps(from, to, draft.rhythm);
       return;
     }
     if (kind === 'steps' && rhythm) {
@@ -1662,6 +1667,8 @@ export function DrumEditor({
     const letter = key.toLowerCase();
     const arrow = { ArrowLeft: -1, ArrowRight: 1 }[event.key] as -1 | 1 | undefined;
     if (arrow) {
+      // The keyboard's own place goes along the counts too.
+      if (document.activeElement?.closest('[aria-label="Count"]')) focusSoon(atCursor);
       if (sticking && !event.shiftKey && !event.ctrlKey && !event.altKey) {
         const to = nextStroke(arrow);
         if (to !== undefined) toStroke(to);
@@ -1910,23 +1917,22 @@ export function DrumEditor({
     label: `Delete ${selection ? scopeName : joinedName}`,
     name: 'Delete',
     glyph: <Trash2 size={15} />,
+    destructive: true,
     disabled: selection ? rangeOff.has('remove') : !barsLeft,
     onClick: () => (selection ? changeRange('remove') : removeBars(...joined)),
   };
   const oneBeat = selection?.kind === 'beats' && range[0] === range[1];
+  const splitVerb: Tool = { ...splitTool, name: beat.split ? 'Join' : 'Split' };
   const verbs = [
     copyTool,
     pasteTool,
     repeatTool,
     fillTool,
     clearTool,
-    selection?.kind === 'bars' || (!selection && wide)
+    selection?.kind === 'bars' || (!selection && (wide || stacked))
       ? deleteTool
-      : {
-          ...splitTool,
-          name: beat.split ? 'Join' : 'Split',
-          disabled: splitTool.disabled || !oneBeat,
-        },
+      : { ...splitVerb, disabled: splitTool.disabled || !oneBeat },
+    ...(tallStack && !selection ? [splitVerb] : []),
   ];
   const stickingTool: Tool = {
     label: 'Sticking',
@@ -2001,18 +2007,6 @@ export function DrumEditor({
     shows: 'names',
     tools: verbs,
   };
-  const toolGroups: ToolGroup[] = focused
-    ? [
-        { label: 'Marks', tools: (['accent', 'ghost', 'marcato'] as const).map(brushTool) },
-        { label: 'Hands', tools: (['left', 'right'] as const).map(brushTool) },
-      ]
-    : stacked || width >= 1080
-      ? [rhythmGroup, strokeGroup, { label: 'Score', shows: 'words', tools: words }, verbGroup]
-      : wide
-        ? [rhythmGroup, strokeGroup, verbGroup]
-        : selection
-          ? [verbGroup]
-          : [rhythmGroup, strokeGroup];
   const noteTool: Tool = {
     label: 'Edit note',
     name: 'Edit note',
@@ -2020,6 +2014,32 @@ export function DrumEditor({
     disabled: barLocked || !neighbours.length || !!selection,
     onClick: () => focusHit(active.find((h) => h.drum === drum) ?? active[0] ?? neighbours[0]),
   };
+  const others: ToolGroup = {
+    label: 'More for the notes',
+    tools: [
+      ...(['half-open', 'bark', 'choke', 'splash', 'left', 'right'] as const).map(brushTool),
+      noteTool,
+      rhythmTool,
+    ],
+  };
+  const toolGroups: ToolGroup[] = focused
+    ? [
+        { label: 'Marks', tools: (['accent', 'ghost', 'marcato'] as const).map(brushTool) },
+        { label: 'Hands', tools: (['left', 'right'] as const).map(brushTool) },
+      ]
+    : stacked || width >= 1080
+      ? [
+          rhythmGroup,
+          strokeGroup,
+          ...(tallStack ? [others] : []),
+          { label: 'Score', shows: 'words', tools: words },
+          verbGroup,
+        ]
+      : wide
+        ? [rhythmGroup, strokeGroup, verbGroup]
+        : selection
+          ? [verbGroup]
+          : [rhythmGroup, strokeGroup];
   // Where the row already has most of the score's own tools, this one would be left by itself.
   const besideGrids = !rhythm && (wide || stacked);
   const menu = [
@@ -2083,41 +2103,44 @@ export function DrumEditor({
         },
   ];
 
-  const signature = signatureOf(activeMeter);
-  const metreControl = (
-    <ActionMenu
-      label={`Time signature for this bar, ${signature}`}
-      triggerClassName={styles.metre}
-      panelClassName={`${tiles.tiles} ${styles.metres}`}
-      placement="bottom-start"
-      minWidth={264}
-      trigger={<></>}
-      groups={[
-        {
-          label: `Time signature · bar ${barIndex + 1}${
-            sourceMeter && sourceMeter !== activeMeter ? ` · chart in ${sourceMeter}` : ''
-          }`,
-          items: METRES.map((m) => ({
-            label: m,
-            checked: m === signature,
-            onClick: () => pickMetre(m),
-          })),
-        },
-        ...(groupings(signature).length > 1
-          ? [
-              {
-                label: 'Grouping',
-                items: groupings(signature).map((g) => ({
-                  label: g || 'Even',
-                  checked: g === groupingOf(activeMeter),
-                  onClick: () => pickMetre(grouped(signature, g)),
-                })),
-              },
-            ]
-          : []),
-      ]}
-    />
-  );
+  const metreControl = (bar: number) => {
+    const meter = barMeter(sheet, bar);
+    const signature = signatureOf(meter);
+    return (
+      <ActionMenu
+        label={`Time signature for this bar, ${signature}`}
+        triggerClassName={styles.metre}
+        panelClassName={`${tiles.tiles} ${styles.metres}`}
+        placement="bottom-start"
+        minWidth={264}
+        trigger={<></>}
+        groups={[
+          {
+            label: `Time signature · bar ${bar + 1}${
+              sourceMeter && sourceMeter !== meter ? ` · chart in ${sourceMeter}` : ''
+            }`,
+            items: METRES.map((m) => ({
+              label: m,
+              checked: m === signature,
+              onClick: () => pickMetre(m, bar),
+            })),
+          },
+          ...(groupings(signature).length > 1
+            ? [
+                {
+                  label: 'Grouping',
+                  items: groupings(signature).map((g) => ({
+                    label: g || 'Even',
+                    checked: g === groupingOf(meter),
+                    onClick: () => pickMetre(grouped(signature, g), bar),
+                  })),
+                },
+              ]
+            : []),
+        ]}
+      />
+    );
+  };
   const currentHit = focused ? neighbours.indexOf(focused) : -1;
   const tools =
     sticking && !focused ? (
@@ -2575,7 +2598,7 @@ export function DrumEditor({
               }}
               onStep={(column, { shiftKey }) => {
                 if (shiftKey && column.rhythm === draft.rhythm)
-                  extendSteps(rhythm ? step : cursorStep(), column.flat);
+                  extendSteps(rhythm ? step : cursorStep(), column.flat, draft.rhythm);
                 else if (locked) hit(locked, columnPlace(column));
                 else select(columnPlace(column), { kind: 'steps' });
               }}
@@ -2606,8 +2629,8 @@ export function DrumEditor({
       {metre && (
         <MetreSheet
           sheet={sheet}
-          bar={barIndex}
-          meter={metre}
+          bar={metre.bar}
+          meter={metre.meter}
           onChange={takeMetre}
           close={() => setMetre(undefined)}
         />

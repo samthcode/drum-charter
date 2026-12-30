@@ -262,12 +262,31 @@ test('a new metre keeps what the drummer chooses, over the bars they choose', as
   await expect(metreOf(editor, '4/4')).toBeVisible();
 });
 
+test('the time signature on show is the one that changes', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const editor = await newScore(page);
+  await button(editor, 'New bar').click();
+  await pickMetre(editor, '3/4');
+  const sheet = page.getByRole('dialog', { name: 'Change to 3/4' });
+  await sheet
+    .getByRole('button', { name: /^(Only|Just|This) / })
+    .first()
+    .click();
+  await button(sheet, 'Change').click();
+  // The cursor is in the second bar, but the first one's sign is at the start of the stave.
+  await written(editor, /^Bar 2 of 2/);
+  await metreOf(editor, '4/4').click();
+  await expect(editor.getByRole('menu')).toContainText('Time signature · bar 1');
+});
+
 test('a groove can be written from the keyboard', async ({ page }) => {
   const editor = await newScore(page);
   await count(editor, 1).focus();
   await page.keyboard.press('k');
   await page.keyboard.press('h');
   await page.keyboard.press('ArrowRight');
+  // The browser's focus goes along the counts too.
+  await expect(count(editor, 1, '&')).toBeFocused();
   await page.keyboard.press('h');
   await page.keyboard.press('Control+ArrowRight');
   await page.keyboard.press('Shift+S');

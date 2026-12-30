@@ -98,10 +98,15 @@
   outline-offset: -2px;
 }
 @media (hover: hover) {
-  .body :where(button):hover:not(:disabled, [aria-pressed='true']),
-  .tool:hover:not(:disabled) {
+  .body :where(button):hover:not(:disabled, [aria-pressed='true']) {
     color: var(--text);
   }
+  .tool:hover:not(:disabled) {
+    background: var(--selection-fill);
+  }
+}
+.editor .tool:focus-visible {
+  outline-offset: -2px;
 }
 .body :where(button):active:not(:disabled) {
   background: var(--accent-soft);
@@ -202,6 +207,9 @@
   .metres.metres [role='menuitem'] {
     height: 36px;
     min-height: 36px;
+  }
+  .metres.metres [role='group'] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
 .letters {
@@ -338,6 +346,10 @@
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
+.restStepper:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .body .restStepper .restValue input:focus {
   border-color: transparent;
   box-shadow: none;
@@ -443,6 +455,7 @@
     --pill-width: 1200px;
   }
   .top {
+    --loupe-top: 40px;
     padding: 4px 10px 4px 16px;
   }
   .main {
@@ -483,6 +496,7 @@
   .top {
     display: flex;
     align-items: center;
+    --loupe-top: 40px;
     gap: 12px;
     padding: 0 0 0 12px;
   }
@@ -515,8 +529,10 @@
   /* The recording goes in the bar at the bottom. */
   :global(.pill-sheet-actions) > .recording {
     flex: 1 1 200px;
-    background: none;
+    padding-right: 10px;
     border: 0;
+    border-radius: 999px;
+    background: var(--deck);
   }
 }
 
@@ -530,6 +546,9 @@
   inset: 0 0 auto;
   height: 213px;
   padding-left: var(--player-width);
+}
+.withVideo .top {
+  --loupe-top: 40px;
 }
 .withVideo input.name {
   position: absolute;

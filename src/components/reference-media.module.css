@@ -1940,6 +1940,9 @@ html:has(.stage[data-aligning]) {
   padding-left: 6px;
   font-size: 13px;
 }
+.scoreTransport[data-video] .skip {
+  justify-self: start;
+}
 .scoreTransport[data-video] .scoreTime {
   font-size: 25px;
   font-weight: 640;

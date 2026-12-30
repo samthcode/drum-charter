@@ -71,16 +71,6 @@
   cursor: default;
 }
 
-.more {
-  gap: 2.5px;
-}
-.more i {
-  width: 3.5px;
-  height: 3.5px;
-  border-radius: 99px;
-  background: currentColor;
-}
-
 .covered {
   position: absolute;
   inset: 0;

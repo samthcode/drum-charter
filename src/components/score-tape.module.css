@@ -129,7 +129,7 @@
   background: var(--canvas);
 }
 .names .mate {
-  flex: 0 0 20px;
+  flex: 0 0 24px;
 }
 .names .mate > span {
   left: 1px;
@@ -151,12 +151,12 @@
 .names [aria-pressed='true'] .mateHead {
   opacity: 1;
 }
-.names button[data-locked],
-.names button[data-pressing] {
-  background: color-mix(in srgb, var(--fam-tone) 17%, transparent);
-}
-.names button[data-locked] > span {
-  background: none;
+.names .place button:is([data-locked], [data-pressing]) > span {
+  --tint: color-mix(in srgb, var(--fam-tone) 20%, transparent);
+  margin: 0 -3px;
+  padding: 3px;
+  border-radius: 6px;
+  background: linear-gradient(var(--tint), var(--tint)), var(--canvas);
 }
 .tape[data-wide] .names .mate {
   flex-basis: 30px;

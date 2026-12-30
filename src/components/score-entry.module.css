@@ -90,7 +90,8 @@
   min-height: 0;
 }
 [data-shape='tall'] .patterns {
-  inset: 0 100% 0 auto;
+  /* Beside the music, and under the row of bars. */
+  inset: 38px 100% 0 auto;
   flex-direction: column;
   align-items: stretch;
   height: auto;

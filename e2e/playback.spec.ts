@@ -254,8 +254,9 @@ test.describe('phone', () => {
       await button(editor, 'Play').tap();
       const second = button(editor, 'Bar 2');
       await expect(second).toHaveAttribute('data-playing', '', { timeout: 10_000 });
-      // The music shows the bar it has reached, until something is written.
-      await expect(second).toHaveAttribute('aria-pressed', 'true');
+      // The stave goes along with the music, until something is written.
+      const slid = () => editor.locator('[data-tape-roll]').evaluate((el) => el.scrollLeft);
+      await expect.poll(slid).toBeGreaterThan(0);
       await expect(button(editor, 'Bar 1')).toHaveAttribute('data-playing', '', {
         timeout: 10_000,
       });

@@ -116,12 +116,21 @@ export function ScoreTools({
               </button>
             ))}
             {group.children}
-            {shape === 'stack' && i === groups.length - 1 && more}
+            {shape === 'stack' && i === groups.length - 1 && (
+              <>
+                {children}
+                {more}
+              </>
+            )}
           </div>
         </Fragment>
       ))}
-      {children}
-      {shape !== 'stack' && more}
+      {shape !== 'stack' && (
+        <>
+          {children}
+          {more}
+        </>
+      )}
     </div>
   );
 }

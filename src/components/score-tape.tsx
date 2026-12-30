@@ -28,6 +28,7 @@ import {
   type DrumSheet,
 } from '@/lib/drums';
 import type { Brush } from '@/lib/drum-brush';
+import { signatureOf } from '@/lib/drum-metres';
 import { layoutBeatPadTick, PAD_SPACES } from '@/lib/beat-pad-layout';
 import { prefersReducedMotion } from '@/lib/motion';
 import type { Position } from '@/lib/playback/player';
@@ -73,6 +74,8 @@ const SLIDE = 6;
 const AWAY = 28;
 /** How near a note on the stave counts as tapping it, in CSS pixels. */
 const NOTE_REACH = 24;
+/** The height of a polyrhythm's label, in CSS pixels. */
+const LABEL = 22;
 
 type TapeCursor = {
   bar: number;
@@ -114,23 +117,37 @@ function shapeOf({ width, height }: { width: number; height: number }) {
     wide,
   };
 }
+/** Where the label of each polyrhythm goes: in its bracket, or over everything drawn there while it
+ * has no notes to bracket. */
+const rhythmLabels = (tape: Tape) =>
+  tape.rhythms.flatMap((steps, rhythm) => {
+    if (!steps.length) return [];
+    for (const { source, brackets } of tape.layout.regions) {
+      const voice = source.voices.findIndex((v) => v.rhythm === rhythm);
+      const bracket = voice < 0 ? undefined : brackets.find((b) => b.voices[0] === voice);
+      if (bracket) return [{ rhythm, x: bracket.middle, y: bracket.y, bracket: true }];
+    }
+    const y = -tape.layout.above - 8;
+    return [{ rhythm, x: (steps[0].left + steps.at(-1)!.right) / 2, y, bracket: false }];
+  });
+
 /** Lay the score out at that size, or a little smaller where its marks stand very high. */
 function layTape(sheet: DrumSheet, spread: boolean, shape: ReturnType<typeof shapeOf>) {
   const at = (k: number) =>
     buildTape(sheet, spread && { step: shape.step / k, card: shape.card / k });
   let { k } = shape;
   let tape = at(k);
-  const needs = ({ above, height }: Tape['layout']) => [
-    Math.max(52, above),
-    40,
-    Math.max(24, height - above - 40),
-  ];
-  const total = needs(tape.layout).reduce((a, b) => a + b);
+  const needs = (tape: Tape) => {
+    const { above, height } = tape.layout;
+    const label = rhythmLabels(tape).some((l) => !l.bracket) ? 8 + LABEL / 2 / k : 0;
+    return [Math.max(52, above + label), 40, Math.max(24, height - above - 40)];
+  };
+  const total = needs(tape).reduce((a, b) => a + b);
   if (total * k > shape.stave + 1) {
     k = Math.max(0.5, Math.floor((shape.stave / total) * 10) / 10);
     tape = at(k);
   }
-  const [above, , below] = needs(tape.layout);
+  const [above, , below] = needs(tape);
   const spare = shape.stave - (above + 40 + below) * k;
   return { tape, k, top: Math.round(above * k + Math.max(0, spare) / 2) };
 }
@@ -582,8 +599,9 @@ type ScoreTapeProps = {
   active: ReadonlySet<Drum>;
   locked?: Drum;
   brush: Brush;
-  /** The control over the metre at the start of the stave. */
-  metre: ReactNode;
+  /** The control over the metre at the start of the stave. It is for the bar being written, or for
+   * the first bar in sight if that has another metre, as that is the one on show. */
+  metre: (bar: number) => ReactNode;
   /** Whether the counts and pad take taps, or something else stands in their place. */
   over?: ReactNode;
   /** In place of the counts, while choosing the beats that a polyrhythm covers. */
@@ -809,9 +827,9 @@ export function ScoreTape({
     return tape.start + (clientX - left + el.scrollLeft) / k;
   };
   const row = useRangeDrag({
-    at: (clientX) => columnAt(columns, under(clientX)),
-    onTap: (i, event) => columns[i] && onStep(columns[i], event),
-    onRange: (a, b) => columns[a] && columns[b] && onSteps(columns[a], columns[b]),
+    at: (clientX): Column | undefined => columns[columnAt(columns, under(clientX))],
+    onTap: (column, event) => column && onStep(column, event),
+    onRange: (from, to) => from && to && onSteps(from, to),
     roll,
   });
   const notes = useMemo(
@@ -837,21 +855,7 @@ export function ScoreTape({
   const pieces = useMemo(() => systemPieces(tape.layout), [tape]);
   const visible = <T extends { left: number; right: number }>(all: readonly T[]) =>
     all.filter((c) => px(c.right) > from && px(c.left) < to);
-  const labels = useMemo(
-    () =>
-      tape.rhythms.flatMap((steps, rhythm) => {
-        if (!steps.length) return [];
-        for (const { source, brackets } of tape.layout.regions) {
-          const voice = source.voices.findIndex((v) => v.rhythm === rhythm);
-          const bracket = voice < 0 ? undefined : brackets.find((b) => b.voices[0] === voice);
-          if (bracket) return [{ rhythm, x: bracket.middle, y: bracket.y, bracket: true }];
-        }
-        // Nothing is drawn for it yet, so its label goes over everything that is.
-        const y = -tape.layout.above - 8;
-        return [{ rhythm, x: (steps[0].left + steps.at(-1)!.right) / 2, y, bracket: false }];
-      }),
-    [tape],
-  );
+  const labels = useMemo(() => rhythmLabels(tape), [tape]);
   const staffY = (line: number) => staveTop + line * 10 * k;
   const beats = useMemo(() => scoreBeats(sheet), [sheet]);
 
@@ -888,7 +892,11 @@ export function ScoreTape({
               height: 48 * k,
             }}
           >
-            {metre}
+            {metre(
+              signatureOf(barMeter(sheet, cursor.bar)) === signatureOf(seat)
+                ? cursor.bar
+                : view.seat,
+            )}
           </div>
         </div>
         <button

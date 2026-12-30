@@ -7,6 +7,7 @@ import {
   type PointerEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { ChevronRight } from 'lucide-react';
 import { tupletGlyphs } from '@/lib/polyrhythm-notation';
 import actions from './chart-actions.module.css';
 import { glyph } from './drum-glyphs';
@@ -67,14 +68,11 @@ export function StepCounts({
       ))}
       <button
         type="button"
-        className={styles.more}
         aria-label="More counts"
         title="More counts"
         onClick={() => setShown({ value, page: (page + 1) % pages })}
       >
-        <i />
-        <i />
-        <i />
+        <ChevronRight size={17} />
       </button>
     </>
   );

@@ -39,24 +39,25 @@ export function useEdgeScroll(onScroll: () => void) {
 const SLOP = 5;
 
 /** A row of handles: a tap chooses one, and a drag selects a run of them. `at` finds the handle
- * under a position across the screen, even when the pointer wanders off the row. The row takes the
- * pointer itself, so its buttons only need to handle a click from a keyboard. */
-export function useRangeDrag({
+ * under a position across the screen, even when the pointer wanders off the row. It gives the
+ * handle's own value, as the row can change while a drag goes on. The row takes the pointer itself,
+ * so its buttons only need to handle a click from a keyboard. */
+export function useRangeDrag<T>({
   at,
   onTap,
   onRange,
   roll,
 }: {
-  at: (x: number) => number;
-  onTap: (i: number, event: PointerEvent) => void;
-  onRange: (anchor: number, to: number) => void;
+  at: (x: number) => T;
+  onTap: (handle: T, event: PointerEvent) => void;
+  onRange: (anchor: T, to: T) => void;
   /** What scrolls when a drag comes to the edge of it. */
   roll?: RefObject<HTMLElement | null>;
 }) {
   const press = useRef<{
     id: number;
-    from: number;
-    to: number;
+    from: T;
+    to: T;
     x: number;
     start: number;
     dragged: boolean;
