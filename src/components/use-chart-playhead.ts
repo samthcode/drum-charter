@@ -16,12 +16,14 @@ import type { PlayStatus } from './use-play-follow';
  */
 export function useChartPlayhead({
   status,
+  scrubbing,
   elapsed,
   timeline,
   sections,
   media,
 }: {
   status: PlayStatus;
+  scrubbing: boolean;
   elapsed: (now: number) => number;
   timeline: FollowTimeline | null;
   sections: readonly { id: string; cue?: boolean; sheets?: DrumSheet[] }[];
@@ -36,7 +38,7 @@ export function useChartPlayhead({
     hasPlaced &&
     timeline !== null &&
     (status === 'countin' || status === 'playing' || status === 'paused');
-  const moving = active && (status === 'countin' || status === 'playing');
+  const moving = active && (scrubbing || status === 'countin' || status === 'playing');
 
   const track = useMemo(
     () => (active && timeline ? chartScoreTrack(timeline, sections, swing / 100) : null),

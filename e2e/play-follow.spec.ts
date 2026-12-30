@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { grabPlayhead } from './playhead';
 import { emptyLibrary, newChart, newSection, newSong, type Library } from '../src/lib/model';
 import { attachLyricTiming, parseLyrics } from '../src/lib/sectioning';
 import { setlistFixture } from './setlist-fixture';
@@ -446,4 +447,74 @@ test('editing cues pauses playback', async ({ page }) => {
   await page.getByRole('button', { name: 'Edit cues' }).click();
   await page.getByRole('button', { name: /^Done/ }).first().click();
   await expect(shelf.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
+});
+
+test('the playing dot follows a drag through Both and releases without losing the new beat', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const { library, chart } = lyricLibrary();
+  await importLibrary(page, library);
+  await skipCountIn(page);
+  await page.goto(`/charts/${chart.id}/edit`);
+  await expect(page.locator('.timeline[data-paired="true"]')).toBeVisible();
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: 'Play', exact: true }).click();
+  const dot = await grabPlayhead(page);
+  const samples: number[] = [];
+  for (const row of [0, 1]) {
+    for (const progress of [0.25, 0.5, 0.75]) {
+      await dot.row(row, progress);
+      await expect.poll(dot.time).toBeGreaterThanOrEqual(row * 16 + progress * 16 - 1);
+      samples.push(await dot.time());
+    }
+  }
+  expect(samples.every((time, i) => !i || time > samples[i - 1])).toBe(true);
+  await expect(page.locator('.timeline-row[aria-current="step"]')).toContainText('Chorus');
+  await expect(shelf).toContainText('Chorus');
+  await expect(shelf).toContainText(/bar [67]/);
+  const landed = await dot.time();
+  await page.mouse.up();
+  await expect(shelf.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await expect.poll(dot.time).toBeGreaterThan(landed);
+  await expect(shelf).toContainText('Chorus');
+});
+
+test('a stationary finger at either edge keeps scrubbing a paused gig chart until released', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const { library, chart } = timedLibrary(120, 4);
+  await importLibrary(page, library);
+  await skipCountIn(page);
+  await page.goto(`/charts/${chart.id}/play`);
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: /^Play/ }).click();
+  await shelf.getByRole('button', { name: 'Pause', exact: true }).click();
+  const dot = await grabPlayhead(page);
+  const dock = (await page.locator('.pill-dock-stage').boundingBox())!;
+  const header = (await page.locator('.sheet-head').boundingBox())!;
+  await dot.move(dock.y - 5);
+  const scroll = () => page.evaluate(() => scrollY);
+  await expect.poll(scroll).toBeGreaterThan(0);
+  const midway = await scroll();
+  await expect.poll(scroll).toBeGreaterThan(midway);
+  await expect(page.locator('.timeline-row').last()).toHaveAttribute('aria-current', 'step');
+  const down = await dot.time();
+  await dot.move(header.y + header.height + 5);
+  await expect.poll(scroll).toBeLessThan(midway);
+  await expect.poll(dot.time).toBeLessThan(down);
+  await dot.row(1);
+  await expect(shelf).toContainText('Intro');
+  await page.mouse.up();
+  await expect(shelf.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
+  const landed = await dot.time();
+  await dot.head.press('Home');
+  await expect.poll(dot.time).toBe(0);
+  expect(landed).toBeGreaterThan(0);
+  await dot.head.press('ArrowDown');
+  await expect.poll(dot.time).toBe(1);
+  await shelf.getByRole('button', { name: 'Start again' }).click();
+  await expect(dot.head).toHaveCount(0);
 });

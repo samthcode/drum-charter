@@ -8,11 +8,16 @@ import {
   useState,
   useSyncExternalStore,
   type RefObject,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { prefersReducedMotion } from '@/lib/motion';
 import {
   countInBeat,
   followScrollTarget,
+  formatElapsed,
+  scrubSpeed,
+  timeAtY,
   positionAt,
   segmentStart,
   stepFollow,
@@ -136,14 +141,12 @@ const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home
 export function usePlayFollow({
   timeline,
   rootRef,
-  playheadRef,
   lineAnchors = true,
   media = null,
   keepInView,
 }: {
   timeline: FollowTimeline | null;
   rootRef: RefObject<HTMLElement | null>;
-  playheadRef: RefObject<HTMLElement | null>;
   /**
    * Whether `[data-line-index]` elements are the main source's lines. False when the lyrics
    * view shows assembled section copies, whose indices don't match the timeline.
@@ -155,6 +158,13 @@ export function usePlayFollow({
 }) {
   const [state, setState] = useState<PlayFollowState>(IDLE);
   const [readout] = useState(createReadoutStore);
+  const playheadRef = useRef<HTMLSpanElement>(null);
+  const currentRow = useRef<HTMLElement | null>(null);
+  const [scrubbing, setScrubbing] = useState(false);
+  const drag = useRef<{ y: number; offset: number; resume: boolean } | null>(null);
+  const releasePointer = useRef<(() => void) | null>(null);
+  // A deliberate seek to zero while paused keeps the transport and handle available.
+  const pausedSeek = useRef(false);
   // Section rows by ID, re-queried only when React replaces or removes one.
   const rows = useRef(new Map<string, HTMLElement>());
   const hereAt = useRef(0);
@@ -267,8 +277,9 @@ export function usePlayFollow({
     const head = header && headSticks ? header.getBoundingClientRect() : undefined;
     const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
     // On a phone on its side a video stands beside the chart, not above it.
-    const left = rootRef.current?.getBoundingClientRect().left ?? 0;
-    const above = stage && stage.right > left ? stage.bottom : 0;
+    const sheet = rootRef.current?.getBoundingClientRect();
+    const centre = sheet ? sheet.left + sheet.width / 2 : 0;
+    const above = stage && stage.right > centre ? stage.bottom : 0;
     const top = Math.max(0, head?.bottom ?? 0, above);
     const bottom = Math.min(window.innerHeight, dock && dock.top > top ? dock.top : Infinity);
     return {
@@ -337,6 +348,28 @@ export function usePlayFollow({
     [rootRef, unmark],
   );
 
+  const scrubFrame = useCallback(
+    (line: FollowTimeline, area: ReturnType<typeof band>, dt: number) => {
+      const held = drag.current;
+      if (!held) return;
+      const { top, height, scrollingHeader } = area;
+      const s = scroll.current;
+      const speed = scrubSpeed(held.y, top, height);
+      if (speed && dt) {
+        const limit = document.documentElement.scrollHeight - window.innerHeight;
+        s.pos = Math.max(0, Math.min(limit, s.pos + speed * Math.min(dt, 0.05)));
+        window.scrollTo({ top: Math.floor(s.pos), behavior: 'instant' });
+        setShift(Math.max(0, Math.min(1, s.pos - window.scrollY)), scrollingHeader);
+      }
+      const y = Math.max(top, Math.min(top + height, held.y - held.offset));
+      const time = timeAtY(line, y, (segment) => rowOf(segment)?.getBoundingClientRect() ?? null);
+      if (time === null) return;
+      if (mediaRef.current) mediaRef.current.scrubSong(time);
+      else clock.current.base = time;
+    },
+    [rowOf, setShift],
+  );
+
   /** One frame of playback. Returns whether another frame is needed. */
   const step = useCallback(
     (now: number, dt: number): boolean => {
@@ -372,6 +405,9 @@ export function usePlayFollow({
         return false;
       }
 
+      const area = band();
+      const held = drag.current;
+      if (held) scrubFrame(line, area, dt);
       let t = elapsed(now);
       const running = media ? media.running() : clock.current.startedAt !== null;
       if (!media && running && t >= line.total) {
@@ -379,7 +415,7 @@ export function usePlayFollow({
         t = line.total;
       }
       const position = positionAt(line, Math.max(0, t));
-      const status: PlayStatus = media
+      let status: PlayStatus = media
         ? mediaStatus(media, t, line.total)
         : t >= line.total
           ? 'ended'
@@ -391,22 +427,25 @@ export function usePlayFollow({
               ? 'countin'
               : 'playing';
 
-      // A recording sent somewhere else while it is paused takes the page there once.
-      const placing =
-        media !== null && (status === 'paused' || status === 'idle') && reposition.current;
+      if (held) status = held.resume ? 'playing' : 'paused';
+      else if (status === 'idle' && pausedSeek.current) status = 'paused';
+
+      // A seek by keyboard or on the recording while paused takes the page there once.
+      const placing = (status === 'paused' || status === 'idle') && reposition.current;
       const active = status === 'playing' || status === 'countin' || status === 'ended' || placing;
 
-      // Read everything first, then write, so a frame forces at most one layout.
+      // Measure all the anchors together before painting the follow.
       const anchor = anchorAt(line.segments, position.index);
-      const { top: bandTop, height: bandHeight, scrollingHeader } = band();
+      const { top: bandTop, height: bandHeight, scrollingHeader } = area;
       const scrollY = window.scrollY;
 
       // The spine playhead travels down the current section's row, passing its marker midway.
       const layer = playheadRef.current;
+      const activeRow = layer && status !== 'idle' ? rowOf(line.segments[position.index]) : null;
       let playheadY: number | null = null;
       if (layer) {
         const body = layer.parentElement?.getBoundingClientRect();
-        const row = rowOf(line.segments[position.index])?.getBoundingClientRect();
+        const row = activeRow?.getBoundingClientRect();
         if (body && row) playheadY = row.top - body.top + position.progress * row.height;
       }
 
@@ -444,7 +483,7 @@ export function usePlayFollow({
       let anchorPoint: number | null = null;
       let staveOffScreen: boolean | null = null;
       const s = scroll.current;
-      if (anchor && following && active && !media?.scrubbing()) {
+      if (!held && anchor && following && active && !media?.scrubbing()) {
         // Rows inside the sheet sit `shift` higher on screen than in the document.
         const offset = scrollY + s.shift;
         const n = line.segments.length;
@@ -595,12 +634,17 @@ export function usePlayFollow({
           }
           setShift(Math.max(0, Math.min(1, s.pos - placed)), scrollingHeader);
         }
-      } else if (target === null) {
+      } else if (!held && target === null) {
         s.velocity = 0;
         setShift(0);
         if (placing) reposition.current = false;
       }
 
+      if (currentRow.current !== activeRow) {
+        currentRow.current?.removeAttribute('aria-current');
+        activeRow?.setAttribute('aria-current', 'step');
+        currentRow.current = activeRow;
+      }
       if (layer) {
         layer.dataset.state = status;
         layer.dataset.following = String(following);
@@ -612,10 +656,14 @@ export function usePlayFollow({
         if (playheadY !== null && status !== 'idle') {
           if (spine instanceof HTMLElement)
             spine.style.setProperty('--follow-y', `${Math.max(0, playheadY).toFixed(1)}px`);
-          (layer.firstElementChild as HTMLElement | null)?.style.setProperty(
-            'transform',
-            `translateY(${playheadY.toFixed(1)}px)`,
-          );
+          const head = layer.firstElementChild as HTMLElement;
+          head.style.transform = `translateY(${playheadY.toFixed(1)}px)`;
+          const seconds = Math.max(0, Math.min(line.total, Math.floor(t)));
+          const label = `${line.segments[position.index].label}, ${formatElapsed(seconds)}`;
+          if (head.getAttribute('aria-valuetext') !== label) {
+            head.setAttribute('aria-valuenow', String(seconds));
+            head.setAttribute('aria-valuetext', label);
+          }
         }
       }
       // Marked while the timer runs; a pause (Edit cues among them) hands the page back.
@@ -646,24 +694,14 @@ export function usePlayFollow({
 
       // Keep going while the clock runs; a pause or the end paints one last frame and hands any
       // sub-pixel transform back so scroll-locked overlays aren't overridden while stopped.
+      if (held) return true;
       const more = media
         ? running || (placing && reposition.current)
         : clock.current.startedAt !== null;
       if (!more) setShift(0);
       return more;
     },
-    [
-      anchorAt,
-      band,
-      elapsed,
-      keepInView,
-      markLines,
-      ownRect,
-      playheadRef,
-      readout,
-      rowOf,
-      setShift,
-    ],
+    [anchorAt, band, elapsed, keepInView, markLines, ownRect, scrubFrame, readout, rowOf, setShift],
   );
   const stepRef = useRef(step);
   useLayoutEffect(() => {
@@ -692,7 +730,8 @@ export function usePlayFollow({
     if (!media) return;
     clock.current = { base: 0, startedAt: null };
     const unsubscribe = media.subscribe((event) => {
-      if (event === 'start' || event === 'seek') {
+      if (!drag.current && (event === 'start' || event === 'seek')) {
+        pausedSeek.current = false;
         followingRef.current = true;
         reposition.current = true;
         epoch.current++;
@@ -717,9 +756,140 @@ export function usePlayFollow({
     [setShift, unmark],
   );
 
+  // Start only on deliberate movement. The follow frame reads the latest pointer
+  // position, even when the finger is stationary at an edge.
+  function onPointerDown(event: ReactPointerEvent<HTMLSpanElement>) {
+    if (
+      !event.isPrimary ||
+      event.button !== 0 ||
+      releasePointer.current ||
+      media?.scrubbing() ||
+      !timeline
+    )
+      return;
+    event.preventDefault();
+    const { pointerId, clientY: startY } = event;
+    const head: HTMLSpanElement = event.currentTarget;
+    const box = head.getBoundingClientRect();
+    const offset = startY - (box.top + box.height / 2);
+    head.setPointerCapture(pointerId);
+    const controller = new AbortController();
+    const { signal } = controller;
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      if (drag.current) {
+        drag.current.y = e.clientY;
+        return;
+      }
+      if (Math.abs(e.clientY - startY) < 3) return;
+      const resume = media ? media.running() : clock.current.startedAt !== null;
+      drag.current = { y: e.clientY, offset, resume };
+      if (media) media.scrubStart();
+      else clock.current = { base: elapsed(performance.now()), startedAt: null };
+      const s = scroll.current;
+      window.scrollTo({ top: window.scrollY, behavior: 'instant' });
+      s.pos = window.scrollY + s.shift;
+      s.velocity = 0;
+      s.repositionUntil = 0;
+      reposition.current = false;
+      followingRef.current = true;
+      epoch.current++;
+      setScrubbing(true);
+      schedule();
+    };
+    const finish = () => {
+      controller.abort();
+      releasePointer.current = null;
+      if (head.hasPointerCapture(pointerId)) head.releasePointerCapture(pointerId);
+      const held = drag.current;
+      if (!held) return;
+      // The last move can arrive between frames. Land on it before sound restarts.
+      scrubFrame(timeline, band(), 0);
+      if (media) media.scrubEnd();
+      else
+        clock.current = {
+          base: clock.current.base,
+          startedAt: held.resume ? performance.now() : null,
+        };
+      pausedSeek.current = !held.resume;
+      drag.current = null;
+      setScrubbing(false);
+      schedule();
+    };
+    releasePointer.current = finish;
+    head.addEventListener('pointermove', move, { signal });
+    head.addEventListener(
+      'pointerup',
+      (e) => {
+        if (e.pointerId !== pointerId) return;
+        move(e);
+        finish();
+      },
+      { signal },
+    );
+    const cancel = (e: PointerEvent) => {
+      if (e.pointerId === pointerId) finish();
+    };
+    head.addEventListener('pointercancel', cancel, { signal });
+    head.addEventListener('lostpointercapture', cancel, { signal });
+    window.addEventListener('blur', finish, { signal });
+  }
+
+  const attachPlayhead = useCallback(
+    (element: HTMLSpanElement | null) => {
+      if (!element) releasePointer.current?.();
+      playheadRef.current = element;
+      if (element) schedule();
+    },
+    [schedule],
+  );
+  useLayoutEffect(() => {
+    pausedSeek.current = false;
+    return () => releasePointer.current?.();
+  }, [media, timeline]);
+
+  function onKeyDown(event: ReactKeyboardEvent) {
+    if (
+      !timeline ||
+      media?.scrubbing() ||
+      event.altKey ||
+      event.metaKey ||
+      event.ctrlKey ||
+      drag.current
+    )
+      return;
+    const t = elapsed(performance.now());
+    const keys: Record<string, number> = {
+      ArrowDown: t + 1,
+      ArrowRight: t + 1,
+      ArrowUp: t - 1,
+      ArrowLeft: t - 1,
+      PageDown: t + 10,
+      PageUp: t - 10,
+      Home: 0,
+      End: timeline.total,
+    };
+    if (!Object.hasOwn(keys, event.key)) return;
+    event.preventDefault();
+    const to = Math.max(0, Math.min(timeline.total, keys[event.key]));
+    if (media) media.seekSong(to);
+    else
+      clock.current = {
+        base: to,
+        startedAt: clock.current.startedAt === null ? null : performance.now(),
+      };
+    pausedSeek.current = media ? !media.running() : clock.current.startedAt === null;
+    scroll.current.repositionUntil = 0;
+    followingRef.current = true;
+    reposition.current = true;
+    epoch.current++;
+    schedule();
+  }
+
   /** Start from `from` seconds after `lead` seconds (the count-in). */
   const start = useCallback(
     (from: number, lead = 0) => {
+      pausedSeek.current = false;
       clock.current = { base: from, startedAt: performance.now() + lead * 1000 };
       followingRef.current = true;
       reposition.current = true;
@@ -753,10 +923,10 @@ export function usePlayFollow({
   );
 
   const pause = useCallback(() => {
-    if (mediaRef.current) {
-      mediaRef.current.pause();
-      return;
-    }
+    if (drag.current) drag.current.resume = false;
+    mediaRef.current?.pause();
+    releasePointer.current?.();
+    if (mediaRef.current) return;
     const t = elapsed(performance.now());
     // Pausing during the count-in goes back to the start.
     clock.current = { base: Math.max(0, t), startedAt: null };
@@ -764,13 +934,15 @@ export function usePlayFollow({
   }, [elapsed, schedule]);
 
   const stop = useCallback(() => {
+    if (releasePointer.current) pause();
+    pausedSeek.current = false;
     mediaRef.current?.restart();
     clock.current = { base: 0, startedAt: null };
     followingRef.current = true;
     reposition.current = false;
     schedule();
     window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'instant' : 'smooth' });
-  }, [schedule]);
+  }, [pause, schedule]);
 
   const resume = useCallback(() => {
     followingRef.current = true;
@@ -798,10 +970,10 @@ export function usePlayFollow({
     const outsideControls = (target: EventTarget | null) =>
       !(
         target instanceof Element &&
-        target.closest('.pill-dock-stage, [data-reference-stage], dialog')
+        target.closest('.pill-dock-stage, [data-reference-stage], dialog, .timeline-follow')
       );
     const release = () => {
-      if (!followingRef.current) return;
+      if (drag.current || !followingRef.current) return;
       followingRef.current = false;
       hereAt.current = 0;
       // Hand back a far move still in flight, so the reader's own scroll lands.
@@ -892,5 +1064,26 @@ export function usePlayFollow({
   /** The current run of the clock: a new object whenever it starts, pauses or stops. */
   const run = useCallback(() => mediaRef.current?.run() ?? clock.current, []);
 
-  return { ...state, readout, play, pause, stop, resume, fromHere, run, elapsed };
+  const playhead = timeline
+    ? {
+        attach: attachPlayhead,
+        enabled: visible && state.status !== 'countin',
+        total: timeline.total,
+        onPointerDown,
+        onKeyDown,
+      }
+    : undefined;
+  return {
+    ...state,
+    scrubbing,
+    playhead,
+    readout,
+    play,
+    pause,
+    stop,
+    resume,
+    fromHere,
+    run,
+    elapsed,
+  };
 }

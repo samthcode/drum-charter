@@ -11,6 +11,8 @@ import {
   formatElapsed,
   meterAt,
   positionAt,
+  scrubSpeed,
+  timeAtY,
   segmentStart,
   songClicks,
   stepFollow,
@@ -64,6 +66,38 @@ describe('elapsed time to bars to section', () => {
     expect(positionAt(timeline, 8)).toMatchObject({ index: 1, bar: 1, progress: 0 });
     expect(positionAt(timeline, 16)).toMatchObject({ index: 1, bar: 5, progress: 0.5 });
     expect(positionAt(timeline, 25)).toMatchObject({ index: 2, bar: 1 });
+  });
+
+  it('scrubs back to the same time across unequal rows, untimed gaps and both ends', () => {
+    const line = buildSectionTimeline(sections, { bpm: 120 })!;
+    const boxes = [
+      { top: -20, bottom: 30 },
+      { top: 60, bottom: 290 },
+      { top: 290, bottom: 330 },
+    ];
+    const read = (y: number) =>
+      timeAtY(line, y, (segment) => boxes[line.segments.indexOf(segment)]);
+    for (const seconds of [0, 3.6, 8, 16, 23.5, 24, 30, 40]) {
+      const { index, progress } = positionAt(line, seconds);
+      const { top, bottom } = boxes[index];
+      expect(read(top + progress * (bottom - top))).toBeCloseTo(seconds);
+    }
+    expect(read(-90)).toBe(0);
+    expect(read(42)).toBe(8);
+    expect(read(800)).toBe(line.total);
+    expect(timeAtY(line, 90, () => null)).toBeNull();
+  });
+
+  it('ramps scrolling symmetrically inside the reading band and caps it beyond the edges', () => {
+    for (const height of [100, 700]) {
+      const top = 140;
+      const speed = (y: number) => scrubSpeed(top + y, top, height);
+      expect(speed(height / 2)).toBe(0);
+      expect(speed(10)).toBeLessThan(0);
+      expect(speed(10)).toBe(-speed(height - 10));
+      expect(speed(height - 10)).toBeLessThan(speed(height));
+      expect(speed(height + 100)).toBe(speed(height));
+    }
   });
 
   it('stops at the end instead of running past the last section', () => {

@@ -12,6 +12,8 @@ export type MediaEngine = {
   play: () => void;
   pause: () => void;
   seek: (time: number) => void;
+  /** Show a frame while dragging, without committing the seek. */
+  preview?: (time: number) => void;
   rates?: () => number[];
   setRate: (rate: number) => void;
   /** How much of its own loudness it plays at, from 0 to 1. */
@@ -74,6 +76,9 @@ export type MediaClock = {
   /** Whether it is, or is about to be, moving. */
   running: () => boolean;
   scrubbing: () => boolean;
+  scrubStart: () => void;
+  scrubSong: (seconds: number) => void;
+  scrubEnd: () => void;
   atStart: () => boolean;
   /** Played to its own end, wherever the chart is by then. */
   ended: () => boolean;
@@ -123,6 +128,7 @@ export function createReferencePlayer({
   /** Asked to play. It stays true while loading holds the sound up. */
   let wanted = false;
   let scrub: { time: number; resume: boolean } | null = null;
+  let resumingScrub = false;
   let lastTick = 0;
   let pausedSinceSeek = false;
   let run: object = {};
@@ -154,6 +160,7 @@ export function createReferencePlayer({
   function halt(status: PlayerStatus, patch: Partial<PlayerState> = {}) {
     const moving = wanted;
     wanted = false;
+    resumingScrub = false;
     // Stopped in the middle of a drag, it stays stopped when that is let go.
     if (scrub) scrub.resume = false;
     clock.stop(now());
@@ -207,6 +214,8 @@ export function createReferencePlayer({
       if (wanted && !scrub) engine?.play();
     },
     playing() {
+      if (scrub) return engine?.pause();
+      resumingScrub = false;
       // YouTube's own controls can start it, with nothing asked of this player.
       const fresh = !wanted;
       wanted = true;
@@ -228,11 +237,13 @@ export function createReferencePlayer({
     interrupted: pause,
     paused() {
       // A drag holds it quiet for a moment. That is not a pause.
-      if (scrub || state.status === 'ended' || state.status === 'error') return;
+      // The iframe can also echo the drag's pause after we have asked it to play again.
+      if (scrub || resumingScrub || state.status === 'ended' || state.status === 'error') return;
       pausedSinceSeek = true;
       halt('paused');
     },
     ended() {
+      if (scrub) return;
       const loop = mediaLoop();
       if (loop && wanted) {
         go(loop.start, 'move');
@@ -415,21 +426,30 @@ export function createReferencePlayer({
       if (wanted) engine?.pause();
       clock.stop(now());
       newRun();
+      emit('move');
     },
     scrubTo(to: number) {
       if (!scrub) return;
-      scrub.time = clamp(to, 0, length());
+      const next = clamp(to, 0, length());
+      if (scrub.time === next) return;
+      scrub.time = next;
       emit('move');
     },
     scrubEnd(keep = true) {
       if (!scrub) return;
       const { time: to, resume } = scrub;
       scrub = null;
+      // Hold the click and drums even for the seek notification, until sound really starts.
+      const restart = resume && state.status !== 'loading';
+      if (restart) {
+        resumingScrub = source === 'youtube';
+        state = { ...state, status: 'waiting' };
+      }
       if (keep) seek(to);
-      if (!resume || state.status === 'loading') return emit('change');
-      // Not playing again until the engine says so, or a click could sound before its beat.
-      set({ status: 'waiting' });
-      engine?.play();
+      else emit('change');
+      // Playing an element parked at its exact end would start it over at zero.
+      if (restart && keep && to >= length()) halt('ended');
+      else if (restart) engine?.play();
     },
     destroy() {
       if (destroyed) return;
@@ -444,6 +464,12 @@ export function createReferencePlayer({
       songTime: (at) => time(at) - state.offset,
       running: () => wanted,
       scrubbing: () => scrub !== null,
+      scrubStart: () => player.scrubStart(),
+      scrubSong(seconds) {
+        player.scrubTo(seconds + state.offset);
+        if (scrub) engine?.preview?.(scrub.time);
+      },
+      scrubEnd: () => player.scrubEnd(),
       atStart: () => time(now()) <= startPoint(state.offset) + 0.05,
       ended: () => state.status === 'ended',
       run: () => run,

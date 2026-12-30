@@ -102,9 +102,8 @@ test('standalone gig mode is strictly read-only, reuses GigDock, and never mutat
   await expect(page.locator('.gig-dock')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Play 118 BPM', exact: true })).toBeVisible();
 
-  // Strictly read-only: no edit hitboxes, no highlight cycle buttons, no Cut/More controls
+  // Strictly read-only: no edit hitboxes, no Cut/More controls
   await expect(page.locator('.timeline-edit-cell')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^Cycle highlight/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Cut sections', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'More chart actions', exact: true })).toHaveCount(
     0,

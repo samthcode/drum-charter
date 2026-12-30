@@ -239,6 +239,60 @@ describe('a recording beside a chart', () => {
     expect(heard).not.toContain('start');
   });
 
+  it('scrubs in song seconds and only drops the loop when released outside it', () => {
+    const { player, ready, at, media } = setUp({ offset: 2.5 });
+    ready();
+    player.seek(14);
+    const loop = { id: 'a', label: 'Verse', start: 10, end: 14 };
+    player.setLoop(loop);
+    const { clock } = player;
+    clock.scrubStart();
+    clock.scrubSong(20);
+    expect(at()).toBe(22.5);
+    clock.scrubSong(11);
+    clock.scrubEnd();
+    expect(player.get().loop).toEqual(loop);
+    expect(media).toMatchObject({ time: 13.5, playing: false });
+    clock.scrubStart();
+    clock.scrubSong(14);
+    clock.scrubEnd();
+    expect(player.get().loop).toBeNull();
+    expect(media).toMatchObject({ time: 16.5, playing: false });
+  });
+
+  it('does not restart a short recording when dragging beyond it', () => {
+    const { player, ready, at, media } = setUp({ duration: 10 });
+    ready();
+    player.play();
+    player.clock.scrubStart();
+    player.clock.scrubSong(20);
+    player.clock.scrubEnd();
+    expect(at()).toBe(10);
+    expect(player.clock.ended()).toBe(true);
+    expect(media.playing).toBe(false);
+  });
+
+  it('ignores stale video time on resuming a drag and holds the beat until playback', () => {
+    const { player, ready, run, at } = setUp({ source: 'youtube', lag: 500 });
+    ready();
+    player.play();
+    run(2);
+    const { clock } = player;
+    clock.scrubStart();
+    clock.scrubSong(30);
+    expect(clock.rate()).toBe(0);
+    let seekRate: number | undefined;
+    clock.subscribe((event) => {
+      if (event === 'seek') seekRate = clock.rate();
+    });
+    clock.scrubEnd();
+    expect(seekRate).toBe(0);
+    run(0.25);
+    expect(at()).toBeCloseTo(30.25);
+    run(0.5);
+    expect(at()).toBeCloseTo(30.75);
+  });
+
   it('hands its level to whatever makes the sound', () => {
     const { player, media } = setUp();
     expect(media.level).toBe(1);

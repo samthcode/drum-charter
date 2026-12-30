@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import { grabPlayhead } from './playhead';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { newDrumSheet } from '../src/lib/drums';
 import {
@@ -2755,4 +2756,77 @@ test.describe('video in the phone score editor', () => {
     await expect(button('Bar 2')).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(() => pad.boundingBox()).toEqual(before);
   });
+});
+
+for (const speed of [1, 0.5]) {
+  test(`the chart dot holds local audio quiet and resumes the waveform at ${speed}×`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    await openWithAudio(page);
+    await closeSheet(page);
+    const stage = stageOf(page);
+    if (speed !== 1) {
+      await handleOf(page).click();
+      await speedOf(page).press('Home');
+      await expect(speedOf(page)).toHaveAttribute('aria-valuenow', String(speed));
+    }
+    await stage.getByRole('button', { name: 'Play the recording' }).click();
+    await expect.poll(async () => (await audioState(page)).playing).toBe(1);
+    const dot = await grabPlayhead(page);
+    await dot.row(1);
+    await expect(transportOf(page)).toContainText('Verse');
+    await expect.poll(() => placeOf(page)).toBeGreaterThan(14);
+    await expect.poll(async () => (await audioState(page)).playing).toBe(0);
+    await dot.row(2);
+    await expect(railOf(page)).toHaveAttribute('aria-valuetext', /Chorus/);
+    const reached = await placeOf(page);
+    await page.mouse.up();
+    await expect.poll(async () => (await audioState(page)).time).toBeGreaterThanOrEqual(reached);
+    await expect.poll(() => placeOf(page)).toBeGreaterThan(reached);
+    await expect(transportOf(page)).toContainText('Chorus');
+    const audio = await audioState(page);
+    expect(audio).toMatchObject({ playing: 1, rate: speed });
+    if (speed === 1) expect(audio.starts).toBeGreaterThan(0);
+    else expect(audio.starts).toBe(0);
+    await stage.getByRole('button', { name: 'Pause the recording' }).click();
+    const paused = await grabPlayhead(page);
+    await paused.row(1);
+    await expect(railOf(page)).toHaveAttribute('aria-valuetext', /Verse/);
+    await page.mouse.up();
+    await expect(
+      transportOf(page).getByRole('button', { name: 'Resume', exact: true }),
+    ).toBeVisible();
+    expect((await audioState(page)).playing).toBe(0);
+  });
+}
+
+test('the chart dot previews a landscape video and commits the latest position on blur', async ({
+  page,
+}) => {
+  await page.setViewportSize(LANDSCAPE);
+  await mockYouTube(page);
+  const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+  await importLibrary(page, library);
+  await page.goto(`/charts/${chart.id}/edit`);
+  await page.getByRole('button', { name: 'Show YouTube video' }).click();
+  const stage = stageOf(page);
+  await expect(stage).not.toHaveAttribute('data-sliding');
+  await stage.getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(() => placeOf(page)).toBeGreaterThan(0);
+  const dot = await grabPlayhead(page);
+  await dot.row(1, 0.25);
+  await expect(transportOf(page)).toContainText('Verse');
+  await expect.poll(() => youTubeCalls(page)).toContainEqual(expect.stringMatching(/^seek /));
+  await dot.row(1, 0.65);
+  await expect.poll(() => placeOf(page)).toBeGreaterThan(15);
+  const dropped = await placeOf(page);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await page.mouse.move(10, 10);
+  await page.mouse.up();
+  await expect.poll(() => placeOf(page)).toBeGreaterThan(dropped);
+  await expect(transportOf(page)).toContainText('Verse');
+  const calls = await youTubeCalls(page);
+  expect(calls.slice(-2)).toEqual([expect.stringMatching(/^seek /), 'play']);
+  expect(calls.filter((c) => c === 'pause')).toHaveLength(1);
 });

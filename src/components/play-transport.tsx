@@ -24,7 +24,7 @@ export function PlayTransport({
   onResume,
   onFromHere,
 }: {
-  follow: PlayFollowState & { readout: PlayReadoutStore };
+  follow: PlayFollowState & { readout: PlayReadoutStore; scrubbing: boolean };
   timeline: FollowTimeline | null;
   /** The song tempo as read, or empty without one. */
   tempo: string;
@@ -148,7 +148,7 @@ export function PlayTransport({
           ) : null}
         </span>
       )}
-      {status === 'playing' && !held && segment && (
+      {(status === 'playing' || follow.scrubbing) && !held && segment && (
         <>
           {segment.fermata && readout.fermataProgress !== null && (
             <span
@@ -249,7 +249,7 @@ export function PlayTransport({
           </button>
         </>
       )}
-      {status === 'paused' && (
+      {status === 'paused' && !follow.scrubbing && (
         <>
           {segment && (
             <span className="play-transport-readout play-transport-quiet">

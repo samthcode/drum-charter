@@ -12,7 +12,8 @@ import {
   useRef,
   useState,
   type ReactNode,
-  type Ref,
+  type PointerEventHandler,
+  type KeyboardEventHandler,
 } from 'react';
 import { FileText, Plus, TextCursorInput } from 'lucide-react';
 import type { Chart, LyricCue, LyricSource, Section } from '@/lib/model';
@@ -22,12 +23,11 @@ import { lyricCuesForSection } from '@/lib/cut';
 import { cueLyrics } from '@/lib/lyric-links';
 import { buildSectionTimeline } from '@/lib/play-follow';
 import { SectionEditSheetLazy as SectionEditSheet } from './chart-subviews';
-import { MOTION_SPRING, prefersReducedMotion } from '@/lib/motion';
+import { prefersReducedMotion } from '@/lib/motion';
 import {
   barText,
   insertSheetLine,
   isUncertainBars,
-  nextSheetHighlight,
   noteText,
   sheetDisplayRole,
   sheetHighlight,
@@ -46,8 +46,6 @@ import { useToast } from './toast';
 import { Button } from './ui';
 
 type Change = (fn: (chart: Chart) => void, remember?: boolean) => void;
-const HIGHLIGHT_NAME = { purple: 'Orchid', amber: 'Amber', crimson: 'Crimson', none: 'Off' };
-
 let cachedMeasureContext: CanvasRenderingContext2D | null | undefined;
 function getMeasureContext() {
   if (cachedMeasureContext === undefined && typeof document !== 'undefined')
@@ -68,10 +66,44 @@ export function timelineRowAttributes(
   };
 }
 
-export function TimelineNode({ section, ref }: { section: Section; ref?: Ref<HTMLSpanElement> }) {
+type TimelinePlayheadProps = {
+  attach: (element: HTMLSpanElement | null) => void;
+  enabled: boolean;
+  total: number;
+  onPointerDown: PointerEventHandler<HTMLSpanElement>;
+  onKeyDown: KeyboardEventHandler<HTMLSpanElement>;
+};
+
+/** The spine draws the trail. This handle travels over it. */
+function TimelinePlayhead({
+  attach,
+  enabled,
+  total,
+  onPointerDown,
+  onKeyDown,
+}: TimelinePlayheadProps) {
+  return (
+    <span ref={attach} className="timeline-follow">
+      <span
+        className="timeline-follow-head"
+        role="slider"
+        aria-label="Chart position"
+        aria-orientation="vertical"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={0}
+        aria-hidden={!enabled}
+        tabIndex={enabled ? 0 : -1}
+        onPointerDown={onPointerDown}
+        onKeyDown={onKeyDown}
+      />
+    </span>
+  );
+}
+
+function TimelineNode({ section }: { section: Section }) {
   return (
     <span
-      ref={ref}
       className="timeline-node"
       data-kind={
         section.cue
@@ -223,7 +255,7 @@ export function ChartTimeline({
   onAddLyrics,
   onQuickInput,
   lyricControls,
-  playheadRef,
+  playhead,
   mediaPick,
 }: {
   sections: Section[];
@@ -254,7 +286,7 @@ export function ChartTimeline({
   onQuickInput?: () => void;
   lyricControls?: ReactNode;
   /** Play and follow's spine playhead layer, moved by `usePlayFollow`. */
-  playheadRef?: Ref<HTMLSpanElement>;
+  playhead?: TimelinePlayheadProps;
   /** Reference media bridge for capturing or picking a fermata timestamp on the alignment stage. */
   mediaPick?: {
     source: 'audio' | 'youtube';
@@ -414,26 +446,6 @@ export function ChartTimeline({
     }
   }
 
-  const cycleHighlight = useCallback(
-    (section: Section, label: string, markerNode: HTMLSpanElement | null) => {
-      if (!editable || !onChange) return;
-      const current = sheetHighlight(section, prefs.defaultHighlights);
-      const next = nextSheetHighlight(current);
-      onChange((chart) => {
-        const target = chart.content.sections.find((item) => item.id === section.id);
-        if (target) target.highlight = next;
-      });
-      setNotice(`${label} highlight: ${HIGHLIGHT_NAME[next]}`);
-      if (!prefersReducedMotion()) {
-        markerNode?.animate([{ scale: '1' }, { scale: '1.18' }, { scale: '1' }], {
-          duration: 220,
-          easing: MOTION_SPRING,
-        });
-      }
-    },
-    [editable, onChange, prefs.defaultHighlights],
-  );
-
   const openEdit = useCallback((sectionId: string, field: SectionEditField) => {
     void SectionEditSheet.preload();
     setEditingTarget({ id: sectionId, field });
@@ -491,12 +503,7 @@ export function ChartTimeline({
           )}
           <div className="timeline-body">
             <span className="timeline-spine" aria-hidden="true" />
-            {playheadRef && (
-              // The trail is drawn by the spine itself (see usePlayFollow); this is the dot.
-              <span ref={playheadRef} className="timeline-follow" aria-hidden="true">
-                <span className="timeline-follow-head" />
-              </span>
-            )}
+            {playhead && <TimelinePlayhead {...playhead} />}
             <ol ref={listRef} className="timeline-rows" aria-label="Chart sections">
               {(only ? sections.filter(({ id }) => only.includes(id)) : sections).map((section) => (
                 <TimelineRow
@@ -515,7 +522,6 @@ export function ChartTimeline({
                   showRowLyricButton={showRowLyricButton}
                   defaultHighlights={prefs.defaultHighlights}
                   sectionNumbering={prefs.sectionNumbering}
-                  onCycleHighlight={cycleHighlight}
                   onOpenEdit={openEdit}
                   onOpenLyrics={onOpenLyrics}
                   onCue={onCue}
@@ -638,7 +644,6 @@ const TimelineRow = memo(function TimelineRow({
   showRowLyricButton,
   defaultHighlights,
   sectionNumbering,
-  onCycleHighlight,
   onOpenEdit,
   onOpenLyrics,
   onCue,
@@ -657,15 +662,12 @@ const TimelineRow = memo(function TimelineRow({
   showRowLyricButton: boolean;
   defaultHighlights: Preferences['defaultHighlights'];
   sectionNumbering: Preferences['sectionNumbering'];
-  onCycleHighlight: (section: Section, label: string, marker: HTMLSpanElement | null) => void;
   onOpenEdit: (sectionId: string, field: SectionEditField) => void;
   onOpenLyrics?: (id: string) => void;
   onCue?: (sectionId: string, lineId: string) => void;
 }) {
-  const markerRef = useRef<HTMLSpanElement>(null);
   const label = sheetLabel(section, sections, sectionNumbering);
   const displayLabel = label ?? (section.cue ? 'Cue' : 'Section');
-  const highlight = sheetHighlight(section, defaultHighlights);
   const isFermata = Boolean(!section.cue && section.fermata);
   const bars = barText(section);
   const notes = noteText(section);
@@ -747,21 +749,10 @@ const TimelineRow = memo(function TimelineRow({
       {...timelineRowAttributes(section, defaultHighlights)}
     >
       <div className="timeline-chart-row">
-        <span className="timeline-marker-slot" aria-hidden={!editable || undefined}>
-          {editable ? (
-            <button
-              type="button"
-              className="timeline-marker timeline-marker-editable"
-              aria-label={`Cycle highlight for ${displayLabel}: ${HIGHLIGHT_NAME[highlight]}`}
-              onClick={() => onCycleHighlight(section, displayLabel, markerRef.current)}
-            >
-              <TimelineNode section={section} ref={markerRef} />
-            </button>
-          ) : (
-            <span className="timeline-marker">
-              <TimelineNode section={section} />
-            </span>
-          )}
+        <span className="timeline-marker-slot" aria-hidden="true">
+          <span className="timeline-marker">
+            <TimelineNode section={section} />
+          </span>
         </span>
 
         <div className="timeline-main">

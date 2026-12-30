@@ -154,3 +154,31 @@ test('the shelf Aa chip keeps a sideways drag that sets off diagonally', async (
   await touchDrag(page, chip, DIAGONAL_START);
   await expect.poll(() => valueOf(chip)).toBeGreaterThan(before + 4);
 });
+
+test('the chart dot takes a vertical touch drag without giving up follow or swiping views', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await openDemo(page);
+  await page.evaluate(() => {
+    const key = 'drumcharter:prefs:v1';
+    localStorage.setItem(
+      key,
+      JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? '{}'), countInLength: 'none' }),
+    );
+  });
+  await page.reload();
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: 'Play', exact: true }).tap();
+  const head = page.getByRole('slider', { name: 'Chart position' });
+  await expect(head).toBeInViewport();
+  await touchDrag(
+    page,
+    head,
+    Array.from({ length: 14 }, (_, i) => [i * 4, (i + 1) * 12]),
+  );
+  await expect.poll(() => valueOf(head)).toBeGreaterThan(12);
+  await expect(shelf.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await expect(shelf.getByRole('button', { name: 'Follow the song' })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});

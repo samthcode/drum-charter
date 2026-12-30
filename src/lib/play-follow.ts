@@ -331,6 +331,38 @@ function placeWithin(
   };
 }
 
+/**
+ * Inverse of the spine playhead. Rows can have very different heights (lyrics, scores),
+ * so look up just the boxes needed for this frame. Cue rows have no duration of their own.
+ */
+export function timeAtY(
+  timeline: FollowTimeline,
+  y: number,
+  box: (segment: FollowSegment) => { top: number; bottom: number } | null,
+): number | null {
+  let low = 0;
+  let high = timeline.segments.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    const segment = timeline.segments[mid];
+    const rect = box(segment);
+    if (!rect) return null;
+    if (y < rect.top) high = mid;
+    else if (y >= rect.bottom) low = mid + 1;
+    else return segment.start + segment.duration * ((y - rect.top) / (rect.bottom - rect.top));
+  }
+  return timeline.segments[low]?.start ?? timeline.total;
+}
+
+/** Pixels per second, easing up towards either edge of the visible chart. */
+export function scrubSpeed(y: number, top: number, height: number): number {
+  const zone = Math.min(80, height * 0.22);
+  if (zone <= 0) return 0;
+  const distance = Math.min(y - top, top + height - y);
+  const strength = 1 - Math.max(0, Math.min(1, distance / zone));
+  return Math.sign(y - top - height / 2) * 720 * strength ** 2;
+}
+
 /** Elapsed seconds at which a segment starts, for restarting from a chosen section. */
 export function segmentStart(timeline: FollowTimeline, index: number): number {
   return timeline.segments[Math.max(0, Math.min(index, timeline.segments.length - 1))].start;

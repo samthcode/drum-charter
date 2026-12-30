@@ -2166,6 +2166,35 @@ html[data-scroll-locked='true'] .sheet-head {
     background-color var(--dur-instant, 120ms) ease,
     opacity 140ms ease-out;
 }
+/* Extend into the gutter, stopping before the section label. Only the visible dot
+   takes a drag, leaving the rest of the spine free for ordinary scrolling. */
+.sheet-scroll:has(.timeline-follow) {
+  /* Keep horizontal clipping, but include the gutter in the sheet's hit area. */
+  box-sizing: content-box;
+  padding-left: var(--video-gap, 18px);
+  margin-left: calc(-1 * var(--video-gap, 18px));
+}
+.timeline-follow-head[aria-hidden='false']::before {
+  content: '';
+  position: absolute;
+  inset: -20px -11px -20px -23px;
+}
+.timeline-follow-head[aria-hidden='false'] {
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.timeline-follow-head[aria-hidden='false']:active {
+  cursor: grabbing;
+}
+.timeline-follow-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 5px;
+}
+.timeline-row[aria-current='step'] .timeline-section {
+  color: color-mix(in srgb, var(--node-tone) 38%, var(--text));
+}
 /* Hollow while the reader has scrolled away; dimmed while paused. */
 .timeline-follow[data-following='false'] .timeline-follow-head {
   background: var(--canvas);
@@ -2309,24 +2338,6 @@ html[data-scroll-locked='true'] .sheet-head {
   left: var(--timeline-spine-x);
   top: 0;
   translate: -50% -50%;
-  width: 44px;
-  height: 44px;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  display: grid;
-  place-items: center;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
-.timeline-marker-editable {
-  cursor: pointer;
-}
-.timeline-marker-editable:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -8px;
 }
 .timeline-node {
   --node-size: 8px;
@@ -2656,9 +2667,6 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .timeline-edit-cell:hover .timeline-empty-hint {
     opacity: 0.36;
-  }
-  .timeline-marker-editable:hover .timeline-node {
-    border-color: var(--text);
   }
 }
 @media (max-width: 760px) {
@@ -3017,9 +3025,6 @@ html[data-scroll-locked='true'] .sheet-head {
 }
 .arrangement-timeline .timeline-reading {
   min-height: 22px;
-}
-.arrangement-timeline .timeline-marker {
-  pointer-events: none;
 }
 .arrangement-timeline .timeline-notes,
 .arrangement-timeline .timeline-bars {
