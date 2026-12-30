@@ -2877,3 +2877,76 @@ test('a paused chart dot stops scrolling at the offset video end and reverses im
   await page.mouse.up();
   await expect(stage.getByRole('button', { name: 'Play the recording' })).toBeVisible();
 });
+
+// Adding the offset to the section's start and taking it off again lands just short of it in one
+// and just past it in the other.
+for (const { offset, bars } of [
+  { offset: 0.7, bars: 4 },
+  { offset: 2.8, bars: 3 },
+]) {
+  test(`a paused drop among cues stays put with a recording ${offset}s ahead`, async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await mockYouTube(page);
+    const { library, chart } = chartLibrary({ youtubeId: VIDEO, youtubeOffset: offset });
+    chart.content.sections[0].bars = bars;
+    chart.content.sections.splice(
+      1,
+      0,
+      ...Array.from({ length: 30 }, () => ({
+        ...newSection(),
+        cue: true,
+        expression: 'Wait for the next downbeat',
+      })),
+    );
+    await importLibrary(page, library);
+    await page.goto(`/charts/${chart.id}/edit`);
+    await page.getByRole('button', { name: 'Show YouTube video' }).click();
+    const stage = stageOf(page);
+    await expect(stage).not.toHaveAttribute('data-sliding');
+    await stage.getByRole('button', { name: 'Play the recording' }).click();
+    await expect.poll(() => placeOf(page)).toBeGreaterThan(offset);
+    await stage.getByRole('button', { name: 'Pause the recording' }).click();
+    await page.getByRole('slider', { name: 'Chart position' }).press('Home');
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+    const dot = await grabPlayhead(page);
+    await dot.row(4);
+    await expect(dot.label).toHaveText(/Verse 1 · bar 1$/);
+    const held = (await dot.head.boundingBox())!;
+    await page.mouse.up();
+    await expect(dot.label).toBeHidden();
+    await expect(dot.head).toHaveAttribute('aria-valuetext', /^Verse 1/);
+    await expect(dot.head).toBeInViewport({ ratio: 1 });
+    expect(Math.abs((await dot.head.boundingBox())!.y - held.y)).toBeLessThan(2);
+  });
+}
+
+test('a loop going round brings the page back while a low drop is still gliding', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const made = chartLibrary();
+  // Sixteen seconds of Verse, several screens tall.
+  made.chart.content.sections[1].notes = 'Keep it steady and leave room for the vocal. '.repeat(35);
+  await openWithAudio(page, { made });
+  await closeSheet(page);
+  const stage = stageOf(page);
+  const dot = page.getByRole('slider', { name: 'Chart position' });
+  await stage.getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(async () => (await audioState(page)).playing).toBe(1);
+  await dot.press('PageDown');
+  await handleOf(page).click();
+  await stage.getByRole('button', { name: 'Loop Verse' }).click();
+  await dot.press('PageDown');
+  await expect.poll(() => placeOf(page)).toBeGreaterThan(19);
+  const held = await grabPlayhead(page);
+  const dock = (await page.locator('.pill-dock-stage').boundingBox())!;
+  await held.move(dock.y - 90);
+  await expect(held.label).toBeVisible();
+  const scrolled = await page.evaluate(() => scrollY);
+  await page.mouse.up();
+  await expect.poll(() => placeOf(page), { intervals: [50] }).toBeLessThan(12);
+  expect((await audioState(page)).starts).toBeGreaterThan(0);
+  await expect(dot).toBeInViewport({ timeout: 500 });
+  expect(await page.evaluate(() => scrollY)).toBeLessThan(scrolled);
+});

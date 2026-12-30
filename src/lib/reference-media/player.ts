@@ -4,6 +4,8 @@ import { clamp, loopIsOver, RATES, startPoint, toMedia, type Range } from './syn
 
 // A section boundary can come back a fraction of a millisecond short of the end.
 const END_EPSILON = 0.001;
+/** A video can stop this far short of the length it gives. */
+const END_SLACK = 0.5;
 
 export type MediaSource = 'audio' | 'youtube';
 
@@ -17,8 +19,9 @@ export type MediaEngine = {
   seek: (time: number) => void;
   /** Show a frame while dragging, without committing the seek. */
   preview?: (time: number) => void;
-  /** Check whether a delayed iframe pause really stuck after a seek. */
+  /** Check whether a delayed iframe pause or end really stuck after a seek. */
   isPaused?: () => boolean;
+  hasEnded?: () => boolean;
   rates?: () => number[];
   setRate: (rate: number) => void;
   /** How much of its own loudness it plays at, from 0 to 1. */
@@ -134,14 +137,9 @@ export function createReferencePlayer({
   /** Asked to play. It stays true while loading holds the sound up. */
   let wanted = false;
   let scrub: { time: number; resume: boolean; touchedEnd: boolean } | null = null;
-  // The iframe can echo the preview's play/pause/end after the committed seek.
-  // Only a seek well away from the end can safely defer an end notification.
-  let videoSeek: {
-    until: number;
-    fromEnd: boolean;
-    deferEnd: boolean;
-    deferred?: 'paused' | 'ended';
-  } | null = null;
+  // The iframe can echo the preview's play/pause/end after the committed seek. While it settles,
+  // hold back a stop that may be stale, then ask the iframe whether it really stopped.
+  let videoSeek: { until: number; fromEnd: boolean; deferred?: 'paused' | 'ended' } | null = null;
   const settling = () => (videoSeek && now() < videoSeek.until ? videoSeek : null);
   let lastTick = 0;
   let pausedSinceSeek = false;
@@ -232,7 +230,6 @@ export function createReferencePlayer({
       if (scrub || (!wanted && pending?.fromEnd)) return engine?.pause();
       if (pending) {
         delete pending.deferred;
-        if (!pending.fromEnd) videoSeek = null;
         if (state.status === 'playing') return;
       }
       // YouTube's own controls can start it, with nothing asked of this player.
@@ -269,7 +266,10 @@ export function createReferencePlayer({
     ended() {
       if (scrub) return;
       const pending = settling();
-      if (pending?.deferEnd) {
+      const nearEnd = clock.read(now()) >= length() - END_SLACK;
+      // Paused, it can only have ended if it had just run out by itself.
+      if (!wanted && (pending || !nearEnd)) return;
+      if (pending?.fromEnd && !nearEnd) {
         pending.deferred = 'ended';
         return;
       }
@@ -330,7 +330,8 @@ export function createReferencePlayer({
     if (videoSeek && at >= videoSeek.until) {
       const { deferred } = videoSeek;
       videoSeek = null;
-      if (wanted && deferred && engine.time() >= length() - END_EPSILON) return events.ended();
+      if (wanted && deferred && (engine.hasEnded?.() || engine.time() >= length() - END_EPSILON))
+        return events.ended();
       if (wanted && deferred === 'paused' && (engine.isPaused?.() ?? state.status === 'waiting')) {
         // The smooth clock kept moving while the iframe was actually stopped.
         clock.seek(engine.time(), at);
@@ -379,10 +380,15 @@ export function createReferencePlayer({
   }
   function seek(target: number, release?: { touchedEnd: boolean; resume: boolean }) {
     const to = seekTarget(target);
-    const fromEnd = release?.touchedEnd || (!wanted && state.status === 'ended');
+    // A second seek can overtake the echoes of the first.
+    const pending = settling();
+    const fromEnd =
+      release?.touchedEnd ||
+      pending?.fromEnd ||
+      (!wanted && (state.status === 'ended' || engine?.hasEnded?.()));
     videoSeek =
-      source === 'youtube' && (fromEnd || release?.resume)
-        ? { until: now() + SEEK_WAIT, fromEnd, deferEnd: fromEnd && to < length() - 2 }
+      source === 'youtube' && (fromEnd || release?.resume || pending)
+        ? { until: now() + SEEK_WAIT, fromEnd: !!fromEnd, deferred: pending?.deferred }
         : null;
     // Going outside the loop leaves it.
     const loop = mediaLoop();
@@ -395,6 +401,8 @@ export function createReferencePlayer({
     if (ended && wanted && state.status === 'playing') engine?.pause();
     go(to);
     if (ended) halt('ended');
+    // Seeking a video from its end starts it.
+    if (videoSeek?.fromEnd && !wanted) engine?.pause();
   }
 
   const player = {

@@ -172,6 +172,9 @@ export function usePlayFollow({
   const releasePointer = useRef<(() => void) | null>(null);
   // A deliberate seek to zero while paused keeps the transport and handle available.
   const pausedSeek = useRef<{ cueOffset: number } | null>(null);
+  // Where the chart last sent the recording. Adding and removing the offset can leave its clock
+  // a rounding error short of that, in the section before.
+  const sought = useRef<number | null>(null);
   // Section rows by ID, re-queried only when React replaces or removes one.
   const rows = useRef(new Map<string, HTMLElement>());
   const hereAt = useRef(0);
@@ -196,6 +199,8 @@ export function usePlayFollow({
     own: 0,
     repositionUntil: 0,
     gliding: false,
+    /** Song time at the last frame. */
+    time: 0,
   });
   // Set by Play, Resume and From here: go straight to the estimated point in one move.
   const reposition = useRef(false);
@@ -221,7 +226,11 @@ export function usePlayFollow({
   });
 
   const elapsed = useCallback((now: number) => {
-    if (mediaRef.current) return mediaRef.current.songTime(now);
+    if (mediaRef.current) {
+      const time = mediaRef.current.songTime(now);
+      const to = sought.current;
+      return to !== null && Math.abs(time - to) < 1e-6 ? to : time;
+    }
     const { base, startedAt } = clock.current;
     return startedAt === null ? base : base + (now - startedAt) / 1000;
   }, []);
@@ -399,6 +408,7 @@ export function usePlayFollow({
       if (media) {
         // A recording can have an intro before the first chart row.
         if (time === 0 && media.songTime(performance.now()) < 0) return;
+        sought.current = time;
         media.scrubSong(time);
       } else clock.current.base = time;
       if (time > 0 && time < line.total && (!range || (time >= range.start && time <= range.end)))
@@ -455,6 +465,10 @@ export function usePlayFollow({
         clock.current = { base: line.total, startedAt: null };
         t = line.total;
       }
+      // A buffered recording goes round its loop without saying so. The page then has to
+      // follow it back rather than finish gliding to where it was let go.
+      if (t < scroll.current.time - 0.05 && media?.progress()) scroll.current.gliding = false;
+      scroll.current.time = t;
       const position = positionAt(line, Math.max(0, t));
       let status: PlayStatus = media
         ? mediaStatus(media, t, line.total)
@@ -664,9 +678,16 @@ export function usePlayFollow({
         const offScreen =
           staveOffScreen ?? (point !== null && (point < bandTop || point > bandTop + bandHeight));
         // A release near the dock can be a long way from the usual reading
-        // position. Glide back at follow speed, including with reduced motion.
+        // position. Glide back at follow speed, including with reduced motion,
+        // for as long as the dot itself stays in view.
         const distant = offScreen || Math.abs(target - s.pos) > bandHeight;
-        if (reposition.current || (!offScreen && Math.abs(target - s.pos) < bandHeight / 4))
+        const dot = anchor!.top + position.progress * (anchor!.bottom - anchor!.top);
+        if (
+          reposition.current ||
+          dot < bandTop ||
+          dot > bandTop + bandHeight ||
+          (!offScreen && Math.abs(target - s.pos) < bandHeight / 4)
+        )
           s.gliding = false;
         const far = reposition.current || (distant && !s.gliding);
         reposition.current = false;
@@ -916,6 +937,7 @@ export function usePlayFollow({
           startedAt: held.resume ? performance.now() : null,
         };
       scroll.current.gliding = true;
+      scroll.current.time = elapsed(performance.now());
       epoch.current++;
       drag.current = null;
       setScrubbing(false);
@@ -980,8 +1002,10 @@ export function usePlayFollow({
     if (!Object.hasOwn(keys, event.key)) return;
     event.preventDefault();
     const to = Math.max(Math.min(t, 0), Math.min(Math.max(timeline.total, t), keys[event.key]));
-    if (media) media.seekSong(to);
-    else
+    if (media) {
+      sought.current = to;
+      media.seekSong(to);
+    } else
       clock.current = {
         base: to,
         startedAt: clock.current.startedAt === null ? null : performance.now(),

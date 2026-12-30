@@ -600,7 +600,16 @@ test('a paused chart dot stays visible through untimed cues and accepts small tr
   const name = dot.label.locator('span').first();
   expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   const head = (await dot.head.boundingBox())!;
-  expect((await dot.label.boundingBox())!.x).toBeGreaterThan(head.x + head.width);
+  const caption = (await dot.label.boundingBox())!;
+  expect(caption.x).toBeGreaterThan(head.x + head.width);
+  // It covers the name underneath from its first letter.
+  const title = page.locator('.timeline-row').nth(7).getByText('Half-time breakdown');
+  const letters = await title.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect().x;
+  });
+  expect(caption.x).toBeLessThanOrEqual(letters);
   expect((await resume.boundingBox())!.x).toBe(initial.x);
 
   // Cue rows share the time of the next downbeat, which is still off screen.
@@ -627,4 +636,78 @@ test('a paused chart dot stays visible through untimed cues and accepts small tr
   await page.clock.runFor(50);
   await expect(dot.head).toBeInViewport({ ratio: 1 });
   await expect(dot.label).toBeHidden();
+});
+
+for (const width of [360, 430, 1280]) {
+  test(`the shelf controls hold still on Pause, Resume and a paused drag at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const { library, chart } = timedLibrary();
+    const long = 'Half-time instrumental before the last chorus';
+    Object.assign(chart.content.sections[2], { titleMode: 'custom', name: long });
+    await importLibrary(page, library);
+    await skipCountIn(page);
+    await page.goto(`/charts/${chart.id}/edit`);
+    const shelf = page.locator('.pill-shelf');
+    const button = (name: string) => shelf.getByRole('button', { name, exact: true });
+    await button('Play').click();
+    const left = async (name: string) => (await button(name).boundingBox())!.x;
+    const pause = await left('Pause');
+    const mixer = await left('Mixer');
+    await button('Pause').click();
+    const start = (await button('Start again').boundingBox())!;
+    const dot = await grabPlayhead(page);
+    for (const [row, name] of [
+      [1, 'Verse 1'],
+      [2, long],
+      [3, 'Chorus 1'],
+    ] as const) {
+      await dot.row(row);
+      await expect(shelf.locator('.play-transport-name')).toHaveText(name);
+      expect(await left('Resume')).toBe(pause);
+      expect(await button('Start again').boundingBox()).toEqual(start);
+      expect(await left('Mixer')).toBe(mixer);
+      if (name !== long || width < 1280) continue;
+      const label = dot.label.locator('span').first();
+      expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+    await page.mouse.up();
+    await button('Resume').click();
+    expect(await left('Pause')).toBe(pause);
+    expect(await left('Mixer')).toBe(mixer);
+  });
+}
+
+test('a playing drop among untimed cues brings the next section straight into view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.clock.install();
+  const { library, chart } = timedLibrary();
+  chart.content.sections.splice(
+    1,
+    0,
+    ...Array.from({ length: 30 }, () => ({
+      ...newSection(),
+      cue: true,
+      expression: 'Wait for the next downbeat',
+    })),
+  );
+  await importLibrary(page, library);
+  await skipCountIn(page);
+  await page.goto(`/charts/${chart.id}/edit`);
+  await page.locator('.pill-shelf').getByRole('button', { name: 'Play', exact: true }).click();
+  const dot = await grabPlayhead(page);
+  await dot.row(4);
+  await page.clock.runFor(50);
+  await expect(dot.label).toContainText('Verse 1');
+  const current = page.locator('.timeline-row[aria-current="step"]');
+  await expect(current).not.toBeInViewport();
+  await page.mouse.up();
+  await page.clock.runFor(500);
+  await expect(current).toContainText('Verse 1');
+  await expect(current).toBeInViewport();
+  await expect(dot.head).toBeInViewport({ ratio: 1 });
 });

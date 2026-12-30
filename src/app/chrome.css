@@ -2215,7 +2215,7 @@ html[data-scroll-locked='true'] .sheet-head {
   box-shadow:
     0 0 0 2px var(--text),
     0 0 0 5px var(--canvas),
-    0 0 0 10px rgba(244, 244, 246, 0.16);
+    0 0 0 8px rgba(244, 244, 246, 0.2);
 }
 @media (hover: hover) {
   .timeline-follow:not([data-scrubbing]) .timeline-follow-head[aria-hidden='false']:hover {
@@ -2231,9 +2231,10 @@ html[data-scroll-locked='true'] .sheet-head {
   pointer-events: none;
   top: 50%;
   transform: translateY(-50%);
-  left: 32px;
+  /* From where the section names start, so none of the one underneath shows beside it. */
+  left: 22px;
   width: max-content;
-  max-width: min(280px, calc(100vw - var(--beside-video, 0px) - 92px));
+  max-width: min(480px, calc(100vw - var(--beside-video, 0px) - 82px));
   padding: 4px 9px;
   background: var(--surface-alt);
   border: 1px solid var(--border);
@@ -5700,6 +5701,7 @@ html[data-scroll-locked='true'] .sheet-head {
     pointer-events: none;
   }
   .pill-shelf-inner {
+    container-type: inline-size;
     width: 100%;
     min-width: 0;
     min-height: var(--shelf-row);
@@ -7308,16 +7310,25 @@ html[data-scroll-locked='true'] .sheet-head {
     color: var(--text);
     font-weight: 600;
   }
-  /* Keep Resume anchored as the paused section name changes under a drag. */
-  .sheet-reading-tools-inner:has(.play-transport[data-status='paused']) {
-    justify-content: flex-start;
-  }
-  .play-transport[data-status='paused'],
-  .play-transport-quiet {
+  /* Once playing, the controls keep to the ends of the shelf and the words change between
+     them, so nothing under a thumb moves with a section name or on Pause and Resume. */
+  .play-transport:not([data-status='idle']) {
     flex-grow: 1;
   }
-  .play-transport-quiet {
-    justify-content: center;
+  .play-transport-readout,
+  .play-transport-from {
+    margin-inline: auto;
+  }
+  /* A paused name shortens before Start again loses its word. Only the shelf's own width
+     decides that, not the name being dragged past. */
+  .play-transport[data-status='paused'] {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  @container (max-width: 289px) {
+    .play-transport[data-status='paused'] .play-transport-word {
+      display: none;
+    }
   }
   .play-transport-quiet strong {
     color: #c2c2cc;
@@ -7344,8 +7355,8 @@ html[data-scroll-locked='true'] .sheet-head {
   .play-transport[data-status='countin'] .play-transport-readout {
     color: var(--role-chorus, #b997e8);
   }
-  /* Narrow shelves step down: "of N" goes first, then the clock and the secondary words
-     ("From", "Start"), then "bar"; only the icon level shortens a section name. The primary
+  /* Narrow shelves step down: "of N" goes first, then the clock and the "From" beside a
+     section name, then "bar"; only the icon level shortens a section name. The primary
      button keeps its word, so Follow and Resume never read as Play. */
   .sheet-reading-tools:is([data-fit='short'], [data-fit='tight'], [data-fit='icon'])
     .play-transport-of {
@@ -7359,7 +7370,7 @@ html[data-scroll-locked='true'] .sheet-head {
     display: none;
   }
   .sheet-reading-tools[data-fit='icon'] .play-transport {
-    flex: 0 1 auto;
+    flex-shrink: 1;
     min-width: 0;
   }
   .pill-chart-dock .pill-audio-cell {

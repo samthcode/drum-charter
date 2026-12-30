@@ -217,6 +217,7 @@ export function createYouTubeEngine(
       applyLevel();
     },
     isPaused: () => player?.getPlayerState() === STATE.paused,
+    hasEnded: () => player?.getPlayerState() === STATE.ended,
     time: () => (begun ? (player?.getCurrentTime() ?? 0) : cued),
     destroy() {
       gone = true;

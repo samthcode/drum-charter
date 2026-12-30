@@ -18,7 +18,7 @@ function setUp({
   let stale: { time: number; until: number } | null = null;
   const calls: string[] = [];
   const heard: PlayerEvent[] = [];
-  const media = { time: 0, playing: false, rate: 1, level: 0 };
+  const media = { time: 0, playing: false, ended: false, rate: 1, level: 0 };
   const player = createReferencePlayer({ source, offset, now: () => now });
   const events: EngineEvents = player.events();
   player.attach({
@@ -40,6 +40,7 @@ function setUp({
     setRate: (rate) => (media.rate = rate),
     setLevel: (level) => (media.level = level),
     isPaused: () => !media.playing,
+    hasEnded: () => media.ended,
     time: () => (stale && now < stale.until ? stale.time : media.time),
     destroy: () => calls.push('destroy'),
   });
@@ -311,6 +312,7 @@ describe('a recording beside a chart', () => {
     (method) => {
       const { player, ready, events, at, media } = setUp({ source: 'youtube' });
       ready();
+      player.play();
       events.ended();
       if (method === 'drag') {
         player.clock.scrubStart();
@@ -327,6 +329,103 @@ describe('a recording beside a chart', () => {
       expect(player.clock.ended()).toBe(true);
     },
   );
+
+  it('stays paused through several seeks away from an ended video', () => {
+    const { player, ready, events, at, media, run } = setUp({ source: 'youtube' });
+    ready();
+    player.play();
+    events.ended();
+    expect(player.clock.ended()).toBe(true);
+    for (const to of [99, 98]) {
+      player.clock.seekSong(to);
+      // Seeking an ended iframe starts it, and its last end can still be on its way.
+      media.playing = true;
+      run(0.1);
+      events.playing();
+      events.ended();
+      expect(media.playing).toBe(false);
+      expect(player.get().status).toBe('paused');
+      expect(at()).toBe(to);
+    }
+    // Two seeks before the iframe answers either of them.
+    player.clock.seekSong(99);
+    player.clock.seekSong(98);
+    events.playing();
+    run(2);
+    expect(player.running()).toBe(false);
+    expect(at()).toBe(98);
+  });
+
+  it('takes an end that the video reports just after pausing itself', () => {
+    const { player, ready, events, run, media } = setUp({ source: 'youtube' });
+    ready();
+    player.seek(98);
+    player.play();
+    run(1.8);
+    media.playing = false;
+    events.paused();
+    events.ended();
+    expect(player.clock.ended()).toBe(true);
+  });
+
+  it.each([1, 1.5, 2])('never loses the real end of a video at %s×', (rate) => {
+    for (const from of [96.5, 97.9, 99]) {
+      const { player, ready, events, run, media } = setUp({ source: 'youtube' });
+      ready();
+      player.setRate(rate);
+      player.play();
+      player.scrubStart();
+      player.scrubTo(100);
+      player.scrubTo(from);
+      player.scrubEnd();
+      // It can stop well short of the length it gave, with buffering holding the clock back.
+      events.waiting();
+      run((99.3 - from) / rate);
+      Object.assign(media, { playing: false, ended: true });
+      events.ended();
+      run(1.6);
+      expect(player.clock.ended()).toBe(true);
+      expect(player.running()).toBe(false);
+    }
+  });
+
+  it('plays on when an end left over from the drag arrives after the drop', () => {
+    const { player, ready, events, run } = setUp({ source: 'youtube' });
+    ready();
+    player.setRate(2);
+    player.play();
+    player.scrubStart();
+    player.scrubTo(100);
+    player.scrubTo(98.6);
+    player.scrubEnd();
+    events.ended();
+    expect(player.running()).toBe(true);
+    events.playing();
+    run(0.2);
+    expect(player.get().status).toBe('playing');
+  });
+
+  it('keeps playing through a pause echoed after an ordinary drag', () => {
+    const { player, ready, events, run, media, at, heard } = setUp({ source: 'youtube' });
+    ready();
+    player.play();
+    player.scrubStart();
+    player.scrubTo(25);
+    player.scrubEnd();
+    player.seek(30);
+    heard.length = 0;
+    events.playing();
+    events.paused();
+    events.playing();
+    run(2);
+    expect(heard).not.toContain('stop');
+    expect(player.get().status).toBe('playing');
+    expect(at()).toBeCloseTo(32);
+    // Once it has settled, a pause pressed on the video counts at once.
+    media.playing = false;
+    events.paused();
+    expect(player.get().status).toBe('paused');
+  });
 
   it('allows a real end immediately after a preview near the end of a video', () => {
     const { player, ready, events, run } = setUp({ source: 'youtube' });
@@ -374,10 +473,11 @@ describe('a recording beside a chart', () => {
       player.scrubTo(22);
       player.scrubEnd();
       if (seekAgain) player.seek(99.6);
-      media.time = 100;
+      Object.assign(media, { time: 100, ended: true });
       events.ended();
       if (!seekAgain) run(2);
       expect(player.clock.ended()).toBe(true);
+      media.ended = false;
       player.play();
     }
   });
