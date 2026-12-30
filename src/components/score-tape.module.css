@@ -1,0 +1,377 @@
+/* The stave, its counts and the pad. The column at the left stays put, and the rest slides as one
+   past it. */
+.tape {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.side {
+  position: relative;
+  flex: none;
+  width: var(--side);
+}
+.roll {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: auto hidden;
+  /* A bounce at the start would pull the lines of the stave away from the clef. */
+  overscroll-behavior-x: none;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+.roll::-webkit-scrollbar {
+  display: none;
+}
+.music {
+  position: relative;
+  height: 100%;
+}
+
+/* ---- The lines, the same on both sides of the seam */
+.staff {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.staff i {
+  position: absolute;
+  inset-inline: 0;
+  background: color-mix(in srgb, var(--text) 65%, var(--canvas));
+}
+.staff[data-quiet] i {
+  background: color-mix(in srgb, var(--text) 36%, var(--canvas));
+}
+
+/* ---- What stays put */
+.head {
+  position: relative;
+  height: var(--stave);
+  margin-top: var(--wave);
+}
+.head > span:not(.staff) {
+  position: absolute;
+  left: 0;
+}
+.head svg {
+  display: block;
+  overflow: visible;
+}
+.metre {
+  position: absolute;
+}
+.everything {
+  /* On a line of its own, or the names under it would stand a little lower than the music. */
+  display: flex;
+  height: var(--counts);
+  width: 100%;
+  min-height: 0;
+  gap: 3px;
+  justify-content: flex-start;
+  color: var(--micro-label);
+  font-size: 11px;
+  font-weight: 620;
+}
+.everything[aria-pressed='true'] {
+  color: var(--text);
+}
+.names {
+  position: relative;
+}
+.place {
+  position: absolute;
+  inset-inline: 0;
+  display: flex;
+}
+.names button {
+  position: relative;
+  display: block;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border-radius: 8px;
+  color: #d2d2d8;
+  font-size: inherit;
+  font-weight: 640;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+.names button > span {
+  position: absolute;
+  left: 3px;
+  top: var(--at);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  line-height: 1.1;
+  transform: translateY(-50%);
+}
+/* On a line the name stands in from the left, and the line gives way to it. */
+.place[data-line] {
+  flex-direction: row-reverse;
+}
+.place[data-line] button {
+  color: var(--micro-label);
+  font-weight: 600;
+}
+.place[data-line] button > span {
+  left: auto;
+  right: 0;
+  padding: 1px 4px 1px 5px;
+  background: var(--canvas);
+}
+.names .mate {
+  flex: 0 0 20px;
+}
+.names .mate > span {
+  left: 1px;
+}
+.place[data-line] .mate > span {
+  right: auto;
+  left: 1px;
+  padding: 0;
+}
+.names .mateHead {
+  position: static;
+  height: auto;
+  opacity: 0.6;
+  transform: none;
+}
+.names button[aria-pressed='true'] {
+  color: var(--fam-tone);
+}
+.names [aria-pressed='true'] .mateHead {
+  opacity: 1;
+}
+.names button[data-locked],
+.names button[data-pressing] {
+  background: color-mix(in srgb, var(--fam-tone) 17%, transparent);
+}
+.names button[data-locked] > span {
+  background: none;
+}
+.tape[data-wide] .names .mate {
+  flex-basis: 30px;
+}
+
+/* ---- The stave */
+.stave {
+  position: relative;
+  height: var(--stave);
+  cursor: grab;
+}
+.stave:active {
+  cursor: grabbing;
+}
+.piece {
+  position: absolute;
+  pointer-events: none;
+}
+.piece svg {
+  overflow: visible;
+}
+.stave > button {
+  position: absolute;
+  inset-block: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: 9px;
+  cursor: inherit;
+}
+.stave > button:active,
+.stave > button:hover {
+  background: none;
+}
+.lit {
+  position: absolute;
+  top: var(--wave);
+  bottom: 0;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.085);
+  pointer-events: none;
+}
+.needle {
+  position: absolute;
+  top: var(--wave);
+  bottom: 0;
+  width: 1.5px;
+  margin-left: -0.75px;
+  background: rgba(255, 255, 255, 0.34);
+  pointer-events: none;
+}
+.playhead {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  inset-block: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* ---- The counts */
+.counts {
+  position: relative;
+  z-index: 2;
+  height: var(--counts);
+  touch-action: none;
+}
+.counts > button {
+  position: absolute;
+  inset-block: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--micro-label);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.counts > button:active {
+  background: none;
+}
+.counts > button > span {
+  position: absolute;
+  left: var(--at);
+  top: 50%;
+  display: grid;
+  place-items: center;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 3px;
+  border-radius: 99px;
+  line-height: 1;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+/* In the score's own spacing there may only be room for the beats. */
+.counts > button[data-tight]:not([data-first], [data-bead]) > span {
+  opacity: 0;
+}
+.counts > button[data-first] {
+  color: var(--text);
+  font-weight: 680;
+}
+/* The seam between the quavers of a split beat. */
+.counts > button[data-part]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  inset-block: 8px;
+  border-left: 1px dashed rgba(255, 255, 255, 0.28);
+}
+.counts > button[data-bead] > span {
+  background: var(--text);
+  color: var(--canvas);
+  font-weight: 720;
+}
+.tape[data-wide] .counts > button {
+  font-size: 13px;
+}
+
+/* ---- The stave to play on */
+.pad {
+  position: relative;
+  cursor: pointer;
+  touch-action: pan-x;
+}
+.plumb {
+  position: absolute;
+  inset-block: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.11);
+  pointer-events: none;
+}
+.barline {
+  position: absolute;
+  top: calc(var(--wave) + var(--staff-end));
+  width: 1px;
+  margin-left: -0.5px;
+  background: rgba(255, 255, 255, 0.42);
+  pointer-events: none;
+}
+.ghost {
+  opacity: 0.27;
+}
+.aim {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.aim[data-press] {
+  opacity: 1;
+}
+.aim > i {
+  position: absolute;
+  inset-block: 0;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.07);
+}
+.aim > b {
+  position: absolute;
+  z-index: 6;
+  padding: 6px 11px;
+  border-radius: 99px;
+  background: var(--text);
+  color: var(--canvas);
+  font-size: 12.5px;
+  font-weight: 660;
+  line-height: 1;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+/* ---- Bars with no steps of their own, and what follows the last */
+.card {
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--wave) + var(--stave));
+  bottom: 0;
+  background: var(--canvas);
+  touch-action: pan-x;
+}
+.next {
+  position: absolute;
+  top: calc(var(--wave) + var(--stave) + var(--counts));
+  height: var(--pad);
+  width: 116px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+}
+.next button {
+  min-height: 44px;
+  gap: 7px;
+  padding: 0 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.over {
+  position: absolute;
+  z-index: 7;
+  inset: calc(var(--wave) + var(--stave)) 0 0;
+  background: var(--canvas);
+}
+
+/* ---- The recording under this score */
+.wave {
+  display: block;
+  cursor: pointer;
+  fill: none;
+  stroke: #7d7d8a;
+  stroke-width: 2;
+}
+.wave:hover {
+  stroke: #a2a2ae;
+}

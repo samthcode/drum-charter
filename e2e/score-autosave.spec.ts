@@ -1,16 +1,14 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { createDemo } from '../src/lib/demo';
 import { linkedMusicCopy, newDrumSheet, type DrumSheet } from '../src/lib/drums';
 import { buildLocalBackup } from '../src/lib/library-store';
 import { emptyLibrary, type Library } from '../src/lib/model-core';
 import { seeWhatIsThere, switchSheetView } from './pill-helpers';
+import { button, editorOf, repeatLastBar } from './score-editor';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-const button = (scope: Page | Locator, name: string) =>
-  scope.getByRole('button', { name, exact: true });
 const sheet = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true });
-const editorOf = (page: Page) => sheet(page, 'Write sheet music');
 
 async function saved(page: Page) {
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeAttached();
@@ -361,8 +359,8 @@ test('adding a score to a new lyric cue keeps a later caption and recalculates d
       bar: 1,
       loop: true,
     });
-  await button(editorOf(page), 'Duplicate bar').click();
-  await button(editorOf(page), 'Duplicate bar').click();
+  await repeatLastBar(editorOf(page));
+  await repeatLastBar(editorOf(page));
   await button(editorOf(page), 'Insert + Save to Sheet Music').click();
   await expect.poll(async () => (await chartPlacementsOnDisk(page))[0]?.playsFrom).toBeUndefined();
   await button(section, 'Cancel').click();

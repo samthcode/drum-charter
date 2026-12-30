@@ -48,6 +48,7 @@ import {
   type ReferencePlayer,
 } from '@/lib/reference-media/player';
 import { clamp, MAX_OFFSET, RATES, startPoint, tidyOffset } from '@/lib/reference-media/sync';
+import type { Peaks } from '@/lib/reference-media/peaks';
 import type { YouTubeReference } from '@/lib/reference-media/youtube';
 import { uid } from '@/lib/uid';
 import { useAudioActions } from './audio';
@@ -58,6 +59,10 @@ import { useWorkspaceActions } from './workspace';
 export const ScoreRecording = createContext<{
   player: ReferencePlayer;
   mount: (element: HTMLDivElement | null) => void;
+  /** Where the chart's sections come in it. */
+  timeline: FollowTimeline | null;
+  /** The shape of a file, once it is known. */
+  peaks?: Peaks;
 } | null>(null);
 
 /** A recording that is out on the stage. */

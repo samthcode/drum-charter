@@ -1836,7 +1836,12 @@ function ChartReader({
     <ScoreRecording
       value={
         referenceSession && !referenceSession.leaving && !gig
-          ? { player: referenceSession.player, mount: setScoreHost }
+          ? {
+              player: referenceSession.player,
+              mount: setScoreHost,
+              timeline: followTimeline,
+              peaks: referenceSession.source === 'audio' ? reference.audio?.peaks : undefined,
+            }
           : null
       }
     >

@@ -1797,11 +1797,13 @@ html:has(.stage[data-aligning]) {
   }
 }
 
+/* ---- In the score editor: one deck beside the music, whatever the recording */
 .scoreTransport {
   display: flex;
   align-items: center;
-  height: 44px;
-  gap: 2px;
+  height: 48px;
+  gap: 4px;
+  padding: 0 14px 0 6px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -1810,30 +1812,30 @@ html:has(.stage[data-aligning]) {
   background: var(--text);
   color: var(--canvas);
   background-clip: padding-box;
-  border: 4px solid transparent;
+  border: 5px solid transparent;
   border-radius: 50%;
 }
-.scoreTransport .skip button {
+.scoreTransport .skip {
   height: 44px;
-  width: 44px;
-  gap: 2px;
+  border: 0;
 }
+.scoreTransport .skip button {
+  width: 38px;
+}
+.scoreTransport .skip button + button::before,
 .scoreTransport .skip button::after {
   content: none;
 }
-.scoreTransport .skip {
-  height: 30px;
-}
 .scoreSeek {
+  position: relative;
   flex: 1;
   min-width: 0;
-  position: relative;
-  margin-inline: 4px;
-  height: 44px;
+  height: 48px;
+  margin-left: 4px;
 }
 .scoreSeek .rail {
-  height: 44px;
-  padding-block: 22px 12px;
+  height: 48px;
+  padding-block: 27px 11px;
   border-radius: 5px;
 }
 .scoreSeek .track {
@@ -1841,21 +1843,23 @@ html:has(.stage[data-aligning]) {
   border-radius: 3px;
 }
 .scoreSeek .needle {
-  top: 22px;
-  bottom: 12px;
+  top: 25px;
+  bottom: 9px;
 }
 .scoreSeek .rail::after {
   content: none;
 }
 .scoreLabel {
   position: absolute;
-  top: 3px;
+  top: 7px;
   display: flex;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  gap: 8px;
   width: 100%;
-  gap: 4px;
-  justify-content: center;
   font-weight: 600;
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 1.2;
 }
 .scoreLabel .block {
   position: static;
@@ -1867,117 +1871,177 @@ html:has(.stage[data-aligning]) {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.scoreLabel .scoreTime {
-  margin-right: auto;
-}
 .scoreSeek[data-waveform] :is(.scoreLabel, .track, .needle) {
   visibility: hidden;
 }
-@media (min-width: 600px) and (max-height: 520px) {
-  /* Keep the waveform within the short header and the full tape available to drag. */
-  .scoreSeek .canvas {
-    clip-path: inset(5px 0);
-  }
+.scoreSeek[data-waveform] .rail {
+  padding: 0;
 }
 .scoreTransport button.scoreSwitch {
-  color: var(--text);
+  display: flex;
   flex: none;
-  width: 44px;
-  padding: 0;
-  height: 44px;
   flex-direction: column;
-  gap: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 44px;
+  height: 44px;
+  margin-right: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--text);
   font-size: 11px;
   font-weight: 600;
-  border-radius: 14px;
-  background: var(--drawer-control);
-  border: 3px solid transparent;
-  background-clip: padding-box;
+}
+/* The stave has the waveform over it already. */
+[data-over-score] .scoreTransport .scoreSwitch {
+  display: none;
 }
 .scoreTransport .scoreSwitch[aria-pressed='true'] {
-  background-color: var(--accent-soft);
+  background: var(--selection-fill);
 }
 .scoreTransport [role='alert'] {
-  margin-left: 4px;
+  margin-left: 6px;
 }
-@container (max-width: 310px) {
-  .scoreTransport {
-    gap: 0;
-  }
-  .scoreSeek {
-    margin-inline: 0;
-  }
-  .scoreLabel {
-    font-size: 10px;
-    letter-spacing: -0.02em;
-  }
-}
-@container (min-width: 600px) {
-  .scoreTransport button.scoreSwitch {
-    flex-direction: row;
-    gap: 6px;
-    width: 78px;
-    font-size: 13px;
-    border-radius: 999px;
-    border-width: 6px 3px;
-  }
-  .scoreLabel {
-    font-size: 12px;
-  }
-}
+
 .scoreVideo {
-  position: absolute;
-  top: 6px;
-  inset-inline: 10px;
   --pane: 200px;
-  max-width: 356px;
-  margin: auto;
-}
-@media (min-width: 1024px), (min-width: 520px) and (max-height: 520px) {
-  .scoreVideo {
-    inset: 0 auto 0 8px;
-    width: calc(var(--editor-video) - 10px);
-    height: 200px;
-  }
-}
-@media (min-width: 520px) and (max-height: 520px) {
-  .scoreVideo {
-    bottom: var(--pill-height);
-  }
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  width: var(--player-width);
 }
 /* The closing copy has no iframe. Leave no empty video panel over the dock. */
 :global(.pill-sheet-ghost) .scoreVideo,
-[data-video-hidden] .scoreVideo,
-:global(dialog):has([data-video-view='score']) .scoreVideo {
+[data-video-hidden] .scoreVideo {
   display: none;
 }
-:global(dialog):has([data-video-view='video']) .scoreVideo {
-  inset: 48px auto auto 10px;
-  width: var(--player-width);
+/* Beside the video on a phone: the time and the section, then the buttons, under the score's name.
+   The song runs along the bottom of both. */
+.scoreTransport[data-video] {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr);
+  gap: 6px 0;
+  height: 200px;
+  padding: 44px 8px 4px 5px;
 }
-[data-video-view='video'] [data-recording='details'] .scoreTransport > :is(.play, .skip) {
-  display: none;
+.scoreTransport[data-video] .scoreSeek {
+  display: contents;
 }
-[data-video-view='video'] .scoreTransport [role='alert'],
-[data-video-view='video'] .scoreSeek {
+.scoreTransport[data-video] .scoreLabel {
+  position: static;
+  grid-area: 1 / 1 / 2 / 3;
+  align-self: end;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: 6px;
+  font-size: 13px;
+}
+.scoreTransport[data-video] .scoreTime {
+  font-size: 25px;
+  font-weight: 640;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+.scoreTransport[data-video] .rail {
   position: absolute;
-  inset: 248px 0 auto;
-  margin: 0;
+  inset: 200px 0 auto;
+  height: 12px;
+  padding: 0;
+  border-radius: 0;
 }
-[data-video-view] .scoreLabel {
-  /* Keep both ends of the text inside the slider's focus outline. */
-  padding-inline: 3px;
-  gap: 2px;
+.scoreTransport[data-video] .rail::after {
+  content: '';
+  inset: 0 0 -8px;
 }
-[data-video-view='video'] .scoreLabel {
-  font-size: 12px;
+.scoreTransport[data-video] .track {
+  height: 100%;
+  border-radius: 0;
 }
-@container (max-width: 399px) {
-  /* Keep numbered section names readable beside the Video button. */
-  [data-video-view='score'] .scoreTransport {
-    gap: 0;
+.scoreTransport[data-video] .needle {
+  top: 0;
+  bottom: 0;
+}
+@media (min-width: 1024px) and (min-height: 600px) {
+  .scoreTransport[data-video] {
+    display: flex;
+    height: 48px;
+    gap: 4px;
+    padding: 0 14px 0 6px;
   }
-  [data-video-view='score'] .scoreSeek {
-    margin-inline: 0;
+  .scoreTransport[data-video] .scoreSeek {
+    display: block;
+  }
+  .scoreTransport[data-video] .scoreLabel {
+    position: absolute;
+    flex-direction: row-reverse;
+    padding: 0;
+    font-size: 12px;
+  }
+  .scoreTransport[data-video] .scoreTime {
+    font-size: inherit;
+    letter-spacing: 0;
+    line-height: inherit;
+  }
+  .scoreTransport[data-video] .rail {
+    position: relative;
+    inset: auto;
+    height: 48px;
+    padding-block: 27px 11px;
+  }
+  .scoreTransport[data-video] .track {
+    height: 10px;
+    border-radius: 3px;
+  }
+  .scoreTransport[data-video] .needle {
+    top: 25px;
+    bottom: 9px;
+  }
+}
+@media (min-width: 520px) and (max-height: 520px) {
+  .scoreTransport {
+    height: 44px;
+    padding-inline: 0 6px;
+  }
+  .scoreSeek {
+    height: 44px;
+  }
+  .scoreSeek .rail {
+    height: 44px;
+    padding-block: 24px 10px;
+  }
+  .scoreSeek .needle {
+    top: 22px;
+    bottom: 8px;
+  }
+  .scoreLabel {
+    top: 5px;
+  }
+  /* Under the video, down the left. */
+  .scoreTransport[data-video] {
+    display: flex;
+    height: auto;
+    gap: 0;
+    padding: 14px 8px 0 2px;
+  }
+  .scoreTransport[data-video] .skip button {
+    width: 32px;
+  }
+  .scoreTransport[data-video] .scoreLabel {
+    flex: 1;
+    min-width: 0;
+    align-items: flex-end;
+    font-size: 11.5px;
+  }
+  .scoreTransport[data-video] .scoreTime {
+    font-size: 15px;
+  }
+  .scoreTransport[data-video] .rail {
+    inset: 200px auto auto 0;
+    width: 200px;
+    height: 10px;
   }
 }

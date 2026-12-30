@@ -17,6 +17,7 @@ export type ActionMenuItem = {
   /** Marks the current choice in a set with a tick. */
   checked?: boolean;
   destructive?: boolean;
+  disabled?: boolean;
   restoreFocus?: boolean;
   /** Opens a sheet of its own, so a sheet offering this action morphs into it. */
   opensSheet?: boolean;
@@ -99,6 +100,7 @@ export function ActionMenu({
                           key={item.label}
                           as="button"
                           type="button"
+                          disabled={item.disabled}
                           className={`${itemClass} ${item.destructive ? styles.destructive : ''}`}
                           aria-current={item.checked || undefined}
                           onClick={() => {

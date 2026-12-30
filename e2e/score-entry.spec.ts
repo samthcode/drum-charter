@@ -1,83 +1,124 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { buildLocalBackup } from '../src/lib/library-store';
 import { createDemo } from '../src/lib/demo';
 import { emptyLibrary, newSection } from '../src/lib/model';
+import {
+  barOf,
+  button,
+  count,
+  drag,
+  editorOf,
+  finger,
+  metreOf,
+  middle,
+  newScore,
+  pickMetre,
+  repeatLastBar,
+  tool,
+  written,
+} from './score-editor';
 
-const button = (scope: Page | Locator, name: string) =>
-  scope.getByRole('button', { name, exact: true });
-const editorOf = (page: Page) =>
-  page.getByRole('dialog', { name: 'Write sheet music', exact: true });
-
-async function newScore(page: Page) {
-  await page.goto('/sheet-music');
-  await button(page, 'New score').first().click();
-  return editorOf(page);
-}
-const stave = (editor: Locator) => editor.getByRole('group', { name: 'Stave', exact: true });
-/** The notes of the current beat, as a screen reader hears them. */
-const written = (editor: Locator, notes: string | RegExp) =>
-  expect(editor.getByText(/^Bar \d+, beat/)).toHaveText(notes);
-/** The left of a beat and the middle of the stave, where the drummer would point. */
-async function onStave(editor: Locator, beat: number, along: number) {
-  const beats = (await button(editor, `Beat ${beat}`).boundingBox())!;
-  const lines = (await stave(editor).boundingBox())!;
-  return { x: beats.x + beats.width * along, y: lines.y + lines.height / 2 };
-}
-async function dragStave(
-  page: Page,
-  editor: Locator,
-  from: [number, number],
-  to: [number, number],
-) {
-  const a = await onStave(editor, ...from);
-  const b = await onStave(editor, ...to);
-  await page.mouse.move(a.x, a.y);
-  await page.mouse.down();
-  await page.mouse.move(b.x, b.y, { steps: 8 });
-  await page.mouse.up();
+/** The space on the pad beside a drum's name, level with a count. */
+async function padAt(editor: Locator, drum: string, step: Locator) {
+  const row = editor.getByRole('group', { name: 'Drum kit', exact: true });
+  const { y } = await middle(button(row, drum));
+  return { x: (await middle(step)).x, y };
 }
 
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
+  test('a tap on the pad writes that drum at that step, and a hold opens the note', async ({
+    page,
+  }) => {
+    const editor = await newScore(page);
+    const at = async (drum: string, beat: number, said?: string) =>
+      padAt(editor, drum, count(editor, beat, said));
+    const tap = async (...place: Parameters<typeof at>) => {
+      const { x, y } = await at(...place);
+      await page.touchscreen.tap(x, y);
+    };
+    await tap('Snare', 2);
+    await written(editor, 'Bar 1 of 1, beat 2, 1 of 2 Snare');
+    await tap('Kick', 1, '&');
+    await written(editor, 'Bar 1 of 1, beat 1, 2 of 2 Kick');
+    // The same place again takes it out.
+    await tap('Kick', 1, '&');
+    await written(editor, 'Bar 1 of 1, beat 1, rest');
+
+    // A finger that slides reaches the drum it ends on.
+    const touch = await finger(page);
+    const [from, to] = [await at('Kick', 3), await at('Floor tom', 3)];
+    await touch('touchStart', from);
+    await touch('touchMove', { x: from.x, y: (from.y + to.y) / 2 });
+    await touch('touchMove', to);
+    await touch('touchEnd');
+    await written(editor, 'Bar 1 of 1, beat 3, 1 of 2 Floor tom');
+
+    await touch('touchStart', await at('Snare', 2));
+    const note = editor.getByRole('group', { name: 'Edit note', exact: true });
+    await expect(note).toContainText('Snare');
+    await touch('touchEnd');
+    await button(note, 'Finish focus').tap();
+    await written(editor, 'Bar 1 of 1, beat 2, 1 of 2 Snare');
+  });
+
+  test('a drum held by its name goes in wherever the counts are tapped', async ({ page }) => {
+    const editor = await newScore(page);
+    const touch = await finger(page);
+    await touch('touchStart', await middle(button(editor, 'Kick')));
+    await expect(button(editor, 'Kick, locked')).toBeVisible();
+    await touch('touchEnd');
+    await count(editor, 1).tap();
+    await count(editor, 3, '&').tap();
+    await written(editor, 'Bar 1 of 1, beat 3, 2 of 2 Kick');
+    // Another name takes the lock over, and its own name lets it go.
+    await button(editor, 'Snare').tap();
+    await count(editor, 2).tap();
+    await written(editor, 'Bar 1 of 1, beat 2, 1 of 2 Snare');
+    await button(editor, 'Snare, locked').tap();
+    await count(editor, 1).tap();
+    await written(editor, 'Bar 1 of 1, beat 1, 1 of 2 Kick');
+  });
+
   test('a brush stays on for new hits until it is tapped again', async ({ page }) => {
     const editor = await newScore(page);
     await button(editor, 'Accent').tap();
     await button(editor, 'Snare').tap();
-    await button(editor, 'Beat 2').tap();
+    await count(editor, 2).tap();
     await button(editor, 'Snare').tap();
-    await written(editor, 'Bar 1, beat 2, 1 of 2 accent Snare');
+    await written(editor, 'Bar 1 of 1, beat 2, 1 of 2 accent Snare');
     await button(editor, 'Accent').tap();
-    await button(editor, 'Beat 3').tap();
+    await count(editor, 3).tap();
     await button(editor, 'Snare').tap();
-    await written(editor, 'Bar 1, beat 3, 1 of 2 Snare');
+    await written(editor, 'Bar 1 of 1, beat 3, 1 of 2 Snare');
 
-    // A technique from the palette takes its place in the row while it is on.
-    await button(editor, 'More brushes').tap();
-    await page.getByRole('menu').getByText('Flam', { exact: true }).tap();
-    await expect(button(editor, 'Flam')).toHaveAttribute('aria-pressed', 'true');
-    await button(editor, 'Beat 4').tap();
+    // The stroke picked last keeps the place at the end of the row.
+    await expect(button(editor, 'Drag')).toHaveCount(0);
+    await tool(editor, 'Drag');
+    await expect(button(editor, 'Drag')).toHaveAttribute('aria-pressed', 'true');
+    await count(editor, 4).tap();
     await button(editor, 'Snare').tap();
-    await written(editor, /beat 4, .*flam.*Snare|beat 4, .*Snare.*flam/i);
-    await button(editor, 'Flam').tap();
-    await expect(button(editor, 'More brushes')).toBeVisible();
+    await written(editor, /beat 4, .*drag.*Snare|beat 4, .*Snare.*drag/i);
+    await button(editor, 'Drag').tap();
+    await expect(button(editor, 'Drag')).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('sticking walks from note to note, and a pattern covers the bar', async ({ page }) => {
     const editor = await newScore(page);
     await button(editor, '1/16').tap();
     await button(editor, 'Snare').tap();
-    await button(editor, 'Bar 1').tap();
+    await barOf(editor, 1).tap();
     await button(editor, 'Fill bar 1 · Snare').tap();
-    await button(editor, 'Bar 1').tap();
-    await button(editor, 'Sticking').tap();
+    await button(editor, 'Done with selection').tap();
+    await tool(editor, 'Sticking');
     const tools = editor.getByRole('group', { name: 'Sticking', exact: true });
     await tools.getByRole('button', { name: /^Right hand/ }).tap();
     await tools.getByRole('button', { name: /^Left hand/ }).tap();
     await written(editor, /1 of 4 Snare R, 2 of 4 Snare L, 3 of 4 Snare, 4 of 4 Snare$/);
     await tools.getByRole('button', { name: /^Paradiddle over/ }).tap();
     await button(editor, 'Finish sticking').tap();
-    await button(editor, 'Beat 1').tap();
+    await count(editor, 1).tap();
     await written(editor, /3 of 4 Snare [RL], 4 of 4 Snare [RL]$/);
     await button(editor, 'Undo hit or change').tap();
     await written(editor, /1 of 4 Snare R, 2 of 4 Snare L, 3 of 4 Snare, 4 of 4 Snare$/);
@@ -88,7 +129,7 @@ test.describe('phone', () => {
     await button(editor, 'Snare').tap();
     const places = async () =>
       Promise.all(
-        ['Stave', 'Select beat', 'Drum kit'].map(async (name) => {
+        ['Stave', 'Count', 'Drum kit'].map(async (name) => {
           const part = editor.getByRole('group', { name, exact: true });
           const { y, height } = (await part.boundingBox())!;
           return [Math.round(y), Math.round(height)];
@@ -103,56 +144,108 @@ test.describe('phone', () => {
       })
       .toBe(true);
     const before = await places();
-    const steps: [open: string, close: string][] = [
-      ['Focus', 'Finish focus'],
-      ['Sticking', 'Finish sticking'],
-      ['Bar 1', 'Bar 1'],
+    const steps: [open: () => Promise<void>, close: string][] = [
+      [() => tool(editor, 'Edit note'), 'Finish focus'],
+      [() => tool(editor, 'Sticking'), 'Finish sticking'],
+      [() => barOf(editor, 1).tap(), 'Done with selection'],
+      [() => button(editor, 'Accent').tap(), 'Accent'],
+      [() => button(editor, 'Add bar').tap(), 'Undo hit or change'],
     ];
     for (const [open, close] of steps) {
-      await button(editor, open).tap();
-      expect(await places(), open).toEqual(before);
+      await open();
+      expect(await places(), `before ${close}`).toEqual(before);
       await button(editor, close).tap();
-      expect(await places(), close).toEqual(before);
+      expect(await places(), `after ${close}`).toEqual(before);
     }
-    await button(editor, 'Add bar').tap();
-    // Another bar is drawn to its own size, in the same room.
-    expect((await places()).at(-1)).toEqual(before.at(-1));
   });
 });
 
-test('steps selected on the stave are marked, moved and repeated', async ({ page }) => {
+test('the lines of the stave and the pad run straight on past the drum names', async ({ page }) => {
+  const editor = await newScore(page);
+  for (const drum of ['Snare', 'Kick', 'Crash']) await button(editor, drum).click();
+  for (let i = 0; i < 3; i++) await repeatLastBar(editor);
+  for (const [width, height] of [
+    [390, 844],
+    [667, 375],
+    [820, 1180],
+    [1440, 900],
+  ]) {
+    await page.setViewportSize({ width, height });
+    for (const bar of [1, 3]) {
+      await barOf(editor, bar).click();
+      await expect
+        .poll(() =>
+          editor.locator('[data-sheet-gesture="tape"]').evaluate((tape) => {
+            const roll = tape.querySelector('[data-tape-roll]')!;
+            const seam = roll.getBoundingClientRect().left;
+            const lines = [...tape.querySelectorAll('[data-staff-line]')].map((line) => {
+              const { left, right, top, height } = line.getBoundingClientRect();
+              return { fixed: !roll.contains(line), left, right, at: `${top}/${height}` };
+            });
+            const fixed = lines.filter((l) => l.fixed);
+            return {
+              lines: fixed.length,
+              // Each runs up to the seam, and one at the same height goes on from there.
+              joined: fixed.every(
+                (l) =>
+                  Math.abs(l.right - seam) < 0.01 &&
+                  lines.some((m) => !m.fixed && m.at === l.at && m.left <= seam && m.right > seam),
+              ),
+            };
+          }),
+        )
+        .toEqual({ lines: 10, joined: true });
+    }
+  }
+});
+
+test('selected steps are marked, moved and repeated', async ({ page }) => {
   const editor = await newScore(page);
   await button(editor, 'Snare').click();
   await button(editor, 'Repeat beat').click();
-  await dragStave(page, editor, [1, 0.2], [2, 0.95]);
+  await drag(page, count(editor, 1), count(editor, 2, '&'));
   const range = editor.getByRole('group', { name: /^Change / });
   await expect(range).toBeVisible();
   await button(editor, 'Accent').click();
   await range.getByRole('button', { name: /^Repeat / }).click();
   // The repeat stays selected, so it can go on or be cleared.
   await range.getByRole('button', { name: /^Repeat / }).click();
-  await range.getByRole('button', { name: /^Clear / }).click();
+  await editor.getByRole('button', { name: /^Clear / }).click();
   await page.keyboard.press('Escape');
-  await expect(range).toHaveCount(0);
+  await expect(button(editor, 'Done with selection')).toHaveCount(0);
   await written(editor, /^(?!.*Snare)/);
-  await button(editor, 'Bar 1').click();
-  for (const [beat, notes] of [
-    [1, '1 of 2 accent Snare'],
-    [2, '1 of 2 accent Snare'],
-  ] as const) {
-    await button(editor, `Beat ${beat}`).click();
-    await written(editor, `Bar 1, beat ${beat}, ${notes}`);
+  for (const beat of [1, 2]) {
+    await count(editor, beat).click();
+    await written(editor, new RegExp(`^Bar 1 of \\d+, beat ${beat}, 1 of 2 accent Snare$`));
   }
+});
+
+test('the score can be seen in its own spacing, and written in there too', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const editor = await newScore(page);
+  await button(editor, '1/16').click();
+  const spacing = button(editor, 'Spacing as written');
+  const room = () =>
+    editor.locator('[data-tape-roll]').evaluate((el) => el.scrollWidth - el.clientWidth);
+  const spread = await room();
+  await spacing.click();
+  await expect(spacing).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(room).toBeLessThan(spread);
+  await count(editor, 1, 'e').click();
+  await button(editor, 'Snare').click();
+  await written(editor, 'Bar 1 of 1, beat 1, 2 of 4 Snare');
+  await spacing.click();
+  await expect.poll(room).toBe(spread);
+  await expect(count(editor, 1, 'e')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('a new metre keeps what the drummer chooses, over the bars they choose', async ({ page }) => {
   const editor = await newScore(page);
   await button(editor, 'Kick').click();
-  await button(editor, 'Beat 4').click();
+  await count(editor, 4).click();
   await button(editor, 'Snare').click();
-  await button(editor, 'Duplicate bar').click();
-  const metre = editor.getByLabel('Time signature for this bar');
-  await metre.selectOption('3/4');
+  await repeatLastBar(editor);
+  await pickMetre(editor, '3/4');
   const sheet = page.getByRole('dialog', { name: 'Change to 3/4' });
   await sheet.getByRole('button', { name: /^Every bar/ }).click();
   await expect(sheet.getByRole('button', { name: /^Keep the notes that fit/ })).toContainText(
@@ -162,25 +255,25 @@ test('a new metre keeps what the drummer chooses, over the bars they choose', as
   await button(sheet, 'Change').click();
   await expect(sheet).toHaveCount(0);
   // Eight beats fill three bars of three, with every note kept.
-  await expect(button(editor, 'Bar 3')).toBeVisible();
-  await expect(metre).toHaveValue('3/4');
+  await expect(barOf(editor, 3)).toBeVisible();
+  await expect(metreOf(editor, '3/4')).toBeVisible();
   await button(editor, 'Undo hit or change').click();
-  await expect(button(editor, 'Bar 3')).toHaveCount(0);
-  await expect(metre).toHaveValue('4/4');
+  await expect(barOf(editor, 3)).toHaveCount(0);
+  await expect(metreOf(editor, '4/4')).toBeVisible();
 });
 
 test('a groove can be written from the keyboard', async ({ page }) => {
   const editor = await newScore(page);
-  await button(editor, 'Beat 1').focus();
+  await count(editor, 1).focus();
   await page.keyboard.press('k');
   await page.keyboard.press('h');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('h');
   await page.keyboard.press('Control+ArrowRight');
   await page.keyboard.press('Shift+S');
-  await written(editor, 'Bar 1, beat 2, 1 of 2 accent Snare');
+  await written(editor, 'Bar 1 of 1, beat 2, 1 of 2 accent Snare');
   await page.keyboard.press('Shift+ArrowLeft');
-  await expect(editor.getByRole('group', { name: /^Change / })).toBeVisible();
+  await expect(button(editor, 'Done with selection')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Backspace');
   await written(editor, /^(?!.*Snare)/);
@@ -194,51 +287,53 @@ test('a groove can be written from the keyboard', async ({ page }) => {
 
 test('a held key writes once', async ({ page }) => {
   const editor = await newScore(page);
-  await button(editor, 'Beat 1').focus();
+  await count(editor, 1).focus();
   for (let i = 0; i < 4; i++) await page.keyboard.down('s');
   await page.keyboard.up('s');
-  await written(editor, 'Bar 1, beat 1, 1 of 2 Snare');
+  await written(editor, 'Bar 1 of 1, beat 1, 1 of 2 Snare');
   for (let i = 0; i < 4; i++) await page.keyboard.down('n');
   await page.keyboard.up('n');
-  await expect(button(editor, 'Bar 2')).toBeVisible();
-  await expect(button(editor, 'Bar 3')).toHaveCount(0);
+  await expect(barOf(editor, 2)).toBeVisible();
+  await expect(barOf(editor, 3)).toHaveCount(0);
   // Moving goes on for as long as the key is held.
   await page.keyboard.press('[');
   for (let i = 0; i < 4; i++) await page.keyboard.down('ArrowRight');
   await page.keyboard.up('ArrowRight');
-  await written(editor, /^Bar 1, beat 3/);
+  await written(editor, /^Bar 1 of 2, beat 3/);
 });
 
 test('a new grouping covers the bars the drummer chooses, and their repeats', async ({ page }) => {
   const editor = await newScore(page);
-  const metre = editor.getByLabel('Time signature for this bar');
-  const grouping = editor.getByLabel('Beat grouping for this bar');
-  await metre.selectOption('7/8');
+  await pickMetre(editor, '7/8');
   await button(editor, 'Kick').click();
-  await button(editor, 'Duplicate bar').click();
+  await repeatLastBar(editor);
   await button(editor, 'Repeats').click();
   await button(page, 'Add %').click();
   await button(page, 'Back to the score').click();
-  await button(editor, 'Bar 1').click();
+  await barOf(editor, 1).click();
   const regroup = async (groups: string, scope: RegExp) => {
-    await grouping.selectOption(groups);
+    await pickMetre(editor, groups);
     const sheet = page.getByRole('dialog', { name: `Group 7/8 as ${groups}` });
     await sheet.getByRole('button', { name: scope }).click();
     await button(sheet, 'Change').click();
     await expect(sheet).toHaveCount(0);
   };
+  const grouped = async (bar: number, groups: string) => {
+    await barOf(editor, bar).click();
+    await metreOf(editor).click();
+    await expect(editor.getByRole('menuitem', { name: groups, exact: true })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    await page.keyboard.press('Escape');
+  };
   await regroup('3+2+2', /^Every bar/);
-  for (const bar of [1, 2, 3]) {
-    await button(editor, `Bar ${bar}`).click();
-    await expect(grouping).toHaveValue('3+2+2');
-  }
+  for (const bar of [2, 3, 1]) await grouped(bar, '3+2+2');
   // The last bar still repeats the one before it, so that one takes it along.
-  await button(editor, 'Bar 2').click();
+  await barOf(editor, 2).click();
   await regroup('2+3+2', /^This bar/);
-  await button(editor, 'Bar 3').click();
-  await expect(grouping).toHaveValue('2+3+2');
-  await button(editor, 'Bar 1').click();
-  await expect(grouping).toHaveValue('3+2+2');
+  await grouped(3, '2+3+2');
+  await grouped(1, '3+2+2');
 });
 
 test('a score written for one verse goes to the others and says where it is used', async ({

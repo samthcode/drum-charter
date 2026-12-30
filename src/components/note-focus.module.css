@@ -1,0 +1,151 @@
+.focus {
+  position: absolute;
+  inset: 0 10px 0 0;
+  display: grid;
+  grid-template: 40px minmax(0, 1fr) / minmax(0, 1fr) min(47%, 190px);
+  gap: 0 10px;
+  border-top: 1px solid var(--border-subtle);
+  animation: focus-in 160ms var(--ease-out);
+}
+@keyframes focus-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (min-width: 740px) and (min-height: 521px) {
+  .focus {
+    grid-template-columns: minmax(0, 1fr) 280px;
+    gap: 0 24px;
+    padding-inline: max(0px, 50% - 400px);
+  }
+}
+.head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.head strong {
+  min-width: 84px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 640;
+}
+.head span {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 8px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.head button {
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+.head button:disabled {
+  opacity: 0.34;
+}
+.head button:last-child {
+  color: var(--text);
+}
+.pad {
+  position: relative;
+  min-height: 0;
+  margin-block: 8px;
+  touch-action: none;
+}
+.pad > i {
+  position: absolute;
+  inset-inline: 0;
+  height: 1px;
+  margin-top: -0.5px;
+  background: color-mix(in srgb, var(--text) 36%, var(--canvas));
+}
+.pad > svg:first-of-type {
+  position: absolute;
+  left: 0;
+}
+.pad polygon {
+  fill: transparent;
+  cursor: pointer;
+}
+.pad > b {
+  position: absolute;
+  z-index: 2;
+  top: -6px;
+  left: 50%;
+  padding: 6px 11px;
+  border-radius: 99px;
+  background: var(--text);
+  color: var(--canvas);
+  font-size: 12.5px;
+  font-weight: 660;
+  line-height: 1;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.graces {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+}
+.graces button {
+  justify-content: flex-start;
+  gap: 5px;
+  min-height: 38px;
+  padding: 0 6px;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.graces button[aria-pressed='true'] {
+  color: var(--fam-tone);
+  background: color-mix(in srgb, var(--fam-tone) 15%, transparent);
+}
+.graces .chip {
+  position: static;
+  flex: none;
+  transform: none;
+}
+/* The strokes and techniques of the note. */
+.hitTools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+}
+.hitTools button {
+  min-height: 40px;
+  color: var(--text);
+  background: var(--drawer-control);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.hitTools button[aria-pressed='true'] {
+  color: var(--selection-ink);
+  background: var(--selection-fill);
+}
+.hitTools button:disabled {
+  opacity: 0.4;
+}
+@media (prefers-reduced-motion: reduce) {
+  .focus {
+    animation: none;
+  }
+}

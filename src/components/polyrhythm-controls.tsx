@@ -4,24 +4,20 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type MouseEvent,
   type PointerEvent,
-  type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import type { BeatPlace } from '@/lib/drums';
 import { tupletGlyphs } from '@/lib/polyrhythm-notation';
-import type { PlacedLabel } from '@/lib/stave-labels';
 import actions from './chart-actions.module.css';
-import type { BarLayout, StaveNote } from './drum-stave';
 import { glyph } from './drum-glyphs';
 import styles from './polyrhythm-controls.module.css';
 import selector from './select.module.css';
 import { useHoldPress } from './use-hold-press';
+import { useEdgeScroll } from './use-range-drag';
 import { usePopup } from './use-popup';
 
 /** Digits and ratios in the music font, as the score sets them. */
-function Ratio({ text, height }: { text: string; height: number }) {
+export function Ratio({ text, height }: { text: string; height: number }) {
   const { width, glyphs } = tupletGlyphs(text, 0);
   return (
     <svg
@@ -37,10 +33,6 @@ function Ratio({ text, height }: { text: string; height: number }) {
     </svg>
   );
 }
-/** How wide a label's text is set, in CSS pixels at its usual size. */
-export const labelWidth = (text: string) =>
-  text === 'Beats' ? 39 : (tupletGlyphs(text, 0).width * 11) / 13 + 12;
-export const LABEL_HEIGHT = 17;
 
 const STEPS = Array.from({ length: 15 }, (_, i) => i + 2);
 /** The number of equal steps, a page at a time. */
@@ -48,12 +40,10 @@ export function StepCounts({
   value,
   perPage,
   onPick,
-  selectedRef,
 }: {
   value: number;
   perPage: number;
   onPick: (steps: number) => void;
-  selectedRef: (node: HTMLButtonElement | null) => void;
 }) {
   const own = Math.floor((value - STEPS[0]) / perPage);
   const [shown, setShown] = useState<{ value: number; page?: number }>({ value });
@@ -70,7 +60,6 @@ export function StepCounts({
           aria-label={`${n} equal steps`}
           title={`${n} equal steps`}
           aria-pressed={n === value}
-          ref={n === value ? selectedRef : undefined}
           onClick={() => onPick(n)}
         >
           <Ratio text={`${n}`} height={14} />
@@ -193,166 +182,60 @@ function LayerMenu({
   );
 }
 
-export type StaveLayer = {
-  /** A polyrhythm's place in the score, or -1 for the beats' own hits. */
-  layer: number;
-  text: string;
-  /** The beats it covers, in words. */
-  span?: string;
-  box: PlacedLabel;
-};
-// How far outside a label or notehead a tap still counts, in CSS pixels.
-const LABEL_REACH = 13;
-const NOTE_REACH = 24;
-
-/** Wraps the bar's stave with a small label for each layer. A tap goes to the nearest label or
- * note. A label switches to its layer, or opens the actions of the layer already chosen. */
-export function StaveLayers({
-  view,
-  layers,
-  notes,
+/** The polyrhythms of a score, each a small label on its own number. A tap chooses one, or opens
+ * the actions of the one already chosen. */
+export function RhythmLabels({
+  rhythms,
   active,
   menuFor,
   onPick,
-  onNote,
-  onElsewhere,
-  children,
 }: {
-  view: Pick<BarLayout, 'viewBoxWidth' | 'above' | 'viewBoxHeight'>;
-  layers: StaveLayer[];
-  notes: StaveNote[];
-  active: number;
-  menuFor: (layer: number) => LayerAction[];
-  onPick: (layer: number) => void;
-  onNote: (note: StaveNote, layer: number) => void;
-  /** A tap that is near neither, at this distance across the screen. */
-  onElsewhere?: (x: number) => void;
-  children: ReactNode;
+  rhythms: {
+    rhythm: number;
+    text: string;
+    /** The beats it covers, in words. */
+    span: string;
+    x: number;
+    y: number;
+    /** Whether the score draws its number there already. */
+    bracket: boolean;
+  }[];
+  active?: number;
+  menuFor: (rhythm: number) => LayerAction[];
+  onPick: (rhythm: number) => void;
 }) {
-  const stave = useRef<HTMLDivElement>(null);
-  const buttons = useRef(new Map<number, HTMLButtonElement>());
-  const [menu, setMenu] = useState<{ layer: number; anchor: HTMLElement }>();
-  const [pressed, setPressed] = useState<number>();
-  // The hold's timer keeps the handlers of the render it started in, so it reads this instead.
-  const press = useRef<{ layer?: number; wasOpen: boolean }>({ wasOpen: false });
-  const { pressing, handlers } = useHoldPress({
-    onTrigger: () => press.current.layer !== undefined && open(press.current.layer),
-  });
-  // Undo can switch layers under an open menu, which then has nothing to act on.
-  if (menu && menu.layer !== active) setMenu(undefined);
-  const opened = layers.find((l) => l.layer === menu?.layer);
-
-  function open(layer: number) {
-    if (layer !== active) onPick(layer);
-    const anchor = buttons.current.get(layer);
-    setMenu(anchor && { layer, anchor });
+  const [menu, setMenu] = useState<{ rhythm: number; anchor: HTMLElement }>();
+  // Undo can switch rhythms under an open menu, which then has nothing to act on.
+  if (menu && menu.rhythm !== active) setMenu(undefined);
+  const opened = rhythms.find((r) => r.rhythm === menu?.rhythm);
+  function open(rhythm: number, anchor: HTMLElement) {
+    if (rhythm !== active) onPick(rhythm);
+    setMenu({ rhythm, anchor });
   }
-  function tap(layer: number, close = false) {
-    if (layer !== active) onPick(layer);
-    else if (close) setMenu(undefined);
-    else open(layer);
-  }
-  function under(event: MouseEvent) {
-    const rect = stave.current!.getBoundingClientRect();
-    const scale = rect.width / view.viewBoxWidth;
-    const x = (event.clientX - rect.left) / scale;
-    const y = (event.clientY - rect.top) / scale - view.above;
-    const label = layers
-      .map(({ layer, box: { left, top, width, height } }) => ({
-        layer,
-        away: Math.hypot(
-          Math.max(left - x, 0, x - left - width),
-          Math.max(top - y, 0, y - top - height),
-        ),
-      }))
-      .sort((a, b) => a.away - b.away)[0];
-    const note = notes
-      .map((note) => ({ note, away: Math.max(0, Math.hypot(note.x - x, note.y - y) - 6) }))
-      .sort((a, b) => a.away - b.away)[0];
-    if (label && label.away * scale < LABEL_REACH && label.away <= (note?.away ?? Infinity))
-      return { layer: label.layer };
-    if (note && note.away * scale < NOTE_REACH) return { note: note.note };
-    return {};
-  }
-  // Clicks in the menu bubble to its React parent, so it stays outside the stave.
+  if (!rhythms.length) return;
   return (
     <>
-      <div
-        ref={stave}
-        className={styles.stave}
-        onPointerDown={(event) => {
-          const { layer } = under(event);
-          setPressed(layer);
-          press.current = { layer, wasOpen: layer !== undefined && menu?.layer === layer };
-          if (layer !== undefined) handlers.onPointerDown(event);
-        }}
-        onPointerMove={handlers.onPointerMove}
-        onPointerUp={handlers.onPointerUp}
-        onPointerCancel={handlers.onPointerCancel}
-        onPointerLeave={handlers.onPointerLeave}
-        onContextMenu={(event) => {
-          // Labels take touches from beyond their edges, so where they meet the nearer one wins.
-          // A menu key gives the focused label no such position of its own.
-          const target = (event.target as Element).closest<HTMLElement>('[data-layer]');
-          const layer = under(event).layer ?? (target ? Number(target.dataset.layer) : undefined);
-          if (layer === undefined) return;
-          event.preventDefault();
-          handlers.onPointerCancel();
-          open(layer);
-        }}
-        onClickCapture={(event) => {
-          // A keyboard has no position, so its click goes to the focused label itself.
-          if (!event.detail || !(event.target instanceof Node)) return;
-          if (!stave.current!.contains(event.target)) return;
-          const { layer, note } = under(event);
-          if (layer === undefined && !note) {
-            onElsewhere?.(event.clientX);
-            return;
-          }
-          event.stopPropagation();
-          if (layer !== undefined) tap(layer, press.current.wasOpen);
-          else if (note)
-            onNote(note, note.players.has(active) ? active : note.players.keys().next().value!);
-        }}
-      >
-        {children}
-        {layers.length > 0 && (
-          <div className={styles.labels} role="group" aria-label="Rhythms">
-            {layers.map(({ layer, text, span, box }) => (
-              <button
-                key={layer}
-                ref={(node) => {
-                  if (node) buttons.current.set(layer, node);
-                  else buttons.current.delete(layer);
-                }}
-                type="button"
-                data-layer={layer}
-                data-side={box.top + box.height / 2 < 20 ? 'above' : 'below'}
-                data-pressing={(pressing && pressed === layer) || undefined}
-                aria-label={[text.replace(':', ' over '), span].filter(Boolean).join(', ')}
-                aria-pressed={layer === active}
-                aria-haspopup="menu"
-                aria-expanded={menu?.layer === layer}
-                title="Hold for actions"
-                style={{
-                  left: `${(box.left / view.viewBoxWidth) * 100}%`,
-                  top: `${((box.top + view.above) / view.viewBoxHeight) * 100}%`,
-                  width: `${(box.width / view.viewBoxWidth) * 100}%`,
-                  height: `${(box.height / view.viewBoxHeight) * 100}%`,
-                }}
-                onClick={() => tap(layer)}
-              >
-                {text === 'Beats' ? text : <Ratio text={text} height={11} />}
-              </button>
-            ))}
-          </div>
-        )}
+      <div className={styles.labels} role="group" aria-label="Rhythms">
+        {rhythms.map((own) => (
+          <RhythmLabel
+            key={own.rhythm}
+            {...own}
+            active={own.rhythm === active}
+            open={own.rhythm === menu?.rhythm}
+            onOpen={(anchor) => open(own.rhythm, anchor)}
+            onTap={(anchor) => {
+              if (own.rhythm !== active) onPick(own.rhythm);
+              else if (menu) setMenu(undefined);
+              else open(own.rhythm, anchor);
+            }}
+          />
+        ))}
       </div>
       {menu && opened && (
         <LayerMenu
           anchor={menu.anchor}
           label={`${opened.text} actions`}
-          items={menuFor(opened.layer)}
+          items={menuFor(opened.rhythm)}
           close={(restoreFocus) => {
             setMenu(undefined);
             if (restoreFocus) menu.anchor.focus({ preventScroll: true });
@@ -362,97 +245,67 @@ export function StaveLayers({
     </>
   );
 }
-
-/** Zooms the stave, the beats under it and their grips as one when choosing the beats covered
- * brings other bars into view, so the beats on show before and after stay in line. */
-export function useWindowZoom(
-  view: Pick<BarLayout, 'boxes' | 'viewBoxWidth' | 'above'>,
-  beats: BeatPlace[],
-  covering: boolean,
-) {
-  const stage = useRef<HTMLDivElement>(null);
-  const last = useRef<{
-    covering: boolean;
-    edges: Map<number, number>;
-    staff: number;
-    row: number;
-    button: number;
-  }>(undefined);
-  useLayoutEffect(() => {
-    const el = stage.current;
-    const stave = el?.children[0] as HTMLElement | undefined;
-    const button = el?.querySelector<HTMLElement>(':scope > button');
-    const row = el?.querySelector<HTMLElement>(':scope > [role="group"]:not([hidden])');
-    const before = last.current;
-    last.current = undefined;
-    if (!el || !stave || !button || !row) return;
-    // Offsets leave out any zoom still running.
-    const { offsetLeft: left, offsetTop: top } = el;
-    const unit = stave.offsetWidth / view.viewBoxWidth;
-    const now = {
-      covering,
-      edges: new Map(
-        view.boxes.flatMap((box, i) => [
-          [beats[i].start, left + box.left * unit],
-          [beats[i].start + beats[i].length - 1, left + (box.left + box.width) * unit],
-        ]),
-      ),
-      staff: top + view.above * unit,
-      row: top + row.offsetTop,
-      button: left + button.offsetLeft,
-    };
-    last.current = now;
-    if (!before || !(covering || before.covering)) return;
-    if ([...now.edges.keys()].join() === [...before.edges.keys()].join()) return;
-    const shared = [...now.edges.keys()].filter((time) => before.edges.has(time));
-    if (!shared.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const [a, b] = [shared[0], shared.at(-1)!];
-    const scale =
-      (before.edges.get(b)! - before.edges.get(a)!) / (now.edges.get(b)! - now.edges.get(a)!);
-    const x = before.edges.get(a)! - left - scale * (now.edges.get(a)! - left);
-    const y = before.staff - top - scale * (now.staff - top);
-    const timing = { duration: 320, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
-    const slide = (dx: number, dy: number) => ({
-      transform: [`translate(${dx}px, ${dy}px)`, 'none'],
-    });
-    stave.animate(
-      {
-        transform: [`translate(${x}px, ${y}px) scale(${scale})`, 'none'],
-        transformOrigin: ['0 0', '0 0'],
-      },
-      timing,
-    );
-    button.animate(slide(before.button - now.button, before.row - now.row), timing);
-    row.animate(slide(0, before.row - now.row), timing);
-    for (const child of row.children as HTMLCollectionOf<HTMLElement>) {
-      const { left, width } = child.style;
-      const share = (value: string) => (scale * parseFloat(value) * row.offsetWidth) / 100;
-      child.animate(
-        {
-          left: [`${x + share(left)}px`, left],
-          ...(width && { width: [`${share(width)}px`, width] }),
-        },
-        timing,
-      );
-    }
+function RhythmLabel({
+  rhythm,
+  text,
+  span,
+  x,
+  y,
+  bracket,
+  active,
+  open,
+  onOpen,
+  onTap,
+}: {
+  rhythm: number;
+  text: string;
+  span: string;
+  x: number;
+  y: number;
+  bracket: boolean;
+  active: boolean;
+  open: boolean;
+  onOpen: (anchor: HTMLElement) => void;
+  onTap: (anchor: HTMLElement) => void;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  const { pressing, handlers } = useHoldPress({
+    onTrigger: () => button.current && onOpen(button.current),
   });
-  return stage;
+  return (
+    <button
+      ref={button}
+      type="button"
+      data-rhythm={rhythm}
+      data-drawn={bracket || undefined}
+      data-pressing={pressing || undefined}
+      aria-label={`${text.replace(':', ' over ')}, ${span}`}
+      aria-pressed={active}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      title={active ? 'Rhythm actions' : 'Write in this rhythm'}
+      style={{ left: x, top: y }}
+      {...handlers}
+      onClick={() => button.current && onTap(button.current)}
+    >
+      <span>{!bracket && <Ratio text={text} height={12} />}</span>
+    </button>
+  );
 }
 
 /** Half of a grip as drawn, and a little more, in CSS pixels. */
 const GRIP = 7;
-/** The beats a polyrhythm covers, with a grip at each end to drag over more or fewer. */
+/** The beats a polyrhythm covers, with a grip at each end to drag over more or fewer. The music
+ * stays where it is until the grip is dropped. */
 export function CoveredBeats({
-  layout,
   beats,
   ends: [from, to],
   fits,
   onChange,
   onCommit,
 }: {
-  layout: BarLayout;
-  /** The beats on show, one for each box in the layout. */
-  beats: BeatPlace[];
+  /** Each beat with its edges, in pixels along the stave. */
+  beats: { bar: number; beat: number; flat: number; left: number; right: number }[];
   /** The first and last covered beat among them. */
   ends: readonly [number, number];
   fits: (from: number, to: number) => boolean;
@@ -461,18 +314,10 @@ export function CoveredBeats({
   onCommit: (from: number, to: number) => void;
 }) {
   const row = useRef<HTMLDivElement>(null);
-  // The music moves as the span changes, so a drag measures against where it stood at the start.
-  const drag = useRef<{
-    pointer: number;
-    end: 0 | 1;
-    edges: number[];
-    x: number;
-    moved: boolean;
-  } | null>(null);
-  const { boxes, viewBoxWidth } = layout;
-  const last = boxes.at(-1)!;
-  // The gap before each beat, then the end of the last, as shares of the row.
-  const edges = [...boxes.map((b) => b.left), last.left + last.width].map((x) => x / viewBoxWidth);
+  const drag = useRef<{ pointer: number; end: 0 | 1; x: number; start: number; moved: boolean }>(
+    null,
+  );
+  const edges = [...beats.map((b) => b.left), beats.at(-1)!.right];
   const withEnd = (end: 0 | 1, edge: number): [number, number] =>
     end ? [from, edge - 1] : [edge, to];
   const allowed = (end: 0 | 1, edge: number) => {
@@ -484,13 +329,12 @@ export function CoveredBeats({
     const end = i > to || (i >= from && to - i < i - from) ? 1 : 0;
     if (allowed(end, end ? i + 1 : i)) onCommit(...withEnd(end, end ? i + 1 : i));
   }
-  function onPointerMove(event: PointerEvent) {
+  function follow() {
     const held = drag.current;
-    if (held?.pointer !== event.pointerId) return;
-    if (!held.moved && Math.abs(event.clientX - held.x) < 4) return;
-    held.moved = true;
-    const away = (i: number) => Math.abs(held.edges[i] - event.clientX);
-    const edge = held.edges.reduce(
+    if (!held?.moved) return;
+    const at = held.x - row.current!.getBoundingClientRect().left;
+    const away = (i: number) => Math.abs(edges[i] - at);
+    const edge = edges.reduce(
       (best, _, i) => (allowed(held.end, i) && (best < 0 || away(i) < away(best)) ? i : best),
       -1,
     );
@@ -498,17 +342,19 @@ export function CoveredBeats({
     const next = withEnd(held.end, edge);
     if (next[0] !== from || next[1] !== to) onChange(next);
   }
+  const edge = useEdgeScroll(() => drag.current?.moved && follow());
   function finish(event: PointerEvent, commit: boolean) {
     const held = drag.current;
     if (held?.pointer !== event.pointerId) return;
     drag.current = null;
+    edge.stop();
     if (!commit) onChange();
     else if (held.moved) onCommit(from, to);
     else {
       // The grip reaches over the beats beside it, so a tap there is meant for them.
-      const grip = held.edges[held.end ? to + 1 : from];
-      const beat = held.edges.findLastIndex((x) => x <= held.x);
-      if (Math.abs(held.x - grip) > GRIP && beat >= 0 && beat < beats.length) choose(beat);
+      const at = held.start - row.current!.getBoundingClientRect().left;
+      const beat = edges.findLastIndex((x) => x <= at);
+      if (Math.abs(at - edges[held.end ? to + 1 : from]) > GRIP && beats[beat]) choose(beat);
     }
   }
   const name = (i: number) => `Bar ${beats[i].bar + 1}, beat ${beats[i].beat + 1}`;
@@ -516,16 +362,13 @@ export function CoveredBeats({
     <div ref={row} className={styles.covered} role="group" aria-label="Beats covered">
       {beats.map((beat, i) => (
         <button
-          key={beat.start}
+          key={beat.flat}
           type="button"
           aria-label={name(i)}
           aria-pressed={i >= from && i <= to}
           data-start={i === from || undefined}
           data-end={i === to || undefined}
-          style={{
-            left: `${edges[i] * 100}%`,
-            width: `${(boxes[i].width / viewBoxWidth) * 100}%`,
-          }}
+          style={{ left: beat.left, width: beat.right - beat.left }}
           onClick={() => choose(i)}
         >
           {beat.beat + 1}
@@ -539,35 +382,34 @@ export function CoveredBeats({
             role="slider"
             tabIndex={0}
             className={styles.grip}
-            data-first={(!end && !from) || undefined}
             aria-label={end ? 'Last beat covered' : 'First beat covered'}
             aria-valuemin={1}
             aria-valuemax={beats.length}
             aria-valuenow={at + 1}
             aria-valuetext={name(at)}
-            style={{
-              left: `${end ? edges[to] * 100 + (boxes[to].width / viewBoxWidth) * 100 : edges[from] * 100}%`,
-            }}
+            style={{ left: edges[at + end] }}
             onKeyDown={(event) => {
               const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
               if (!by) return;
               event.preventDefault();
-              const edge = at + end + by;
-              if (allowed(end, edge)) onCommit(...withEnd(end, edge));
+              const next = at + end + by;
+              if (allowed(end, next)) onCommit(...withEnd(end, next));
             }}
             onPointerDown={(event) => {
               if (!event.isPrimary || event.button !== 0) return;
               event.currentTarget.setPointerCapture(event.pointerId);
-              const { left, width } = row.current!.getBoundingClientRect();
-              drag.current = {
-                pointer: event.pointerId,
-                end,
-                edges: edges.map((x) => left + x * width),
-                x: event.clientX,
-                moved: false,
-              };
+              const x = event.clientX;
+              const held = { pointer: event.pointerId, end, x, start: x, moved: false };
+              drag.current = held;
+              edge.start(event.currentTarget.closest('[data-tape-roll]')!, () => held.x);
             }}
-            onPointerMove={onPointerMove}
+            onPointerMove={(event) => {
+              const held = drag.current;
+              if (held?.pointer !== event.pointerId) return;
+              held.x = event.clientX;
+              if (Math.abs(held.x - held.start) >= 4) held.moved = true;
+              follow();
+            }}
             onPointerUp={(event) => finish(event, true)}
             onPointerCancel={(event) => finish(event, false)}
           />

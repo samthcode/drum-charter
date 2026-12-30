@@ -26,7 +26,7 @@ import {
   stemLength,
   restSpans,
 } from './drum-notation';
-import { computeBarLayout } from '@/components/drum-stave';
+import { computeTape } from '@/components/drum-stave';
 import { measureWidths, scoreLines, staveLead } from './score-lines';
 import { DrumSheetSchema } from './drum-schema';
 import { emptyLibrary } from './model-core';
@@ -195,11 +195,9 @@ describe('drum notation', () => {
         ...snares(36, 42),
       ],
     };
-    for (const editing of [false, true]) {
-      const [plain, mixed] = measureBeats({ beats: [groove, fill], lengths: [48, 48] }, editing);
-      expect(mixed.width).toBeLessThanOrEqual(1.5 * plain.width);
-      expect(mixed.place(24)).toBeLessThan(0.5);
-    }
+    const [plain, mixed] = measureBeats({ beats: [groove, fill], lengths: [48, 48] });
+    expect(mixed.width).toBeLessThanOrEqual(1.5 * plain.width);
+    expect(mixed.place(24)).toBeLessThan(0.5);
   });
   it('leaves room beyond a beam only for an accent that is drawn there', () => {
     const sheet = newDrumSheet('4/4');
@@ -213,7 +211,7 @@ describe('drum notation', () => {
         })),
       };
       sheet.bars[0][0].hits.push({ tick: 16, drum: 'hat' }, { tick: 32, drum: 'hat' });
-      return computeBarLayout(sheet.bars[0], '4/4').parts[0].layouts[0].geometry[0].numberY;
+      return computeTape(sheet, false).parts[0].layouts[0].geometry[0].numberY;
     };
     expect(numberY('snare')).toBe(numberY());
     expect(numberY('hat', 'snare')).toBeLessThan(numberY());

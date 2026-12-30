@@ -1,0 +1,22 @@
+.head {
+  position: absolute;
+  overflow: visible;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  fill: currentColor;
+  color: var(--fam-tone, currentColor);
+}
+.head[data-selected='true'] {
+  color: var(--focus-selected);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, currentColor 45%, transparent));
+}
+.head[data-selected='false'] {
+  color: var(--focus-rest);
+}
+.head [data-grace]:not([data-grace='']) rect {
+  pointer-events: all;
+  cursor: grab;
+}
+.head [data-preview] {
+  opacity: 0.6;
+}

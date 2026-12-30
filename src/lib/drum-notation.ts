@@ -3,9 +3,9 @@ import {
   signatureOf,
   type DrumMeter,
   type Expression,
-  PART_LENGTH,
   fitsGrid,
   gridTick,
+  gridTicks,
   isFoot,
   isPhrase,
   isSpan,
@@ -328,7 +328,6 @@ export function footShift(hits: DrumHit[]) {
         shift = Math.max(shift, a.right - b.left + 1);
   return shift;
 }
-const CELL_ROOM = 50;
 
 export type Measure = {
   beats: DrumBeat[];
@@ -488,7 +487,8 @@ function beatSteps(beat: DrumBeat, length: number, rolls: Map<number, Drum>) {
  * (three units per doubling), never a multiple of a neighbouring wide gap. */
 export function measureBeats(
   { beats, lengths, bar, expressions, regions }: Measure,
-  interactive = false,
+  /** The least room for each step of a beat's grid, so that the editor's steps can be tapped. */
+  least = 0,
 ) {
   const silent = beats.every((b, i) => !b.hits.length && !regions?.[i]);
   const measured = beats.map((b, i) => {
@@ -510,22 +510,13 @@ export function measureBeats(
         voices: voices.map(() => ({ events: [], tuplets: [] }) as ReturnType<typeof spellBeat>),
         start: 0,
       };
-    const cells = interactive ? beats[i].split?.length : undefined;
     const gaps = steps.map((step, j) => {
       const following = steps[j + 1];
       const next = following ?? measured[i + 1]?.steps[0];
       const left = (!following && regions?.[i + 1]?.left) || (next?.left ?? 7);
       const clearance = next?.empty && !(!following && regions?.[i + 1]) ? 6 : left + 4;
       // Keep the original grids' head and flag clearances and equal slots.
-      if (slots) {
-        const original = Math.max(step.headRight + left + 6, step.flagRight + clearance);
-        const seam =
-          !following ||
-          (cells && Math.floor(step.at / PART_LENGTH) !== Math.floor(following.at / PART_LENGTH));
-        return interactive && seam
-          ? Math.max(original, Math.max(step.flagRight, step.right) + left + 3)
-          : original;
-      }
+      if (slots) return Math.max(step.headRight + left + 6, step.flagRight + clearance);
       // Separate consecutive rests and the ends of adjacent dense groups.
       const restPair = step.rests.some((rest, v) => rest && next?.rests[v]);
       const boundary = !following && next && !measured[i + 1].slots;
@@ -545,17 +536,21 @@ export function measureBeats(
       const share = (at - steps[j].at) / ((steps[j + 1]?.at ?? length) - steps[j].at);
       return offsets[j] + share * gaps[j];
     }
-    // Top up only the short eighth, even when a held note straddles it.
-    const extra = Array.from({ length: cells ?? 0 }, (_, c) =>
-      Math.max(0, CELL_ROOM - (position((c + 1) * PART_LENGTH) - position(c * PART_LENGTH))),
-    );
+    // Top up only the steps that stand too close together, even where a held note straddles them.
+    const grid = least ? [...gridTicks(beats[i], length), length] : [];
+    const extra = grid
+      .slice(1)
+      .map((to, j) => Math.max(0, least - (position(to) - position(grid[j]))));
     const total = natural + extra.reduce((sum, n) => sum + n, 0);
     const place = (at: number) =>
       (position(at) +
-        extra.reduce((sum, n, c) => sum + n * Math.max(0, Math.min(1, at / PART_LENGTH - c)), 0)) /
+        extra.reduce((sum, n, j) => {
+          const share = (at - grid[j]) / (grid[j + 1] - grid[j]);
+          return sum + n * Math.max(0, Math.min(1, share));
+        }, 0)) /
       total;
     const reading = silent ? 120 / beats.length : Math.max(length * 1.14, natural);
-    let width = interactive ? Math.max(length * 1.62, reading + 10, total) : reading;
+    let width = least ? Math.max(reading, total) : reading;
     // Preserve the rhythm inside a beat while allocating room for expression
     // endpoints, even where an editor step itself contains no note.
     const anchors = new Set<number>();

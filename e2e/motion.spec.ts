@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { newDrumSheet } from '../src/lib/drums';
 import { openChart } from './chart-fixture';
 import { moreAction, pillAtRest, skipOnboarding } from './pill-helpers';
+import { editorOf, tool } from './score-editor';
 import { keyboardFixture, showKeyboard, type KeyboardWindow } from './keyboard-fixture';
 
 test.beforeEach(({ page }) => skipOnboarding(page));
@@ -134,7 +135,7 @@ for (const scenario of ['Section notes', 'Phrase text']) {
     } else {
       await page.goto('/sheet-music');
       await page.getByRole('button', { name: 'New score', exact: true }).first().tap();
-      await page.getByRole('button', { name: 'Phrase', exact: true }).tap();
+      await tool(editorOf(page), 'Phrase');
       const phrase = page.getByRole('dialog', { name: 'Phrase', exact: true });
       await phrase.getByRole('button', { name: 'Text', exact: true }).tap();
       await phrase.getByLabel('Your own text').tap();

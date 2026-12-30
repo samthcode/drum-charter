@@ -1,20 +1,6 @@
-.editor:global(.modal.pill-sheet) {
-  --pill-width: 780px;
-  height: 900px;
-  max-width: calc(
-    100% - max(10px, env(safe-area-inset-left)) - max(10px, env(safe-area-inset-right))
-  );
-}
-@media (min-width: 520px) {
-  .editor:global(.modal.pill-sheet) {
-    height: 780px;
-  }
-}
-.editor :global(.pill-sheet-body) {
-  padding: 6px 14px 8px;
-}
-
-.body {
+/* The deck of a recording, over the sheet's own black. */
+.editor {
+  --deck: #131319;
   --hl-fill: var(--selection-fill);
   --hl-ink: var(--selection-ink);
   --kit-shell: var(--role-chorus, #b997e8);
@@ -24,26 +10,67 @@
   /* Focused notes keep WCAG AA contrast with the sheet, and over 3:1 with each other. */
   --focus-selected: #ffe07d;
   --focus-rest: #787886;
-  /* One size for each row at a given window, whatever is chosen, selected or in Focus. */
-  --tab-h: 46px;
-  --ops-h: 40px;
-  --tool-h: 36px;
-  --stave-h: clamp(60px, 30dvh - 154px, 110px);
-  --ribbon-stage-h: clamp(25px, 13dvh - 77px, 38px);
-  --pad-grid-h: 176px;
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 0;
+}
+:global(html[data-palette='minimal']) .editor {
+  --focus-selected: #ffffff;
+}
+.editor [data-fam='cymbal'] {
+  --fam-tone: var(--kit-cymbal);
+}
+.editor [data-fam='snare'] {
+  --fam-tone: var(--kit-snare);
+}
+.editor [data-fam='shell'] {
+  --fam-tone: var(--kit-shell);
+}
+.editor [data-fam='foot'] {
+  --fam-tone: var(--kit-foot);
+}
+.editor:global(.modal.pill-sheet) {
+  --pill-width: 780px;
+  height: 900px;
+  max-width: calc(
+    100% - max(10px, env(safe-area-inset-left)) - max(10px, env(safe-area-inset-right))
+  );
+}
+.editor > :global(.pill-sheet-body) {
+  padding: 0;
+}
+
+/* ---- One column: the recording, the name and bars, the music, the tools */
+.body {
+  flex: 1 0 auto;
+  display: grid;
+  grid-template: auto auto minmax(230px, 1fr) auto / minmax(0, 1fr);
+  grid-template-areas: 'deck' 'top' 'tape' 'tools';
   min-width: 0;
-  min-height: 0;
   font-size: 13px;
 }
-.body[data-kit-side='true'] {
-  --pad-grid-h: 262px;
+.top {
+  grid-area: top;
+  padding: 4px 4px 2px 12px;
 }
-:global(html[data-palette='minimal']) .body {
-  --focus-selected: #ffffff;
+.main {
+  grid-area: tape;
+  display: flex;
+  /* The music takes the height that is left, and never asks for more. */
+  contain: size;
+  padding-left: 9px;
+}
+/* The tools fit themselves to the room they have. */
+.toolbox {
+  container: editor / inline-size;
+  grid-area: tools;
+  position: relative;
+  min-width: 0;
+  padding-inline: 4px;
+}
+.recording {
+  container-type: inline-size;
+  grid-area: deck;
+  min-width: 0;
+  background: var(--deck);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 /* Use :where() so single-class component selectors cleanly override defaults. */
@@ -71,20 +98,33 @@
   outline-offset: -2px;
 }
 @media (hover: hover) {
-  .body :where(button):hover:not(:disabled, [aria-pressed='true'], [data-selected-range]),
+  .body :where(button):hover:not(:disabled, [aria-pressed='true']),
   .tool:hover:not(:disabled) {
     color: var(--text);
-    background: rgba(255, 255, 255, 0.025);
-  }
-  .body :where(.railBtn, .lockTool):hover:not(:disabled, [aria-pressed='true']) {
-    color: var(--text);
-    background: rgba(255, 255, 255, 0.085);
   }
 }
 .body :where(button):active:not(:disabled) {
   background: var(--accent-soft);
 }
 
+.body input.name {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 2px;
+  border-color: transparent;
+  background: none;
+  font-size: 17px;
+  font-weight: 620;
+  letter-spacing: -0.03em;
+  text-overflow: ellipsis;
+}
+.body input.name:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* ---- The bar at the bottom */
 .editor .insert {
   flex-direction: column;
   padding-inline: 11px;
@@ -101,6 +141,19 @@
   min-width: 30px;
   min-height: 42px;
   color: var(--text);
+}
+.editor :global(.pill-sheet-actions) .paste {
+  flex-direction: column;
+  gap: 1px;
+  width: 44px;
+}
+.paste small {
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+.space {
+  flex: 1;
 }
 /* Reserve room for the extra scroll control when the keyboard comes up. */
 @media (max-width: 430px) {
@@ -124,1195 +177,100 @@
   }
 }
 
-.space {
-  flex: 1;
-}
-
-/* Header: borderless title + pill metre selector */
-.top {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-bottom: 4px;
-}
-.top input[type='text'] {
-  flex: 1;
-  min-width: 0;
-  text-overflow: ellipsis;
-  font-size: 17px;
-  letter-spacing: -0.03em;
-  font-weight: 620;
-  border-color: transparent;
-  background: none;
-  padding: 4px 2px;
-}
-.top select {
-  width: auto;
-  min-height: 32px;
-  padding: 2px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border-subtle);
-  background: var(--drawer-control);
-  font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace;
-  font-variant-numeric: tabular-nums;
-  font-size: 16px;
-  font-weight: 600;
-}
-.top .fullScreen {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 38px;
-  min-height: 32px;
-  margin: 0 -6px 0 -4px;
-  padding: 0;
-  color: var(--muted);
-}
-.top .fullScreen:disabled {
-  opacity: 0.35;
-}
-.top input:focus-visible,
-.top select:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-/* The bars, what can be done to the chosen one, and the stave. */
-.score {
-  flex: none;
-  min-width: 0;
-}
-
-/* Bar tabs beside Copy and Paste, over one row of actions */
-.barStrip {
-  flex: none;
-  min-width: 0;
-  padding: 3px 0 2px;
-  border-top: 1px solid var(--border-subtle);
-}
-.barStrip > * {
-  height: var(--ops-h);
-}
-.barStrip > .barRow {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: var(--tab-h);
-  /* Keeps the actions under a repeat's bracket, and their rings, clear of it. */
-  margin-bottom: 5px;
-}
-.barTabs {
-  position: relative;
-  display: flex;
-  flex: 1;
-  gap: 2px;
-  height: 100%;
-  overflow-x: auto;
-  overscroll-behavior-inline: contain;
-  scrollbar-width: none;
-  min-width: 0;
-  margin-right: 4px;
-}
-/* Dragging along these rows selects, so it must not start a text selection or a callout. */
-.barTabs,
-.beats,
-.steps {
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-}
-.barTabs::-webkit-scrollbar {
-  display: none;
-}
-.barOps {
-  display: flex;
-  align-items: center;
-}
-.barOps > .barOp {
-  flex: 1 1 0;
-  min-width: 0;
-}
-.body .barTab {
-  position: relative;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  width: 56px;
-  height: 100%;
-  min-height: 0;
-  padding: 3px 2px 5px;
-  border-radius: 10px;
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-  transition:
-    background-color 160ms ease,
-    color 160ms ease;
-}
-.body .barTab[data-rest] {
-  min-width: 68px;
-  width: auto;
-  padding-inline: 5px;
-}
-.barTab[aria-pressed='true'] {
-  background: var(--selection-fill);
-  color: var(--hl-ink);
-}
-.barTab[data-playing]::after {
-  content: '';
+/* ---- Over the start of the stave, and the tools */
+.metre {
   position: absolute;
-  inset: auto 14px 1px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--accent);
-}
-/* Selected runs join up: tinted throughout and rounded only at the outer ends. */
-.barTabs .barTab[data-selected-range],
-.beats button[data-selected-range] {
-  border-radius: 0;
-  background: var(--hl-fill);
-  color: var(--hl-ink);
-}
-/* Beats and split eighths have a sliver between them, which the run bridges. */
-.beats button[data-selected-range]:not([data-range-end]),
-.beats .cellTab[data-selected-range]:not([data-edge='end']) {
-  box-shadow: 4px 0 0 var(--hl-fill);
-}
-.barTabs .barTab[data-range-start],
-.beats button[data-range-start]:not([data-edge='middle'], [data-edge='end']) {
-  border-top-left-radius: 10px;
-  border-bottom-left-radius: 10px;
-}
-.barTabs .barTab[data-range-end],
-.beats button[data-range-end]:not([data-edge='start'], [data-edge='middle']) {
-  border-top-right-radius: 10px;
-  border-bottom-right-radius: 10px;
-}
-/* One shape for everything that acts on bars. Each names itself, or what it holds, under its icon. */
-.barOp {
-  flex: none;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 44px;
-  height: 100%;
-  color: var(--text);
-}
-.body .barOp {
+  inset: -6px -4px;
   min-height: 0;
-  padding: 0;
 }
-.barOp > :first-child {
-  flex: none;
+.metre[aria-expanded='true'] {
+  background: rgba(255, 255, 255, 0.12);
 }
-.barOp small {
-  font-size: 9.5px;
-  font-weight: 600;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-  white-space: nowrap;
+@media (hover: hover) {
+  .metre:hover {
+    background: rgba(255, 255, 255, 0.12);
+  }
 }
-.barOp[data-ranged],
-.barOp[aria-pressed='true'] {
-  color: var(--hl-ink);
-  background: var(--hl-fill);
+.metres.metres [role='menuitem'] {
+  height: 44px;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
 }
-.barOp:disabled {
-  opacity: 0.35;
+.letters {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
 }
-.barOp[data-fam='cymbal'],
-.marks .lockTool[data-fam='cymbal'],
-.kitDrum[data-fam='cymbal'],
-.sideDrum[data-fam='cymbal'] {
-  --fam-tone: var(--kit-cymbal);
-}
-.barOp[data-fam='snare'],
-.marks .lockTool[data-fam='snare'],
-.kitDrum[data-fam='snare'],
-.sideDrum[data-fam='snare'] {
-  --fam-tone: var(--kit-snare);
-}
-.barOp[data-fam='foot'],
-.marks .lockTool[data-fam='foot'],
-.kitDrum[data-fam='foot'],
-.sideDrum[data-fam='foot'] {
-  --fam-tone: var(--kit-foot);
-}
-.famDot {
-  width: 9px;
-  height: 9px;
-  /* As tall as the icons beside it. */
+.dot {
+  width: 10px;
+  height: 10px;
   margin: 3px;
   border-radius: 99px;
   background: var(--fam-tone);
 }
-
-/* Fixed-height bar preview band so adding tall stems/accents never shifts the sheet top edge */
-.preview {
-  flex: none;
-  height: calc(var(--stave-h) + 32px);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 2px 2px 4px;
-  /* The playhead is as wide as the stave it crosses, and neighbouring bars zoom in from beyond. */
-  overflow-x: clip;
-}
-.scoreStage {
-  position: relative;
-  width: min(100% - var(--gutter) - var(--tail), var(--stave-h) * var(--stave-ar));
-  margin-inline: var(--gutter) var(--tail);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-/* Dragging along the music selects it. An up or down swipe still scrolls the sheet. */
-.staveDrag {
-  touch-action: pan-y;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-  cursor: pointer;
-}
-.lit {
-  position: absolute;
-  inset-block: 0;
-  border-radius: 9px;
-  background: var(--hl-fill);
-}
-.lit[data-parted] {
-  opacity: 0.4;
-}
-.lit[data-range] {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hl-ink) 45%, transparent);
-}
-.lit + svg,
-.staveDrag svg {
-  position: relative;
-}
-.scoreStage svg {
-  display: block;
-  width: 100%;
-  height: auto;
-  overflow: visible;
-}
-/* In the space under the clef, left of the first beat. */
-.scoreStage .addRhythm {
-  position: absolute;
-  z-index: 4;
-  bottom: 0;
-  width: 32px;
-  min-height: 24px;
-}
-.addRhythm::before {
-  content: '';
-  position: absolute;
-  inset: 0 -4px -8px;
-}
-.scoreStage .addRhythm svg {
-  width: 15px;
-}
-.addRhythm[aria-disabled] {
-  opacity: 0.35;
-}
-
-.beats {
-  position: relative;
-  width: 100%;
-  height: 24px;
-  touch-action: pan-y;
-}
-.beats button {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  min-height: 24px;
-  gap: 3px;
-  padding: 0 2px;
-  font-size: 11px;
+.toolbox .beatsButton {
+  flex: 1.5 1 0;
+  color: var(--text);
+  font-size: 12.5px;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--micro-label, var(--muted));
-  white-space: nowrap;
-  touch-action: pan-y;
 }
-.beats button[aria-pressed='true'] {
-  background: var(--hl-fill);
-  color: var(--hl-ink);
-  font-weight: 680;
-}
-.beatDot {
-  width: 3.5px;
-  height: 3.5px;
-  border-radius: 99px;
-  background: rgba(255, 255, 255, 0.44);
-  flex: none;
-}
-.beats button[aria-pressed='true'] .beatDot {
-  background: var(--hl-ink);
-}
-/* A beat can be narrow on a phone, so its touch target reaches past the visible segment, and a
-   drag can start just beyond either end of the row. */
-.beats button::before,
-.beats::before {
-  content: '';
-  position: absolute;
-  inset: -5px 0;
-}
-/* No wider than the narrowest gutter, or the sheet could scroll sideways, and no higher than the
-   row, where it would cover the labels under the stave. */
-.beats::before {
-  inset: 0 -12px -5px;
-}
-/* A split beat's eighths read as one joined segment: rounded outer ends, square seams. */
-.beats .cellTab {
-  border-radius: 0;
-  font-weight: 620;
-  container-type: inline-size;
-}
-/* A count and its hit dot need about 14px inside the tab's 2px padding. A tab narrower than
-   that (18px across) keeps its count and drops the dot rather than spill past its segment. */
-@container (max-width: 13.9px) {
-  .cellTab .beatDot {
-    display: none;
-  }
-}
-.beats .cellTab[data-edge='start']:not([data-selected-range]) {
-  border-radius: var(--selection-radius) 0 0 var(--selection-radius);
-}
-.beats .cellTab[data-edge='end']:not([data-selected-range]) {
-  border-radius: 0 var(--selection-radius) var(--selection-radius) 0;
-}
-/* The other eighths of the chosen beat keep a quieter tint, as the stave does above them. */
-.beats .cellTab[data-current='true']:not([aria-pressed='true'], [data-selected-range]) {
-  background: color-mix(in srgb, var(--hl-fill) 45%, transparent);
-  color: var(--text);
-}
-/* Everything below the bar. A linked bar has nothing to edit, so its source covers these. */
-.controls {
-  position: relative;
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-}
-.controls[data-linked] > :not(.linked) {
-  visibility: hidden;
-}
-/* The grids over the brushes: two rows of one height, for Focus and sticking too */
-.toolbar {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 1px;
-  border-block: 1px solid var(--border-subtle);
-}
-.toolbar > :where(.rhythm, .marks, .focusNav) {
-  width: 100%;
-  height: var(--tool-h);
-}
-.body .toolbar button {
-  min-height: 0;
-  height: var(--tool-h);
-}
-.rhythm {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-}
-.rhythm button {
-  flex: 1;
-  color: var(--micro-label, var(--muted));
-}
-.rhythm button[aria-pressed='true'],
-.rhythm .moreChosen {
-  background: var(--hl-fill);
-  color: var(--hl-ink);
-}
-.moreDots {
-  display: inline-flex;
-  gap: 2.5px;
-}
-.moreDots i {
-  width: 3.5px;
-  height: 3.5px;
-  border-radius: 99px;
-  background: currentColor;
-}
-.rhythm .moreRhythms[data-headlessui-state~='open'] {
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text);
-}
-
-/* The menu sits in the row like the inline grids. Once it holds the chosen grid, a corner
-   tick says it still opens more. */
-.moreRhythmsSlot {
-  display: contents;
-}
-.rhythm .moreChosen {
-  position: relative;
-}
-.rhythm .moreChosen::after {
-  content: '';
-  position: absolute;
-  right: 5px;
-  bottom: 5px;
-  border: 3px solid transparent;
-  border-right-color: currentColor;
-  border-bottom-color: currentColor;
-  border-radius: 0 0 1.5px 0;
-  opacity: 0.7;
-}
-
-/* More rhythms: glyph, name and spoken count on each row. */
-.rhythmMenu {
-  min-width: 212px;
-  background: var(--drawer-surface, var(--surface));
-}
-.rhythmMenu [role^='menuitem'] {
-  gap: 10px;
-  padding: 6px 12px 6px 6px;
-  border-radius: 12px;
-}
-.rhythmItemGlyph {
-  flex: none;
-  width: 32px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.05);
-}
-.marks {
+.covering {
   display: flex;
   align-items: center;
-  gap: 2px;
-}
-/* Each takes the same room around what it shows, so signs and words come out evenly spaced. */
-.marks button {
-  flex: 1 1 auto;
-  min-width: 27px;
-  font-size: 12px;
-  color: var(--micro-label, var(--muted));
-}
-.marks .word {
-  color: var(--text);
-}
-.marks .stickingTrigger {
-  font-weight: 680;
-  letter-spacing: 0.02em;
-  color: var(--text);
-}
-.marks button:disabled {
-  opacity: 0.45;
-}
-.marks button[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--kit-cymbal) 18%, transparent);
-  color: var(--kit-cymbal);
-}
-.marks .lockTool {
-  gap: 4px;
-  color: var(--muted);
-  background: rgba(255, 255, 255, 0.035);
-}
-.lockTool {
-  --fam-tone: var(--kit-shell);
-}
-.marks .lockTool[aria-pressed='true'] {
-  background: var(--hl-fill);
-  color: var(--hl-ink);
-}
-.lockHead {
-  display: inline-flex;
-  align-items: center;
-  color: var(--fam-tone);
-}
-.miniHead {
-  display: block;
-  overflow: visible;
-}
-
-.vdivSmall {
-  width: 1px;
-  height: 16px;
-  background: var(--border-subtle);
-  flex: none;
-  margin-inline: 2px;
-}
-
-/* Keep the kit below the pad. The sheet can scroll when both no longer fit. */
-.padZone {
-  --step-h: 26px;
-  position: relative;
-  flex: 1 1 auto;
-  min-height: min-content;
-  display: flex;
-  flex-direction: column;
-  isolation: isolate;
-  padding: 29px 0 4px;
-}
-/* Reserve the same band for hints, alerts and the drag loupe. */
-.statusChip {
-  position: absolute;
-  top: 1px;
-  left: 0;
-  right: 0;
-  margin-inline: auto;
-  z-index: 4;
-  width: max-content;
-  max-width: calc(100% - 4px);
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: var(--drawer-control);
-  font-size: 11px;
-  font-weight: 580;
-  line-height: 1.25;
-  color: var(--muted);
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
-}
-.statusChip[data-empty='true'] {
-  padding: 0;
-  background: transparent;
-}
-.statusChip[data-tone='locked'] {
-  background: var(--drawer-control);
-  color: var(--hl-ink);
-}
-.statusChip[data-tone='alert'] {
-  padding-inline: 8px;
-  white-space: normal;
-  line-height: 1.15;
-  background: color-mix(in srgb, var(--warning) 16%, var(--drawer-surface));
-  color: var(--warning);
-}
-.padZone:has(.loupe) .statusChip {
-  visibility: hidden;
-}
-.padZone:has([data-focus]) .statusChip {
-  margin-inline: auto 0;
-}
-
-.padGrid {
-  flex: 1 1 calc(var(--pad-grid-h) + var(--pad-extra, 0px));
-  min-height: 146px;
-  display: grid;
-  grid-template-columns: 20px repeat(var(--pads, 1), minmax(0, 1fr)) 44px;
-  grid-template-rows: minmax(0, 1fr);
-  gap: 5px;
-  align-items: stretch;
-}
-.lanes[hidden] {
-  display: none;
-}
-.body[data-kit-side='true'] .padGrid {
-  min-height: 210px;
-  grid-template-columns: 20px repeat(var(--pads, 1), minmax(0, 1fr)) clamp(128px, 36%, 168px);
-  gap: 6px;
-}
-/* The slim kit hands its missing row to the pad, so the sheet keeps its height. */
-.body[data-kit-slim='true']:not([data-kit-side='true']) {
-  --pad-extra: calc(max(44px, var(--ribbon-stage-h) + 20px) + 3px);
-}
-.body[data-kit-slim='true'][data-kit-side='true'] .padGrid {
-  grid-template-columns: 20px repeat(var(--pads, 1), minmax(0, 1fr)) clamp(78px, 22%, 108px);
-}
-
-.lanes {
-  position: relative;
-  margin-bottom: var(--step-h);
-  pointer-events: none;
-}
-.laneTag {
-  position: absolute;
-  left: 0;
-  right: 0;
-  transform: translateY(-50%);
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  color: rgba(255, 255, 255, 0.5);
-  text-align: right;
-  padding-right: 2px;
-  transition: color var(--dur-instant);
-}
-.laneTag[data-lit='true'] {
-  color: var(--hl-ink);
-}
-
-.padCol {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-.pad {
-  flex: 1 1 auto;
-  min-height: 114px;
-  position: relative;
-  user-select: none;
-  -webkit-user-select: none;
-  cursor: crosshair;
-  touch-action: none;
-}
-.body[data-kit-side='true'] .pad {
-  min-height: 172px;
-}
-.pad > *,
-.padLayer > * {
-  pointer-events: none;
-  position: absolute;
-}
-.padLayer {
-  inset: 0;
-}
-.staff {
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: currentColor;
-  opacity: 0.44;
-}
-.guide {
-  height: 86%;
-  top: 7%;
-  border-left: 1px dashed rgba(255, 255, 255, 0.13);
-}
-.padPlaceholder {
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  font-size: 11.5px;
-  font-weight: 560;
-  color: var(--muted);
-  opacity: 0.55;
-  white-space: nowrap;
-}
-.padBarline {
-  top: 25%;
-  height: 57.14%;
-  width: 1.5px;
-  background: currentColor;
-  opacity: 0.4;
-}
-.cursor {
-  top: -2px;
-  bottom: calc(-1 * var(--step-h));
-  background: var(--hl-fill);
-  border-radius: 12px;
-}
-.head,
-.aim {
-  transform: translate(-50%, -50%);
-}
-.head {
-  overflow: visible;
-  fill: currentColor;
-}
-.editor[data-morphing='true'] .head {
-  transition:
-    left 140ms var(--ease-out),
-    width 140ms var(--ease-out);
-}
-.ghost {
-  opacity: 0.27;
-}
-.aim {
-  width: 36px;
-  fill: var(--hl-ink);
-  opacity: 0.72;
-}
-.loupe {
-  bottom: calc(100% + 2px);
-  left: 50%;
-  transform: translateX(-50%);
-  min-width: max-content;
-  padding: 2px 11px;
-  line-height: 15px;
-  font-size: 11.5px;
-  border-radius: 99px;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-weight: 660;
-  z-index: 5;
-}
-
-/* Count strip fused directly inside the bottom of the BeatPad highlight column */
-.steps {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 0;
-  height: var(--step-h);
-  flex: none;
-  padding: 0;
-  touch-action: pan-y;
-}
-.steps button {
-  flex: 1;
-  min-height: var(--step-h);
-  height: 100%;
-  flex-direction: row;
-  gap: 4px;
-  padding: 0 2px;
-  border-radius: 0 0 12px 12px;
-  font-size: 11.5px;
-  font-weight: 620;
-  font-variant-numeric: tabular-nums;
-  color: var(--micro-label, var(--muted));
-  touch-action: pan-y;
-}
-.steps button[aria-pressed='true'] {
-  background: transparent;
-}
-/* The cursor column behind a selected run tints it, on the stave and the counts as one. */
-.steps button[data-selected-range]:not([data-range-start]) {
-  border-bottom-left-radius: 0;
-}
-.steps button[data-selected-range]:not([data-range-end]) {
-  border-bottom-right-radius: 0;
-}
-.steps button[data-lit='true'] {
-  color: var(--hl-ink);
-}
-/* A polyrhythm's steps run true from the first, so each count stands under its note, not in the
-   middle of its column. */
-.steps[data-counter] button {
-  position: relative;
-  flex: none;
-}
-.steps[data-counter] button > span {
-  position: absolute;
-  left: var(--note);
-  transform: translateX(-50%);
-}
-.steps[data-counter] button > .stepPip {
-  margin-left: 9px;
-}
-.steps[data-tight] button {
-  font-size: 10px;
-  letter-spacing: -0.02em;
-}
-.stepPip {
-  width: 3.5px;
-  height: 3.5px;
-  border-radius: 99px;
-  background: rgba(255, 255, 255, 0.44);
-  flex: none;
-}
-.steps button[data-lit='true'] .stepPip {
-  background: var(--hl-ink);
-}
-
-/* BeatPad right rail (Option A default mode: Clear top, Kit dock toggle middle, Repeat bottom-right) */
-.padRail {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-items: center;
-  min-height: 0;
-}
-.railBtn {
-  width: 34px;
-  min-height: 34px;
-  border-radius: 10px;
-  color: var(--micro-label, var(--muted));
-  background: rgba(255, 255, 255, 0.035);
-}
-.railBtn:disabled {
-  opacity: 0.35;
-}
-.repeatBtn {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.06);
-}
-.dockToggle[aria-pressed='true'],
-.splitBtn[aria-pressed='true'] {
-  color: var(--hl-ink);
-  background: var(--hl-fill);
-}
-.splitBtn {
-  color: var(--text);
-}
-
-/* Side-docked 2×5 pitch-ordered drum kit beside BeatPad */
-.sideCol {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  border-left: 1px solid var(--border-subtle);
-  padding-left: 6px;
-}
-.sideKit {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(5, minmax(0, 1fr));
-  gap: 2px;
-}
-.sideDrum {
-  --fam-tone: var(--kit-shell);
-  flex-direction: column;
-  justify-content: center;
-  min-height: 0;
-  gap: 2px;
-  padding: 0 2px;
-  border-radius: 10px;
-  color: var(--muted);
-  font-size: 10.5px;
-  font-weight: 560;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
-  white-space: nowrap;
-}
-.sideDrum .drumName {
-  white-space: nowrap;
-  padding: 1.5px 5px;
-}
-.sideDrum[aria-pressed='true'] {
-  color: var(--hl-ink);
-  font-weight: 660;
-}
-.sideHead {
-  display: inline-flex;
-  align-items: center;
-  color: var(--muted);
-  flex: none;
-  transition: color var(--dur-instant);
-}
-.sideDrum[data-fundamental='true'] .sideHead {
-  color: color-mix(in srgb, var(--fam-tone) 60%, var(--muted));
-}
-.sideDrum[aria-pressed='true'] .sideHead {
-  color: var(--fam-tone);
-}
-.sideDrum[aria-pressed='true'] .drumName {
-  background: var(--hl-fill);
-}
-.sideActions {
-  flex: none;
-  height: 38px;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 3px;
-  padding-top: 2px;
-}
-.sideActions .railBtn {
-  width: 100%;
-  min-height: 24px;
-  height: 100%;
-  border-radius: 8px;
-}
-
-/* Slim kit: three drums and the page switch, in one column or one ribbon row. */
-.sideKit[data-slim='true'] {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: repeat(4, minmax(0, 1fr));
-}
-.sideKit[data-slim='true'] + .sideActions {
-  height: auto;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: 38px;
-  padding-top: 4px;
-}
-.sideKit[data-slim='true'] + .sideActions .repeatBtn {
-  grid-column: 1 / -1;
-}
-.moreDrums {
-  flex-direction: column;
-  gap: 7px;
-  min-height: 0;
-  border-radius: 12px;
-  color: var(--text);
-  background: var(--drawer-control);
-}
-.sideKit .moreDrums {
-  grid-row: 4;
-}
-.ribbon .moreDrums {
-  z-index: 1;
-  grid-column: 4;
-  margin: 0 6px 3px;
-}
-.pips {
-  position: relative;
-  display: flex;
-  gap: 3px;
-}
-.pips i,
-.pips b {
-  width: 7px;
-  height: 3px;
-  border-radius: 3px;
-  background: var(--muted);
-}
-.pips i {
-  opacity: 0.5;
-}
-.pips b {
-  position: absolute;
-  left: 0;
-  background: var(--kit-cymbal);
-  transform: translateX(calc(var(--layer) * 10px));
-  transition: transform var(--dur-fast) var(--ease-out);
-}
-
-/* Unlabelled Shared-Stave Ribbon Kit (Option A bottom mode) */
-.kit {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 5px 0 2px;
+  height: 46px;
+  padding-left: 10px;
   border-top: 1px solid var(--border-subtle);
-}
-.ribbon {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  margin-inline: -8px;
-  padding: 0 4px;
-}
-.ribbon[data-slim='true'] {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-.ribbonLines {
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  top: 0;
-  height: var(--ribbon-stage-h);
-  pointer-events: none;
-}
-.ribbon[data-slim='true'] .ribbonLines {
-  right: 25%;
-}
-.ribbonLines span {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: rgba(255, 255, 255, 0.12);
-}
-.kitDrum {
-  --fam-tone: var(--kit-shell);
-  position: relative;
-  z-index: 1;
-  flex-direction: column;
-  gap: 1px;
-  min-height: 0;
-  padding: 0 2px 3px;
-  border-radius: 14px;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 560;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
 }
-.kitDrum:disabled,
-.sideDrum:disabled {
-  opacity: 0.35;
-  filter: grayscale(1);
-  cursor: default;
+.covering p {
+  flex: 1;
+  margin: 0;
 }
-.head [data-preview] {
-  color: var(--kit-cymbal);
+.covering button {
+  min-height: 44px;
+  padding-inline: 14px;
+  color: var(--text);
+  font-weight: 640;
 }
-.kitDrum[aria-pressed='true'] {
-  color: var(--hl-ink);
-  font-weight: 660;
-}
-.noteStage {
-  position: relative;
-  width: 100%;
-  height: var(--ribbon-stage-h);
+.status {
+  position: absolute;
+  z-index: 8;
+  inset: auto 8px 8px;
   display: flex;
-  align-items: center;
   justify-content: center;
   pointer-events: none;
 }
-.ribbonNote {
-  position: relative;
-  width: 34px;
-  height: var(--ribbon-stage-h);
-  overflow: visible;
-}
-.ribbonNotePath {
-  transition: fill var(--dur-instant);
-}
-.kitDrum[data-fundamental='true'] .ribbonNotePath {
-  fill: color-mix(in srgb, var(--fam-tone) 54%, var(--muted));
-}
-.kitDrum[aria-pressed='true'] .ribbonNotePath {
-  fill: var(--fam-tone);
-}
-.drumName {
-  padding: 1.5px 5px;
-  border-radius: 999px;
+.status span {
   max-width: 100%;
+  padding: 8px 14px;
+  border-radius: 99px;
+  background: var(--text);
+  color: var(--canvas);
+  font-size: 12.5px;
+  font-weight: 620;
+  line-height: 1.25;
   text-align: center;
   text-wrap: balance;
-  transition:
-    background var(--dur-instant),
-    color var(--dur-instant);
-}
-.kitDrum[aria-pressed='true'] .drumName {
-  background: var(--hl-fill);
 }
 
-/* ---- The rail beside the pad */
-.padRail .railBtn {
-  flex: 0 1 44px;
-  width: 44px;
-  min-height: 28px;
-}
-.railBtn.bank {
-  flex-direction: column;
-  gap: 3px;
-  color: var(--text);
-  background: var(--drawer-control);
-  border: 1px solid var(--border-subtle);
-}
-
-/* ---- Focus */
-.padGrid[data-focus='true'] {
-  grid-template-columns: 16px minmax(0, 1fr) min(45%, 170px);
-}
-.padGrid[data-focus='true'] .lanes {
-  margin-bottom: 0;
-}
-.focusNav {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.focusNav strong {
-  min-width: 76px;
-  text-align: center;
-}
-.focusNav button {
-  min-width: 44px;
-}
-.focusNav button:last-child {
-  margin-left: auto;
-  color: var(--kit-snare);
-}
-.focusNav button:disabled {
-  opacity: 0.4;
-}
-.focusRail {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 3px;
-  min-height: 0;
-}
-.hitTools {
-  flex: 0 1 auto;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: minmax(30px, 44px);
-  gap: 3px;
-}
-.hitTools button,
-.linked button {
-  background: rgba(255, 255, 255, 0.05);
-  min-height: 0;
-  border-radius: 11px;
-  font-size: clamp(10.5px, 2.9vw, 11.5px);
-  color: var(--text);
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-}
-.hitTools button[aria-pressed='true'],
-.linked button {
-  color: var(--kit-snare);
-  background: color-mix(in srgb, var(--kit-snare) 15%, transparent);
-}
-.hitTools button:disabled,
-.directions button:disabled {
-  opacity: 0.4;
-}
-.focusBottom {
-  flex: 0 1 44px;
-  min-height: 34px;
-  display: flex;
-  justify-content: flex-end;
-  gap: 4px;
-}
-.focusBottom button {
-  min-height: 0;
-}
-.focusBottom .bank {
-  flex: none;
-  width: 44px;
-}
-.focusBottom .graceChoice {
-  flex: 1;
-  font-size: 11.5px;
-  background: var(--drawer-control);
-  color: var(--text);
-}
-.focusBottom .graceChoice[aria-pressed='true'] {
-  color: var(--kit-snare);
-}
-.head[data-selected='true'] {
-  color: var(--focus-selected);
-  filter: drop-shadow(0 0 6px color-mix(in srgb, currentColor 45%, transparent));
-}
-.head[data-selected='false'] {
-  color: var(--focus-rest);
-}
-.padLayer .head path,
-.padLayer .head [data-grace] rect {
-  pointer-events: all;
-  cursor: pointer;
-}
-.padLayer .head [data-grace] rect {
-  cursor: grab;
-}
-.padLayer .ghost path {
-  pointer-events: none;
-}
-/* In Focus the whole target takes the tap, so a note's own strokes never reach past it. */
-.padGrid[data-focus='true'] .head > path {
-  pointer-events: none;
-}
-.focusTargets {
-  left: 0;
-}
-.focusTargets polygon {
-  fill: transparent;
-  pointer-events: all;
-  cursor: pointer;
-}
-
-/* ---- A bar that repeats another, or a multi-bar rest */
+/* ---- What stands in a rest or a repeated bar */
 .linked {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
   display: flex;
+  height: 100%;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 26px 0 8px;
-  gap: 12px;
-  border-top: 1px solid var(--border-subtle);
+  gap: clamp(6px, 1.6dvh, 12px);
+  color: var(--muted);
+  font-size: 14px;
 }
 .linked button {
   min-height: 44px;
   padding: 0 22px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
 }
 .restHead {
   display: flex;
@@ -1405,19 +363,6 @@
   color: var(--hl-ink);
   box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.28);
 }
-.beats[hidden] {
-  display: none;
-}
-.sourceBars {
-  display: flex;
-  flex-direction: column;
-  width: 86%;
-  min-height: 0;
-}
-.sourceBars svg {
-  min-height: 0;
-  max-height: 90px;
-}
 
 /* ---- The Phrase sheet */
 .directions {
@@ -1486,396 +431,122 @@
   background: var(--text);
 }
 
-/* ---- Narrow phones */
-@media (max-width: 430px) {
-  .ribbon {
-    margin-inline: -10px;
-    padding-inline: 2px;
-  }
-  .kitDrum {
-    font-size: 10.5px;
-    letter-spacing: -0.03em;
-    padding-inline: 1px;
-  }
-  .drumName {
-    padding-inline: 4px;
-  }
-  .sideDrum {
-    font-size: 9.5px;
-    gap: 2px;
-  }
-  .sideDrum .drumName {
-    padding: 1px 3px;
-  }
-}
-@media (max-width: 380px) {
-  .editor :global(.pill-sheet-body) {
-    padding-inline: 10px;
-  }
-  .ribbon {
-    margin-inline: -8px;
-    padding-inline: 3px;
-  }
-  .ribbonLines {
-    left: 6px;
-    right: 6px;
-  }
-  .kitDrum {
-    font-size: 9.5px;
-  }
-  .drumName {
-    white-space: nowrap;
-    padding-inline: 4px;
-  }
-  .marks {
-    gap: 0;
-  }
-  .marks button {
-    font-size: 11.5px;
-  }
-  .body[data-kit-side='true'] .padGrid {
-    grid-template-columns: 18px minmax(0, 1fr) 122px;
-    gap: 4px;
-  }
-  .sideCol {
-    padding-left: 4px;
-  }
-  .sideDrum {
-    letter-spacing: -0.03em;
-  }
-  .sideDrum .drumName {
-    padding: 1px 4px;
-  }
-}
-
-/* ---- Short windows */
-@media (min-height: 521px) and (max-height: 755px) {
-  .body {
-    --tab-h: 42px;
-    --ops-h: clamp(32px, 10dvh - 32px, 40px);
-    --tool-h: clamp(32px, 10dvh - 34px, 36px);
-    --stave-h: clamp(41px, 100dvh - 620px, 60px);
-    --ribbon-stage-h: 21px;
-    --pad-grid-h: 146px;
-  }
-  .body .kit {
-    padding-block: 2px;
-  }
-  .hitTools {
-    gap: 2px;
-  }
-}
-@media (min-height: 521px) {
-  .body .kitDrum {
-    min-height: 44px;
-  }
-}
-@media (min-height: 521px) and (max-height: 755px) {
-  .body .kitDrum {
-    min-height: 38px;
-  }
-}
-
-/* ---- Landscape phones: the score and kit on the left, the tools and pad on the right */
-@media (min-width: 600px) and (max-height: 520px) {
-  .editor:global(.modal.pill-sheet) {
-    --pill-width: 860px;
-  }
-  .editor :global(.pill-sheet-body) {
-    padding-block: 6px 4px;
-  }
-  .body {
-    --short-target: clamp(28px, calc(8.2dvh - 2px), 32px);
-    --tab-h: 40px;
-    --ops-h: var(--short-target);
-    --tool-h: var(--short-target);
-    --stave-h: clamp(46px, 100dvh - 340px, 62px);
-    --ribbon-stage-h: clamp(21px, 100dvh - 368px, 32px);
-    display: grid;
-    /* Scroll the two columns together when the keyboard leaves less room. */
-    min-height: min-content;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: auto auto 1fr;
-    grid-template-areas:
-      'top toolbar'
-      'score toolbar'
-      'score padZone'
-      'kit padZone';
-    gap: 0 14px;
-    align-items: start;
-  }
-  .body button {
-    min-height: var(--short-target);
-  }
-  .top {
-    grid-area: top;
-    padding-bottom: 2px;
-  }
-  .top input[type='text'],
-  .top select {
-    min-height: var(--short-target);
-    height: var(--short-target);
-    padding-block: 2px;
-  }
-  .score {
-    grid-area: score;
-  }
-  /* The pad has its own column here, so the slim kit's missing row goes to the stave. */
-  .body[data-kit-slim='true'] {
-    --stave-h: clamp(80px, 100dvh - 290px, 110px);
-  }
-  .controls {
-    display: contents;
-  }
-  .toolbar {
-    grid-area: toolbar;
-    border-top: 0;
-  }
-  .padZone {
-    --step-h: 24px;
-    grid-area: padZone;
-    align-self: stretch;
-    padding-block: 24px 2px;
-  }
-  .padGrid {
-    flex: 1 1 auto;
-  }
-  .steps button,
-  .beats button {
-    min-height: 24px;
-  }
-  .kit {
-    grid-area: kit;
-    padding-block: 2px;
-    gap: 2px;
-  }
-  .ribbon {
-    margin-inline: -2px;
-    padding-inline: 2px;
-  }
-  .kitDrum {
-    min-height: 0;
-    font-size: 10px;
-    letter-spacing: -0.03em;
-    padding: 0 1px 2px;
-  }
-  .drumName {
-    white-space: nowrap;
-    padding: 1px 4px;
-  }
-  .linked {
-    position: relative;
-    grid-column: 2;
-    grid-row: 1/-1;
-    align-self: stretch;
-    border: 0;
-  }
-  .sourceBars svg {
-    max-height: 18dvh;
-  }
-}
-
-/* ---- Tablets and desktops */
+/* ---- Tablets and laptops */
 @media (min-width: 740px) and (min-height: 521px) {
   .editor:global(.modal.pill-sheet) {
-    --pill-width: 1180px;
-    height: 900px;
+    --pill-width: 1200px;
+  }
+  .top {
+    padding: 4px 10px 4px 16px;
+  }
+  .main {
+    padding-left: 14px;
+  }
+  .toolbox {
+    padding-inline: 10px;
+  }
+  .covering {
+    height: 50px;
+  }
+}
+/* The name and the bars share a line. */
+.body[data-wide] .top,
+.body[data-shape='stack'] .top {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+}
+.body[data-wide] input.name,
+.body[data-shape='stack'] input.name {
+  flex: 0 1 330px;
+}
+.body[data-wide] .top > :last-of-type,
+.body[data-shape='stack'] .top > :last-of-type {
+  flex: 1;
+}
+
+/* ---- Phones on their side: the tools down the right */
+@media (min-width: 520px) and (max-height: 520px) {
+  .editor:global(.modal.pill-sheet) {
+    --pill-width: 940px;
   }
   .body {
-    --stave-h: clamp(76px, 16dvh, 150px);
-    --ribbon-stage-h: 34px;
+    grid-template: 38px minmax(190px, 1fr) / minmax(0, 1fr) 54px;
+    grid-template-areas: 'top tools' 'tape tools';
   }
-  .kit {
-    flex-direction: row;
-    gap: 20px;
-  }
-  .kit > * {
-    flex: 1;
-  }
-  /* The bars and what can be done to them share a line. */
-  .barStrip {
+  .top {
     display: flex;
     align-items: center;
-    gap: 2px;
-  }
-  .barRow .barOp {
-    width: 64px;
-  }
-  .barStrip > .barRow {
-    flex: 1;
-    min-width: 0;
-    margin-bottom: 0;
-  }
-  .barOps {
-    gap: 2px;
-  }
-  .barStrip > .barOps,
-  .barStrip > :last-child {
-    flex: 0 0 328px;
-  }
-  .toolbar {
-    flex-direction: row;
-    justify-content: space-between;
     gap: 12px;
-    padding-block: 4px;
+    padding: 0 0 0 12px;
   }
-  .toolbar > :where(.rhythm, .marks, .focusNav) {
-    width: auto;
-    flex: 0 1 auto;
+  .body input.name {
+    flex: 0 1 158px;
+    font-size: 16px;
   }
-  .rhythm button {
-    flex: none;
-    width: 40px;
+  .top > :last-of-type {
+    flex: 1;
   }
-  .marks button {
-    flex: none;
-    width: 40px;
+  .toolbox {
+    display: flex;
+    padding: 4px 0;
   }
-  .marks .lockTool,
-  .marks .word {
-    flex: none;
-    width: auto;
-    padding-inline: 12px;
+  .toolbox > * {
+    flex: 1;
   }
-  .padGrid[data-focus='true'] {
-    grid-template-columns: 20px minmax(0, 1fr) 252px;
-  }
-  .hitTools {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .body :where(button),
-  .tool,
-  .laneTag,
-  .ribbonNotePath,
-  .sideHead,
-  .drumName,
-  .pips b,
-  .editor[data-morphing='true'] .head {
-    transition: none;
-  }
-}
-
-/* The header always owns the same space, including while the name is being edited. */
-.top[data-recording] {
-  container-type: inline-size;
-  height: 44px;
-  padding: 0;
-  gap: 2px;
-  position: relative;
-  top: -2px;
-}
-.recording {
-  flex: 1;
-  min-width: 0;
-}
-.top[data-recording='controls'] select {
-  display: none;
-}
-.top .detailsButton {
-  flex: none;
-  height: 44px;
-  min-width: 44px;
-  color: var(--text);
-  padding: 0;
-}
-.detailsButton span {
-  display: flex;
-  gap: 2px;
-  align-items: center;
-  justify-content: center;
-  min-width: 54px;
-  height: 32px;
-  padding-inline: 4px;
-  font:
-    600 15px ui-monospace,
-    monospace;
-  border: 1px solid var(--border-subtle);
-  background: var(--drawer-control);
-  border-radius: var(--selection-radius);
-}
-.top[data-recording] .fullScreen {
-  width: 44px;
-  height: 44px;
-  margin: 0;
-}
-.top[data-recording] input[type='text'] {
-  order: -1;
-}
-@container (max-width: 399px) {
-  /* Reserve room to rename even when 12/8 offers a much longer grouping. */
-  .top[data-recording='details'] select {
-    field-sizing: content;
-    appearance: none;
+  .covering {
+    flex-direction: column;
+    height: auto;
+    padding: 6px 2px;
+    border: 0;
+    border-left: 1px solid var(--border-subtle);
+    font-size: 11px;
     text-align: center;
-    min-width: 44px;
-    letter-spacing: -0.04em;
   }
-}
-@container (max-width: 310px) {
-  .top[data-recording='details'] select + select {
-    padding-inline: 2px;
-    font-size: 13px;
-    letter-spacing: -0.06em;
+  .covering button {
+    padding-inline: 4px;
   }
-  .detailsButton span {
-    min-width: 44px;
-    padding-inline: 2px;
-  }
-  .detailsButton span svg {
-    display: none;
-  }
-}
-@container (max-width: 599px) {
-  .top[data-recording='controls'] input[type='text'],
-  .top[data-recording='controls'] .fullScreen {
-    display: none;
-  }
-  .top[data-recording='details'] select {
-    padding-inline: 3px;
-  }
-}
-@container (min-width: 600px) {
-  .top[data-recording='controls'] input[type='text'] {
-    flex: 0 1 32%;
-  }
-}
-@media (min-width: 600px) and (max-height: 520px) {
-  .editor:not(.withVideo) .top[data-recording] {
-    /* The 14px column gap can lend the strip up to 10px on the smallest landscape phones. */
-    min-width: 278px;
-    height: 34px;
-    top: -1px;
-  }
-  .withVideo .body {
-    display: flex;
-    align-items: stretch;
-  }
-  .withVideo .controls {
-    display: flex;
-  }
-  .withVideo .padGrid {
-    min-height: max(222px, calc(100dvh - 168px));
+  /* The recording goes in the bar at the bottom. */
+  :global(.pill-sheet-actions) > .recording {
+    flex: 1 1 200px;
+    background: none;
+    border: 0;
   }
 }
 
-/* A YouTube player must remain visible. Scroll the editor, keeping its full pad. */
-.editor.withVideo:global(.modal.pill-sheet) {
-  --editor-video: 210px;
-  --video-top: var(--editor-video);
-  --video-left: 0px;
-  padding-left: var(--video-left);
+/* ---- A video, which has to stay in sight: it and its controls sit over the sheet, and the
+   rest scrolls below them when there is not the height for it all */
+.withVideo:global(.modal.pill-sheet) {
+  --player-width: clamp(200px, 100% - 190px, 356px);
+}
+.withVideo .recording {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 213px;
+  padding-left: var(--player-width);
+}
+.withVideo input.name {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  left: calc(var(--player-width) + 9px);
+  width: auto;
 }
 .withVideo > :global(.pill-sheet-body) {
   /* Reserve space inside the sheet. Padding on the dialog would stop its
      closing copy shrinking past the height of the video. */
-  margin-top: calc(var(--video-top) + 44px);
+  margin-top: 213px;
   /* The video restores this scroll position when the available space changes. */
   overflow-anchor: none;
 }
-/* A transformed scroller would pull the pinned controls down over the pad
+/* Within reach while the rest scrolls behind them. */
+.withVideo .toolbox {
+  position: sticky;
+  z-index: 4;
+  bottom: 0;
+  background: var(--canvas);
+}
+/* A transformed scroller would pull what is pinned down over the music
    until the sheet finishes opening. Keep the fade and the dialog spring. */
 .editor.withVideo:global(.pill-sheet):is(
     [data-morphing],
@@ -1886,164 +557,74 @@
   will-change: opacity;
   transform: none !important;
 }
-.withVideo .top[data-recording] {
-  position: absolute;
-  top: var(--video-top);
-  left: calc(var(--video-left) + 10px);
-  right: 10px;
-}
-.withVideo .body {
-  min-height: calc(100% + var(--video-top));
-}
-/* Leave room for the whole single-row rhythm toolbar on tablets. */
-@media (min-width: 1024px), (min-width: 520px) and (max-height: 520px) {
-  .editor.withVideo:global(.modal.pill-sheet) {
-    --editor-video: clamp(210px, 100vw - 814px, 360px);
-    --video-top: 0px;
-    --video-left: var(--editor-video);
+@media (min-width: 1024px) and (min-height: 600px) {
+  .withVideo > :global(.pill-sheet-body) {
+    margin-top: 0;
+  }
+  .withVideo:global(.modal.pill-sheet) {
+    --player-width: 352px;
+  }
+  .withVideo .body {
+    grid-template: 50px 199px minmax(0, 1fr) / 353px minmax(0, 1fr);
+    grid-template-areas: 'deck top' 'deck tape' 'tools tape';
+  }
+  .withVideo :is(.recording, input.name) {
+    position: static;
+  }
+  .withVideo .recording {
+    height: auto;
+    padding: 200px 0 0;
+  }
+  .withVideo :is(.recording, .toolbox) {
+    border-right: 1px solid var(--border-subtle);
+  }
+  .withVideo .toolbox {
+    padding: 10px 8px;
+    overflow: hidden auto;
+    background: var(--deck);
   }
 }
-@media (max-height: 520px) {
-  .withVideo :global(.pill-sheet-bar) {
-    margin-left: calc(-1 * var(--video-left));
+@media (min-width: 520px) and (max-height: 520px) {
+  .withVideo > :global(.pill-sheet-body) {
+    margin-top: 0;
   }
-}
-
-.editor.withVideo:global(.modal.pill-sheet[data-video-hidden]) {
-  --editor-video: 0px;
+  .withVideo:global(.modal.pill-sheet) {
+    --player-width: 200px;
+  }
+  .withVideo .body {
+    grid-template: 38px minmax(190px, 1fr) / 201px minmax(0, 1fr) 54px;
+    grid-template-areas: 'deck top tools' 'deck tape tools';
+  }
+  .withVideo :is(.recording, input.name) {
+    position: static;
+  }
+  .withVideo .recording {
+    height: auto;
+    padding: 200px 0 0;
+    overflow: clip;
+    border-bottom: 0;
+    border-right: 1px solid var(--border-subtle);
+  }
 }
 .withVideo[data-video-hidden] .recording {
   display: none;
 }
-.withVideo[data-video-hidden] .top input[type='text'] {
-  display: block;
-  flex: 1;
+.withVideo[data-video-hidden] > :global(.pill-sheet-body) {
+  margin-top: 0;
 }
-
-/* On a phone the video and the bar list take the stave's place. The transport,
-   player and scrubber stay outside the scrolling pad, as one pinned header. */
-.editor.withVideo:global(.modal.pill-sheet):has([data-video-view]) {
-  --video-top: 0px;
-  --player-width: clamp(200px, 100% - 196px, 356px);
+.withVideo[data-video-hidden] input.name {
+  position: static;
 }
-.editor.withVideo:global(.modal.pill-sheet):has([data-video-view='video']):not(
-    :global([data-video-hidden])
-  )
-  > :global(.pill-sheet-body) {
-  /* Transport, gap, player and section scrubber. */
-  margin-top: calc(44px + 4px + 200px + 44px);
-}
-.top .videoSwitch {
-  flex: none;
-  flex-direction: column;
-  gap: 1px;
-  width: 46px;
-  height: 44px;
-  font-size: 11px;
-  font-weight: 630;
-  border-radius: 12px;
-  background: var(--drawer-control);
-  background-clip: padding-box;
-  border: 2px solid transparent;
-  color: var(--text);
-}
-.body[data-video-view='video'] {
-  /* Match the height normally used by the bars, preview, two tool rows and
-     hint band. On a short phone let the body scroll the difference. */
-  --writing-space: calc(76px + var(--tab-h) + var(--ops-h) + var(--stave-h) + 2 * var(--tool-h));
-  min-height: calc(100% + max(0px, 314px - var(--writing-space)));
-}
-.withVideo:has([data-video-view='video']) :global(.pill-sheet-body) {
-  padding-top: 0;
-}
-.body[data-video-view='video'] .preview,
-.body[data-video-view='video'] .toolbar {
-  display: none;
-}
-.body[data-video-view='video'] .barStrip {
-  padding: 0;
-  border: 0;
-}
-.body[data-video-view='video'] .barRow {
-  position: absolute;
-  inset: 48px 10px auto calc(20px + var(--player-width));
-  height: 200px;
-}
-.body[data-video-view='video'] .barTabs {
-  margin-right: 0;
-  flex-direction: column;
-  gap: 4px;
-  overflow: hidden auto;
-  overscroll-behavior: contain;
-}
-.body[data-video-view='video'] .barTab {
-  width: 100%;
-  height: 47px;
-  flex-direction: row;
-  padding: 3px 6px;
-}
-.body[data-video-view='video'] .barTab > span:first-child {
-  width: auto;
-  min-width: 24px;
-  padding-inline: 2px;
-  flex-direction: column;
-  gap: 0;
-  align-items: center;
-  font-size: 13px;
-}
-.body[data-video-view='video'] .barTab > svg {
-  min-width: 0;
-  max-width: 112px;
-  height: 32px;
-}
-.body[data-video-view='video'] .barTab[data-range-start]:not([data-range-end]) {
-  border-radius: 10px 10px 0 0;
-}
-.body[data-video-view='video'] .barTab[data-range-end]:not([data-range-start]) {
-  border-radius: 0 0 10px 10px;
-}
-.body[data-video-view='video'] .barStrip > :last-child,
-.body[data-video-view='video'] .barStrip > :last-child > button {
-  height: 44px;
-}
-/* Lend the bar row its 5px bracket clearance from the hint band, keeping
-   the same space for the pad in both views. */
-.body[data-video-view='score'] .padZone {
-  padding-top: 24px;
-}
-.body[data-video-view='video'] .padZone {
-  padding-top: max(22px, var(--writing-space) - 292px);
-}
-.body[data-video-view='video'] .top[data-recording='details'] .recording {
-  flex: none;
-  width: 0;
-}
-.body[data-video-view] .top[data-recording='controls'] {
-  gap: 0;
-}
-.top .barOp {
-  width: 44px;
-  height: 44px;
-}
-.body[data-video-view] .detailsButton span {
-  min-width: 44px;
-  padding-inline: 2px;
-}
-.body[data-video-view] .detailsButton span svg {
-  display: none;
-}
-.top .barOp small {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-@container (max-width: 315px) {
-  .top .barOp {
-    display: none;
+@media (min-width: 520px) and (max-height: 520px) {
+  .withVideo[data-video-hidden] .body {
+    grid-template: 38px minmax(190px, 1fr) / minmax(0, 1fr) 54px;
+    grid-template-areas: 'top tools' 'tape tools';
   }
 }
-.withVideo[data-video-hidden] [data-video-view='video'] .barRow,
-.withVideo[data-video-hidden] .top .barOp,
-.withVideo[data-video-hidden] .videoSwitch {
-  display: none;
+
+@media (prefers-reduced-motion: reduce) {
+  .body :where(button),
+  .tool {
+    transition: none;
+  }
 }

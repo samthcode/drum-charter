@@ -1,19 +1,15 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
-
-const button = (scope: Page | Locator, name: string) =>
-  scope.getByRole('button', { name, exact: true });
+import { expect, test } from '@playwright/test';
+import { button, count, newScore, tool } from './score-editor';
 
 test('create, resize, write out, undo, and save a multi-bar rest in the score editor', async ({
   page,
 }) => {
-  await page.goto('/sheet-music');
-  await button(page, 'New score').first().click();
-  const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
+  const editor = await newScore(page);
 
   // Write a beat in bar 1
   await button(editor, 'Kick').click();
 
-  // Add a multi-bar rest via the inline Rest button and verify playback on a trailing rest
+  // Add a multi-bar rest via the Multi-bar rest button and verify playback on a trailing rest
   await button(editor, 'Multi-bar rest').click();
   await expect(editor.getByText('Multi-bar rest', { exact: true })).toBeVisible();
   await expect(editor.getByText('Bars 2–5 · 4/4')).toBeVisible();
@@ -86,28 +82,25 @@ test('create, resize, write out, undo, and save a multi-bar rest in the score ed
 
 test('multi-bar rest editor holds height steady on narrow phone viewport', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
-  await page.goto('/sheet-music');
-  await button(page, 'New score').first().click();
-  const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
-  await expect(editor).not.toHaveAttribute('data-morphing');
+  const editor = await newScore(page);
 
   await button(editor, 'Kick').click();
   const stave = editor.getByRole('group', { name: 'Stave' });
   const before = (await stave.boundingBox())!;
 
-  await button(editor, 'Multi-bar rest').click();
+  await tool(editor, 'Bar rest');
   await expect(editor.getByText('Bars 2–5 · 4/4')).toBeVisible();
   const after = (await stave.boundingBox())!;
 
   // Stave top edge stays anchored (nothing shifts under the finger)
   expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(2);
 
-  // Leading multi-bar rest with metre keeps tab label on one line
-  await button(editor, 'Bar 1').click();
+  // Leading multi-bar rest with metre keeps its number on one line
+  await count(editor, 1).click();
   await button(editor, 'Kick').click(); // clear bar 1
   await button(editor, 'Bars 2–5, 4-bar rest').click();
   await button(editor, 'Bar 1').click({ modifiers: ['Shift'] });
-  await button(editor, 'Multi-bar rest for bars 1–5').click();
+  await tool(editor, 'Bar rest');
   await button(editor, '16').click();
   const leadTab = button(editor, 'Bars 1–16, 16-bar rest');
   await expect(leadTab).toBeVisible();

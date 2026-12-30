@@ -26,6 +26,9 @@ import { printLines, systemShapes } from './print/notation';
 import { lettering } from './score-lettering';
 import { scoreLines } from './score-lines';
 
+/** The room the editor gives a step and a card. */
+const ROOM = { step: 32, card: 280 };
+
 /** Numbers that are the same on every run. */
 function dice(seed: number) {
   let state = seed;
@@ -131,7 +134,14 @@ const views = (sheet: DrumSheet) =>
     })),
   ].map((stave) => {
     const meter = barMeter(sheet, stave.ranges[0].bar);
-    const layout = computeSystem(sheet.bars, meter, stave, 'editing' in stave, false, sheet);
+    const layout = computeSystem(
+      sheet.bars,
+      meter,
+      stave,
+      'editing' in stave && ROOM,
+      false,
+      sheet,
+    );
     const drawn = systemShapes(sheet, stave, layout).flatMap(inkOf);
     // Marks come after the music, one shape for each of their parts.
     let at = drawn.length - layout.marks.reduce((sum, mark) => sum + mark.parts.length, 0);

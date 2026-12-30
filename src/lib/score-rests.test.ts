@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeBarLayout, computeBarsLayout, computeSystem } from '@/components/drum-stave';
+import { computeSystem, computeTape } from '@/components/drum-stave';
 import { beatStarts, drawnAt, drawnBeats } from '@/components/score-stage';
 import { copyBars, insertBars, pasteClipboard } from './drum-clipboard';
 import { DrumSheetSchema } from './drum-schema';
@@ -375,7 +375,7 @@ describe('multi-bar rest engraving and collision invariants', () => {
     expect(labels).toContain('17');
 
     // Playhead drawnBeats covers all ticks across the H-bar monotonically
-    const wide = computeBarsLayout(s, 0, 16);
+    const wide = computeTape(s, false);
     expect(wide.parts).toHaveLength(3);
     expect(wide.parts[1].restBars).toBe(15);
     const beats = drawnBeats(wide, beatStarts(s));
@@ -385,11 +385,6 @@ describe('multi-bar rest engraving and collision invariants', () => {
     const xEnd = drawnAt(beats, starts(15, 3));
     expect(xMid).toBeGreaterThan(xStart);
     expect(xEnd).toBeGreaterThan(xMid);
-
-    // Single-bar editor layout for the rest bar
-    const solo = computeBarLayout(s.bars[1], '4/4', s, 1);
-    expect(solo.parts).toHaveLength(1);
-    expect(solo.parts[0].restBars).toBe(15);
     expect(restAt(s, 10)?.bar).toBe(1);
   });
 });

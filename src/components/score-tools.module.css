@@ -1,0 +1,212 @@
+.tools {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 46px;
+  border-top: 1px solid var(--border-subtle);
+}
+/* The parts share the row evenly, however many buttons each has. */
+.group,
+.more {
+  display: contents;
+}
+.tools button {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 12px;
+  color: var(--muted);
+}
+.tools button[aria-pressed='true'] {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+.tools button:disabled {
+  opacity: 0.34;
+}
+.tools [data-shows='names'] button {
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text);
+}
+.tools small {
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.tools [data-shows='words'] small {
+  font-size: 12.5px;
+  letter-spacing: -0.015em;
+}
+.tools [data-shows='words'] button {
+  flex-grow: 1.7;
+}
+.rule {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--border-subtle);
+}
+.dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 99px;
+  background: currentColor;
+}
+
+/* ---- With the width of a laptop */
+@container editor (min-width: 640px) {
+  .tools {
+    height: 50px;
+  }
+  .tools[data-shape='row'] button {
+    height: 42px;
+    flex: 0 1 40px;
+  }
+  .tools[data-shape='row'] [data-shows='names'] button {
+    flex-basis: 48px;
+  }
+  .tools[data-shape='row'] [data-shows='words'] button {
+    flex: none;
+    padding-inline: 9px;
+  }
+  .tools[data-shape='row'] .rule {
+    margin: 0 8px;
+  }
+  /* What acts on the music keeps to the far end. */
+  .tools[data-shape='row'] .rule:has(+ [data-shows='names']:not(:nth-child(1))) {
+    margin-left: auto;
+  }
+}
+
+/* ---- Down the side of a phone on its side */
+.tools[data-shape='tall'] {
+  flex-direction: column;
+  width: 50px;
+  height: auto;
+  padding: 3px 0 3px 4px;
+  border-top: 0;
+  border-left: 1px solid var(--border-subtle);
+}
+.tools[data-shape='tall'] button {
+  width: 100%;
+  height: auto;
+}
+.tools[data-shape='tall'] [data-shows='names'] small {
+  display: none;
+}
+.tools[data-shape='tall'] .rule {
+  width: 18px;
+  height: 1px;
+  margin: 2px 0;
+}
+
+/* ---- In rows under a video */
+.tools[data-shape='stack'] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  height: auto;
+  border-top: 0;
+}
+.tools[data-shape='stack'] .group {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+.tools[data-shape='stack'] [data-shows='names'] {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.tools[data-shape='stack'] [data-shows='words'] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.tools[data-shape='stack'] .rule {
+  width: auto;
+  height: 1px;
+  margin: 0 4px;
+}
+
+/* ---- The menu: one size of tile, four to a row, a glyph over its name */
+.tiles.tiles {
+  padding: 6px;
+}
+.tiles [role='group'] {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.tiles [role='group'] + [role='group'] {
+  margin-top: 5px;
+  padding-top: 3px;
+  border-top: 1px solid var(--border-subtle);
+}
+.tiles [role='group'] > p {
+  grid-column: 1 / -1;
+  padding: 5px 8px 2px;
+  font-size: 11.5px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.tiles [role='menuitem'] {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 52px;
+  height: 52px;
+  padding: 0 2px;
+  border-radius: 12px;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  text-align: center;
+  white-space: nowrap;
+}
+.tiles [role='menuitem'][data-disabled] {
+  opacity: 0.32;
+}
+@media (max-height: 700px) {
+  .tiles [role='menuitem'] {
+    height: 46px;
+    min-height: 46px;
+    gap: 1px;
+  }
+}
+/* The fill already says which is on. */
+.tiles [role='menuitem'] > svg:last-child {
+  display: none;
+}
+.glyph {
+  display: grid;
+  place-items: center;
+  height: 21px;
+}
+/* A phone on its side has the width for eight, with each heading beside its row. */
+.across.across [role='group'] {
+  grid-template-columns: 74px repeat(8, minmax(0, 1fr));
+}
+.across.across [role='group'] > p {
+  grid-column: 1;
+  align-self: center;
+  padding: 0 4px 0 8px;
+}
+.across.across [role='menuitem'] {
+  height: 40px;
+  min-height: 40px;
+  gap: 0;
+  font-size: 10px;
+}

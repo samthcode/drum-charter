@@ -134,6 +134,7 @@ type ChartScoreSlot = {
   sheet: DrumSheet;
   perf: Performance;
   bar: PlayedBar;
+  index: number;
   slot: number;
 };
 
@@ -142,7 +143,13 @@ export type ChartScorePosition = {
   position: Position;
 };
 
+/** One bar of a score as the song plays it: `index` is its place in playing order, and `whole` how
+ * long it would last if its section did not cut it short. */
+export type ScorePass = { bar: number; index: number; start: number; end: number; whole: number };
+
 export type ChartScoreTrack = {
+  /** Every bar played, in the order of the song. */
+  passes: ScorePass[];
   /** Which placed score is playing at song time `t`, and where inside it. */
   at: (time: number, countIn?: boolean) => ChartScorePosition | null;
 };
@@ -174,11 +181,18 @@ export function chartScoreTrack(
       if (!bar) return;
       const quarters = (bar.ticks[1] - bar.ticks[0]) / QUARTER;
       const whole = (seconds * quarters) / quartersIn(meter);
-      slots.push({ start, end: barEnd, whole, sheet, perf, bar, slot: slots.length });
+      slots.push({ start, end: barEnd, whole, sheet, perf, bar, index, slot: slots.length });
     });
   });
 
   return {
+    passes: slots.map(({ bar, index, start, end, whole }) => ({
+      bar: bar.bar,
+      index,
+      start,
+      end,
+      whole,
+    })),
     at(time: number, countIn = false) {
       if (!slots.length) return null;
       if (countIn) {

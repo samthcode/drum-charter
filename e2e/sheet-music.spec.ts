@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { skipOnboarding } from './pill-helpers';
 import { createDemo, DEMO_LYRICS } from '../src/lib/demo';
 import { buildLocalBackup } from '../src/lib/library-store';
@@ -12,11 +12,9 @@ import {
   seeWhatIsThere,
   switchSheetView,
 } from './pill-helpers';
+import { button, count, metreOf, middle, pickMetre, repeatLastBar, tool } from './score-editor';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
-
-const button = (scope: Page | Locator, name: string) =>
-  scope.getByRole('button', { name, exact: true });
 
 async function saved(page: Page) {
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
@@ -80,7 +78,7 @@ test('a section groove keeps its counts, independent visibility and read-only gi
   await button(editor, '1/16').tap();
   await button(editor, 'Kick').tap();
   await button(editor, 'Hi-hat').tap();
-  await editor.getByRole('button', { name: /^Beat 1 step 4/ }).tap();
+  await count(editor, 1, 'a').tap();
   await button(editor, 'Snare').tap();
   await button(editor, 'Undo hit or change').tap();
   await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'false');
@@ -177,15 +175,15 @@ test('a reusable score and its edited chart copy are both kept in Sheet Music', 
   await page.goto('/sheet-music');
   await button(page, 'New score').first().tap();
   const editor = await nameScore(page, 'Half time');
-  await editor.getByLabel('Time signature for this bar').selectOption('5/8');
-  await button(editor, 'Beat 2').tap();
+  await pickMetre(editor, '5/8');
+  await count(editor, 2).tap();
   await button(editor, 'Kick').tap();
   // Every note of the only bar fits the new metre, so there is nothing to ask.
-  await editor.getByLabel('Time signature for this bar').selectOption('6/8');
-  await expect(editor.getByLabel('Time signature for this bar')).toHaveValue('6/8');
+  await pickMetre(editor, '6/8');
+  await expect(metreOf(editor, '6/8')).toBeVisible();
   await button(editor, 'Undo hit or change').tap();
-  await expect(editor.getByLabel('Time signature for this bar')).toHaveValue('5/8');
-  await button(editor, 'Duplicate bar').tap();
+  await expect(metreOf(editor, '5/8')).toBeVisible();
+  await repeatLastBar(editor);
   await button(editor, 'Save').tap();
   const scores = page.getByRole('list', { name: 'Scores' });
   const original = scores.getByRole('button', { name: /^Half time/ });
@@ -201,7 +199,9 @@ test('a reusable score and its edited chart copy are both kept in Sheet Music', 
   await page.getByRole('button', { name: /^Preview Half time · 2 bars · / }).tap();
   await button(page.getByRole('dialog', { name: 'Half time', exact: true }), 'Edit').tap();
   const edit = await nameScore(page, 'Verse variation');
-  await expect(edit.getByText('Chart in 4/4 · example in 5/8')).toBeVisible();
+  await metreOf(edit, '5/8').tap();
+  await expect(edit.getByText('Time signature · bar 1 · chart in 4/4')).toBeVisible();
+  await page.keyboard.press('Escape');
   await button(edit, 'Hi-hat').tap();
   await button(edit, 'Done').tap();
   await expect(
@@ -227,7 +227,7 @@ test('a saved fill survives an incompatible subdivision and can be removed from 
   await button(page, 'Add sheet music').tap();
   const editor = await nameScore(page, 'Loose triplet');
   await button(editor, 'Triplets').tap();
-  await editor.getByRole('button', { name: /^Beat 1 step 2/ }).tap();
+  await count(editor, 1, 'trip').tap();
   await button(editor, 'Snare').tap();
   await button(editor, '1/16').tap();
   await expect(button(editor, 'Triplets')).toHaveAttribute('aria-pressed', 'true');
@@ -249,47 +249,29 @@ test('a saved fill survives an incompatible subdivision and can be removed from 
   await expect(recovered.getByRole('img', { name: /2 of 3 Snare/ })).toBeVisible();
 });
 
-test('the lower two stave lines enter Floor 2 and Kick 2 in either kit bank', async ({ page }) => {
+test('every drum on the kit can be written on the stave, or from its name', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/sheet-music');
   await button(page, 'New score').first().tap();
   const editor = await nameScore(page, 'Lower lines');
-  const pad = editor.locator('[data-sheet-gesture]');
-  const tapLane = async (staffY: number) => {
-    const position = await pad.evaluate(
-      (el, y) => ({
-        x: el.clientWidth / 4,
-        y: (el.clientHeight * (y + 1.75)) / 7,
-      }),
-      staffY,
-    );
-    await pad.tap({ position });
-  };
-  const pressed = (name: string, value: boolean) =>
-    expect(button(editor, name)).toHaveAttribute('aria-pressed', String(value));
-
-  await tapLane(3);
-  await tapLane(4);
-  await pressed('Floor tom', false);
-  await pressed('Kick', false);
-  await pressed('Hat pedal', false);
-  await button(editor, 'Show extra kit').tap();
-  await pressed('Floor 2', true);
-  await pressed('Kick 2', true);
-
-  // All five adjacent lanes can sound together on the same count.
-  await tapLane(2.5);
-  await tapLane(3.5);
-  await tapLane(4.5);
-  await tapLane(3);
-  await tapLane(4);
-  await pressed('Floor 2', false);
-  await pressed('Kick 2', false);
-  await button(editor, 'Show main kit').tap();
-  await pressed('Floor tom', true);
-  await pressed('Kick', true);
-  await pressed('Hat pedal', true);
+  const kit = editor.getByRole('group', { name: 'Drum kit', exact: true });
+  await expect(button(kit, 'Kick 2')).toHaveCount(0);
+  await button(editor, 'Every drum').tap();
+  // Those on the lines and those in the spaces each have a height of their own.
+  const drums = ['Floor tom', 'Floor 2', 'Kick', 'Kick 2', 'Hat pedal'];
+  const { x } = await middle(count(editor, 1));
+  for (const drum of drums) {
+    await page.touchscreen.tap(x, (await middle(button(kit, drum))).y);
+    await expect(button(kit, drum)).toHaveAttribute('aria-pressed', 'true');
+  }
+  for (const drum of drums) await expect(button(kit, drum)).toHaveAttribute('aria-pressed', 'true');
+  await button(kit, 'Kick').tap();
+  await expect(button(kit, 'Kick')).toHaveAttribute('aria-pressed', 'false');
+  // One that is in the score keeps its place among the main drums.
+  await button(editor, 'Every drum').tap();
+  await expect(button(kit, 'Kick 2')).toBeVisible();
+  await expect(button(kit, 'Cowbell')).toHaveCount(0);
 });
 
 test('direct stave entry survives cancelling a reset and undoing a confirmed reset', async ({
@@ -300,7 +282,8 @@ test('direct stave entry survives cancelling a reset and undoing a confirmed res
   await button(page, 'Add sheet music').tap();
   const editor = await nameScore(page, 'Stave test');
   await button(editor, 'Triplets').tap();
-  await editor.locator('[data-sheet-gesture]').tap();
+  const { x } = await middle(count(editor, 1, 'trip'));
+  await page.touchscreen.tap(x, (await middle(button(editor, 'Snare'))).y);
   await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'true');
   await button(editor, 'Insert + Save to Sheet Music').tap();
   await expect(editor).toBeHidden();
@@ -323,45 +306,31 @@ test('repeat crosses new and existing bars in a single undo step', async ({ page
   await page.goto('/sheet-music');
   await button(page, 'New score').first().tap();
   const editor = await nameScore(page, 'Duplet');
-  await editor.getByLabel('Time signature for this bar').selectOption('6/8');
+  await pickMetre(editor, '6/8');
   await button(editor, 'Duplet').tap();
   await button(editor, 'Kick').tap();
-  await button(editor, 'Repeat beat').tap();
+  await tool(editor, 'Repeat beat');
   await page.keyboard.press('Control+z');
-  await button(editor, 'Beat 2').tap();
+  await count(editor, 2).tap();
   await expect(button(editor, 'Kick')).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('Control+Shift+z');
   await expect(button(editor, 'Kick')).toHaveAttribute('aria-pressed', 'true');
-  await button(editor, 'Repeat beat').tap();
+  await tool(editor, 'Repeat beat');
   await expect(button(editor, 'Bar 2')).toHaveAttribute('aria-pressed', 'true');
-  await expect(button(editor, 'Beat 1')).toHaveAttribute('aria-pressed', 'true');
+  await expect(count(editor, 1, '1', 2)).toHaveAttribute('aria-pressed', 'true');
   await expect(button(editor, 'Kick')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Control+z');
   await expect(button(editor, 'Bar 2')).toHaveCount(0);
   await page.keyboard.press('Control+Shift+z');
   await button(editor, 'Snare').tap();
-  await button(editor, 'Bar 1').tap();
-  await button(editor, 'Beat 2').tap();
-  await button(editor, 'Repeat beat').tap();
+  await count(editor, 2).tap();
+  await tool(editor, 'Repeat beat');
   await expect(button(editor, 'Bar 2')).toHaveAttribute('aria-pressed', 'true');
   await expect(button(editor, 'Bar 3')).toHaveCount(0);
   await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('Control+z');
-  await button(editor, 'Bar 2').tap();
+  await count(editor, 1, '1', 2).tap();
   await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'true');
-  await button(editor, 'Snare').tap();
-  const kitToggle = button(editor, 'Kit beside stave');
-  await expect(kitToggle).toHaveAttribute('aria-pressed', 'false');
-  await kitToggle.tap();
-  await expect(kitToggle).toHaveAttribute('aria-pressed', 'true');
-  await button(editor.getByRole('group', { name: 'Drum kit' }), 'Snare').tap();
-  await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'true');
-  await button(editor, 'Save').tap();
-  await expect(editor).toBeHidden();
-  await seeWhatIsThere(page);
-  await button(page, 'New score').first().tap();
-  const reopened = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
-  await expect(button(reopened, 'Kit beside stave')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('a split beat holds a 16th triplet beside 16ths, and quintuplets fill a whole beat', async ({
@@ -370,37 +339,34 @@ test('a split beat holds a 16th triplet beside 16ths, and quintuplets fill a who
   await page.goto('/sheet-music');
   await button(page, 'New score').first().tap();
   const editor = await nameScore(page, 'Triplet fill');
-  const split = button(editor, 'Split beat');
-  await split.tap();
-  await expect(split).toHaveAttribute('aria-pressed', 'true');
-  await expect(button(editor, 'Beat 1, first quaver')).toHaveAttribute('aria-pressed', 'true');
+  await tool(editor, 'Split beat');
+  const quaver = (part: string, step: number) =>
+    editor
+      .getByRole('group', { name: 'Count', exact: true })
+      .getByRole('button', { name: new RegExp(`^Bar 1, beat 1, ${part} quaver, step ${step} `) });
+  await expect(quaver('first', 1)).toHaveAttribute('aria-pressed', 'true');
   await expect(
-    editor.getByRole('status').filter({ hasText: 'Beat 1 · first quaver' }),
+    editor.getByRole('group', { name: 'Subdivision of first quaver', exact: true }),
   ).toBeVisible();
   await button(editor, '1/16 triplets').tap();
   for (const step of [1, 2, 3]) {
-    await editor
-      .getByRole('button', { name: new RegExp(`^Beat 1, first quaver, step ${step} `) })
-      .tap();
+    await quaver('first', step).tap();
     await button(editor, 'Snare').tap();
   }
-  await button(editor, 'Beat 1, second quaver').tap();
+  await quaver('second', 1).tap();
   await button(editor, '1/16').tap();
-  await editor.getByRole('button', { name: 'Beat 1, second quaver, step 2 · a' }).tap();
+  await quaver('second', 2).tap();
   await button(editor, 'Snare').tap();
   // Different rhythms in each eighth cannot share one grid.
-  await split.tap();
+  await tool(editor, 'Join beat');
   await expect(editor.getByText(/Quavers differ. Clear one to join/)).toBeVisible();
-  await expect(split).toHaveAttribute('aria-pressed', 'true');
+  await expect(quaver('second', 2)).toBeVisible();
 
-  await button(editor, 'Beat 2').tap();
-  await button(editor, 'More rhythms').tap();
-  await page.getByRole('menuitem', { name: /Quintuplets/ }).tap();
-  await expect(button(editor, 'More rhythms · Quintuplets')).toBeVisible();
-  await editor.getByRole('button', { name: 'Beat 2 step 3 · ta' }).tap();
+  await count(editor, 2).tap();
+  await tool(editor, 'Quintuplets');
+  await count(editor, 2, 'ta').first().tap();
   await button(editor, 'Floor tom').tap();
-  await expect(split).toHaveAttribute('aria-pressed', 'false');
-  await split.tap();
+  await tool(editor, 'Split beat');
   await expect(editor.getByText(/Quintuplets fill the beat/)).toBeVisible();
   await button(editor, 'Undo hit or change').tap();
   await button(editor, 'Redo hit or change').tap();
@@ -416,8 +382,7 @@ test('a split beat holds a 16th triplet beside 16ths, and quintuplets fill a who
   await score.tap();
   await button(page.getByRole('dialog', { name: 'Triplet fill', exact: true }), 'Edit').tap();
   const reopened = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
-  await expect(button(reopened, 'Beat 1, second quaver')).toBeVisible();
-  await button(reopened, 'Beat 1, second quaver').tap();
+  await reopened.getByRole('button', { name: 'Bar 1, beat 1, second quaver, step 1 · &' }).tap();
   await expect(button(reopened, '1/16')).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -428,20 +393,21 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
   await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
   await button(page, 'Add sheet music').tap();
   const editor = await nameScore(page, 'Backbeat');
-  const fill = button(editor, 'Fill bar · Hi-hat');
-  await fill.tap();
-  await fill.tap();
+  await button(editor, 'Hi-hat').tap();
+  await tool(editor, 'Fill bar');
+  await button(editor, 'Undo hit or change').tap();
   await button(editor, 'Undo hit or change').tap();
   await expect(button(editor, 'Insert + Save to Sheet Music')).toBeDisabled();
   await button(editor, 'Redo hit or change').tap();
-  await button(editor, 'Beat 4').tap();
+  await button(editor, 'Redo hit or change').tap();
+  await count(editor, 4).tap();
   await button(editor, 'Snare').tap();
-  await editor.getByLabel('Time signature for this bar').selectOption('3/4');
+  await pickMetre(editor, '3/4');
   const metre = page.getByRole('dialog', { name: 'Change to 3/4' });
   await expect(metre).toContainText('3 notes left out');
   await button(metre, 'Cancel metre change').tap();
   await expect(metre).toHaveCount(0);
-  await expect(editor.getByLabel('Time signature for this bar')).toHaveValue('4/4');
+  await expect(metreOf(editor, '4/4')).toBeVisible();
   await page.keyboard.press('Escape');
   const confirm = page.getByRole('dialog', { name: 'Keep this score?' });
   await button(confirm, 'Keep editing').tap();
@@ -607,8 +573,8 @@ test('a chart in an unsupported metre asks for a local time signature', async ({
   await expect(choose).toContainText('13/8');
   await button(choose, '7/8').tap();
   const editor = await nameScore(page, 'Short fill');
-  await expect(editor.getByLabel('Time signature for this bar')).toHaveValue('7/8');
-  await expect(editor).toContainText('Chart in 13/8');
+  await metreOf(editor, '7/8').tap();
+  await expect(editor.getByText('Time signature · bar 1 · chart in 13/8')).toBeVisible();
 });
 
 test('adding a score keeps newer section fields and a later remote edit clears local Undo', async ({
@@ -762,7 +728,7 @@ test('a full score opens at a tapped bar, prints and lends only a chosen range t
   await button(page, 'Edit bar 17').tap();
   const editor = page.getByRole('dialog', { name: 'Write sheet music' });
   await expect(button(editor, 'Bar 17')).toHaveAttribute('aria-pressed', 'true');
-  await editor.getByLabel('Time signature for this bar').selectOption('3/4');
+  await pickMetre(editor, '3/4');
   const metre = page.getByRole('dialog', { name: 'Change to 3/4' });
   await expect(metre.getByRole('button', { name: /^This bar/ })).toHaveAttribute(
     'aria-pressed',
@@ -771,7 +737,8 @@ test('a full score opens at a tapped bar, prints and lends only a chosen range t
   await button(metre, 'Change').tap();
   await expect(metre).toHaveCount(0);
   await button(editor, 'Snare').tap();
-  await button(editor, 'Duplicate bar').tap();
+  await button(editor, 'Bar 17').tap();
+  await button(editor, 'Repeat bar 17').tap();
   await button(editor, 'Done').tap();
   await expect(score).toContainText('25 bars');
   await saved(page);
@@ -960,46 +927,41 @@ test('focus edits one hit and its grace on a phone, then persists an intentional
   await button(page, 'New score').first().tap();
   const editor = await nameScore(page, 'Grace study');
   const tap = async (name: string) => button(editor, name).tap();
-  await tap('Show extra kit');
+  await tap('Every drum');
   await tap('Cowbell');
-  await tap('Show main kit');
+  await tap('Every drum');
   await tap('High tom');
   await tap('Snare');
-  await tap('Focus');
-  await tap('Drag');
+  await tool(editor, 'Edit note');
+  const note = editor.getByRole('group', { name: 'Edit note', exact: true });
+  await expect(note).toContainText('Snare');
+  await button(note, 'Drag').tap();
   await tap('Ghost');
-  await expect(editor.getByRole('status').filter({ hasText: 'Grace · Snare' })).toBeVisible();
+  const from = (drum: string) => button(note, `Grace on ${drum}`);
+  await expect(from('Snare')).toHaveAttribute('aria-pressed', 'true');
+  await expect(from('Kick')).toHaveCount(0);
+  await from('Mid tom').press('Enter');
+  await expect(from('Mid tom')).toHaveAttribute('aria-pressed', 'true');
   const grace = editor.locator('[data-grace] rect');
-  await expect(button(editor, 'Mid tom')).toBeDisabled();
-  await expect(button(editor, 'High tom')).toBeEnabled();
-  await grace.tap();
-  await expect(button(editor, 'Mid tom')).toBeEnabled();
-  await expect(button(editor, 'Kick')).toBeDisabled();
-  await button(editor, 'Mid tom').press('Enter');
-  await expect(button(editor, 'Grace drum')).toBeFocused();
-  await expect(editor.getByRole('status').filter({ hasText: 'Grace · Mid tom' })).toBeVisible();
-  const floor = button(editor, 'Floor tom');
-  await expect(floor).toBeDisabled();
   await grace.hover();
   await page.mouse.down();
-  await floor.hover();
+  await from('Floor tom').hover();
   await expect(editor.locator('[data-grace][data-preview]')).toBeVisible();
-  await expect(floor).toBeEnabled();
   await page.mouse.up();
-  await expect(floor).toBeDisabled();
-  await expect(editor.getByRole('status').filter({ hasText: 'Grace · Floor tom' })).toBeVisible();
+  await expect(from('Floor tom')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Control+z');
-  await expect(editor.getByRole('status').filter({ hasText: 'Grace · Mid tom' })).toBeVisible();
+  await expect(from('Mid tom')).toHaveAttribute('aria-pressed', 'true');
   await tap('Finish focus');
   await tap('Add bar');
-  await tap('Repeats');
+  await tool(editor, 'Repeats');
   await button(page, 'Make %').tap();
   await button(page, 'Back to the score').tap();
   await expect(button(editor, 'Write out')).toBeVisible();
   await tap('Bar 1');
+  await count(editor, 1).tap();
   await tap('Kick');
-  await tap('Bar 2');
   await tap('Write out');
+  await expect(button(editor, 'Bar 2')).toHaveAttribute('aria-pressed', 'true');
   await expect(button(editor, 'Kick')).toHaveAttribute('aria-pressed', 'true');
   await tap('Undo hit or change');
   await tap('Save');
@@ -1030,14 +992,14 @@ test('focus selects the nearest note in a tight stack, even from the space aroun
   await button(page, 'New score').first().tap();
   const editor = await nameScore(page, 'Stacked marcato');
   const tap = async (name: string) => button(editor, name).tap();
-  await tap('Marcato');
+  await tool(editor, 'Marcato');
   await tap('Crash');
   await tap('Hi-hat');
   await tap('Marcato');
   await tap('Snare');
-  await tap('Focus');
+  await tool(editor, 'Edit note');
   const centre = async (drum: string) => {
-    const box = await editor.locator(`svg[data-note="${drum}0"]`).first().boundingBox();
+    const box = await editor.locator(`[data-note="${drum}"]`).last().boundingBox();
     return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
   };
   const crash = await centre('crash');
@@ -1065,33 +1027,32 @@ test('focus selects the nearest note in a tight stack, even from the space aroun
   await button(editor, 'Next hit').press('Enter');
   await button(editor, 'Next hit').press('Enter');
   await expect(selected).toHaveText('Snare');
-  await tap('Flam');
+  const note = editor.getByRole('group', { name: 'Edit note', exact: true });
+  await button(note, 'Flam').tap();
   const grace = editor.locator('[data-grace] rect');
   await grace.hover();
   await page.mouse.down();
-  await button(editor, 'Floor tom').hover();
+  await button(note, 'Grace on Floor tom').hover();
   await page.mouse.up();
-  await expect(editor.getByRole('status').filter({ hasText: 'Grace · Floor tom' })).toBeVisible();
-  await grace.tap();
-  await expect(button(editor, 'Cancel pick')).toBeVisible();
+  await expect(button(note, 'Grace on Floor tom')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('an empty beat with a dynamic keeps its own subdivision', async ({ page }) => {
   await page.goto('/sheet-music');
   await button(page, 'New score').first().tap();
   const editor = await nameScore(page, 'Soft entrance');
-  const second = editor.getByRole('button', { name: /^Beat 1 step 2/ });
+  const second = count(editor, 1, '&');
   await second.tap();
-  await button(editor, 'Phrase').tap();
+  await tool(editor, 'Phrase');
   await button(page, 'mf').tap();
-  await button(editor, 'Beat 2').tap();
+  await count(editor, 2).tap();
   await button(editor, 'Triplets').tap();
   await expect(button(editor, 'Triplets')).toHaveAttribute('aria-pressed', 'true');
-  await button(editor, 'Beat 1').tap();
+  await count(editor, 1).tap();
   await button(editor, 'Triplets').tap();
   await expect(editor.getByText(/would move a phrase mark/)).toBeVisible();
   await second.tap();
-  await button(editor, 'Phrase').tap();
+  await tool(editor, 'Phrase');
   await expect(button(page, 'mf')).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -1103,29 +1064,29 @@ test('a swell, hairpin, volume and passage are editable without changing adjacen
   const editor = await nameScore(page, 'Bloom');
   const tap = async (name: string) => button(editor, name).tap();
   await tap('Crash');
-  await tap('Beat 2');
+  await count(editor, 2).tap();
   await tap('Crash');
-  await tap('Beat 1');
-  await tap('Phrase');
+  await count(editor, 1).tap();
+  await tool(editor, 'Phrase');
   await button(page, 'Tie to next Crash').tap();
-  await tap('Phrase');
+  await tool(editor, 'Phrase');
   await button(page, 'mf').tap();
-  await tap('Phrase');
+  await tool(editor, 'Phrase');
   await page.getByRole('combobox', { name: 'Beat', exact: true }).selectOption({ label: '2' });
   await button(page, 'Crescendo').tap();
-  await tap('Repeats');
+  await tool(editor, 'Repeats');
   await button(page, 'Repeat').tap();
   await button(page, 'One more play').tap();
   await expect(page.getByLabel('Total plays')).toHaveValue('3');
   await button(page, 'Remove repeat').tap();
   await expect(page.getByLabel('Total plays')).toHaveCount(0);
   await button(page, 'Back to the score').tap();
-  await tap('Phrase');
+  await tool(editor, 'Phrase');
   await expect(button(page, 'mf')).toHaveAttribute('aria-pressed', 'true');
   await expect(button(page, 'Remove tie from Crash')).toBeVisible();
   await button(page, 'Remove hairpin').tap();
   await tap('Undo hit or change');
-  await tap('Phrase');
+  await tool(editor, 'Phrase');
   await expect(button(page, 'Crescendo')).toHaveAttribute('aria-pressed', 'true');
 });
 

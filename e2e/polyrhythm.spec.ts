@@ -1,33 +1,28 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
-
-const button = (scope: Page | Locator, name: string | RegExp) =>
-  scope.getByRole('button', { name, exact: true });
+import { expect, test } from '@playwright/test';
+import { beatOf, button, count, newScore, repeatLastBar, tool } from './score-editor';
 
 test('a polyrhythm is added, stretched over a barline, saved and exported', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
-  await page.goto('/sheet-music');
-  await button(page, 'New score').first().click();
-  const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
+  const editor = await newScore(page);
   await button(editor, 'Kick').click();
-  await button(editor, 'Duplicate bar').click();
-  await button(editor, 'Bar 1').click();
+  await repeatLastBar(editor);
+  await count(editor, 1).click();
 
   // Three over the bar, then five with a rest on the second step.
-  await button(editor, 'Add a rhythm over bar 1').click();
+  await tool(editor, 'Polyrhythm');
   await expect(button(editor, '3 over 4, bar 1')).toHaveAttribute('aria-pressed', 'true');
   await button(editor, '5 equal steps').click();
   await button(editor, 'Ride').click();
-  await button(editor, 'Fill steps · Ride').click();
+  await tool(editor, 'Fill steps');
   const steps = editor.getByRole('group', { name: 'Count', exact: true });
   await button(steps, 'Step 2').click();
-  await button(editor, 'Clear step').click();
+  await tool(editor, 'Clear step');
 
   // The far end is dragged over the barline to the second beat of bar 2.
   await button(editor, '5 over 4, bar 1').click();
   await editor.getByRole('menuitem', { name: /^Beats covered/ }).click();
-  // Hovering waits for the neighbouring bars to zoom in.
   await editor.getByRole('slider', { name: 'Last beat covered' }).hover();
-  const beat = (await button(editor, 'Bar 2, beat 2').boundingBox())!;
+  const beat = (await beatOf(editor, 2, 2).boundingBox())!;
   await page.mouse.down();
   await page.mouse.move(beat.x + beat.width - 4, beat.y + beat.height / 2, { steps: 8 });
   await page.mouse.up();
@@ -38,12 +33,13 @@ test('a polyrhythm is added, stretched over a barline, saved and exported', asyn
   // A step in the next bar brings that bar along, and Beats stays in it.
   await button(steps, 'Step 5').click();
   await expect(button(editor, 'Bar 2')).toHaveAttribute('aria-pressed', 'true');
-  await button(editor, 'Beats').click();
+  await button(editor, 'Write in the beats').click();
   await expect(button(editor, 'Bar 2')).toHaveAttribute('aria-pressed', 'true');
   await expect(label).toHaveAttribute('aria-pressed', 'false');
 
-  // Bars that share it are duplicated together, in one step to undo.
-  await button(editor, 'Duplicate bars 1–2').click();
+  // Bars that share it are repeated together, in one step to undo.
+  await button(editor, 'Bar 1').click();
+  await button(editor, 'Repeat bars 1–2').click();
   await expect(button(editor, 'Bar 4')).toBeVisible();
   await button(editor, 'Undo hit or change').click();
   await expect(button(editor, 'Bar 3')).toHaveCount(0);
@@ -66,13 +62,11 @@ test('a polyrhythm is added, stretched over a barline, saved and exported', asyn
 
 test('sixteen steps on a phone are each chosen by their own number', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
-  await page.goto('/sheet-music');
-  await button(page, 'New score').first().click();
-  const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
-  await button(editor, 'Add a rhythm over bar 1').click();
-  await button(editor, 'More counts').click();
-  await button(editor, 'More counts').click();
-  await button(editor, '16 equal steps').click();
+  const editor = await newScore(page);
+  await tool(editor, 'Polyrhythm');
+  const sixteen = button(editor, '16 equal steps');
+  while (!(await sixteen.isVisible())) await button(editor, 'More counts').click();
+  await sixteen.click();
   const steps = editor.getByRole('group', { name: 'Count', exact: true });
   for (const step of [2, 7, 12, 15, 16]) {
     await steps.getByText(`${step}`, { exact: true }).click();

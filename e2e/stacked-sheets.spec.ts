@@ -3,10 +3,9 @@ import { createDemo } from '../src/lib/demo';
 import { buildLocalBackup } from '../src/lib/library-store';
 import { emptyLibrary } from '../src/lib/model-core';
 import { seeWhatIsThere } from './pill-helpers';
+import { button, repeatLastBar, tool } from './score-editor';
 import { linkedMusicCopy, newDrumSheet } from '../src/lib/drums';
 
-const button = (scope: Page | Locator, name: string) =>
-  scope.getByRole('button', { name, exact: true });
 const sheet = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true });
 const openSheets = (page: Page) => page.locator('dialog.pill-sheet[open]');
 
@@ -113,7 +112,7 @@ for (const { name, width, height, reducedMotion } of [
       // A sheet over the score editor closes alone.
       await button(section, 'Add sheet music').click();
       const editor = sheet(page, 'Write sheet music');
-      await button(editor, 'Repeats').click();
+      await tool(editor, 'Repeats');
       const repeats = sheet(page, 'Repeats');
       await atRest(repeats);
       await twice(page, repeats.locator('.pill-sheet-dismiss'));
@@ -167,8 +166,8 @@ for (const { name, width, height, reducedMotion } of [
       await button(section, 'Add sheet music').click();
       const editor = sheet(page, 'Write sheet music');
       await button(editor, 'Snare').click();
-      await button(editor, 'Duplicate bar').click();
-      await button(editor, 'Repeats').click();
+      await repeatLastBar(editor);
+      await tool(editor, 'Repeats');
       const repeats = sheet(page, 'Repeats');
       await atRest(repeats);
       await twice(page, button(repeats, 'Repeat'));
@@ -242,14 +241,14 @@ for (const { name, width, height, reducedMotion } of [
           ['Repeats', 'Repeats'],
           ['Phrase', 'Phrase'],
         ]) {
-          await button(editor, opener).click();
+          await tool(editor, opener);
           await expect(sheet(page, title)).toHaveAttribute('data-stacked');
           await expect(openSheets(page)).toHaveCount(3);
           await expect(editor).toHaveAttribute('data-covered');
           await page.keyboard.press('Escape');
           await expect(openSheets(page)).toHaveCount(2);
           await expect(editor).not.toHaveAttribute('data-covered');
-          await expect(button(editor, opener)).toBeFocused();
+          await expect(button(editor, name === 'desktop' ? opener : 'More tools')).toBeFocused();
         }
 
         const keep = sheet(page, 'Keep this score?');

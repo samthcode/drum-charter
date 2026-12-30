@@ -1,68 +1,43 @@
-/* Layer labels, their actions and the grips over the beats a polyrhythm covers. */
-.stave {
-  position: relative;
-  -webkit-touch-callout: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
+/* The labels of polyrhythms, their actions and the grips over the beats that one covers. */
 .labels {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
-.stave .labels button {
+/* Each takes a finger from further out than the number it stands over. */
+.labels.labels button {
   position: absolute;
-  display: grid;
-  place-items: center;
+  z-index: 2;
+  width: 48px;
+  height: 38px;
   min-height: 0;
   padding: 0;
-  border-radius: 99px;
   color: var(--muted);
-  font-size: calc(11px * var(--label-scale, 1));
-  font-weight: 620;
-  line-height: 1;
-  white-space: nowrap;
+  background: none;
+  transform: translate(-50%, -50%);
   pointer-events: auto;
-  transition:
-    transform 420ms ease,
-    background var(--dur-instant),
-    color var(--dur-instant);
 }
-/* The music moves at once, and its labels with it. One that changes sides fades in there, rather
-   than cross the stave. */
-.labels button[data-side='above'] {
-  animation: label-above 200ms ease;
+.labels button span {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 99px;
 }
-.labels button[data-side='below'] {
-  animation: label-below 200ms ease;
+.labels button:not([data-drawn]) span {
+  background: var(--drawer-control);
 }
-@keyframes label-above {
-  from {
-    opacity: 0;
-  }
+.labels button[data-drawn] span {
+  min-width: 26px;
 }
-@keyframes label-below {
-  from {
-    opacity: 0;
-  }
-}
-/* A small label takes a finger from further out than it looks. */
-.labels button::after {
-  content: '';
-  position: absolute;
-  inset: -12px;
-}
-.stave .labels button[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--hl-ink) 20%, var(--hl-fill));
+/* Under the number that the score draws, never over it. */
+.labels button[aria-pressed='true'] span {
   color: var(--hl-ink);
+  box-shadow: 0 0 0 1.5px currentColor;
 }
 .labels button[data-pressing] {
-  transform: scale(0.9);
-}
-.stave .labels svg {
-  width: auto;
-  height: calc(11px * var(--label-scale, 1));
-  overflow: visible;
+  scale: 0.92;
 }
 
 .menu {
@@ -107,36 +82,26 @@
 }
 
 .covered {
-  position: relative;
-  width: 100%;
-  height: 24px;
+  position: absolute;
+  inset: 0;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }
 .covered.covered button {
   position: absolute;
-  inset-block: 0;
-  min-height: 24px;
+  inset-block: 3px;
+  min-height: 0;
   padding: 0;
   border-radius: 0;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 640;
   font-variant-numeric: tabular-nums;
-}
-.covered button::before {
-  content: '';
-  position: absolute;
-  inset: -5px 0;
 }
 .covered button[aria-pressed='true'] {
   background: var(--hl-fill);
   color: var(--hl-ink);
-}
-/* Beats have a sliver between them, which the run bridges. */
-.covered button[aria-pressed='true']:not([data-start]) {
-  box-shadow: -4px 0 0 var(--hl-fill);
 }
 .covered button[data-start] {
   border-radius: 99px 0 0 99px;
@@ -150,11 +115,10 @@
 .grip {
   position: absolute;
   z-index: 5;
-  /* On the corner between the music and the counts, clear of both however narrow the beats. */
-  top: 0;
-  width: 11px;
-  height: 11px;
-  margin: -5.5px 0 0 -5.5px;
+  top: 50%;
+  width: 13px;
+  height: 13px;
+  margin: -6.5px 0 0 -6.5px;
   border-radius: 99px;
   background: var(--text);
   cursor: ew-resize;
@@ -165,20 +129,12 @@
   position: absolute;
   inset: -16px -14px;
 }
-/* Beside the tick, each keeps to its own half of the space between them. */
-.grip[data-first]::before {
-  left: -4px;
-}
 .grip:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 3px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .stave .labels button {
-    transition: none;
-    animation: none;
-  }
   .menu {
     animation: none;
   }

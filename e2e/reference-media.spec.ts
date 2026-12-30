@@ -15,6 +15,7 @@ import { addChartsToSetlist } from '../src/lib/setlists';
 import { silentPreview } from './audio-fixture';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
 import { moreAction, pillAtRest, seeWhatIsThere } from './pill-helpers';
+import { beatOf, count, repeatLastBar, tool, written } from './score-editor';
 import { audioState, watchAudio, drumWav, mockYouTube, youTubeCalls } from './reference-fixture';
 
 const PHONE = { width: 360, height: 780 };
@@ -2345,7 +2346,7 @@ async function writeScore(page: Page) {
   return editor;
 }
 
-test('the score editor shares the recording, switches scrubbers and keeps score playback separate @safari', async ({
+test('the score editor shares the recording, shows it over the stave and keeps score playback separate @safari', async ({
   page,
 }) => {
   await page.setViewportSize(PHONE);
@@ -2358,32 +2359,23 @@ test('the score editor shares the recording, switches scrubbers and keeps score 
   await expect(slider).toHaveAttribute('aria-valuenow', '8');
   await button('Skip forward 2 seconds').click();
   await expect(slider).toHaveAttribute('aria-valuenow', '10');
-  const pad = editor.locator('[data-sheet-gesture="pad"]');
-  const before = await heightOf(pad);
-  await button('Waveform').click();
-  await expect(editor.locator('[data-reference-tape] canvas')).toBeVisible();
-  await expect(slider).toHaveAttribute('aria-valuenow', '10');
-  await slider.press('ArrowLeft');
-  await expect(slider).toHaveAttribute('aria-valuenow', '9.9');
+  // The score plays from the start of its section, so the recording runs over the same bars.
+  const wave = editor.locator('[data-score-wave]');
+  await expect(wave).toBeVisible();
+  const x = async (beat: number) => (await beatOf(editor, beat).boundingBox())!.x;
+  const box = (await wave.boundingBox())!;
+  await page.mouse.click((await x(3)) + 2, box.y + box.height / 2);
+  // A one-bar groove comes round four times in the Intro. This is the last of them.
+  await expect(slider).toHaveAttribute('aria-valuenow', '6');
   await button('Skip back 2 seconds').click();
-  await expect(slider).toHaveAttribute('aria-valuenow', '7.9');
-  await drag(page, slider, { x: -30 });
-  await expect
-    .poll(async () => Number(await slider.getAttribute('aria-valuenow')))
-    .toBeGreaterThan(7.9);
+  await expect(slider).toHaveAttribute('aria-valuenow', '4');
+  // Drum keys still write after using the scrubber.
   await slider.press('s');
-  await expect(editor.getByText(/^Bar 1, beat 1,/)).toContainText('Snare');
-  await button('Score details, 4/4').click();
-  expect(await heightOf(pad)).toBe(before);
+  await written(editor, /^Bar 1 of 1, beat 1, .*Snare/);
   await editor.getByLabel('Sheet name').fill('Quiet verse');
-  await page.keyboard.press('Escape');
-  await expect(button('Score details, 4/4')).toBeFocused();
-  await expect(button('Waveform')).toHaveAttribute('aria-pressed', 'true');
-  expect(await heightOf(pad)).toBe(before);
   await button('Play the recording').click();
   await expect.poll(async () => (await audioState(page)).playing).toBe(1);
-  await button('Waveform').click();
-  await expect(button('Pause the recording')).toBeVisible();
+  await expect(editor.locator('[data-playhead]')).toBeAttached();
   await button('Play').click();
   await expect(button('Pause')).toBeVisible();
   await expect.poll(async () => (await audioState(page)).playing).toBe(0);
@@ -2408,17 +2400,16 @@ test('video stays visible in the score editor and returns to the chart at the sa
   await page.getByRole('button', { name: 'Show YouTube video' }).click();
   await railOf(page).press('PageUp');
   const editor = await writeScore(page);
-  await expect(editor.getByRole('button', { name: 'Waveform' })).toHaveCount(0);
+  await expect(editor.locator('[data-score-wave]')).toHaveCount(0);
   const frame = editor.locator('iframe');
   await expect(frame).toBeVisible();
   const button = (name: string) => editor.getByRole('button', { name, exact: true });
   await button('Kick').click();
-  const pad = editor.locator('[data-sheet-gesture="pad"]');
-  const position = await pad.boundingBox();
-  await button('Score details, 4/4').click();
-  await expect(editor.getByLabel('Sheet name')).toBeFocused();
-  await button('Close score details').click();
-  expect(await pad.boundingBox()).toEqual(position);
+  /** Up and down only: the music slides along while the video plays. */
+  const pad = async () => {
+    const { y, height } = (await editor.locator('[data-pad]').boundingBox())!;
+    return { y, height };
+  };
   await button('Play the recording').click();
   await expect(button('Pause the recording')).toBeVisible();
   for (const [size, height, reducedMotion] of [
@@ -2428,11 +2419,10 @@ test('video stays visible in the score editor and returns to the chart at the sa
   ] as const) {
     await page.emulateMedia({ reducedMotion });
     await page.setViewportSize(size);
-    await button('Kick').scrollIntoViewIfNeeded();
-    const beforeKeyboard = await pad.boundingBox();
-    await button('Score details, 4/4').click();
+    await pillAtRest(page);
+    const beforeKeyboard = await pad();
     const name = editor.getByLabel('Sheet name');
-    await expect(name).toBeFocused();
+    await name.click();
     await showKeyboard(page, height);
     await expect(frame).toBeHidden();
     await name.click({ trial: true });
@@ -2440,21 +2430,9 @@ test('video stays visible in the score editor and returns to the chart at the sa
     await name.press('Enter');
     await showKeyboard(page, null);
     await expect(frame).toBeVisible();
-    await button('Close score details').click();
     await expect(button('Play the recording')).toBeVisible();
-    await expect.poll(() => pad.boundingBox()).toEqual(beforeKeyboard);
+    await expect.poll(pad).toEqual(beforeKeyboard);
   }
-  // If the drummer scrolls while the video is tucked away, keep the new place.
-  await page.setViewportSize({ ...LANDSCAPE, height: 287 });
-  await expect(frame).toBeHidden();
-  const body = editor.locator('.pill-sheet-body');
-  const scrolled = await body.evaluate((el) => {
-    el.scrollTop = (el.scrollHeight - el.clientHeight) / 2;
-    return el.scrollTop;
-  });
-  await page.setViewportSize(LANDSCAPE);
-  await expect(frame).toBeVisible();
-  expect(await body.evaluate((el) => el.scrollTop)).toBe(scrolled);
   for (const size of [PHONE, LANDSCAPE, DESKTOP]) {
     await page.setViewportSize(size);
     await pillAtRest(page);
@@ -2586,7 +2564,7 @@ test.describe('video in the phone score editor', () => {
     const editor = page.getByRole('dialog', { name: 'Write sheet music' });
     await editor.getByRole('button', { name: 'Kick', exact: true }).click();
     await expect(editor.locator('iframe')).toBeInViewport({ ratio: 0.99 });
-    await editor.getByRole('button', { name: 'Repeats', exact: true }).click();
+    await tool(editor, 'Repeats');
     const repeats = page.getByRole('dialog', { name: 'Repeats', exact: true });
     await pillAtRest(page);
     await expect(repeats.getByRole('button', { name: 'Select', exact: true })).toBeInViewport({
@@ -2632,7 +2610,7 @@ test.describe('video in the phone score editor', () => {
     }
   });
 
-  test('the phone score editor can scrub and change bars beside the playing video @safari', async ({
+  test('the phone score editor keeps the stave in use under the playing video @safari', async ({
     page,
   }) => {
     await page.setViewportSize(PHONE);
@@ -2643,47 +2621,53 @@ test.describe('video in the phone score editor', () => {
     await page.getByRole('button', { name: 'Show YouTube video' }).click();
     const editor = await writeScore(page);
     const button = (name: string) => editor.getByRole('button', { name, exact: true });
+    const group = (name: string) => editor.getByRole('group', { name, exact: true });
     const frame = editor.locator('iframe');
     const slider = editor.getByRole('slider');
-    const pad = editor.locator('[data-sheet-gesture="pad"]');
     await expect(frame).toBeInViewport({ ratio: 0.99 });
-    // Compare the two views once the opening spring has settled.
     await expect(editor).not.toHaveAttribute('data-morphing', 'true');
+    // Nothing covers the playing video, and the whole stave and every tool are still there.
     const player = (await frame.boundingBox())!;
-    const bars = (await editor.getByRole('group', { name: 'Bars', exact: true }).boundingBox())!;
+    const clear = async (part: Locator) => {
+      const box = (await part.boundingBox())!;
+      return (
+        box.y >= player.y + player.height ||
+        box.y + box.height <= player.y ||
+        box.x >= player.x + player.width ||
+        box.x + box.width <= player.x
+      );
+    };
+    for (const part of [
+      slider,
+      button('Skip forward 2 seconds'),
+      editor.getByLabel('Sheet name'),
+      group('Bars'),
+      group('Stave'),
+      group('Drum kit'),
+      group('Tools'),
+    ])
+      expect(await clear(part)).toBe(true);
+    for (const part of [group('Stave'), group('Drum kit')])
+      await expect(part).toBeInViewport({ ratio: 0.3 });
+    await expect(button('More tools')).toBeInViewport({ ratio: 0.99 });
+
     const seek = (await slider.boundingBox())!;
-    const skip = (await button('Skip forward 2 seconds').boundingBox())!;
-    // The scrubber spans both columns. No control overlaps the playing video.
-    expect(skip.y + skip.height).toBeLessThanOrEqual(player.y);
-    expect(bars.x).toBeGreaterThanOrEqual(player.x + player.width);
-    expect(seek.y).toBeGreaterThanOrEqual(player.y + player.height);
-    expect(seek.width).toBeGreaterThanOrEqual(player.width + bars.width);
-    expect((await button('Add bar').boundingBox())!.y).toBeGreaterThanOrEqual(seek.y + seek.height);
     await drag(page, slider, { x: seek.width / 2 }, 0.1);
     await expect
       .poll(async () => Number(await slider.getAttribute('aria-valuenow')))
       .toBeGreaterThan(0);
-    const before = await pad.boundingBox();
+    // Writing, adding bars and moving between them leaves the video playing.
     await button('Kick').click();
-    // The stave is hidden, but the beat summary must still be announced.
-    await expect(editor.getByText(/^Bar 1, beat 1,.*Kick/)).toBeVisible();
+    await written(editor, /^Bar 1 of 1, beat 1,.*Kick/);
     await button('Play the recording').click();
     await expect(button('Pause the recording')).toBeVisible();
-    await button('Duplicate bar').click();
-    await button('Add bar').click();
-    await button('Bar 1').click();
-    await button('Bar 1').press('ArrowDown');
-    await expect(button('Bar 2')).toHaveAttribute('aria-pressed', 'true');
+    await repeatLastBar(editor);
+    await count(editor, 1, '1', 2).click();
+    await written(editor, /^Bar 2 of 2, beat 1,.*Kick/);
     await expect(button('Pause the recording')).toBeVisible();
-    await button('Show score and pause video').click();
-    await expect(frame).toBeHidden();
+    // The score's own playback takes over from it.
+    await button('Play').click();
     await expect.poll(async () => (await youTubeCalls(page)).at(-1)).toBe('pause');
-    await expect(editor.getByText(/^Bar 2, beat 1,/)).toContainText('Kick');
-    await expect.poll(() => pad.boundingBox()).toEqual(before);
-    await button('Play the recording').click();
     await expect(frame).toBeVisible();
-    await expect(button('Pause the recording')).toBeVisible();
-    await expect(button('Bar 2')).toHaveAttribute('aria-pressed', 'true');
-    await expect.poll(() => pad.boundingBox()).toEqual(before);
   });
 });

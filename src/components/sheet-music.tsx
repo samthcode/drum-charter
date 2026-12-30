@@ -2639,6 +2639,17 @@ export function SheetAttachments({
                 sourceMeter={meter}
                 tempo={tempo}
                 chartId={chartId}
+                section={target.kind === 'section' ? target.sectionId : undefined}
+                placeOf={(sheet) =>
+                  editing.sheet.playsFrom ??
+                  (editing.mode === 'new'
+                    ? defaultPlace(
+                        sheet,
+                        sheets.filter((s) => s.id !== newSessionRef.current?.placementId),
+                        meters,
+                      )
+                    : undefined)
+                }
                 onSave={save}
                 onAutosave={
                   editing.mode === 'new'

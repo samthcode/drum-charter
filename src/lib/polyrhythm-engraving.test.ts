@@ -20,6 +20,9 @@ import { spellSteps } from './polyrhythm-notation';
 import { printLines, systemShapes } from './print/notation';
 import { scoreLines } from './score-lines';
 
+/** The room the editor gives a step and a card. */
+const ROOM = { step: 32, card: 280 };
+
 /*
  * No two signs of a polyrhythm may be drawn over each other. This fills in the real outlines
  * and looks for shared ink. It never checks where anything stands.
@@ -57,7 +60,10 @@ function engraved(sheet: DrumSheet) {
   ];
   return views.map(({ stave, editing }) => {
     const meter = barMeter(sheet, stave.ranges[0].bar);
-    return { stave, layout: computeSystem(sheet.bars, meter, stave, editing, false, sheet) };
+    return {
+      stave,
+      layout: computeSystem(sheet.bars, meter, stave, editing && ROOM, false, sheet),
+    };
   });
 }
 /** How many silences of a rhythm, or of the beats inside one, have no rest to show them. */

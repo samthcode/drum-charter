@@ -32,7 +32,6 @@ import {
   stepTimes,
 } from './polyrhythm-edit';
 import { drumTab, repeatedBars } from './print/text';
-import { placeStaveLabels } from './stave-labels';
 
 function score(meter: DrumMeter, bars: number, polyrhythms: Polyrhythm[] = []): DrumSheet {
   const sheet = newDrumSheet(meter);
@@ -221,38 +220,5 @@ describe('polyrhythms in exported text', () => {
     sheet.bars[2] = structuredClone(sheet.bars[0]);
     expect([...repeatedBars(sheet)]).toEqual([1]);
     expect(drumTab(sheet)).toContain('3 equal steps over bar 3: Ride 1–3');
-  });
-});
-
-describe('labels around the clef', () => {
-  it('never cover the music or each other', () => {
-    const view = { width: 400, above: 40, height: 120 };
-    // A clef and stave, then music packed closer and closer to them.
-    for (let top = -40; top <= 0; top += 8)
-      for (let left = 10; left <= 110; left += 20)
-        for (const stage of [
-          { width: 330, height: 110 },
-          { width: 600, height: 90 },
-          { width: 200, height: 160 },
-        ]) {
-          const ink = [
-            [0, 0, 400, 40],
-            [left, top, 400, 80],
-          ] as const;
-          const { labels, above, height } = placeStaveLabels(
-            view,
-            ink,
-            [false, true, true].map((up) => ({ width: 39, height: 17, up })),
-            stage,
-            56,
-          );
-          const boxes = labels.map((l) => [l.left, l.top, l.left + l.width, l.top + l.height]);
-          boxes.forEach((a, i) => {
-            for (const b of [...ink, ...boxes.slice(i + 1)])
-              expect(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]).toBe(false);
-            expect(a[1]).toBeGreaterThanOrEqual(-above);
-            expect(a[3]).toBeLessThanOrEqual(height - above);
-          });
-        }
   });
 });

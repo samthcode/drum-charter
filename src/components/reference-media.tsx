@@ -1071,7 +1071,12 @@ function ScoreTransport({
   );
   const time = <span ref={clock} className={styles.scoreTime} />;
   return (
-    <div className={styles.scoreTransport} role="group" aria-label="Reference playback">
+    <div
+      className={styles.scoreTransport}
+      role="group"
+      aria-label="Reference playback"
+      data-video={video || undefined}
+    >
       {play}
       {skip}
       {failure ? (
@@ -1081,7 +1086,7 @@ function ScoreTransport({
       ) : (
         <div className={styles.scoreSeek} data-waveform={showTape || undefined}>
           <span className={styles.scoreLabel}>
-            {!waveform && time}
+            {!showTape && time}
             <span
               className={styles.block}
               title={hint ?? here?.label}
@@ -1113,7 +1118,7 @@ function ScoreTransport({
           onClick={() => setFine(!fine)}
         >
           <AudioLines size={18} aria-hidden="true" />
-          {time}
+          {showTape && time}
         </button>
       )}
     </div>

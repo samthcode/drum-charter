@@ -1,6 +1,6 @@
 import { hasGrace, isFoot, type DrumHit } from '@/lib/drums';
 import { BRUSHES, hasBrush, suitsDrum, type BrushChoice } from '@/lib/drum-brush';
-import styles from './drum-editor.module.css';
+import styles from './note-focus.module.css';
 
 /** The strokes and techniques of the note in Focus. Its mark and hand are in the row above. */
 const TOOLS = BRUSHES.filter(({ brush }) => brush.stroke || brush.technique);

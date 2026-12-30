@@ -1,21 +1,25 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import {
+  button,
+  count,
+  metreOf,
+  newScore as blankScore,
+  pickMetre,
+  repeatLastBar,
+  tool,
+} from './score-editor';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-const button = (scope: Page | Locator, name: string) =>
-  scope.getByRole('button', { name, exact: true });
-
 async function newScore(page: Page, name: string) {
-  await page.goto('/sheet-music');
-  await button(page, 'New score').first().tap();
-  const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
+  const editor = await blankScore(page);
   await editor.getByLabel('Sheet name').fill(name);
   return editor;
 }
 /** One page of the Phrase sheet, from the editor. */
 async function open(page: Page, editor: Locator, tab: string) {
-  await button(editor, 'Phrase').tap();
+  await tool(editor, 'Phrase');
   const dialog = page.getByRole('dialog', { name: 'Phrase', exact: true });
   await button(dialog, tab).tap();
   return dialog;
@@ -48,7 +52,7 @@ test('feel, tempo, text and a fermata are written, edited, undone and exported',
   phrase = await open(page, editor, 'Tempo');
   await button(phrase, 'Fermata').tap();
 
-  await button(editor, 'Beat 3').tap();
+  await count(editor, 3).tap();
   phrase = await open(page, editor, 'Text');
   await button(phrase, 'Fill').tap();
   phrase = await open(page, editor, 'Text');
@@ -67,7 +71,7 @@ test('feel, tempo, text and a fermata are written, edited, undone and exported',
   await button(editor, 'Undo hit or change').tap();
 
   // A mark on another step is found from any step of its bar.
-  await button(editor, 'Beat 2').tap();
+  await count(editor, 2).tap();
   phrase = await open(page, editor, 'Tempo');
   await phrase.getByRole('button', { name: /^Remove Fermata, beat 1/ }).tap();
 
@@ -82,9 +86,9 @@ test('feel, tempo, text and a fermata are written, edited, undone and exported',
 test('a repeat gets endings, and D.C. al Coda needs its signs', async ({ page }) => {
   const editor = await newScore(page, 'Form');
   await button(editor, 'Kick').tap();
-  for (let i = 0; i < 5; i++) await button(editor, 'Duplicate bar').tap();
+  for (let i = 0; i < 5; i++) await repeatLastBar(editor);
   await button(editor, 'Bar 3').tap();
-  await button(editor, 'Repeats').tap();
+  await tool(editor, 'Repeats');
   const repeats = page.getByRole('dialog', { name: 'Repeats', exact: true });
   const bar = (n: number) => repeats.getByRole('button', { name: `Bar ${n}`, exact: true });
   // It opens on the bar being written. Select takes a whole run of them, tap by tap.
@@ -127,15 +131,21 @@ test('a repeat gets endings, and D.C. al Coda needs its signs', async ({ page })
 
 test('regrouping a bar keeps its hits, and undo brings the groups back', async ({ page }) => {
   const editor = await newScore(page, 'Seven');
-  await expect(editor.getByLabel('Beat grouping for this bar')).toHaveCount(0);
-  await editor.getByLabel('Time signature for this bar').selectOption('7/8');
-  await button(editor, 'Beat 3').tap();
+  await pickMetre(editor, '7/8');
+  await count(editor, 3).tap();
   await button(editor, 'Snare').tap();
-  const grouping = editor.getByLabel('Beat grouping for this bar');
-  await grouping.selectOption('3+2+2');
-  await expect(grouping).toHaveValue('3+2+2');
+  const grouped = async (groups: string) => {
+    await metreOf(editor).tap();
+    await expect(editor.getByRole('menuitem', { name: groups, exact: true })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    await page.keyboard.press('Escape');
+  };
+  await pickMetre(editor, '3+2+2');
+  await grouped('3+2+2');
   await button(editor, 'Undo hit or change').tap();
-  await expect(grouping).toHaveValue('2+2+3');
+  await grouped('2+2+3');
   await button(editor, 'Redo hit or change').tap();
   await button(editor, 'Save').tap();
   const text = await exported(page, 'Seven');
@@ -147,7 +157,7 @@ test('regrouping a bar keeps its hits, and undo brings the groups back', async (
 test('the cross-stick sign follows the setting in a score written before it', async ({ page }) => {
   const editor = await newScore(page, 'Rim');
   await button(editor, 'Snare').tap();
-  await button(editor, 'Focus').tap();
+  await tool(editor, 'Edit note');
   await button(editor, 'Cross-stick').tap();
   await button(editor, 'Save').tap();
   const preview = page

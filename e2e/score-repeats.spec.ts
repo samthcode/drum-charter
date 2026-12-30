@@ -1,17 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-
-const button = (scope: Page | Locator, name: string) =>
-  scope.getByRole('button', { name, exact: true });
+import { button, newScore, repeatLastBar, tool } from './score-editor';
 
 /** A score of so many bars with a kick on the first beat of each, open on its Repeats page. */
 async function openRepeats(page: Page, bars: number) {
-  await page.goto('/sheet-music');
-  await button(page, 'New score').first().click();
-  const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
+  const editor = await newScore(page);
   await button(editor, 'Kick').click();
-  for (let i = 1; i < bars; i++) await button(editor, 'Duplicate bar').click();
+  for (let i = 1; i < bars; i++) await repeatLastBar(editor);
   await button(editor, 'Bar 1').click();
-  await button(editor, 'Repeats').click();
+  await tool(editor, 'Repeats');
   const repeats = page.getByRole('dialog', { name: 'Repeats', exact: true });
   await expect(repeats).not.toHaveAttribute('data-morphing');
   return { editor, repeats };
@@ -94,7 +90,7 @@ test('a blank bar is added after the selected ones, and can become an ending', a
   // It is there to write in once back on the score.
   await button(repeats, 'Back to the score').click();
   await expect(button(editor, 'Bar 2')).toHaveAttribute('aria-pressed', 'true');
-  await expect(editor.getByText('Bar 2, beat 1, rest')).toBeAttached();
+  await expect(editor.getByText(/^Bar 2 of \d+, beat 1, rest/)).toBeAttached();
   // The same key there also goes after everything selected.
   await button(editor, 'Bar 1').click();
   await button(editor, 'Bar 3').click({ modifiers: ['Shift'] });
@@ -153,13 +149,15 @@ test('a repeat gets endings, loses them again, and every change can be undone', 
   await expect(button(repeats, 'Bar 5')).toHaveCount(0);
   await expect(repeats.getByRole('button', { name: /^Repeat of/ })).toHaveCount(0);
   await button(repeats, 'Redo').click();
+  await expect(repeats.getByRole('button', { name: /^Repeat of/ })).toBeVisible();
   await button(repeats, 'Back to the score').click();
   // The editor's own history holds the same changes.
   await expect(button(editor, 'Repeats')).toBeFocused();
   await expect(editor.locator('.pill-sheet-swap-out')).toHaveCount(0);
-  await expect(editor.getByText('2×')).toBeVisible();
   await button(editor, 'Undo hit or change').click();
-  await expect(editor.getByText('2×')).toHaveCount(0);
+  await tool(editor, 'Repeats');
+  await expect(button(repeats, 'Repeat')).toBeVisible();
+  await expect(repeats.getByRole('button', { name: /^Repeat of/ })).toHaveCount(0);
 });
 
 test('a % is added after two bars, written out, or refused with the reason', async ({ page }) => {
@@ -217,21 +215,21 @@ test.describe('touch', () => {
     await button(repeats, 'Bar 6').click();
     await button(repeats, 'Back to the score').click();
     await expect(repeats).toHaveCount(0);
-    const tabs = editor.getByRole('group', { name: 'Bars', exact: true });
-    // Wait for the tabs to settle on bar 6.
-    await expect.poll(() => tabs.evaluate((el) => el.scrollLeft)).toBeGreaterThan(100);
+    const roll = editor.locator('[data-tape-roll]');
+    // Wait for the stave to settle on bar 6.
+    await expect.poll(() => roll.evaluate((el) => el.scrollLeft)).toBeGreaterThan(100);
     await page.waitForTimeout(500);
-    const [before, after] = await button(editor, 'Repeats').evaluate(async (opener) => {
-      const look = (root: Element) => ({
-        scrolled: root.querySelector('[aria-label="Bars"]')!.scrollLeft,
-        actions: !!root.querySelector('[aria-label="Bar actions"]'),
+    await button(editor, 'More tools').click();
+    const [before, after] = await editor
+      .getByRole('menuitem', { name: 'Repeats', exact: true })
+      .evaluate(async (opener) => {
+        const place = (root: Element) => root.querySelector('[data-tape-roll]')!.scrollLeft;
+        const before = place(opener.closest('dialog')!);
+        (opener as HTMLElement).click();
+        await new Promise(requestAnimationFrame);
+        const leaving = [...document.querySelectorAll('.pill-sheet-swap-out')];
+        return [before, place(leaving.find((el) => el.querySelector('[data-tape-roll]'))!)];
       });
-      const before = look(opener.closest('dialog')!);
-      (opener as HTMLElement).click();
-      await new Promise(requestAnimationFrame);
-      const leaving = [...document.querySelectorAll('.pill-sheet-swap-out')];
-      return [before, look(leaving.find((el) => el.querySelector('[aria-label="Bars"]'))!)];
-    });
     expect(after).toEqual(before);
     await selected(repeats, 'Bar 6');
   });

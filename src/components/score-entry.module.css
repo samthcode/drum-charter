@@ -1,209 +1,115 @@
-/* Brushes, sticking, bar tabs and the actions on a selection. Buttons take their base from the
-   editor's body. */
+/* Sticking, a new metre and the keyboard shortcuts of the score editor. Buttons take their base
+   from the editor's body. */
 
-/* ---- Brushes */
-.brushes {
-  display: contents;
-}
-.slot {
-  display: contents;
-}
-.dots {
-  display: inline-flex;
-  gap: 2.5px;
-}
-.dots i {
-  width: 3.5px;
-  height: 3.5px;
-  border-radius: 99px;
-  background: currentColor;
-}
-.palette {
-  background: var(--drawer-surface, var(--surface));
-}
-.palette [role='group'] {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.palette [role='group'] > p {
-  grid-column: 1 / -1;
-}
-.palette [role^='menuitem'] {
-  gap: 7px;
-  padding: 4px 8px 4px 4px;
-  border-radius: 12px;
-  font-size: 13px;
-  white-space: nowrap;
-}
-.paletteGlyph {
-  flex: none;
-  width: 34px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.05);
-}
-
-/* ---- Sticking */
-.stickingTools {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  width: 100%;
-}
-.patterns,
+/* ---- Sticking. The patterns go over the foot of the music, which keeps its place. */
 .hands {
-  height: var(--tool-h);
+  display: flex;
+  align-items: center;
+  height: 46px;
+  gap: 4px;
+  border-top: 1px solid var(--border-subtle);
+}
+.patterns {
+  position: absolute;
+  z-index: 8;
+  inset: auto 0 100%;
   display: flex;
   align-items: center;
   gap: 4px;
-}
-.patterns {
+  height: 44px;
+  padding-inline: 8px;
   overflow-x: auto;
   scrollbar-width: none;
-  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+  background: var(--canvas);
+  border-top: 1px solid var(--border-subtle);
 }
 .patterns::-webkit-scrollbar {
   display: none;
 }
 .patterns button {
   flex: 1 0 auto;
-  padding-inline: 9px;
+  min-height: 36px;
+  padding-inline: 10px;
+  color: var(--text);
+  background: var(--drawer-control);
   font-size: 12px;
   font-weight: 640;
   letter-spacing: 0.02em;
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.045);
-}
-.patterns button:last-child {
-  margin-right: 14px;
 }
 .hands button {
   flex: 1;
+  min-height: 40px;
 }
 .hands .hand {
   flex: 1.7;
+  color: var(--text);
+  background: var(--drawer-control);
   font-size: 15px;
   font-weight: 680;
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.06);
 }
 .hands .hand[aria-pressed='true'] {
   color: var(--hl-ink);
   background: var(--hl-fill);
 }
 .hands .finish {
-  color: var(--kit-snare);
+  color: var(--text);
 }
 .stickingTools button:disabled {
   opacity: 0.4;
 }
-/* One row, like the tools it stands in for. */
-@media (min-width: 740px) and (min-height: 521px) {
+/* With the room for it, one row like the tools it stands in for. */
+@container editor (min-width: 640px) {
   .stickingTools {
-    flex-direction: row;
+    display: flex;
+    align-items: center;
     gap: 12px;
+    height: 50px;
+    border-top: 1px solid var(--border-subtle);
   }
   .patterns {
+    position: static;
     flex: 1;
     min-width: 0;
+    padding: 0;
+    border: 0;
   }
   .hands {
     flex: 0 0 330px;
+    border: 0;
   }
 }
-
-/* ---- Bars */
-.barNumber {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
+[data-shape='tall'] .hands {
+  flex-direction: column;
+  height: 100%;
+  padding-left: 4px;
+  border-top: 0;
+  border-left: 1px solid var(--border-subtle);
+}
+[data-shape='tall'] .hands button {
   width: 100%;
-  padding-inline: 4px;
-  line-height: 1.2;
-  white-space: nowrap;
+  min-height: 0;
 }
-.barNumber small {
-  font-size: 9.5px;
-  font-weight: 600;
-  opacity: 0.72;
+[data-shape='tall'] .patterns {
+  inset: 0 100% 0 auto;
+  flex-direction: column;
+  align-items: stretch;
+  height: auto;
+  padding: 6px;
+  overflow: hidden auto;
+  border-top: 0;
+  border-left: 1px solid var(--border-subtle);
 }
-.barNumber + svg {
-  width: 100%;
-  height: 21px;
+[data-shape='stack'] .patterns {
+  position: static;
+  flex-wrap: wrap;
+  height: auto;
+  margin-bottom: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
 }
-.barNumber + svg [data-fam='cymbal'],
-.fill [data-fam='cymbal'] {
-  --tone: var(--kit-cymbal);
-}
-.barNumber + svg [data-fam='snare'],
-.fill [data-fam='snare'] {
-  --tone: var(--kit-snare);
-}
-.barNumber + svg [data-fam='shell'],
-.fill [data-fam='shell'] {
-  --tone: var(--kit-shell);
-}
-.barNumber + svg [data-fam='foot'],
-.fill [data-fam='foot'] {
-  --tone: var(--kit-foot);
-}
-.barNumber + svg [data-fam] {
-  fill: var(--tone);
-}
-.bracket {
-  position: absolute;
-  inset: auto 0 0;
-  height: 4px;
-  border-bottom: 1.5px solid currentColor;
-  color: var(--kit-cymbal);
-  opacity: 0.68;
-}
-.bracket[data-start] {
-  border-left: 1.5px solid;
-  border-bottom-left-radius: 4px;
-}
-.bracket[data-end] {
-  border-right: 1.5px solid;
-  border-bottom-right-radius: 4px;
-}
-
-/* ---- What a selection offers, in the row of the bar's own actions */
-.range {
-  display: flex;
-  align-items: center;
-  animation: range-in 160ms ease;
-}
-@keyframes range-in {
-  from {
-    opacity: 0;
-  }
-}
-.range button {
-  flex: 1 1 auto;
-  color: var(--hl-ink);
-  font-size: 12px;
-  font-weight: 620;
-}
-.range button:disabled {
-  opacity: 0.35;
-}
-.fill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.fill i {
-  width: 6.5px;
-  height: 6.5px;
-  border-radius: 99px;
-  background: var(--tone);
-}
-@media (prefers-reduced-motion: reduce) {
-  .range {
-    animation: none;
-  }
+[data-shape='stack'] .hands {
+  border: 0;
 }
 
 /* ---- A new metre */
