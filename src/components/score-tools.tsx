@@ -44,6 +44,7 @@ export function ScoreTools({
   groups,
   menu,
   concise,
+  across,
   children,
 }: {
   label: string;
@@ -53,6 +54,8 @@ export function ScoreTools({
   menu?: readonly { label: string; tools: readonly Tool[] }[];
   /** Leaves out of the menu what the row has room for. */
   concise?: boolean;
+  /** Eight tiles to a row of the menu, where there is the width but not the height. */
+  across?: boolean;
   /** After the groups. The menu keeps the very end, so it is always in one place. */
   children?: ReactNode;
 }) {
@@ -62,8 +65,10 @@ export function ScoreTools({
       label="More tools"
       className={styles.more}
       triggerClassName=""
-      panelClassName={`${styles.tiles} ${shape === 'tall' ? styles.across : ''}`}
-      minWidth={shape === 'tall' ? 560 : 328}
+      panelClassName={`${styles.tiles} ${styles.menu} ${across ? styles.across : ''}`}
+      minWidth={across ? 508 : 340}
+      // Under a video it opens over the music, because nothing may cover the player.
+      placement={shape === 'stack' ? 'bottom-start' : 'bottom-end'}
       trigger={<Dots />}
       groups={menu.map((group) => ({
         label: group.label,

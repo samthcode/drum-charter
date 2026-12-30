@@ -2042,7 +2042,7 @@ export function DrumEditor({
       ).map(brushTool),
     },
     {
-      label: 'Cymbals and pedal',
+      label: 'Cymbals',
       tools: (['half-open', 'bark', 'choke', 'splash'] as const).map(brushTool),
     },
     {
@@ -2151,6 +2151,8 @@ export function DrumEditor({
         groups={toolGroups}
         menu={focused ? undefined : menu}
         concise={wide || stacked}
+        // Beside a video only where that leaves the video clear.
+        across={shape === 'tall' && (!video || width >= 718)}
       >
         {selection && (
           <button
