@@ -198,6 +198,12 @@
   font-weight: 640;
   font-variant-numeric: tabular-nums;
 }
+@media (max-height: 520px) {
+  .metres.metres [role='menuitem'] {
+    height: 36px;
+    min-height: 36px;
+  }
+}
 .letters {
   font-size: 13px;
   font-weight: 700;

@@ -119,6 +119,7 @@
   width: 13px;
   height: 13px;
   margin: -6.5px 0 0 -6.5px;
+  scroll-margin-inline: 3px;
   border-radius: 99px;
   background: var(--text);
   cursor: ew-resize;

@@ -317,6 +317,13 @@ export function CoveredBeats({
   const drag = useRef<{ pointer: number; end: 0 | 1; x: number; start: number; moved: boolean }>(
     null,
   );
+  // The music may have slid a little past the first grip.
+  useEffect(() => {
+    row.current!.querySelector('[role="slider"]')!.scrollIntoView({
+      block: 'nearest',
+      inline: 'nearest',
+    });
+  }, []);
   const edges = [...beats.map((b) => b.left), beats.at(-1)!.right];
   const withEnd = (end: 0 | 1, edge: number): [number, number] =>
     end ? [from, edge - 1] : [edge, to];
@@ -387,7 +394,7 @@ export function CoveredBeats({
             aria-valuemax={beats.length}
             aria-valuenow={at + 1}
             aria-valuetext={name(at)}
-            style={{ left: edges[at + end] }}
+            style={{ left: Math.max(GRIP + 2, edges[at + end]) }}
             onKeyDown={(event) => {
               const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
               if (!by) return;

@@ -2020,15 +2020,19 @@ export function DrumEditor({
     disabled: barLocked || !neighbours.length || !!selection,
     onClick: () => focusHit(active.find((h) => h.drum === drum) ?? active[0] ?? neighbours[0]),
   };
+  // Where the row already has most of the score's own tools, this one would be left by itself.
+  const besideGrids = !rhythm && (wide || stacked);
   const menu = [
     ...(rhythm
       ? []
       : [
           {
             label: 'Rhythm',
-            tools: selection
-              ? gridTools
-              : [...(restOfGrids.length < 3 ? gridTools : restOfGrids), splitTool],
+            tools: [
+              ...(selection || restOfGrids.length < 3 ? gridTools : restOfGrids),
+              ...(selection ? [] : [splitTool]),
+              ...(besideGrids ? [rhythmTool] : []),
+            ],
           },
         ]),
     {
@@ -2059,7 +2063,7 @@ export function DrumEditor({
               <Hairpin opens={false} />,
             ),
             change('swell', `Cymbal swell over ${scopeName}`, 'Swell', <AudioWaveform size={16} />),
-            rhythmTool,
+            ...(besideGrids ? [] : [rhythmTool]),
             repeatsTool,
             restTool,
           ],
@@ -2067,7 +2071,7 @@ export function DrumEditor({
       : {
           label: 'Score',
           tools: [
-            rhythmTool,
+            ...(besideGrids ? [] : [rhythmTool]),
             phraseTool,
             repeatsTool,
             restTool,

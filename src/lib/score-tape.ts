@@ -21,7 +21,7 @@ import { beatAt, spanEnds, stepTimes } from './polyrhythm-edit';
  */
 
 /** Spoken counts for a beat's steps after its number. */
-export const HINTS: Record<number, Record<number, string>> = {
+const HINTS: Record<number, Record<number, string>> = {
   48: {
     1: '',
     2: '&',
@@ -37,7 +37,7 @@ export const HINTS: Record<number, Record<number, string>> = {
 /** The spoken count at a tick: `1 e & a`, `1 ta e ta` for 32nds, `1 trip let`,
  * `1 la li & la li`, `1 ta & ta a ta` in compound time, `ka ta ki ta` for fives.
  * Rarer steps read `·`. */
-export function countAt(beat: number, tick: number, length: number, cell: BeatCell) {
+function countAt(beat: number, tick: number, length: number, cell: BeatCell) {
   if (!tick) return String(beat + 1);
   const { start, length: span, division: n } = cell;
   if (span === length && (n === 5 || n === 7 || (length === 72 && (n === 2 || n === 4))))
@@ -79,7 +79,7 @@ export type TapeBar = {
   card?: 'rest' | 'sign';
 };
 /** A beat with steps of its own, by its place in `scoreBeats`. */
-export type TapeBeat = { bar: number; beat: number; flat: number; left: number; right: number };
+type TapeBeat = { bar: number; beat: number; flat: number; left: number; right: number };
 export type Tape = {
   layout: BarLayout;
   /** Where the music starts, after the clef and metre. */

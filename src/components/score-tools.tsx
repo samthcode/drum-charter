@@ -53,7 +53,7 @@ export function ScoreTools({
   menu?: readonly { label: string; tools: readonly Tool[] }[];
   /** Leaves out of the menu what the row has room for. */
   concise?: boolean;
-  /** At the end of the row. */
+  /** After the groups. The menu keeps the very end, so it is always in one place. */
   children?: ReactNode;
 }) {
   const inRow = concise && new Set(groups.flatMap((g) => g.tools?.map((t) => t.label) ?? []));
@@ -115,8 +115,8 @@ export function ScoreTools({
           </div>
         </Fragment>
       ))}
-      {shape !== 'stack' && more}
       {children}
+      {shape !== 'stack' && more}
     </div>
   );
 }

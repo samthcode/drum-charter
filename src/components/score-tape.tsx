@@ -74,7 +74,7 @@ const AWAY = 28;
 /** How near a note on the stave counts as tapping it, in CSS pixels. */
 const NOTE_REACH = 24;
 
-export type TapeCursor = {
+type TapeCursor = {
   bar: number;
   beat: number;
   part: number;
@@ -569,7 +569,7 @@ function Playhead({
   return <span ref={line} className={styles.playhead} data-playhead aria-hidden="true" />;
 }
 
-export type ScoreTapeProps = {
+type ScoreTapeProps = {
   ref?: Ref<TapeHandle>;
   sheet: DrumSheet;
   cursor: TapeCursor;
