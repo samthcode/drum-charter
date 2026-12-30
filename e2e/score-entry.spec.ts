@@ -87,6 +87,109 @@ test.describe('phone', () => {
     await written(editor, /beat 4, .*High tom/);
   });
 
+  test('switching a shared lane changes new hits without rewriting the bar', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    const editor = await newScore(page);
+    await expect(editor).not.toHaveAttribute('data-morphing');
+    const pad = editor.locator('[data-sheet-gesture="pad"]');
+    const tap = async (y: number, step: number) => {
+      const r = (await pad.boundingBox())!;
+      await page.touchscreen.tap(
+        r.x + (r.width * (step + 0.5)) / 2,
+        r.y + (r.height * (y + 1.75)) / 7,
+      );
+    };
+    await button(editor, 'Hi-hat · switch to Open hat').tap();
+    await expect(button(editor, 'Undo hit or change')).toBeDisabled();
+    await tap(-0.5, 0);
+    await button(editor, 'Open hat · switch to Half-open hi-hat').tap();
+    await tap(-0.5, 1);
+    await written(editor, /1 of 2 Open hat, 2 of 2 half-open Hi-hat/);
+    await button(editor, 'Half-open hi-hat · switch to Hi-hat').tap();
+    await tap(-0.5, 0);
+    await written(editor, /beat 1, 2 of 2 half-open Hi-hat$/);
+    await button(editor, 'Undo hit or change').tap();
+    await written(editor, /1 of 2 Open hat, 2 of 2 half-open Hi-hat/);
+
+    await button(editor, 'Beat 2').tap();
+    await button(editor, 'Crash 2 · switch to Splash').tap();
+    await tap(-1.5, 0);
+    await button(editor, 'Crash · switch to China').tap();
+    await tap(-1, 1);
+    await written(editor, /1 of 2 Splash, 2 of 2 China/);
+    await button(editor, 'Beat 3').tap();
+    await button(editor, 'Ride · switch to Ride bell').tap();
+    await tap(0, 0);
+    await button(editor, 'High tom · switch to Cowbell').tap();
+    await tap(0.5, 1);
+    await written(editor, /1 of 2 Ride bell, 2 of 2 Cowbell/);
+    await button(editor, 'Beat 4').tap();
+    await tap(-1.5, 0);
+    await tap(-0.5, 1);
+    await written(editor, /1 of 2 Splash, 2 of 2 Hi-hat/);
+  });
+
+  test('Fill and locked counts follow the chosen hi-hat sound', async ({ page }) => {
+    const editor = await newScore(page);
+    await button(editor, 'Hi-hat · switch to Open hat').tap();
+    await button(editor, 'Open hat · switch to Half-open hi-hat').tap();
+    await button(editor, 'Lock instrument · Half-open hi-hat').tap();
+    await button(editor, 'Beat 1 step 1 · 1').tap();
+    await written(editor, /1 of 2 half-open Hi-hat/);
+    await button(editor, 'Fill bar · Half-open hi-hat').tap();
+    await written(editor, /1 of 2 half-open Hi-hat, 2 of 2 half-open Hi-hat/);
+    await button(editor, 'Undo hit or change').tap();
+    await written(editor, /1 of 2 half-open Hi-hat$/);
+  });
+
+  test('the side kit keeps the lane switches and counts usable on a small phone', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const editor = await newScore(page);
+    await button(editor, 'Kit beside stave').tap();
+    await button(editor, 'Kick').tap();
+    await button(editor, 'Duplicate bar').tap();
+    await button(editor, '1/32').tap();
+    await button(editor, 'Crash 2 · switch to Splash').tap();
+    await expect(button(editor, 'Fill bar · Splash')).toBeVisible();
+    await button(editor, 'Lock instrument · Splash').tap();
+    const counts = editor.getByRole('group', { name: 'Count', exact: true });
+    await counts.getByRole('button').last().tap();
+    await written(editor, /8 of 8 Splash/);
+    await expect(button(editor, 'Repeat beat')).toBeInViewport();
+    await button(editor, 'Bar 2').tap();
+    await expect(button(editor, 'Copy bar 2')).toBeEnabled();
+  });
+
+  test('either end of the kit switch changes layers, including in the slim side kit', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    const editor = await newScore(page);
+    await expect(editor).not.toHaveAttribute('data-morphing');
+    const toggle = async (label: string, fraction: number) => {
+      const target = button(editor, label);
+      const box = (await target.boundingBox())!;
+      await target.tap({ position: { x: box.width * fraction, y: box.height / 2 } });
+    };
+    await toggle('Show extra kit', 0.15);
+    await expect(button(editor, 'Cowbell')).toBeVisible();
+    await toggle('Show main kit', 0.85);
+    await expect(button(editor, 'Crash')).toBeVisible();
+    await button(editor, 'Slim drum kit').tap();
+    await button(editor, 'Kit beside stave').tap();
+    await toggle('Show drums · page 2 of 2', 0.15);
+    await expect(button(editor, 'Cowbell')).toBeVisible();
+    await button(editor, 'Cowbell').focus();
+    await page.keyboard.press('Tab');
+    await expect(button(editor, 'Show drums · page 1 of 2')).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(button(editor, 'Open hat')).toBeVisible();
+    await expect(button(editor, 'Undo hit or change')).toBeDisabled();
+  });
+
   test('swiping the palette switches layers without adding notes', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 780 });
     await page.emulateMedia({ reducedMotion: 'reduce' });

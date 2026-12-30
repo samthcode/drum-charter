@@ -18,6 +18,7 @@ import {
 import {
   AudioLines,
   ChevronDown,
+  ChevronsUpDown,
   ChevronLeft,
   ChevronRight,
   Check,
@@ -329,14 +330,83 @@ function writeSetting(key: string, value: string) {
 const PHONE_VIDEO_QUERY =
   '(width < 520px) and (height >= 420px), (width < 740px) and (height > 520px)';
 const LANDSCAPE_QUERY = '(min-width: 600px) and (max-height: 520px)';
-const LANE_ANCHORS: readonly { label: string; y: number; drums: readonly Drum[] }[] = [
-  { label: 'HH', y: -0.5, drums: ['hat', 'open'] },
-  { label: 'HT', y: 0.5, drums: ['high'] },
-  { label: 'SN', y: 1.5, drums: ['snare'] },
-  { label: 'FT', y: 2.5, drums: ['floor'] },
-  { label: 'KK', y: 3.5, drums: ['kick'] },
-  { label: 'HP', y: 4.5, drums: ['pedal'] },
+type PadSound = { drum: Drum; technique?: 'half-open' };
+type LaneOption = PadSound & { label: string };
+type Lane = readonly LaneOption[];
+type LaneChoices = Partial<Record<Drum, LaneOption>>;
+// The space above the ledger line now accepts Crash 2 or Splash directly.
+// Both are still available in the slim kit.
+const PAD_TARGETS: Drum[] = [...PAD_DRUMS, 'crash2'];
+// The upper cymbals are only half a space apart. Put their switches across
+// the top so each has a full target even when the pad is short.
+const CYMBAL_LANES: Lane[] = [
+  [
+    { drum: 'crash2', label: 'C2' },
+    { drum: 'splash', label: 'SP' },
+  ],
+  [
+    { drum: 'crash', label: 'CR' },
+    { drum: 'china', label: 'CH' },
+  ],
+  [
+    { drum: 'ride', label: 'RD' },
+    { drum: 'bell', label: 'RB' },
+  ],
 ];
+const LANE_ANCHORS: Lane[] = [
+  [
+    { drum: 'hat', label: 'HH' },
+    { drum: 'open', label: 'OH' },
+    { drum: 'hat', label: '½H', technique: 'half-open' },
+  ],
+  [
+    { drum: 'high', label: 'HT' },
+    { drum: 'cowbell', label: 'CB' },
+  ],
+  [{ drum: 'snare', label: 'SN' }],
+  [{ drum: 'floor', label: 'FT' }],
+  [{ drum: 'kick', label: 'KK' }],
+  [{ drum: 'pedal', label: 'HP' }],
+];
+
+function soundName(sound: PadSound) {
+  return sound.technique ? 'Half-open hi-hat' : KIT[sound.drum].name;
+}
+
+function soundBrush(sound: PadSound, brush: Brush): Brush {
+  return sound.technique && brush.technique !== 'bark'
+    ? { ...brush, technique: sound.technique }
+    : brush;
+}
+
+function LaneSwitch({
+  lane,
+  current,
+  onChange,
+  cymbal,
+}: {
+  cymbal?: boolean;
+  lane: Lane;
+  current: LaneOption;
+  onChange: (base: Drum, choice: LaneOption) => void;
+}) {
+  const next = lane[(lane.indexOf(current) + 1) % lane.length];
+  const label = `${soundName(current)} · switch to ${soundName(next)}`;
+  return (
+    <button
+      type="button"
+      className={styles.laneSwitch}
+      aria-label={label}
+      title={label}
+      data-changed={current !== lane[0] || undefined}
+      onClick={() => onChange(lane[0].drum, next)}
+    >
+      <ChevronsUpDown size={9} aria-hidden="true" />
+      <span>{current.label}</span>
+      {cymbal && <span className={styles.fullLane}>{soundName(current)}</span>}
+    </button>
+  );
+}
 
 const FUNDAMENTAL: ReadonlySet<Drum> = new Set(['hat', 'snare', 'kick']);
 const RIBBON_VIEWBOX_HEIGHT = 44;
@@ -504,7 +574,7 @@ function MiniNotehead({ drum }: { drum: Drum }) {
   );
 }
 
-type Position = { step: number; drum: Drum };
+type Position = PadSound & { step: number };
 /** How the pad's notes arrive: sliding between beats or eighths, or zooming as a beat splits or joins. */
 type Motion = 'forward' | 'back' | 'split' | 'join';
 
@@ -535,7 +605,7 @@ function PadNotice({
       chip.textContent = '';
       if (tone === 'alert') onDismiss('');
     };
-    // A pinned video or seek strip can hide the top of the scrolling pad.
+    // Keep the message visible when the title has scrolled off a short screen.
     const body = chip.closest('.pill-sheet-body');
     const keepVisible = () => {
       if (!body) return;
@@ -573,6 +643,8 @@ function BeatPad({
   step,
   lit,
   lanes = true,
+  laneChoices,
+  onLaneChange,
   locked,
   empty,
   activeDrums,
@@ -608,7 +680,9 @@ function BeatPad({
   lit?: Range;
   /** Whether the names of the drums stand beside it. */
   lanes?: boolean;
-  locked?: Drum;
+  laneChoices: LaneChoices;
+  onLaneChange: (base: Drum, choice: LaneOption) => void;
+  locked?: PadSound;
   empty: boolean;
   activeDrums: ReadonlySet<Drum>;
   layoutKey: string;
@@ -724,11 +798,10 @@ function BeatPad({
     const existing = hits
       .filter((h) => h.tick === tickAt(under) && distance(h.drum) < 0.28)
       .sort((a, b) => distance(a.drum) - distance(b.drum))[0];
-    const drum =
-      locked ??
-      existing?.drum ??
-      PAD_DRUMS.reduce((best, d) => (distance(d) < distance(best) ? d : best));
-    return { step: under, drum };
+    if (locked) return { step: under, ...locked };
+    if (existing) return { step: under, drum: existing.drum };
+    const base = PAD_TARGETS.reduce((best, d) => (distance(d) < distance(best) ? d : best));
+    return { step: under, ...(laneChoices[base] ?? { drum: base }) };
   }
   /** Where a share of the shown time stands. A beat centres each step in its column, so what
    * falls after the last step closes up towards the edge. */
@@ -787,25 +860,31 @@ function BeatPad({
   }
   return (
     <>
-      <div className={styles.lanes} hidden={!lanes} aria-hidden="true">
-        {LANE_ANCHORS.map((lane) => {
-          const lit = dragTo
-            ? lane.drums.includes(dragTo.drum)
-            : hover
-              ? lane.drums.includes(hover.drum)
-              : lane.drums.some((d) => activeDrums.has(d));
-          return (
-            <span
-              key={lane.label}
-              className={styles.laneTag}
-              data-lit={lit || undefined}
-              style={{ top: ((lane.y + 1.75) / 7) * 100 + '%' }}
-            >
-              {lane.label}
-            </span>
-          );
-        })}
-      </div>
+      {lanes && (
+        <div className={styles.lanes}>
+          {LANE_ANCHORS.map((lane) => {
+            const base = lane[0];
+            const current = laneChoices[base.drum] ?? base;
+            const lit = lane.some(({ drum }) =>
+              dragTo ? dragTo.drum === drum : hover ? hover.drum === drum : activeDrums.has(drum),
+            );
+            return (
+              <div
+                key={base.drum}
+                className={styles.laneTag}
+                data-lit={lit || undefined}
+                style={{ top: cy(base.drum) }}
+              >
+                {lane.length > 1 && !focus ? (
+                  <LaneSwitch lane={lane} current={current} onChange={onLaneChange} />
+                ) : (
+                  <span aria-hidden="true">{focus ? base.label : current.label}</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
       <div className={styles.padCol}>
         <div
           ref={padRef}
@@ -1064,7 +1143,7 @@ function BeatPad({
                 <path d={symbols[KIT[hover.drum].head]} />
               </svg>
               <span className={styles.loupe}>
-                {KIT[hover.drum].name} · {counter ? hover.step + 1 : index + 1}
+                {soundName(hover)} · {counter ? hover.step + 1 : index + 1}
                 {!counter && tickAt(hover.step)
                   ? ' ' + count(index, tickAt(hover.step), length, cell)
                   : ''}
@@ -1079,7 +1158,7 @@ function BeatPad({
             role="group"
             aria-label="Count"
             data-counter={!!counter || undefined}
-            data-tight={(!!counter && stepWidth < 20) || undefined}
+            data-tight={stepWidth < 20 || undefined}
             {...stepDrag.row}
           >
             {Array.from({ length: n }, (_, i) => {
@@ -1107,7 +1186,7 @@ function BeatPad({
                   {...(lit && !hover && rangeProps(lit, i))}
                   onClick={(e) => {
                     if (e.shiftKey) onStepRange(step ?? i, i);
-                    else if (locked) onHit({ step: i, drum: locked });
+                    else if (locked) onHit({ step: i, ...locked });
                     else onStep(i);
                   }}
                 >
@@ -1483,7 +1562,6 @@ function RestPanel({
   bar,
   bars,
   meter,
-  status,
   inputRef,
   onResize,
   onWriteOut,
@@ -1491,7 +1569,6 @@ function RestPanel({
   bar: number;
   bars: number;
   meter: DrumMeter;
-  status: ReactNode;
   inputRef: { current: HTMLInputElement | null };
   onResize: (count: number) => void;
   onWriteOut: () => void;
@@ -1532,7 +1609,6 @@ function RestPanel({
   const holdFocus = (e: React.MouseEvent) => e.preventDefault();
   return (
     <div className={styles.linked}>
-      {status}
       <div className={styles.restHead}>
         <strong>Multi-bar rest</strong>
         <small>
@@ -1804,7 +1880,9 @@ export function DrumEditor({
   const [past, setPast] = useState<(Draft & { chosen?: Selection })[]>([]);
   const [future, setFuture] = useState<typeof past>([]);
   const [name, setName] = useState(initial.name ?? '');
-  const [drum, setDrum] = useState<Drum>('hat');
+  const [instrument, setInstrument] = useState<PadSound>({ drum: 'hat' });
+  const { drum } = instrument;
+  const [laneChoices, setLaneChoices] = useState<LaneChoices>({});
   const [extra, setExtra] = useState(false);
   const [editing, setEditing] = useState<Drum>();
   const [dragGrace, setDragGrace] = useState<DrumHit>();
@@ -1831,7 +1909,7 @@ export function DrumEditor({
   const [scope, setScope] = useState<Scope>({ kind: 'bars' });
   const [clipboard, setClipboard] = useState(readDrumClipboard);
   const [copiedScope, setCopiedScope] = useState<Scope>();
-  const [done, setDone] = useState<{ action: 'copy' | 'paste'; text: string }>();
+  const [done, setDone] = useState<{ action: 'copy' | 'paste' | 'lane'; text: string }>();
   useEffect(() => {
     if (!done) return;
     const timer = window.setTimeout(() => setDone(undefined), 1800);
@@ -2907,7 +2985,8 @@ export function DrumEditor({
         setScope({ kind: 'bars' });
         if (outcome.notice) setNotice(outcome.notice);
       }
-    } else if (action === 'fill') keep(fillSelection(sheet, selection, drum, brush));
+    } else if (action === 'fill')
+      keep(fillSelection(sheet, selection, drum, soundBrush(instrument, brush)));
     else if (action === 'clear') keep(clearSelection(sheet, selection));
     else removeBars(copied.from, copied.to);
   }
@@ -3117,7 +3196,7 @@ export function DrumEditor({
   }
   /** Tap a drum at a step of a beat in this bar, the chosen one unless `at` says otherwise. */
   function hit(p: Position, at = { beat: beatIndex, part }, played = brush) {
-    setDrum(p.drum);
+    setInstrument({ drum: p.drum, technique: p.technique });
     let written: DrumHit | undefined;
     edit((next, layer) => {
       Object.assign(next, { ...at, step: p.step });
@@ -3126,7 +3205,7 @@ export function DrumEditor({
         ? cell
         : beatCells(bar[at.beat], lengths[at.beat])[at.part];
       const tick = start + gridTick(p.step, length, division);
-      paintHit(target, { tick, drum: p.drum }, played);
+      paintHit(target, { tick, drum: p.drum }, soundBrush(p, played));
       written = target.hits.find((h) => h.tick === tick && h.drum === p.drum);
     });
     if (written) audition([written]);
@@ -3204,7 +3283,7 @@ export function DrumEditor({
       ? { kind: 'steps', from: 0, to: rhythm.steps - 1, rhythm: draft.rhythm }
       : { kind: 'bars', from: barIndex, to: barIndex };
     edit((next) => {
-      next.sheet = fillSelection(sheet, all, drum, brush);
+      next.sheet = fillSelection(sheet, all, drum, soundBrush(instrument, brush));
     });
   }
   function takeMetre({ sheet: next, bar, loose }: MetreChange) {
@@ -3338,6 +3417,15 @@ export function DrumEditor({
     }
     updateHit(hit, { graceFrom: d === hit.drum ? undefined : d });
   }
+  function changeLane(base: Drum, choice: LaneOption) {
+    setLaneChoices((prev) => ({ ...prev, [base]: choice }));
+    setInstrument(choice);
+    if (base === 'hat' && (brush.technique === 'half-open' || brush.technique === 'bark'))
+      setBrush(toggleBrush(brush, { technique: brush.technique }));
+    setNotice('');
+    setDone({ action: 'lane', text: soundName(choice) });
+    audition([{ tick: 0, drum: choice.drum, technique: choice.technique }]);
+  }
   function chooseKitLayer(to: number) {
     if (to === layer || to < 0 || to >= layers) return;
     setNotice('');
@@ -3397,7 +3485,7 @@ export function DrumEditor({
     }
     if (locked) {
       setNotice('');
-      setDrum(d);
+      setInstrument({ drum: d });
       audition([{ tick: 0, drum: d }]);
     } else hit({ step, drum: d });
   }
@@ -3663,9 +3751,9 @@ export function DrumEditor({
     (selection ? `${capitalise(scopeName)} selected` : '') ||
     (sticking && !strokes.length ? 'Write some notes first' : '') ||
     (describeBrush(brush) &&
-      `${describeBrush(brush)} brush${locked ? ` · ${KIT[drum].name} locked` : ''}`) ||
+      `${describeBrush(brush)} brush${locked ? ` · ${soundName(instrument)} locked` : ''}`) ||
     (locked
-      ? `${KIT[drum].name} locked · tap counts`
+      ? `${soundName(instrument)} locked · tap counts`
       : cell.part !== undefined
         ? `Beat ${beatIndex + 1} · ${partName(cell.part)}`
         : sourceMeter && activeMeter !== sourceMeter
@@ -3673,6 +3761,7 @@ export function DrumEditor({
           : group && !rhythm
             ? `Grouped ${group}`
             : '');
+  const noticeInBar = !!referencePlayer && !details;
   const statusChip = !repeating && (
     <PadNotice event={alert ?? done} text={statusText} tone={statusTone} onDismiss={setNotice} />
   );
@@ -3841,31 +3930,25 @@ export function DrumEditor({
     </button>
   );
 
+  const nextLayer = (layer + 1) % layers;
+  const layerLabel = slimMode
+    ? `Show drums · page ${nextLayer + 1} of ${layers}`
+    : nextLayer
+      ? 'Show extra kit'
+      : 'Show main kit';
   const bank = layers > 1 && (
-    <div
+    <button
+      type="button"
       className={styles.bank}
-      role="group"
-      aria-label="Kit layers"
+      aria-label={layerLabel}
+      title={layerLabel}
       style={{ '--layer': layer } as CSSProperties}
+      onClick={() => chooseKitLayer(nextLayer)}
     >
-      {Array.from({ length: layers }, (_, i) => {
-        const label = slimMode
-          ? `Show drums · page ${i + 1} of ${layers}`
-          : i
-            ? 'Show extra kit'
-            : 'Show main kit';
-        return (
-          <button
-            key={i}
-            type="button"
-            aria-label={label}
-            title={label}
-            aria-pressed={i === layer}
-            onClick={() => chooseKitLayer(i)}
-          />
-        );
-      })}
-    </div>
+      {Array.from({ length: layers }, (_, i) => (
+        <span key={i} />
+      ))}
+    </button>
   );
   const currentHit = focused ? neighbours.indexOf(focused) : -1;
   const selectedDrum = focused
@@ -3895,8 +3978,8 @@ export function DrumEditor({
       data-fam={drumFamily(drum)}
       disabled={rangeOff.has('fill')}
       onClick={() => (selection ? changeRange('fill') : fill())}
-      aria-label={`Fill ${selection ? scopeName : rhythm ? 'steps' : 'bar'} · ${KIT[drum].name}`}
-      title={`Fill ${selection ? scopeName : rhythm ? 'steps' : 'bar'} with ${KIT[drum].name}`}
+      aria-label={`Fill ${selection ? scopeName : rhythm ? 'steps' : 'bar'} · ${soundName(instrument)}`}
+      title={`Fill ${selection ? scopeName : rhythm ? 'steps' : 'bar'} with ${soundName(instrument)}`}
     >
       <MiniNotehead drum={drum} />
       <small aria-hidden="true">Fill</small>
@@ -3958,8 +4041,12 @@ export function DrumEditor({
           <button
             type="button"
             aria-pressed={locked}
-            aria-label={`Lock instrument · ${KIT[drum].name}`}
-            title={locked ? `Unlock ${KIT[drum].name}` : `Lock ${KIT[drum].name} to tap counts`}
+            aria-label={`Lock instrument · ${soundName(instrument)}`}
+            title={
+              locked
+                ? `Unlock ${soundName(instrument)}`
+                : `Lock ${soundName(instrument)} to tap counts`
+            }
             onClick={() => {
               setNotice('');
               setLocked(!locked);
@@ -4035,6 +4122,7 @@ export function DrumEditor({
         }}
         actions={
           <>
+            {noticeInBar && statusChip}
             <button
               ref={undoBtn}
               type="button"
@@ -4150,6 +4238,7 @@ export function DrumEditor({
             data-sheet-pinned={video || undefined}
             data-recording={referencePlayer ? (details ? 'details' : 'controls') : undefined}
           >
+            {!noticeInBar && statusChip}
             {referencePlayer && (
               <button
                 type="button"
@@ -4613,7 +4702,6 @@ export function DrumEditor({
                 bar={activeRest.bar}
                 bars={activeRest.bars}
                 meter={activeMeter}
-                status={statusChip}
                 inputRef={restInputRef}
                 onResize={resizeActiveRest}
                 onWriteOut={writeOutActiveRest}
@@ -4621,7 +4709,6 @@ export function DrumEditor({
             )}
             {repeated && (
               <div className={styles.linked}>
-                {statusChip}
                 <div className={styles.sourceBars} aria-label="Repeated music">
                   {repeated.bars.map((measure, i) => (
                     <DrumBar
@@ -4793,7 +4880,6 @@ export function DrumEditor({
             </div>
 
             <div className={styles.padZone}>
-              {!barLocked && statusChip}
               <div
                 className={styles.padGrid}
                 data-focus={!!focused || undefined}
@@ -4810,7 +4896,9 @@ export function DrumEditor({
                     lanes={!i}
                     counter={counter}
                     motion={motion}
-                    locked={locked && !focused ? drum : undefined}
+                    laneChoices={laneChoices}
+                    onLaneChange={changeLane}
+                    locked={locked && !focused ? instrument : undefined}
                     activeDrums={activeDrums}
                     layoutKey={`${sideMode ? 'side' : 'bottom'}:${slimMode ? 'slim' : 'full'}:${landscape ? 'land' : 'port'}:${pads.length}`}
                     rail={
@@ -4852,6 +4940,17 @@ export function DrumEditor({
                 {!focused && !barLocked && (
                   <>
                     {focusButton}
+                    <div className={styles.cymbalLanes} role="group" aria-label="Cymbal lanes">
+                      {CYMBAL_LANES.map((lane) => (
+                        <LaneSwitch
+                          cymbal
+                          key={lane[0].drum}
+                          lane={lane}
+                          current={laneChoices[lane[0].drum] ?? lane[0]}
+                          onChange={changeLane}
+                        />
+                      ))}
+                    </div>
                     {padTools}
                     {repeatBeatBtn}
                   </>
