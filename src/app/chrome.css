@@ -2209,7 +2209,7 @@ html[data-scroll-locked='true'] .sheet-head {
     0 0 0 3px var(--canvas),
     inset 0 0 0 1.5px color-mix(in srgb, var(--text) 60%, var(--canvas));
 }
-.timeline-follow-head:focus-visible,
+.timeline-follow[data-state] .timeline-follow-head:focus-visible,
 .timeline-follow[data-scrubbing] .timeline-follow-head {
   background: var(--text);
   box-shadow:
@@ -2231,13 +2231,13 @@ html[data-scroll-locked='true'] .sheet-head {
   pointer-events: none;
   top: 50%;
   transform: translateY(-50%);
-  /* Cover the section text underneath, leaving thumb room beside the dot. */
-  left: 18px;
-  min-width: 136px;
-  max-width: 210px;
-  padding: 4px 8px 4px 40px;
-  background: var(--canvas);
-  box-shadow: 0 0 8px 4px var(--canvas);
+  left: 32px;
+  width: max-content;
+  max-width: min(280px, calc(100vw - var(--beside-video, 0px) - 92px));
+  padding: 4px 9px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
   color: var(--text);
   font-size: 12px;
   line-height: 16px;
@@ -7307,6 +7307,17 @@ html[data-scroll-locked='true'] .sheet-head {
   .play-transport-readout strong {
     color: var(--text);
     font-weight: 600;
+  }
+  /* Keep Resume anchored as the paused section name changes under a drag. */
+  .sheet-reading-tools-inner:has(.play-transport[data-status='paused']) {
+    justify-content: flex-start;
+  }
+  .play-transport[data-status='paused'],
+  .play-transport-quiet {
+    flex-grow: 1;
+  }
+  .play-transport-quiet {
+    justify-content: center;
   }
   .play-transport-quiet strong {
     color: #c2c2cc;

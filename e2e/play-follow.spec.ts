@@ -559,3 +559,72 @@ test('a long press picks up the live beat and a low release glides back into fol
   await expect(dot.label).toBeHidden();
   expect((await dot.head.boundingBox())!.y).toBeGreaterThan(dock.y / 2);
 });
+
+test('a paused chart dot stays visible through untimed cues and accepts small trackpad steps', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.clock.install();
+  const { library, chart } = timedLibrary(120, 3);
+  const sections = chart.content.sections;
+  Object.assign(sections[7], { titleMode: 'custom', name: 'Half-time breakdown' });
+  Object.assign(sections[8], { barsAuto: true, barsConfident: false });
+  sections.splice(
+    8,
+    0,
+    ...Array.from({ length: 20 }, () => ({
+      ...newSection(),
+      cue: true,
+      expression: 'Wait for the next downbeat',
+    })),
+  );
+  await importLibrary(page, library);
+  await skipCountIn(page);
+  await page.goto(`/charts/${chart.id}/edit`);
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: 'Play', exact: true }).click();
+  await shelf.getByRole('button', { name: 'Pause', exact: true }).click();
+  const resume = shelf.getByRole('button', { name: 'Resume', exact: true });
+  const initial = (await resume.boundingBox())!;
+  const dot = await grabPlayhead(page);
+  await dot.row(6);
+  const readout = shelf.locator('.play-transport-readout');
+  await expect(readout).toHaveText('Pre-chorus 1');
+  expect(await readout.locator('strong').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await dot.row(7);
+  await expect(dot.label).toContainText('Half-time breakdown');
+  await expect(dot.label).toBeInViewport({ ratio: 1 });
+  const name = dot.label.locator('span').first();
+  expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const head = (await dot.head.boundingBox())!;
+  expect((await dot.label.boundingBox())!.x).toBeGreaterThan(head.x + head.width);
+  expect((await resume.boundingBox())!.x).toBe(initial.x);
+
+  // Cue rows share the time of the next downbeat, which is still off screen.
+  const dock = (await page.locator('.pill-dock-stage').boundingBox())!;
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await dot.move(dock.y + dock.height / 2);
+  await page.clock.runFor(100);
+  await expect(dot.label).toHaveText(/Pre-chorus 2 · ~bar 1/);
+  const boundary = await dot.time();
+  const label = (await dot.label.boundingBox())!;
+  expect(label.y + label.height).toBeLessThan(dock.y);
+  await expect(page.locator('.timeline-row[aria-current="step"]')).not.toBeInViewport();
+  // Near the gentle end of the ramp, each two-pixel nudge adds to the glide.
+  await dot.move(dock.y - 72);
+  await page.clock.runFor(32);
+  const start = await page.evaluate(() => scrollY);
+  for (let i = 0; i < 10; i++) {
+    await page.evaluate(() => window.scrollBy(0, 2));
+    await page.clock.runFor(16);
+  }
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThanOrEqual(start + 20);
+  expect(await dot.time()).toBe(boundary);
+  await page.mouse.up();
+  await page.clock.runFor(50);
+  await expect(dot.head).toBeInViewport({ ratio: 1 });
+  await expect(dot.label).toBeHidden();
+});

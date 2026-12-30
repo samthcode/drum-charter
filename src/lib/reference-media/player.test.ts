@@ -39,6 +39,7 @@ function setUp({
     },
     setRate: (rate) => (media.rate = rate),
     setLevel: (level) => (media.level = level),
+    isPaused: () => !media.playing,
     time: () => (stale && now < stale.until ? stale.time : media.time),
     destroy: () => calls.push('destroy'),
   });
@@ -304,6 +305,95 @@ describe('a recording beside a chart', () => {
       expect(player.clock.ended()).toBe(true);
     },
   );
+
+  it.each(['drag', 'keyboard'])(
+    'stays paused when moving away from an ended video by %s',
+    (method) => {
+      const { player, ready, events, at, media } = setUp({ source: 'youtube' });
+      ready();
+      events.ended();
+      if (method === 'drag') {
+        player.clock.scrubStart();
+        player.clock.scrubSong(40);
+        player.clock.scrubEnd();
+      } else player.clock.seekSong(40);
+      events.playing();
+      events.ended();
+      expect(media.playing).toBe(false);
+      expect(player.get().status).toBe('paused');
+      expect(at()).toBe(40);
+      player.play();
+      events.ended();
+      expect(player.clock.ended()).toBe(true);
+    },
+  );
+
+  it('allows a real end immediately after a preview near the end of a video', () => {
+    const { player, ready, events, run } = setUp({ source: 'youtube' });
+    ready();
+    player.play();
+    player.scrubStart();
+    player.scrubTo(100);
+    player.scrubTo(99.6);
+    player.scrubEnd();
+    run(0.1);
+    events.ended();
+    expect(player.clock.ended()).toBe(true);
+    expect(player.running()).toBe(false);
+  });
+
+  it('keeps playing through an echoed pause, then honours the actual iframe state', () => {
+    const { player, ready, events, run, media, at } = setUp({ source: 'youtube' });
+    ready();
+    player.play();
+    player.scrubStart();
+    player.scrubTo(100);
+    player.scrubTo(25);
+    player.scrubEnd();
+    events.playing();
+    events.paused();
+    expect(player.running()).toBe(true);
+    events.playing();
+    run(0.2);
+    expect(at()).toBeCloseTo(25.2);
+    media.playing = false;
+    events.paused();
+    run(2);
+    expect(player.get().status).toBe('paused');
+    expect(player.running()).toBe(false);
+    expect(at()).toBeCloseTo(media.time);
+  });
+
+  it('reconciles a deferred end with the settled video and clears the guard on a new seek', () => {
+    const { player, ready, events, run, media } = setUp({ source: 'youtube' });
+    ready();
+    player.play();
+    for (const seekAgain of [false, true]) {
+      player.scrubStart();
+      player.scrubTo(100);
+      player.scrubTo(22);
+      player.scrubEnd();
+      if (seekAgain) player.seek(99.6);
+      media.time = 100;
+      events.ended();
+      if (!seekAgain) run(2);
+      expect(player.clock.ended()).toBe(true);
+      player.play();
+    }
+  });
+
+  it('snaps rounding errors at the recording boundary and preserves failures', () => {
+    const { player, ready, events, at } = setUp({ duration: 120 });
+    ready();
+    player.scrubStart();
+    player.scrubTo(119.99999999999997);
+    expect(at()).toBe(120);
+    player.scrubEnd();
+    expect(player.clock.ended()).toBe(true);
+    events.failed({ message: 'Unavailable', retry: true });
+    player.seek(120);
+    expect(player.get().status).toBe('error');
+  });
 
   it('ignores stale video time on resuming a drag and holds the beat until playback', () => {
     const { player, ready, run, at } = setUp({ source: 'youtube', lag: 500 });

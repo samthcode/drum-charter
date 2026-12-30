@@ -13,6 +13,7 @@ type YTPlayer = {
   unMute: () => void;
   getAvailablePlaybackRates: () => number[];
   getCurrentTime: () => number;
+  getPlayerState: () => number;
   getDuration: () => number;
   destroy: () => void;
 };
@@ -215,6 +216,7 @@ export function createYouTubeEngine(
       level = next;
       applyLevel();
     },
+    isPaused: () => player?.getPlayerState() === STATE.paused,
     time: () => (begun ? (player?.getCurrentTime() ?? 0) : cued),
     destroy() {
       gone = true;

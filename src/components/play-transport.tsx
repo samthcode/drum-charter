@@ -254,15 +254,6 @@ export function PlayTransport({
           {segment && (
             <span className="play-transport-readout play-transport-quiet">
               <strong className="play-transport-name">{segment.label}</strong>
-              {readout.bar !== null && (
-                <span className="play-transport-bar">
-                  <span className="play-transport-dot" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="play-transport-barword">bar </span>
-                  {readout.bar}
-                </span>
-              )}
             </span>
           )}
           <button

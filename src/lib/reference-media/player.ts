@@ -2,6 +2,9 @@ import type { BufferPlayback } from './buffer-playback';
 import { createSmoothClock, SEEK_WAIT } from './clock';
 import { clamp, loopIsOver, RATES, startPoint, toMedia, type Range } from './sync';
 
+// A section boundary can come back a fraction of a millisecond short of the end.
+const END_EPSILON = 0.001;
+
 export type MediaSource = 'audio' | 'youtube';
 
 /** What went wrong, in words, and whether trying again could help. */
@@ -14,6 +17,8 @@ export type MediaEngine = {
   seek: (time: number) => void;
   /** Show a frame while dragging, without committing the seek. */
   preview?: (time: number) => void;
+  /** Check whether a delayed iframe pause really stuck after a seek. */
+  isPaused?: () => boolean;
   rates?: () => number[];
   setRate: (rate: number) => void;
   /** How much of its own loudness it plays at, from 0 to 1. */
@@ -129,10 +134,15 @@ export function createReferencePlayer({
   /** Asked to play. It stays true while loading holds the sound up. */
   let wanted = false;
   let scrub: { time: number; resume: boolean; touchedEnd: boolean } | null = null;
-  let resumingScrub = false;
-  // A YouTube preview at the end can report playing or ended even after the
-  // final seek has been issued. Give it the same grace as stale time reports.
-  let settlingEndUntil = 0;
+  // The iframe can echo the preview's play/pause/end after the committed seek.
+  // Only a seek well away from the end can safely defer an end notification.
+  let videoSeek: {
+    until: number;
+    fromEnd: boolean;
+    deferEnd: boolean;
+    deferred?: 'paused' | 'ended';
+  } | null = null;
+  const settling = () => (videoSeek && now() < videoSeek.until ? videoSeek : null);
   let lastTick = 0;
   let pausedSinceSeek = false;
   let run: object = {};
@@ -155,6 +165,7 @@ export function createReferencePlayer({
     if (active) clock.seek(active.read(at), at);
   }
   const length = () => state.duration || Infinity;
+  const seekTarget = (to: number) => (to >= length() - END_EPSILON ? length() : Math.max(0, to));
   function changeRate(rate: number) {
     clock.setRate(rate, now());
     newRun();
@@ -164,7 +175,6 @@ export function createReferencePlayer({
   function halt(status: PlayerStatus, patch: Partial<PlayerState> = {}) {
     const moving = wanted;
     wanted = false;
-    resumingScrub = false;
     // Stopped in the middle of a drag, it stays stopped when that is let go.
     if (scrub) scrub.resume = false;
     clock.stop(now());
@@ -218,9 +228,13 @@ export function createReferencePlayer({
       if (wanted && !scrub) engine?.play();
     },
     playing() {
-      if (scrub || (!wanted && now() < settlingEndUntil)) return engine?.pause();
-      if (state.status === 'playing' && now() < settlingEndUntil) return;
-      resumingScrub = false;
+      const pending = settling();
+      if (scrub || (!wanted && pending?.fromEnd)) return engine?.pause();
+      if (pending) {
+        delete pending.deferred;
+        if (!pending.fromEnd) videoSeek = null;
+        if (state.status === 'playing') return;
+      }
       // YouTube's own controls can start it, with nothing asked of this player.
       const fresh = !wanted;
       wanted = true;
@@ -243,12 +257,23 @@ export function createReferencePlayer({
     paused() {
       // A drag holds it quiet for a moment. That is not a pause.
       // The iframe can also echo the drag's pause after we have asked it to play again.
-      if (scrub || resumingScrub || state.status === 'ended' || state.status === 'error') return;
+      if (scrub || state.status === 'ended' || state.status === 'error') return;
+      const pending = settling();
+      if (wanted && pending) {
+        pending.deferred = 'paused';
+        return;
+      }
       pausedSinceSeek = true;
       halt('paused');
     },
     ended() {
-      if (scrub || (now() < settlingEndUntil && clock.read(now()) < length() - 0.05)) return;
+      if (scrub) return;
+      const pending = settling();
+      if (pending?.deferEnd) {
+        pending.deferred = 'ended';
+        return;
+      }
+      videoSeek = null;
       const loop = mediaLoop();
       if (loop && wanted) {
         go(loop.start, 'move');
@@ -301,7 +326,18 @@ export function createReferencePlayer({
   /** Once a frame: hear where the media is, and send it back when the loop is over. */
   function tick(at: number) {
     // Native loops never issue corrective seeks, even if a whole lap passed between frames.
-    if (!engine || buffered() || scrub || state.status !== 'playing') return;
+    if (!engine || buffered() || scrub) return;
+    if (videoSeek && at >= videoSeek.until) {
+      const { deferred } = videoSeek;
+      videoSeek = null;
+      if (wanted && deferred && engine.time() >= length() - END_EPSILON) return events.ended();
+      if (wanted && deferred === 'paused' && (engine.isPaused?.() ?? state.status === 'waiting')) {
+        // The smooth clock kept moving while the iframe was actually stopped.
+        clock.seek(engine.time(), at);
+        return events.paused();
+      }
+    }
+    if (state.status !== 'playing') return;
     if (clock.observe(engine.time(), at)) newRun();
     const reached = clock.read(at);
     const loop = mediaLoop();
@@ -311,6 +347,7 @@ export function createReferencePlayer({
 
   function play() {
     if (destroyed || state.status === 'error') return;
+    videoSeek = null;
     if (wanted) return;
     if (state.lockedTime !== null) position(state.lockedTime);
     else if (state.status === 'ended') go(mediaLoop()?.start ?? startPoint(state.offset));
@@ -334,12 +371,19 @@ export function createReferencePlayer({
   }
   function pause() {
     if (!wanted) return;
+    videoSeek = null;
     pausedSinceSeek = true;
     holdBuffer();
     engine?.pause();
     halt(state.status === 'loading' ? 'loading' : 'paused');
   }
-  function seek(to: number) {
+  function seek(target: number, release?: { touchedEnd: boolean; resume: boolean }) {
+    const to = seekTarget(target);
+    const fromEnd = release?.touchedEnd || (!wanted && state.status === 'ended');
+    videoSeek =
+      source === 'youtube' && (fromEnd || release?.resume)
+        ? { until: now() + SEEK_WAIT, fromEnd, deferEnd: fromEnd && to < length() - 2 }
+        : null;
     // Going outside the loop leaves it.
     const loop = mediaLoop();
     if (loop && (to < loop.start - 0.05 || to >= loop.end)) {
@@ -347,7 +391,7 @@ export function createReferencePlayer({
       engine?.setLoop?.(null);
     }
     // Playing an element parked at its exact end would start it over at zero.
-    const ended = to >= length() && state.status !== 'loading';
+    const ended = to >= length() && state.status !== 'loading' && state.status !== 'error';
     if (ended && wanted && state.status === 'playing') engine?.pause();
     go(to);
     if (ended) halt('ended');
@@ -375,6 +419,7 @@ export function createReferencePlayer({
     },
     detach() {
       generation++;
+      videoSeek = null;
       pausedSinceSeek = false;
       engine?.destroy();
       engine = null;
@@ -395,7 +440,7 @@ export function createReferencePlayer({
     play,
     pause,
     toggle: () => (wanted ? pause() : play()),
-    seek,
+    seek: (to: number) => seek(to),
     step(milliseconds: number) {
       pause();
       seek((Math.round(time(now()) * 1000) + milliseconds) / 1000);
@@ -430,7 +475,12 @@ export function createReferencePlayer({
     /** Hold the recording and move by hand; `scrubEnd` leaves it there and plays on if it was. */
     scrubStart() {
       if (scrub) return;
-      scrub = { time: time(now()), resume: wanted, touchedEnd: false };
+      const at = time(now());
+      scrub = {
+        time: at,
+        resume: wanted,
+        touchedEnd: state.status === 'ended' || at >= length() - END_EPSILON,
+      };
       holdBuffer();
       if (wanted) engine?.pause();
       clock.stop(now());
@@ -439,7 +489,7 @@ export function createReferencePlayer({
     },
     scrubTo(to: number) {
       if (!scrub) return;
-      const next = clamp(to, 0, length());
+      const next = seekTarget(to);
       if (next >= length()) scrub.touchedEnd = true;
       if (scrub.time === next) return;
       scrub.time = next;
@@ -447,16 +497,12 @@ export function createReferencePlayer({
     },
     scrubEnd(keep = true) {
       if (!scrub) return;
-      const { time: to, resume, touchedEnd } = scrub;
-      if (source === 'youtube' && touchedEnd) settlingEndUntil = now() + SEEK_WAIT;
+      const release = scrub;
       scrub = null;
       // Hold the click and drums even for the seek notification, until sound really starts.
-      const restart = resume && state.status !== 'loading';
-      if (restart) {
-        resumingScrub = source === 'youtube';
-        state = { ...state, status: 'waiting' };
-      }
-      if (keep) seek(to);
+      const restart = release.resume && state.status !== 'loading';
+      if (restart) state = { ...state, status: 'waiting' };
+      if (keep) seek(release.time, release);
       else emit('change');
       if (restart && wanted) engine?.play();
     },

@@ -171,7 +171,7 @@ export function usePlayFollow({
   } | null>(null);
   const releasePointer = useRef<(() => void) | null>(null);
   // A deliberate seek to zero while paused keeps the transport and handle available.
-  const pausedSeek = useRef(false);
+  const pausedSeek = useRef<{ cueOffset: number } | null>(null);
   // Section rows by ID, re-queried only when React replaces or removes one.
   const rows = useRef(new Map<string, HTMLElement>());
   const hereAt = useRef(0);
@@ -372,13 +372,14 @@ export function usePlayFollow({
       held.handle = y;
       // Pulling in from an edge should never scroll against the hand.
       if (speed * held.direction >= 0) held.direction = 0;
-      const actual = window.scrollY + s.shift;
-      if (Math.abs(actual - s.pos) > 4) s.pos = actual;
+      // Include even small trackpad steps without losing our fractional scroll.
+      s.pos = window.scrollY + s.shift;
+      const media = mediaRef.current;
+      const range = media?.songRange();
       const box = (segment: FollowSegment) => rowOf(segment)?.getBoundingClientRect() ?? null;
       if (speed && !held.direction && dt) {
         // Stop when the last reachable point meets the handle, even if the chart
         // continues well beyond the recording (or begins before it).
-        const range = mediaRef.current?.songRange();
         const end = positionAt(line, speed > 0 ? (range?.end ?? line.total) : (range?.start ?? 0));
         const row = box(line.segments[end.index]);
         if (!row) return;
@@ -395,8 +396,13 @@ export function usePlayFollow({
       }
       const time = timeAtY(line, y, box);
       if (time === null) return;
-      if (mediaRef.current) mediaRef.current.scrubSong(time);
-      else clock.current.base = time;
+      if (media) {
+        // A recording can have an intro before the first chart row.
+        if (time === 0 && media.songTime(performance.now()) < 0) return;
+        media.scrubSong(time);
+      } else clock.current.base = time;
+      if (time > 0 && time < line.total && (!range || (time >= range.start && time <= range.end)))
+        return time;
     },
     [rowOf, setShift],
   );
@@ -442,7 +448,7 @@ export function usePlayFollow({
 
       const area = band();
       const held = drag.current;
-      if (held) scrubFrame(line, area, dt);
+      const scrubTime = held ? scrubFrame(line, area, dt) : undefined;
       let t = elapsed(now);
       const running = media ? media.running() : clock.current.startedAt !== null;
       if (!media && running && t >= line.total) {
@@ -481,7 +487,19 @@ export function usePlayFollow({
       if (layer) {
         const body = layer.parentElement?.getBoundingClientRect();
         const row = activeRow?.getBoundingClientRect();
-        if (body && row) playheadY = row.top - body.top + position.progress * row.height;
+        if (body && row) {
+          // Untimed cues occupy space between rows but share the next downbeat.
+          // Keep the handle under the finger there unless the recording clamped it.
+          const cueOffset =
+            !held && status === 'paused' && position.progress === 0
+              ? (pausedSeek.current?.cueOffset ?? 0)
+              : 0;
+          const point =
+            held && scrubTime !== undefined
+              ? held.handle
+              : row.top + position.progress * row.height - cueOffset;
+          playheadY = point - body.top;
+        }
       }
 
       // Nothing to follow (a single section's lyrics are open): stop following, and say so.
@@ -638,6 +656,7 @@ export function usePlayFollow({
         // Pick up any scroll that wasn't ours (a view switch resetting to the top).
         if (Math.abs(scrollY + s.shift - s.pos) > 4) {
           s.pos = scrollY;
+          s.gliding = false;
           s.velocity = 0;
           setShift(0);
         }
@@ -701,8 +720,11 @@ export function usePlayFollow({
           head.style.transform = `translateY(${playheadY.toFixed(1)}px)`;
           if (held) {
             const caption = head.firstElementChild!;
-            const name = line.segments[position.index].label;
-            const bar = position.bar === null ? '' : ` · bar ${position.bar}`;
+            const { label: name, estimated, assumed } = line.segments[position.index];
+            const bar =
+              t < 0 || position.bar === null
+                ? ''
+                : ` · ${estimated && !assumed ? '~' : ''}bar ${position.bar}`;
             if (caption.firstElementChild!.textContent !== name)
               caption.firstElementChild!.textContent = name;
             if (caption.lastElementChild!.textContent !== bar)
@@ -791,8 +813,10 @@ export function usePlayFollow({
     if (!media) return;
     clock.current = { base: 0, startedAt: null };
     const unsubscribe = media.subscribe((event) => {
+      if (!drag.current && (event === 'move' || event === 'seek' || event === 'start'))
+        scroll.current.gliding = false;
       if (!drag.current && (event === 'start' || event === 'seek')) {
-        pausedSeek.current = false;
+        pausedSeek.current = null;
         followingRef.current = true;
         reposition.current = true;
         epoch.current++;
@@ -874,7 +898,17 @@ export function usePlayFollow({
       const held = drag.current;
       if (!held) return;
       // The last move can arrive between frames. Land on it before sound restarts.
-      scrubFrame(timeline, band(), 0);
+      const target = scrubFrame(timeline, band(), 0);
+      // A paused drop in a run of cues stays where it was released, even if
+      // the next timed row is still below the screen.
+      pausedSeek.current = held.resume ? null : { cueOffset: 0 };
+      if (pausedSeek.current && target !== undefined) {
+        const { index, progress } = positionAt(timeline, target);
+        if (progress === 0) {
+          const row = rowOf(timeline.segments[index])?.getBoundingClientRect();
+          if (row) pausedSeek.current.cueOffset = Math.max(0, row.top - held.handle);
+        }
+      }
       if (media) media.scrubEnd();
       else
         clock.current = {
@@ -883,7 +917,6 @@ export function usePlayFollow({
         };
       scroll.current.gliding = true;
       epoch.current++;
-      pausedSeek.current = !held.resume;
       drag.current = null;
       setScrubbing(false);
       schedule();
@@ -910,13 +943,15 @@ export function usePlayFollow({
   const attachPlayhead = useCallback(
     (element: HTMLSpanElement | null) => {
       if (!element) releasePointer.current?.();
+      scroll.current.gliding = false;
       playheadRef.current = element;
       if (element) schedule();
     },
     [schedule],
   );
   useLayoutEffect(() => {
-    pausedSeek.current = false;
+    pausedSeek.current = null;
+    scroll.current.gliding = false;
     return () => releasePointer.current?.();
   }, [media, timeline]);
 
@@ -944,14 +979,15 @@ export function usePlayFollow({
     };
     if (!Object.hasOwn(keys, event.key)) return;
     event.preventDefault();
-    const to = Math.max(Math.min(t, 0), Math.min(timeline.total, keys[event.key]));
+    const to = Math.max(Math.min(t, 0), Math.min(Math.max(timeline.total, t), keys[event.key]));
     if (media) media.seekSong(to);
     else
       clock.current = {
         base: to,
         startedAt: clock.current.startedAt === null ? null : performance.now(),
       };
-    pausedSeek.current = media ? !media.running() : clock.current.startedAt === null;
+    const paused = media ? !media.running() : clock.current.startedAt === null;
+    pausedSeek.current = paused ? { cueOffset: 0 } : null;
     if (!media && pausedSeek.current) scorePlayheadRef?.current?.repaint();
     scroll.current.repositionUntil = 0;
     followingRef.current = true;
@@ -963,7 +999,7 @@ export function usePlayFollow({
   /** Start from `from` seconds after `lead` seconds (the count-in). */
   const start = useCallback(
     (from: number, lead = 0) => {
-      pausedSeek.current = false;
+      pausedSeek.current = null;
       clock.current = { base: from, startedAt: performance.now() + lead * 1000 };
       followingRef.current = true;
       reposition.current = true;
@@ -1014,7 +1050,7 @@ export function usePlayFollow({
 
   const stop = useCallback(() => {
     if (releasePointer.current) pause();
-    pausedSeek.current = false;
+    pausedSeek.current = null;
     mediaRef.current?.restart();
     clock.current = { base: 0, startedAt: null };
     followingRef.current = true;
