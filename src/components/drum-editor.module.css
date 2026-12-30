@@ -2087,13 +2087,14 @@
 .editor.withVideo:global(.modal.pill-sheet):has([data-video-view]) {
   --video-top: 0px;
   --player-width: clamp(200px, 100% - 196px, 356px);
+  /* Transport, gap, player and section scrubber. */
+  --video-header-h: calc(44px + 4px + 200px + 44px);
 }
 .editor.withVideo:global(.modal.pill-sheet):has([data-video-view='video']):not(
     :global([data-video-hidden])
   )
   > :global(.pill-sheet-body) {
-  /* Transport, gap, player and section scrubber. */
-  margin-top: calc(44px + 4px + 200px + 44px);
+  margin-top: var(--video-header-h);
 }
 .top .videoSwitch {
   flex: none;
@@ -2110,10 +2111,12 @@
   color: var(--text);
 }
 .body[data-video-view='video'] {
-  /* Match the height normally used by the bars, preview, two tool rows and
-     hint band. On a short phone let the body scroll the difference. */
-  --writing-space: calc(76px + var(--tab-h) + var(--ops-h) + var(--stave-h) + 2 * var(--tool-h));
-  min-height: calc(100% + max(0px, 314px - var(--writing-space)));
+  /* Compare only the rows that switch. Bar actions and pad gaps are shared.
+     Score header, body inset, tabs, stave with counts, and two tool rows. */
+  --score-header-h: calc(
+    44px + 6px + var(--tab-h) + 11px + var(--stave-h) + 32px + 2 * var(--tool-h) + 3px
+  );
+  min-height: calc(100% + max(0px, var(--video-header-h) - var(--score-header-h)));
 }
 .withVideo:has([data-video-view='video']) :global(.pill-sheet-body) {
   padding-top: 0;
@@ -2123,7 +2126,8 @@
   display: none;
 }
 .body[data-video-view='video'] .barStrip {
-  padding: 0;
+  /* Centre the actions in any spare height so the pad stays in place. */
+  padding: max(0px, (var(--score-header-h) - var(--video-header-h)) / 2) 0;
   border: 0;
 }
 .body[data-video-view='video'] .barRow {
@@ -2163,13 +2167,6 @@
 }
 .body[data-video-view='video'] .barTab[data-range-end]:not([data-range-start]) {
   border-radius: 0 0 10px 10px;
-}
-.body[data-video-view='video'] .barStrip > :last-child,
-.body[data-video-view='video'] .barStrip > :last-child > button {
-  height: 44px;
-}
-.body[data-video-view='video'] .padZone {
-  padding-top: max(3px, var(--writing-space) - 311px);
 }
 .body[data-video-view='video'] .top[data-recording='details'] .recording {
   flex: none;
