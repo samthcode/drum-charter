@@ -87,6 +87,29 @@ test.describe('phone', () => {
     await written(editor, /beat 4, .*High tom/);
   });
 
+  test('a full space above Ride enters Crash and a half space enters hi-hat', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const editor = await newScore(page);
+    await button(editor, 'Ride').tap();
+    await button(editor, 'Mid tom').tap();
+
+    const pad = editor.locator('[data-sheet-gesture="pad"]');
+    const centre = async (drum: string) => {
+      const box = (await pad.locator(`svg[data-note^="${drum}"]`).boundingBox())!;
+      return box.y + box.height / 2;
+    };
+    const ride = await centre('ride');
+    const space = (await centre('mid')) - ride;
+    const box = (await pad.boundingBox())!;
+    const second = box.x + box.width * 0.75;
+    await page.touchscreen.tap(second, ride - space);
+    await page.touchscreen.tap(second, ride - space / 2);
+    await written(editor, /2 of 2 Crash and Hi-hat$/);
+    expect((ride - (await centre('crash'))) / space).toBeCloseTo(1);
+    expect((ride - (await centre('hat'))) / space).toBeCloseTo(0.5);
+  });
+
   test('a lane label changes its active hit and sets the sound for new hits', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 780 });
     const editor = await newScore(page);

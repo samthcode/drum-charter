@@ -168,6 +168,7 @@ import {
   focusHitCells,
   layoutBeatPad,
   PAD_SPACES,
+  PAD_TOP,
 } from '@/lib/beat-pad-layout';
 import { NON_PAD_DRUMS, PAD_DRUMS, slimPages } from '@/lib/drum-editor-layout';
 import { pluralize } from '@/lib/format';
@@ -780,26 +781,16 @@ function BeatPad({
   });
   const tickAt = (i: number) => cell.start + gridTick(i, cell.length, n);
   const where = cell.part === undefined ? '' : `, ${partName(cell.part)},`;
-  // The hi-hat sits halfway between the crash guide and the top line.
-  // Leave more room above the guide for Crash 2 and its ledger line.
-  const spaces = focus ? PAD_SPACES : 8.5;
-  const space = padSize.height / spaces;
-  const row = (y: number) => {
-    if (focus) return y + 1.75;
-    if (y < -1) return 2 + (y + 1) * 3;
-    return 3.5 + (y < 0 ? y * 1.5 : y);
-  };
-  const percent = (units: number) => (units / spaces) * 100 + '%';
-  const padTop = (y: number) => percent(row(y));
+  // Keep one staff scale through the crash guide. The input pad reserves
+  // half a space above Crash 2 and below the pedal for the outer labels.
+  const topLine = focus ? PAD_TOP : 2;
+  const space = padSize.height / PAD_SPACES;
+  const percent = (units: number) => (units / PAD_SPACES) * 100 + '%';
+  const padTop = (y: number) => percent(topLine + y);
   const cy = (d: Drum) => padTop(KIT[d].y);
   const offset = (from: Drum, to: number, width: number) =>
-    ((row(to) - row(KIT[from].y)) * space * 22) / width;
-  const staffY = (fraction: number) => {
-    if (focus) return fraction * PAD_SPACES - 1.75;
-    const at = fraction * spaces;
-    if (at < 2) return (at - 2) / 3 - 1;
-    return at < 3.5 ? (at - 3.5) / 1.5 : at - 3.5;
-  };
+    ((to - KIT[from].y) * space * 22) / width;
+  const staffY = (fraction: number) => fraction * PAD_SPACES - topLine;
   function position(e: PointerEvent<HTMLDivElement>) {
     const r = e.currentTarget.getBoundingClientRect();
     const x = (e.clientX - r.left) / r.width;
@@ -836,12 +827,11 @@ function BeatPad({
         hits,
         focus ? 1 : n,
         padSize.width - (focus ? 0 : inset),
-        // Use the tighter spacing within the stave for collision clearance.
-        space * PAD_SPACES,
+        padSize.height,
         !!focus,
         cell.start,
       ),
-    [hits, n, padSize.width, space, focus, cell.start, inset],
+    [hits, n, padSize.width, padSize.height, focus, cell.start, inset],
   );
   const focusShift = focus ? focusGraceShift(hitLayouts.values(), padSize.width) : 0;
   function headPosition({ tick, drum }: DrumHit) {
@@ -887,11 +877,10 @@ function BeatPad({
             const y = KIT[base.drum].y;
             if (focus && (y < -0.5 || Number.isInteger(y))) return null;
             const selectable = !focus && lane.length > 1;
-            // The first cymbal can give its neighbours a little of its space.
-            // Keep the hit areas contiguous down to the high tom.
-            const height = selectable ? (i === 0 ? 1.125 : 0.875) : 1;
-            const start = selectable ? (i === 0 ? 0 : 1.125 + (i - 1) * height) : row(y) - 0.5;
-            const label = row(y) + (y === 0.5 ? 0.125 : i === 0 ? 0 : -0.125);
+            // Share the first three spaces between the five switches without
+            // moving the corresponding noteheads or their tap positions.
+            const height = selectable ? 3 / 5 : 1;
+            const start = selectable ? i * height : topLine + y - 0.5;
             const current = laneChoices[base.drum] ?? base;
             const lit = lane.some(({ drum }) =>
               dragTo ? dragTo.drum === drum : hover ? hover.drum === drum : activeDrums.has(drum),
@@ -907,7 +896,7 @@ function BeatPad({
                   <LaneSwitch
                     lane={lane}
                     current={current}
-                    labelTop={(label - start) / height}
+                    labelTop={(topLine + y - start) / height}
                     onChange={onLaneChange}
                   />
                 ) : (

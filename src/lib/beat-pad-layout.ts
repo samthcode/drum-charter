@@ -5,7 +5,7 @@ import { hasGrace, headOf, KIT, strokeOf, type Drum, type DrumHit } from './drum
  *
  * All SVG noteheads share `viewBox="-11 -8 22 16"`, so 1 SVG unit equals
  * `widthPx / 22` CSS pixels. Vertical staff positions span 7 spaces
- * (`y ∈ [-1.75, +5.25]`), so 1 staff space equals `padHeight / 7` CSS pixels.
+ * so 1 staff space equals `padHeight / 7` CSS pixels.
  *
  * Hits stay on the beat's dashed centre line at the largest comfortable size
  * whenever vertical clearance allows. Staggering is reserved strictly for local
@@ -17,8 +17,8 @@ import { hasGrace, headOf, KIT, strokeOf, type Drum, type DrumHit } from './drum
  */
 export const PAD_HEAD_VIEWBOX_WIDTH = 22;
 export const PAD_SPACES = 7;
-/** Staff spaces between the pad's top edge and the top stave line. */
-const PAD_TOP = 1.75;
+/** Staff spaces above the stave in Focus and for conservative mark clearance. */
+export const PAD_TOP = 1.75;
 /** How far (CSS px) a mark may rise above the pad before it reaches the status chip. */
 export const PAD_HEADROOM = 5;
 
