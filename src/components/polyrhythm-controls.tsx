@@ -13,6 +13,7 @@ import actions from './chart-actions.module.css';
 import { glyph } from './drum-glyphs';
 import styles from './polyrhythm-controls.module.css';
 import selector from './select.module.css';
+import { claimTouches } from './use-claim-touch';
 import { useHoldPress } from './use-hold-press';
 import { useEdgeScroll } from './use-range-drag';
 import { usePopup } from './use-popup';
@@ -312,6 +313,7 @@ export function CoveredBeats({
   onCommit: (from: number, to: number) => void;
 }) {
   const row = useRef<HTMLDivElement>(null);
+  useEffect(() => claimTouches(row.current), []);
   const drag = useRef<{ pointer: number; end: 0 | 1; x: number; start: number; moved: boolean }>(
     null,
   );

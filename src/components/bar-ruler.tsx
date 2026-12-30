@@ -11,7 +11,7 @@ import {
 } from 'react';
 import type { Range } from '@/lib/drum-clipboard';
 import type { BarUnit } from '@/lib/score-rests';
-import { HOLD_MS, HOLD_SLOP } from './use-claim-touch';
+import { HOLD_MS, HOLD_SLOP, claimTouches } from './use-claim-touch';
 import styles from './bar-ruler.module.css';
 
 /** How many bars a number stands for, by the room each bar has. */
@@ -48,6 +48,7 @@ export function BarRuler({
   children: ReactNode;
 }) {
   const row = useRef<HTMLDivElement>(null);
+  useEffect(() => claimTouches(row.current), []);
   const [room, setRoom] = useState(40);
   useLayoutEffect(() => {
     const el = row.current!;

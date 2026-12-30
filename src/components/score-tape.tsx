@@ -58,6 +58,7 @@ import {
 import { NoteHead, PadNote } from './pad-note';
 import { drumFamily } from './score-glyphs';
 import { beatStarts, drawnAt, drawnBeats } from './score-stage';
+import { claimTouches } from './use-claim-touch';
 import { useCrossStick } from './use-cross-stick';
 import { useHoldPress } from './use-hold-press';
 import { useRangeDrag } from './use-range-drag';
@@ -1007,6 +1008,7 @@ export function ScoreTape({
             </div>
           ) : (
             <div
+              ref={claimTouches}
               className={styles.counts}
               style={{ width: end }}
               role="group"

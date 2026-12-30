@@ -270,6 +270,31 @@ test.describe('touch', () => {
     await expect(button(editor, 'Paste 8 bars')).toBeVisible();
   });
 
+  test('a tap counts straight after a swipe that never slowed down', async ({ page }) => {
+    const editor = await newScore(page);
+    for (let i = 0; i < 3; i++) await repeatLastBar(editor);
+    await barOf(editor, 1).click();
+    const touch = await finger(page);
+    const swipe = async (from: Locator, to: Locator) => {
+      const [a, b] = [await middle(from), await middle(to)];
+      await touch('touchStart', a);
+      for (let i = 1; i <= 10; i++) {
+        await touch('touchMove', { x: a.x + ((b.x - a.x) * i) / 10, y: a.y });
+        await page.waitForTimeout(12);
+      }
+      await touch('touchEnd');
+    };
+    const snare = button(editor, 'Snare');
+    await swipe(barOf(editor, 4), barOf(editor, 1));
+    await snare.tap();
+    await expect(snare).toHaveAttribute('aria-pressed', 'true');
+
+    await swipe(count(editor, 1), count(editor, 3));
+    await button(editor, /^Copy /).tap();
+    await button(editor, 'Done with selection').tap();
+    await expect(button(editor, /^Paste /)).toBeVisible();
+  });
+
   test(
     'a menu stays inside the sheet, and closes as the sheet is swiped',
     { tag: '@safari' },

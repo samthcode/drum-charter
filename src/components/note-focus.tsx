@@ -22,6 +22,7 @@ import {
 import { HitTools } from './drum-hit-tools';
 import { NoteHead, PadNote } from './pad-note';
 import { drumFamily } from './score-glyphs';
+import { claimTouches } from './use-claim-touch';
 import styles from './note-focus.module.css';
 
 /** The space over the top line, as `layoutBeatPad` has it. */
@@ -56,6 +57,7 @@ export function NoteFocus({
   onDone: () => void;
 }) {
   const pad = useRef<HTMLDivElement>(null);
+  useEffect(() => claimTouches(pad.current), []);
   const done = useRef<HTMLButtonElement>(null);
   const [{ width, height }, setSize] = useState({ width: 200, height: 180 });
   useLayoutEffect(() => {
