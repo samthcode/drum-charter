@@ -2345,6 +2345,70 @@ async function writeScore(page: Page) {
   return editor;
 }
 
+test('the score editor borrows closed audio without reopening it on the chart', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  await closeSheet(page);
+  await stageOf(page).getByRole('button', { name: 'Hide reference audio' }).click();
+  await expect(stageOf(page)).toHaveCount(0);
+  const shelf = (name: string) => transportOf(page).getByRole('button', { name, exact: true });
+  await shelf('Play').click();
+  await shelf('Pause').click();
+  await expect(shelf('Resume')).toBeVisible();
+  const editor = await writeScore(page);
+  await expect(editor.locator('[data-reference-tape] canvas')).toBeVisible();
+  await editor.getByRole('button', { name: 'Close sheet music' }).click();
+  await expect(stageOf(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Show reference audio' })).toBeVisible();
+  await page
+    .getByRole('dialog', { name: 'Intro' })
+    .getByRole('button', { name: 'Cancel', exact: true })
+    .click();
+  await expect(shelf('Resume')).toBeVisible();
+});
+
+test('switching recordings in the score editor leaves the chart on its own source', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await mockYouTube(page);
+  await openWithAudio(page, { extra: { youtubeId: VIDEO } });
+  await closeSheet(page);
+  const editor = await writeScore(page);
+  const choose = async (name: string) => {
+    await editor.getByRole('button', { name: /^Score details/ }).click();
+    await editor.getByRole('button', { name, exact: true }).click();
+    await expect(editor.getByRole('button', { name: /^Score details/ })).toBeFocused();
+  };
+  await choose('Video');
+  await expect(editor.locator('iframe')).toBeVisible();
+  await choose('Audio');
+  await expect(editor.locator('[data-reference-tape] canvas')).toBeVisible();
+  await choose('Video');
+  await editor.getByRole('button', { name: 'Close sheet music' }).click();
+  await expect(stageOf(page)).toHaveAttribute('data-source', 'audio');
+  await expect(page.locator('iframe')).toHaveCount(0);
+});
+
+test('a closed video waits for a tap in the score editor', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await mockYouTube(page);
+  const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+  await importLibrary(page, library);
+  await page.goto(`/charts/${chart.id}/edit`);
+  await page.locator('.timeline-row [data-field="notes"]').first().click();
+  await page.getByRole('button', { name: 'Add sheet music', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Write sheet music' });
+  await expect(editor.getByLabel('Sheet name')).toBeVisible();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await editor.getByRole('button', { name: 'Video', exact: true }).click();
+  await expect(editor.locator('iframe')).toBeVisible();
+  await editor.getByRole('button', { name: 'Close sheet music' }).click();
+  await expect(stageOf(page)).toHaveCount(0);
+});
+
 test('the score editor shares the recording, switches scrubbers and keeps score playback separate @safari', async ({
   page,
 }) => {
@@ -2360,7 +2424,7 @@ test('the score editor shares the recording, switches scrubbers and keeps score 
   await expect(slider).toHaveAttribute('aria-valuenow', '10');
   const pad = editor.locator('[data-sheet-gesture="pad"]');
   const before = await heightOf(pad);
-  await button('Waveform').click();
+  await expect(button('Waveform')).toHaveAttribute('aria-pressed', 'true');
   await expect(editor.locator('[data-reference-tape] canvas')).toBeVisible();
   await expect(slider).toHaveAttribute('aria-valuenow', '10');
   await slider.press('ArrowLeft');
@@ -2382,6 +2446,11 @@ test('the score editor shares the recording, switches scrubbers and keeps score 
   expect(await heightOf(pad)).toBe(before);
   await button('Play the recording').click();
   await expect.poll(async () => (await audioState(page)).playing).toBe(1);
+  // Space belongs to the recording transport while it has keyboard focus.
+  await button('Pause the recording').press('Space');
+  await expect(button('Play the recording')).toBeVisible();
+  await expect(button('Play')).toBeVisible();
+  await button('Play the recording').press('Space');
   await button('Waveform').click();
   await expect(button('Pause the recording')).toBeVisible();
   await button('Play').click();

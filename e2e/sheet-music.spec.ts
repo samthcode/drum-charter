@@ -257,13 +257,14 @@ test('the lower two stave lines enter Floor 2 and Kick 2 in either kit bank', as
   const editor = await nameScore(page, 'Lower lines');
   const pad = editor.locator('[data-sheet-gesture]');
   const tapLane = async (staffY: number) => {
-    const position = await pad.evaluate(
-      (el, y) => ({
-        x: el.clientWidth / 4,
-        y: (el.clientHeight * (y + 1.75)) / 7,
-      }),
-      staffY,
-    );
+    // Locate each line or space relative to the labels either side of it.
+    const r = (await pad.boundingBox())!;
+    const floor = (await editor.getByText('FT', { exact: true }).boundingBox())!;
+    const kick = (await editor.getByText('KK', { exact: true }).boundingBox())!;
+    const position = {
+      x: r.width / 4,
+      y: floor.y + floor.height / 2 - r.y + (staffY - 2.5) * (kick.y - floor.y),
+    };
     await pad.tap({ position });
   };
   const pressed = (name: string, value: boolean) =>
@@ -300,7 +301,9 @@ test('direct stave entry survives cancelling a reset and undoing a confirmed res
   await button(page, 'Add sheet music').tap();
   const editor = await nameScore(page, 'Stave test');
   await button(editor, 'Triplets').tap();
-  await editor.locator('[data-sheet-gesture]').tap();
+  const snare = (await editor.getByText('SN', { exact: true }).boundingBox())!;
+  const pad = (await editor.locator('[data-sheet-gesture]').boundingBox())!;
+  await page.touchscreen.tap(pad.x + pad.width / 2, snare.y + snare.height / 2);
   await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'true');
   await button(editor, 'Insert + Save to Sheet Music').tap();
   await expect(editor).toBeHidden();
@@ -429,10 +432,13 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
   await button(page, 'Add sheet music').tap();
   const editor = await nameScore(page, 'Backbeat');
   const fill = button(editor, 'Fill bar · Hi-hat');
+  await button(editor, 'Hi-hat').tap();
   await fill.tap();
   await fill.tap();
   await button(editor, 'Undo hit or change').tap();
+  await button(editor, 'Undo hit or change').tap();
   await expect(button(editor, 'Insert + Save to Sheet Music')).toBeDisabled();
+  await button(editor, 'Redo hit or change').tap();
   await button(editor, 'Redo hit or change').tap();
   await button(editor, 'Beat 4').tap();
   await button(editor, 'Snare').tap();
@@ -967,8 +973,10 @@ test('focus edits one hit and its grace on a phone, then persists an intentional
   await tap('Snare');
   await tap('Focus');
   await tap('Drag');
+  const hint = editor.getByRole('status').filter({ hasText: 'Grace · Snare' });
+  await expect(hint).toBeVisible();
   await tap('Ghost');
-  await expect(editor.getByRole('status').filter({ hasText: 'Grace · Snare' })).toBeVisible();
+  await expect(hint).toBeHidden();
   const grace = editor.locator('[data-grace] rect');
   await expect(button(editor, 'Mid tom')).toBeDisabled();
   await expect(button(editor, 'High tom')).toBeEnabled();

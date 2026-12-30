@@ -133,20 +133,16 @@
   width: 100%;
   height: 21px;
 }
-.barNumber + svg [data-fam='cymbal'],
-.fill [data-fam='cymbal'] {
+.barNumber + svg [data-fam='cymbal'] {
   --tone: var(--kit-cymbal);
 }
-.barNumber + svg [data-fam='snare'],
-.fill [data-fam='snare'] {
+.barNumber + svg [data-fam='snare'] {
   --tone: var(--kit-snare);
 }
-.barNumber + svg [data-fam='shell'],
-.fill [data-fam='shell'] {
+.barNumber + svg [data-fam='shell'] {
   --tone: var(--kit-shell);
 }
-.barNumber + svg [data-fam='foot'],
-.fill [data-fam='foot'] {
+.barNumber + svg [data-fam='foot'] {
   --tone: var(--kit-foot);
 }
 .barNumber + svg [data-fam] {
@@ -171,6 +167,8 @@
 
 /* ---- What a selection offers, in the row of the bar's own actions */
 .range {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   animation: range-in 160ms ease;
@@ -188,17 +186,6 @@
 }
 .range button:disabled {
   opacity: 0.35;
-}
-.fill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.fill i {
-  width: 6.5px;
-  height: 6.5px;
-  border-radius: 99px;
-  background: var(--tone);
 }
 @media (prefers-reduced-motion: reduce) {
   .range {

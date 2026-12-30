@@ -193,8 +193,8 @@ export type RangeAction =
 export function RangeTools({
   bars,
   repeats,
+  onPad,
   name,
-  drum,
   disabled,
   onAction,
 }: {
@@ -202,9 +202,9 @@ export function RangeTools({
   bars: boolean;
   /** Whether Repeat opens the Repeats page. */
   repeats: boolean;
+  onPad: boolean;
   /** "beats 2–4" */
   name: string;
-  drum: Drum;
   disabled: ReadonlySet<RangeAction>;
   onAction: (action: RangeAction) => void;
 }) {
@@ -232,23 +232,13 @@ export function RangeTools({
           },
         ]
       : []),
-    {
-      action: 'fill',
-      label: `Fill ${name} · ${KIT[drum].name}`,
-      icon: (
-        <span className={styles.fill}>
-          <i data-fam={drumFamily(drum)} />
-          Fill
-        </span>
-      ),
-    },
     { action: 'clear', label: `Clear ${name}`, icon: <Eraser size={16} /> },
   ];
   if (bars) items.push({ action: 'remove', label: `Delete ${name}`, icon: <Trash2 size={15} /> });
   return (
     <div className={styles.range} role="group" aria-label={`Change ${name}`}>
       {items
-        .filter(({ action }) => !(bars && action === 'swell'))
+        .filter(({ action }) => !(bars && action === 'swell') && !(onPad && action === 'repeat'))
         .map(({ action, label, icon }) => (
           <button
             key={action}

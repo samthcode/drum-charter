@@ -4,12 +4,12 @@ import { dragDown } from './pill-helpers';
 const button = (scope: Page | Locator, name: string) =>
   scope.getByRole('button', { name, exact: true });
 
-async function newScore(page: Page) {
+async function newScore(page: Page, drum = 'Hi-hat') {
   await page.goto('/sheet-music');
   await button(page, 'New score').first().click();
   const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
   await expect(editor).not.toHaveAttribute('data-morphing');
-  await button(editor, 'Hi-hat').click();
+  await button(editor, drum).click();
   return editor;
 }
 async function middle(target: Locator) {
@@ -161,6 +161,7 @@ test('steps on the pad select like beats do, to copy and paste', async ({ page }
 
   // A drag, which can stray above the counts. It never writes, even with a drum locked.
   await button(editor, 'Beat 1').click();
+  await count(editor, 1, '1').click();
   await editor.getByRole('button', { name: /^Lock instrument/ }).click();
   await drag(page, count(editor, 1, 'e'), count(editor, 1, 'a'), -40);
   await expect(selected(editor, 'Count')).toHaveCount(3);
@@ -194,6 +195,7 @@ test('steps on the pad select like beats do, to copy and paste', async ({ page }
   await expect(selected(editor, 'Count')).toHaveCount(8);
   await page.keyboard.press('Escape');
   await expect(selected(editor, 'Count')).toHaveCount(0);
+  await button(editor, 'Beat 1').click();
   await expect(button(editor, 'Copy beat 1')).toBeVisible();
   await count(editor, 1, '1').press('Shift+ArrowRight');
   await expect(selected(editor, 'Count')).toHaveCount(2);
@@ -244,6 +246,29 @@ test('a bar number selects the whole bar', async ({ page }) => {
 
 test.describe('touch', () => {
   test.use({ viewport: { width: 360, height: 780 }, hasTouch: true });
+  test('opening the clipboard keeps the same bars under the finger in landscape', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 667, height: 375 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const editor = await newScore(page, 'Kick');
+    for (let i = 0; i < 5; i++) await button(editor, 'Duplicate bar').tap();
+    await button(editor, 'Bar 6').tap({ trial: true });
+    const last = await middle(button(editor, 'Bar 6'));
+    await page.touchscreen.tap(last.x, last.y);
+    await button(editor, 'Copy bar 6').tap();
+    await expect(button(editor, 'Paste 1 bar')).toBeEnabled();
+    // A repeat tap must deselect the bar, even when Paste becomes available.
+    await page.touchscreen.tap(last.x, last.y);
+    await expect(selected(editor, 'Bars')).toHaveCount(0);
+    await expect(button(editor, 'Bar 7')).toHaveCount(0);
+    const neighbour = await middle(button(editor, 'Bar 5'));
+    await page.touchscreen.tap(last.x, last.y);
+    await expect(button(editor, 'Copy bar 6')).toBeVisible();
+    await page.touchscreen.tap(neighbour.x, neighbour.y);
+    await expect(button(editor, 'Bar 5')).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('a flick scrolls the bars, and a held touch selects them past the edge', async ({
     page,
   }) => {
@@ -349,6 +374,7 @@ test.describe('touch', () => {
     await expect(selected(editor, 'Count')).toHaveCount(3);
     await button(editor, 'Copy part of beat 1').tap();
     await button(editor, 'Beat 2').tap();
+    await button(editor, 'Hi-hat').tap();
     await editor.getByRole('button', { name: /^Lock instrument/ }).tap();
     await count(editor, 2, '&').tap();
     await button(editor, 'Paste notes').tap();

@@ -93,17 +93,20 @@ test('multi-bar rest editor holds height steady on narrow phone viewport', async
 
   await button(editor, 'Kick').click();
   const stave = editor.getByRole('group', { name: 'Stave' });
-  const before = (await stave.boundingBox())!;
+  const single = (await stave.boundingBox())!;
 
   await button(editor, 'Multi-bar rest').click();
   await expect(editor.getByText('Bars 2–5 · 4/4')).toBeVisible();
-  const after = (await stave.boundingBox())!;
+  const rest = (await stave.boundingBox())!;
+  expect(rest.y).toBeGreaterThan(single.y);
 
-  // Stave top edge stays anchored (nothing shifts under the finger)
-  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(2);
+  // Once the second bar introduces the strip, switching between the rest
+  // and a written bar must keep the stave anchored.
+  await button(editor, 'Bar 1').click();
+  const written = (await stave.boundingBox())!;
+  expect(Math.abs(written.y - rest.y)).toBeLessThanOrEqual(2);
 
   // Leading multi-bar rest with metre keeps tab label on one line
-  await button(editor, 'Bar 1').click();
   await button(editor, 'Kick').click(); // clear bar 1
   await button(editor, 'Bars 2–5, 4-bar rest').click();
   await button(editor, 'Bar 1').click({ modifiers: ['Shift'] });
