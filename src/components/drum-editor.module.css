@@ -30,7 +30,8 @@
   --tool-h: 36px;
   --stave-h: clamp(60px, 30dvh - 154px, 110px);
   --ribbon-stage-h: clamp(25px, 13dvh - 77px, 38px);
-  --pad-grid-h: 176px;
+  --pad-grid-h: 208px;
+  --rail: 42px;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -75,10 +76,6 @@
   .tool:hover:not(:disabled) {
     color: var(--text);
     background: rgba(255, 255, 255, 0.025);
-  }
-  .body :where(.railBtn, .lockTool):hover:not(:disabled, [aria-pressed='true']) {
-    color: var(--text);
-    background: rgba(255, 255, 255, 0.085);
   }
 }
 .body :where(button):active:not(:disabled) {
@@ -259,8 +256,12 @@
   fill: none;
 }
 .stageRow:has(.preview:not([hidden])) .flank {
-  height: min(40px, var(--stave-h) - 28px);
-  margin-bottom: 20px;
+  height: 32px;
+  align-self: flex-end;
+}
+.stageRow:has(.preview:not([hidden])) .flank,
+.scoreStage .addRhythm {
+  background: transparent;
 }
 .body:has(.top[data-recording='details']) .stageRow:has(.preview[hidden]) {
   visibility: hidden;
@@ -296,6 +297,19 @@
   height: var(--tab-h);
   /* Keeps the actions under a repeat's bracket, and their rings, clear of it. */
   margin-bottom: 5px;
+}
+.barRow:not(:has(.barTabs, [data-score-recording]:not(:empty))) {
+  display: none;
+}
+.barRow:not(:has(.barTabs)) {
+  justify-content: center;
+}
+.barRow[data-centred] .barTabs {
+  flex: none;
+  width: calc(50% - var(--half-transport) - 6px);
+}
+.barRow > [data-score-recording] {
+  flex: none;
 }
 .barTabs {
   position: relative;
@@ -438,7 +452,9 @@
 }
 /* Fixed-height bar preview band so adding tall stems/accents never shifts the sheet top edge */
 .preview {
-  width: min(100% - 64px, var(--stave-h) * var(--preview-ar) + 4px);
+  /* On a short stave, the clef may be narrower than the + button. */
+  --space-for-add: max(0px, 36px - var(--stave-h) * var(--lead-ar));
+  width: min(100% - 64px, var(--stave-h) * var(--preview-ar) + 4px + 2 * var(--space-for-add));
   min-width: 0;
   flex: none;
   height: calc(var(--stave-h) + 32px);
@@ -493,6 +509,19 @@
   height: auto;
   overflow: visible;
 }
+/* A single bar has no strip. The clef retains whole-bar selection. */
+.singleBar {
+  position: absolute;
+  inset: 0 auto 26px 0;
+}
+.singleBar button {
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+}
+.singleBar button[aria-pressed='true'] {
+  background: var(--border-subtle);
+}
 /* In the space under the clef, left of the first beat. */
 .scoreStage .addRhythm {
   position: absolute;
@@ -500,11 +529,6 @@
   bottom: 0;
   width: 32px;
   min-height: 24px;
-}
-.addRhythm::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 -8px -4px;
 }
 .scoreStage .addRhythm svg {
   width: 15px;
@@ -592,7 +616,7 @@
   display: flex;
   flex-direction: column;
 }
-.controls[data-linked] > :not(.linked, .popup) {
+.controls[data-linked] > :not(.linked, .padTools) {
   visibility: hidden;
 }
 /* The grids over the brushes: two rows of one height, for Focus and sticking too */
@@ -709,9 +733,6 @@
   background: color-mix(in srgb, var(--kit-cymbal) 18%, transparent);
   color: var(--kit-cymbal);
 }
-.popup .lockTool[aria-pressed='true'] {
-  color: var(--kit-cymbal);
-}
 .miniHead {
   display: block;
   overflow: visible;
@@ -719,7 +740,7 @@
 
 /* Keep the kit below the pad. The sheet can scroll when both no longer fit. */
 .padZone {
-  --step-h: 26px;
+  --step-h: 30px;
   position: relative;
   flex: 1 1 auto;
   min-height: min-content;
@@ -727,10 +748,6 @@
   flex-direction: column;
   isolation: isolate;
   padding: 5px 0 6px;
-}
-/* The badge straddles the kit divider. Keep its top half clear of the last count. */
-.padZone:where(:has(+ .kit)) {
-  padding-bottom: 14px;
 }
 .statusChip {
   position: absolute;
@@ -761,9 +778,9 @@
 }
 .padGrid {
   flex: 1 1 calc(var(--pad-grid-h) + var(--pad-extra, 0px));
-  min-height: 146px;
+  min-height: 202px;
   display: grid;
-  grid-template-columns: 20px repeat(var(--pads, 1), minmax(0, 1fr));
+  grid-template-columns: 20px repeat(var(--pads, 1), minmax(0, 1fr)) var(--rail);
   grid-template-rows: minmax(0, 1fr);
   gap: 5px;
   align-items: stretch;
@@ -773,7 +790,11 @@
 }
 .body[data-kit-side='true'] .padGrid {
   min-height: 210px;
-  grid-template-columns: 20px repeat(var(--pads, 1), minmax(0, 1fr)) clamp(128px, 36%, 168px);
+  grid-template-columns: 20px repeat(var(--pads, 1), minmax(0, 1fr)) var(--rail) clamp(
+      128px,
+      36%,
+      168px
+    );
   gap: 6px;
 }
 /* The slim kit hands its missing row to the pad, so the sheet keeps its height. */
@@ -781,10 +802,15 @@
   --pad-extra: calc(max(44px, var(--ribbon-stage-h) + 20px) + 3px);
 }
 .body[data-kit-slim='true'][data-kit-side='true'] .padGrid {
-  grid-template-columns: 20px repeat(var(--pads, 1), minmax(0, 1fr)) clamp(78px, 22%, 108px);
+  grid-template-columns: 20px repeat(var(--pads, 1), minmax(0, 1fr)) var(--rail) clamp(
+      78px,
+      22%,
+      108px
+    );
 }
 
 .lanes {
+  grid-area: 1 / 1;
   position: relative;
   margin-bottom: var(--step-h);
   pointer-events: none;
@@ -807,6 +833,7 @@
 }
 
 .padCol {
+  grid-row: 1;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -839,9 +866,6 @@
   height: 1px;
   background: currentColor;
   opacity: 0.44;
-  mask-image:
-    var(--note-gap, linear-gradient(black, black)), var(--count-gap, linear-gradient(black, black));
-  mask-composite: intersect;
 }
 .guide {
   height: 86%;
@@ -907,7 +931,7 @@
   z-index: 5;
 }
 
-/* Keep counts aligned with the pad, even when the two tools need to float. */
+/* Count hit areas retain the same column boundaries as note entry. */
 .steps {
   position: relative;
   z-index: 1;
@@ -982,113 +1006,102 @@
   color: var(--hl-ink);
   background: var(--hl-fill);
 }
-.padCol .axis {
-  position: absolute;
-  transform: translateX(-50%);
-  z-index: 3;
-  width: var(--axis-width);
-  height: 24px;
-  min-height: 0;
-  padding: 0;
-  color: var(--muted);
-}
-/* The 15px icons sit 3.5px inside the selection, above the detached counts. */
-.axis[data-axis='clear'] {
-  left: calc(var(--axis-x) - var(--axis-offset));
-  top: var(--clear-top);
-}
-.axis[data-axis='split'] {
-  left: calc(var(--axis-x) + var(--axis-offset));
-  top: var(--split-top, auto);
-  bottom: calc(var(--step-h) + 2px);
-  height: var(--split-height, 24px);
-}
-.padCol .axis[aria-pressed='true'] {
-  color: var(--text);
-}
-.countTools,
-.popup {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  z-index: 3;
-}
-.countTools {
-  bottom: 0;
-  height: var(--step-h);
-  gap: 30px;
-  transform: translateX(-50%);
-  pointer-events: none;
-}
-.countTools button {
-  pointer-events: auto;
-}
-.popup {
-  width: max-content;
-  pointer-events: none;
-  transition:
-    opacity 140ms var(--ease-out),
-    translate 160ms var(--ease-out);
-  gap: 5px 6px;
-}
-.popup:not([inert]) button:enabled {
-  pointer-events: auto;
-}
-.popup[inert] {
-  opacity: 0;
-  translate: 0 3px;
-  pointer-events: none;
-  visibility: hidden;
-  transition:
-    opacity 130ms,
-    translate 130ms,
-    visibility 0s 130ms;
-}
-.popup[data-fold] {
+/* The command column stays still when the active beat moves. Its last
+   cell and the lane gutter bookend the counts, even on a crowded pad. */
+.padTools {
   display: grid;
-  grid-template-columns: repeat(2, auto);
+  grid-auto-rows: minmax(0, 1fr);
+  grid-area: 1 / calc(var(--pads) + 2);
+  margin-bottom: var(--step-h);
 }
-.popup[data-mask] {
-  background: var(--canvas);
-  border-radius: 12px;
+.padTools > div {
+  display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  position: relative;
 }
-.body .popup button,
-.body .countTools button {
-  width: var(--tool-width, 34px);
-  height: var(--action-h, 30px);
-  min-width: 0;
+.padTools > div + div::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 28%;
+  width: 44%;
+  border-top: 1px solid var(--border-subtle);
+}
+.padGrid > button {
+  grid-row: 1;
+  grid-column: calc(var(--pads) + 2);
+  align-self: end;
+  height: var(--step-h);
+}
+.padGrid > [data-focus-trigger] {
+  grid-column: 1;
+  margin-left: -8px;
+  margin-right: -3px;
+}
+.body .padTools button,
+.body .padGrid > button {
   min-height: 0;
+  min-width: 0;
   padding: 0;
-  color: var(--text);
-  gap: 2px;
-  background: transparent;
+  gap: 0;
   flex-direction: row;
+  color: var(--muted);
+  background: transparent;
+  position: relative;
+  isolation: isolate;
 }
-/* Keep the two leading actions equal when folded around a step guide. */
-.body .popup .lockTool,
-.body .popup [data-fam] {
-  width: var(--tool-width, 40px);
+.padTools button::before,
+.padGrid > button::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  height: min(26px, 90%);
+  width: min(30px, 100%);
+  border-radius: 9px;
+  background: var(--border-subtle);
+  opacity: 0.5;
 }
-.popup button small {
+.padTools button[data-fam]::before {
+  width: min(40px, 100%);
+}
+.padTools button:disabled,
+.padGrid > button:disabled {
+  opacity: 0.38;
+}
+.body .padTools button:is([aria-pressed='true'], [data-ranged]),
+.body .padTools button:active:enabled,
+.body .padGrid > button:active:enabled {
+  color: var(--hl-ink);
+}
+.padTools button:is([aria-pressed='true'], [data-ranged], :active:enabled)::before,
+.padGrid > button:active:enabled::before {
+  opacity: 1;
+  background: var(--hl-fill);
+}
+.body .padTools .miniHead {
+  color: var(--fam-tone);
+  width: 14px;
+}
+.padTools small {
   font-size: 11px;
 }
-.popup .miniHead {
-  min-width: 0;
-  flex-shrink: 1;
-  color: var(--fam-tone);
+.controls[data-linked] > .padTools {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  z-index: 2;
+  width: var(--rail);
+  transform: translateY(-50%);
+  grid-auto-rows: auto;
 }
-.body .countTools button,
-.body .popup[data-popup='count'] button {
-  color: var(--muted);
+.controls[data-linked] > .padTools button {
+  height: 40px;
 }
-@media (prefers-reduced-motion: reduce) {
-  .popup,
-  .popup[inert] {
-    transition: none;
-  }
+.controls[data-linked] .linked {
+  padding-inline: var(--rail);
 }
-/* Side-docked 2×5 pitch-ordered drum kit beside BeatPad */
 .sideCol {
+  grid-area: 1 / -2;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -1143,51 +1156,12 @@
 .sideDrum[aria-pressed='true'] .drumName {
   background: var(--hl-fill);
 }
-/* Slim kit: three drums and the page switch, in one column or one ribbon row. */
 .sideKit[data-slim='true'] {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: repeat(4, minmax(0, 1fr));
-}
-.moreDrums {
-  flex-direction: column;
-  gap: 7px;
-  min-height: 0;
-  border-radius: 12px;
-  color: var(--text);
-  background: var(--drawer-control);
-}
-.sideKit .moreDrums {
-  grid-row: 4;
-}
-.ribbon .moreDrums {
-  z-index: 1;
-  grid-column: 4;
-  margin: 0 6px 3px;
-}
-.pips {
-  position: relative;
-  display: flex;
-  gap: 3px;
-}
-.pips i,
-.pips b {
-  width: 7px;
-  height: 3px;
-  border-radius: 3px;
-  background: var(--muted);
-}
-.pips i {
-  opacity: 0.5;
-}
-.pips b {
-  position: absolute;
-  left: 0;
-  background: var(--kit-cymbal);
-  transform: translateX(calc(var(--layer) * 10px));
-  transition: transform var(--dur-fast) var(--ease-out);
+  grid-template-rows: repeat(3, minmax(0, 1fr));
 }
 
-/* Unlabelled Shared-Stave Ribbon Kit (Option A bottom mode) */
+/* Shared-stave ribbon kit */
 .kit {
   position: relative;
   flex: none;
@@ -1205,7 +1179,7 @@
   padding: 0 4px;
 }
 .ribbon[data-slim='true'] {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .ribbonLines {
   position: absolute;
@@ -1214,9 +1188,6 @@
   top: 0;
   height: var(--ribbon-stage-h);
   pointer-events: none;
-}
-.ribbon[data-slim='true'] .ribbonLines {
-  right: 25%;
 }
 .ribbonLines span {
   position: absolute;
@@ -1291,45 +1262,44 @@
   background: var(--hl-fill);
 }
 
-.kit > .bank,
-.sideCol > .bank {
-  position: absolute;
-  right: -6px;
-  top: 0;
-  transform: translateY(-50%);
-  width: 32px;
-  min-height: 28px;
-  height: 28px;
-  gap: 1px;
-  z-index: 4;
-}
+.kit,
 .sideCol {
+  touch-action: pan-y;
+}
+/* A small mark on a wider target. The bars move with the drums. */
+.bank {
+  --tab-width: 34px;
   position: relative;
+  align-self: center;
+  display: flex;
+  flex: none;
 }
-.kit > .bank svg,
-.sideCol > .bank svg {
-  width: 15px;
-  height: 15px;
+.bank::after,
+.bank button::before {
+  content: '';
+  position: absolute;
+  width: calc(var(--tab-width) - 4px);
+  height: 3px;
+  border-radius: 3px;
+  left: 2px;
+  top: calc(50% - 1.5px);
+  background: var(--border-control);
+  pointer-events: none;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .bank svg {
-    animation: layer-in 200ms var(--ease-out);
-  }
+.bank::after {
+  background: var(--kit-cymbal);
+  transform: translateX(calc(var(--layer) * var(--tab-width)));
+  transition: transform var(--dur-fast) var(--ease-out);
 }
-@keyframes layer-in {
-  from {
-    opacity: 0.45;
-    transform: translateY(-3px) scale(0.85);
-  }
+.body .bank button {
+  width: var(--tab-width);
+  position: relative;
+  height: 24px;
+  min-height: 24px;
+  margin-block: -4px;
+  padding: 0;
+  background: transparent;
 }
-.railBtn.bank {
-  flex-direction: column;
-  gap: 3px;
-  color: var(--text);
-  background: var(--drawer-control);
-  border: 1px solid var(--border-subtle);
-}
-
 /* ---- Focus */
 .padGrid[data-focus='true'] {
   grid-template-columns: 16px minmax(0, 1fr) min(45%, 170px);
@@ -1400,9 +1370,8 @@
 .focusBottom button {
   min-height: 0;
 }
-.focusBottom .bank {
-  flex: none;
-  width: 44px;
+.focusBottom:empty {
+  display: none;
 }
 .focusBottom .graceChoice {
   flex: 1;
@@ -1685,7 +1654,7 @@
     font-size: 11.5px;
   }
   .body[data-kit-side='true'] .padGrid {
-    grid-template-columns: 18px minmax(0, 1fr) 122px;
+    grid-template-columns: 18px minmax(0, 1fr) var(--rail) 116px;
     gap: 4px;
   }
   .sideCol {
@@ -1707,7 +1676,13 @@
     --tool-h: clamp(32px, 10dvh - 34px, 36px);
     --stave-h: clamp(41px, 100dvh - 620px, 60px);
     --ribbon-stage-h: 21px;
-    --pad-grid-h: 146px;
+    --pad-grid-h: 176px;
+  }
+  .padGrid {
+    min-height: 176px;
+  }
+  .padZone {
+    --step-h: 26px;
   }
   .body .kit {
     padding-block: 2px;
@@ -1737,7 +1712,7 @@
   }
   .body {
     --short-target: clamp(28px, calc(8.2dvh - 2px), 32px);
-    --tab-h: 40px;
+    --tab-h: 36px;
     --ops-h: var(--short-target);
     --tool-h: var(--short-target);
     --stave-h: clamp(46px, 100dvh - 340px, 62px);
@@ -1770,6 +1745,12 @@
   .score {
     grid-area: score;
   }
+  .barStrip {
+    padding: 1px 0;
+  }
+  .barStrip > .barRow {
+    margin-bottom: 2px;
+  }
   /* The pad has its own column here, so the slim kit's missing row goes to the stave. */
   .body[data-kit-slim='true'] {
     --stave-h: clamp(80px, 100dvh - 290px, 110px);
@@ -1787,7 +1768,16 @@
     align-self: stretch;
     padding-block: 5px 6px;
   }
+  .editor:not(.withVideo) .controls[data-linked] > .padTools {
+    grid-area: padZone;
+    position: relative;
+    top: auto;
+    transform: none;
+    align-self: center;
+    justify-self: end;
+  }
   .padGrid {
+    min-height: 178px;
     flex: 1 1 auto;
   }
   .steps button,
@@ -1796,8 +1786,8 @@
   }
   .kit {
     grid-area: kit;
-    padding-block: 2px;
-    gap: 2px;
+    padding-block: 0;
+    gap: 0;
   }
   .ribbon {
     margin-inline: -2px;
@@ -1836,14 +1826,20 @@
     --ribbon-stage-h: 34px;
   }
   .kit {
-    flex-direction: row;
-    gap: 20px;
+    flex-flow: row wrap;
+    gap: 0 20px;
+    justify-content: center;
   }
-  .kit > * {
-    flex: 1;
+  .kit > .ribbon {
+    flex: 1 0 calc(50% - 10px);
+    margin-inline: 0;
+  }
+  .kit > .ribbon[data-slim] {
+    flex-basis: 100%;
   }
   /* The bars and what can be done to them share a line. */
   .barStrip {
+    justify-content: center;
     display: flex;
     align-items: center;
     gap: 2px;
@@ -1898,7 +1894,7 @@
   .ribbonNotePath,
   .sideHead,
   .drumName,
-  .pips b,
+  .bank::after,
   .editor[data-morphing='true'] .head {
     transition: none;
   }

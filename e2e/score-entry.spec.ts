@@ -87,6 +87,37 @@ test.describe('phone', () => {
     await written(editor, /beat 4, .*High tom/);
   });
 
+  test('swiping the palette switches layers without adding notes', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const editor = await newScore(page);
+    await expect(editor).not.toHaveAttribute('data-morphing');
+    const kit = editor.getByRole('group', { name: 'Drum kit' });
+    const cdp = await page.context().newCDPSession(page);
+    const swipe = async (direction: number) => {
+      const r = (await kit.boundingBox())!;
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', dx = 0) =>
+        cdp.send('Input.dispatchTouchEvent', {
+          type,
+          touchPoints:
+            type === 'touchEnd' ? [] : [{ x: r.x + r.width / 2 + dx * direction, y: r.y + 20 }],
+        });
+      await touch('touchStart');
+      for (let i = 1; i <= 5; i++) await touch('touchMove', i * 16);
+      await touch('touchEnd');
+    };
+    await swipe(-1);
+    await expect(button(editor, 'Cowbell')).toBeVisible();
+    await expect(button(editor, 'Undo hit or change')).toBeDisabled();
+    // The first tap after a flick should play the new drum.
+    await button(editor, 'Cowbell').tap();
+    await written(editor, /Cowbell/);
+    await swipe(1);
+    await expect(button(editor, 'Crash')).toBeVisible();
+    await button(editor, 'Undo hit or change').tap();
+    await expect(button(editor, 'Undo hit or change')).toBeDisabled();
+  });
+
   test('note and count actions share a busy beat without covering the note', async ({ page }) => {
     const editor = await newScore(page);
     await button(editor, '1/32').tap();
@@ -94,7 +125,13 @@ test.describe('phone', () => {
     const fill = button(editor, 'Fill bar · Kick');
     await expect(fill).toBeVisible();
     const note = editor.locator('svg[data-note="kick0"]');
-    const targets = [fill, button(editor, 'Focus'), button(editor, 'Repeat beat'), note];
+    const targets = [
+      fill,
+      button(editor, 'Focus'),
+      button(editor, 'Repeat beat'),
+      editor.getByRole('group', { name: 'Count', exact: true }),
+      note,
+    ];
     const boxes = await Promise.all(targets.map(async (target) => (await target.boundingBox())!));
     for (const [index, a] of boxes.entries()) {
       for (const b of boxes.slice(index + 1)) {
@@ -107,14 +144,11 @@ test.describe('phone', () => {
       }
     }
     await button(editor, 'Accent').tap();
-    await expect(fill).toBeHidden();
+    await expect(fill).toBeVisible();
     await expect(button(editor, 'Accent')).toHaveAttribute('aria-pressed', 'true');
     await button(editor, 'Beat 1').tap();
     await expect(button(editor, 'Copy beat 1')).toBeEnabled();
-    await expect(fill).toBeHidden();
-    await button(editor, 'Copy beat 1').press('Escape');
-    await expect(button(editor, 'Beat 1')).toBeFocused();
-    await expect(button(editor, 'Copy beat 1')).toBeHidden();
+    await expect(fill).toBeVisible();
   });
 
   test('a brush stays on for new hits until it is tapped again', async ({ page }) => {
@@ -249,11 +283,11 @@ test('a new metre keeps what the drummer chooses, over the bars they choose', as
   await expect(metre).toHaveValue('4/4');
 });
 
-test('Space activates a popup button reached by Tab', async ({ page }) => {
+test('Space activates a beat tool reached by Tab', async ({ page }) => {
   const editor = await newScore(page);
   await button(editor, 'Kick').click();
   await button(editor, 'Fill bar · Kick').focus();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
   const lock = button(editor, 'Lock instrument · Kick');
   await expect(lock).toBeFocused();
   await page.keyboard.press('Space', { delay: 100 });
