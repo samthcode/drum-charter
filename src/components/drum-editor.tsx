@@ -167,6 +167,7 @@ import {
   focusGraceShift,
   focusHitCells,
   layoutBeatPad,
+  PAD_SPACES,
 } from '@/lib/beat-pad-layout';
 import { NON_PAD_DRUMS, PAD_DRUMS, slimPages } from '@/lib/drum-editor-layout';
 import { pluralize } from '@/lib/format';
@@ -337,9 +338,7 @@ type LaneChoices = Partial<Record<Drum, LaneOption>>;
 // The space above the ledger line now accepts Crash 2 or Splash directly.
 // Both are still available in the slim kit.
 const PAD_TARGETS: Drum[] = [...PAD_DRUMS, 'crash2'];
-// The upper cymbals are only half a space apart. Put their switches across
-// the top so each has a full target even when the pad is short.
-const CYMBAL_LANES: Lane[] = [
+const LANE_ANCHORS: Lane[] = [
   [
     { drum: 'crash2', label: 'C2' },
     { drum: 'splash', label: 'SP' },
@@ -349,15 +348,13 @@ const CYMBAL_LANES: Lane[] = [
     { drum: 'china', label: 'CH' },
   ],
   [
-    { drum: 'ride', label: 'RD' },
-    { drum: 'bell', label: 'RB' },
-  ],
-];
-const LANE_ANCHORS: Lane[] = [
-  [
     { drum: 'hat', label: 'HH' },
     { drum: 'open', label: 'OH' },
     { drum: 'hat', label: '½H', technique: 'half-open' },
+  ],
+  [
+    { drum: 'ride', label: 'RD' },
+    { drum: 'bell', label: 'RB' },
   ],
   [
     { drum: 'high', label: 'HT' },
@@ -382,11 +379,11 @@ function soundBrush(sound: PadSound, brush: Brush): Brush {
 function LaneSwitch({
   lane,
   current,
+  labelTop,
   onChange,
-  cymbal,
 }: {
-  cymbal?: boolean;
   lane: Lane;
+  labelTop: number;
   current: LaneOption;
   onChange: (base: Drum, choice: LaneOption) => void;
 }) {
@@ -401,9 +398,10 @@ function LaneSwitch({
       data-changed={current !== lane[0] || undefined}
       onClick={() => onChange(lane[0].drum, next)}
     >
-      <ChevronsUpDown size={9} aria-hidden="true" />
-      <span>{current.label}</span>
-      {cymbal && <span className={styles.fullLane}>{soundName(current)}</span>}
+      <span style={{ top: labelTop * 100 + '%' }}>
+        <ChevronsUpDown size={9} aria-hidden="true" />
+        {current.label}
+      </span>
     </button>
   );
 }
@@ -782,12 +780,28 @@ function BeatPad({
   });
   const tickAt = (i: number) => cell.start + gridTick(i, cell.length, n);
   const where = cell.part === undefined ? '' : `, ${partName(cell.part)},`;
+  // Give each cymbal above the top line a full row on the input pad.
+  // Focus keeps the usual staff spacing and its note-based hit targets.
+  const spaces = focus ? PAD_SPACES : 8.5;
+  const space = padSize.height / spaces;
+  const row = (y: number) => (focus ? y + 1.75 : 3.5 + (y < 0 ? y * 2 : y));
+  const percent = (units: number) => (units / spaces) * 100 + '%';
+  const padTop = (y: number) => percent(row(y));
+  const cy = (d: Drum) => padTop(KIT[d].y);
+  const offset = (from: Drum, to: number, width: number) =>
+    ((row(to) - row(KIT[from].y)) * space * 22) / width;
+  const staffY = (fraction: number) => {
+    if (focus) return fraction * PAD_SPACES - 1.75;
+    const y = fraction * spaces - 3.5;
+    return y < 0 ? y / 2 : y;
+  };
   function position(e: PointerEvent<HTMLDivElement>) {
     const r = e.currentTarget.getBoundingClientRect();
     const x = (e.clientX - r.left) / r.width;
     const y = (e.clientY - r.top) / r.height;
     if (x < 0 || x >= 1 || y < 0 || y >= 1) return null;
-    const distance = (d: Drum) => Math.abs(KIT[d].y - (y * 7 - 1.75));
+    const target = staffY(y);
+    const distance = (d: Drum) => Math.abs(KIT[d].y - target);
     const note = document
       .elementFromPoint(e.clientX, e.clientY)
       ?.closest<SVGElement>('[data-note]');
@@ -811,18 +825,18 @@ function BeatPad({
     return (at <= last ? at + 0.5 / n : last + 0.5 / n + (at - last) / 2) * 100 + '%';
   }
   const cx = (i: number) => across(i / n);
-  const cy = (d: Drum) => ((KIT[d].y + 1.75) / 7) * 100 + '%';
   const hitLayouts = useMemo(
     () =>
       layoutBeatPad(
         hits,
         focus ? 1 : n,
         padSize.width - (focus ? 0 : inset),
-        padSize.height,
+        // Use the tighter spacing within the stave for collision clearance.
+        space * PAD_SPACES,
         !!focus,
         cell.start,
       ),
-    [hits, n, padSize.width, padSize.height, focus, cell.start, inset],
+    [hits, n, padSize.width, space, focus, cell.start, inset],
   );
   const focusShift = focus ? focusGraceShift(hitLayouts.values(), padSize.width) : 0;
   function headPosition({ tick, drum }: DrumHit) {
@@ -852,7 +866,7 @@ function BeatPad({
     const r = e.currentTarget.getBoundingClientRect();
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
       return;
-    const y = ((e.clientY - r.top) * 7) / r.height - 1.75;
+    const y = staffY((e.clientY - r.top) / r.height);
     const nearest = sources.reduce((best, d) =>
       Math.abs(KIT[d].y - y) < Math.abs(KIT[best].y - y) ? d : best,
     );
@@ -862,8 +876,18 @@ function BeatPad({
     <>
       {lanes && (
         <div className={styles.lanes}>
-          {LANE_ANCHORS.map((lane) => {
+          {LANE_ANCHORS.map((lane, i) => {
+            // Focus has no switches and only needs the original space labels.
             const base = lane[0];
+            const y = KIT[base.drum].y;
+            if (focus && (y < -0.5 || Number.isInteger(y))) return null;
+            // Share the height down to the Ride/High tom boundary equally
+            // among the four cymbals. Give High tom the same touch area.
+            const selectable = !focus && lane.length > 1;
+            const height = selectable ? row(0.25) / 4 : 1;
+            const start = selectable ? i * height : row(y) - height / 2;
+            // Separate the two closest labels by another quarter-space.
+            const label = row(y) + (y === 0 ? -0.125 : y === 0.5 ? 0.125 : 0);
             const current = laneChoices[base.drum] ?? base;
             const lit = lane.some(({ drum }) =>
               dragTo ? dragTo.drum === drum : hover ? hover.drum === drum : activeDrums.has(drum),
@@ -873,10 +897,15 @@ function BeatPad({
                 key={base.drum}
                 className={styles.laneTag}
                 data-lit={lit || undefined}
-                style={{ top: cy(base.drum) }}
+                style={{ top: percent(start), height: percent(height) }}
               >
-                {lane.length > 1 && !focus ? (
-                  <LaneSwitch lane={lane} current={current} onChange={onLaneChange} />
+                {selectable ? (
+                  <LaneSwitch
+                    lane={lane}
+                    current={current}
+                    labelTop={(label - start) / height}
+                    onChange={onLaneChange}
+                  />
                 ) : (
                   <span aria-hidden="true">{focus ? base.label : current.label}</span>
                 )}
@@ -972,7 +1001,7 @@ function BeatPad({
             }}
           />
           {[0, 1, 2, 3, 4].map((y) => (
-            <span key={y} className={styles.staff} style={{ top: ((y + 1.75) / 7) * 100 + '%' }} />
+            <span key={y} className={styles.staff} style={{ top: padTop(y) }} />
           ))}
           <div ref={layerRef} className={styles.padLayer}>
             {!focus &&
@@ -984,7 +1013,12 @@ function BeatPad({
                 <span
                   key={at}
                   className={styles.padBarline}
-                  style={{ left: across(at), marginLeft: -inset * 0.62 }}
+                  style={{
+                    left: across(at),
+                    marginLeft: -inset * 0.62,
+                    top: padTop(0),
+                    height: percent(4),
+                  }}
                 />
               ))}
             {!focus &&
@@ -1002,8 +1036,8 @@ function BeatPad({
                       <line
                         x1={-10}
                         x2={10}
-                        y1={((((-1 - KIT[hit.drum].y) * padSize.height) / 7) * 22) / size}
-                        y2={((((-1 - KIT[hit.drum].y) * padSize.height) / 7) * 22) / size}
+                        y1={offset(hit.drum, -1, size)}
+                        y2={offset(hit.drum, -1, size)}
                         stroke="currentColor"
                       />
                     )}
@@ -1041,7 +1075,7 @@ function BeatPad({
               const { tick, drum, mark } = hit;
               const { style, accent, halfBelow, size } = headPosition(hit);
               const source = dragTo?.hit === hit ? dragTo.drum : (hit.graceFrom ?? drum);
-              const dy = ((((KIT[source].y - KIT[drum].y) * padSize.height) / 7) * 22) / size;
+              const dy = offset(drum, KIT[source].y, size);
               const gx = focus ? -25 : mark === 'ghost' ? -17 : -14;
               const graceScale = ((focus ? 1 : 0.69) * size) / 22;
               return (
@@ -1057,8 +1091,8 @@ function BeatPad({
                       <line
                         x1={-10}
                         x2={10}
-                        y1={((((-1 - KIT[drum].y) * padSize.height) / 7) * 22) / size}
-                        y2={((((-1 - KIT[drum].y) * padSize.height) / 7) * 22) / size}
+                        y1={offset(drum, -1, size)}
+                        y2={offset(drum, -1, size)}
                         stroke="currentColor"
                       />
                     )}
@@ -4940,17 +4974,6 @@ export function DrumEditor({
                 {!focused && !barLocked && (
                   <>
                     {focusButton}
-                    <div className={styles.cymbalLanes} role="group" aria-label="Cymbal lanes">
-                      {CYMBAL_LANES.map((lane) => (
-                        <LaneSwitch
-                          cymbal
-                          key={lane[0].drum}
-                          lane={lane}
-                          current={laneChoices[lane[0].drum] ?? lane[0]}
-                          onChange={changeLane}
-                        />
-                      ))}
-                    </div>
                     {padTools}
                     {repeatBeatBtn}
                   </>

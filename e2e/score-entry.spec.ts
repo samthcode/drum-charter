@@ -92,40 +92,39 @@ test.describe('phone', () => {
     const editor = await newScore(page);
     await expect(editor).not.toHaveAttribute('data-morphing');
     const pad = editor.locator('[data-sheet-gesture="pad"]');
-    const tap = async (y: number, step: number) => {
+    const tap = async (label: string, step: number) => {
       const r = (await pad.boundingBox())!;
-      await page.touchscreen.tap(
-        r.x + (r.width * (step + 0.5)) / 2,
-        r.y + (r.height * (y + 1.75)) / 7,
-      );
+      const lane = (await editor.getByText(label, { exact: true }).boundingBox())!;
+      expect(lane.x + lane.width).toBeLessThanOrEqual(r.x);
+      await page.touchscreen.tap(r.x + (r.width * (step + 0.5)) / 2, lane.y + lane.height / 2);
     };
     await button(editor, 'Hi-hat · switch to Open hat').tap();
     await expect(button(editor, 'Undo hit or change')).toBeDisabled();
-    await tap(-0.5, 0);
+    await tap('OH', 0);
     await button(editor, 'Open hat · switch to Half-open hi-hat').tap();
-    await tap(-0.5, 1);
+    await tap('½H', 1);
     await written(editor, /1 of 2 Open hat, 2 of 2 half-open Hi-hat/);
     await button(editor, 'Half-open hi-hat · switch to Hi-hat').tap();
-    await tap(-0.5, 0);
+    await tap('HH', 0);
     await written(editor, /beat 1, 2 of 2 half-open Hi-hat$/);
     await button(editor, 'Undo hit or change').tap();
     await written(editor, /1 of 2 Open hat, 2 of 2 half-open Hi-hat/);
 
     await button(editor, 'Beat 2').tap();
     await button(editor, 'Crash 2 · switch to Splash').tap();
-    await tap(-1.5, 0);
+    await tap('SP', 0);
     await button(editor, 'Crash · switch to China').tap();
-    await tap(-1, 1);
+    await tap('CH', 1);
     await written(editor, /1 of 2 Splash, 2 of 2 China/);
     await button(editor, 'Beat 3').tap();
     await button(editor, 'Ride · switch to Ride bell').tap();
-    await tap(0, 0);
+    await tap('RB', 0);
     await button(editor, 'High tom · switch to Cowbell').tap();
-    await tap(0.5, 1);
+    await tap('CB', 1);
     await written(editor, /1 of 2 Ride bell, 2 of 2 Cowbell/);
     await button(editor, 'Beat 4').tap();
-    await tap(-1.5, 0);
-    await tap(-0.5, 1);
+    await tap('SP', 0);
+    await tap('HH', 1);
     await written(editor, /1 of 2 Splash, 2 of 2 Hi-hat/);
   });
 

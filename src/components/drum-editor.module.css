@@ -791,59 +791,32 @@
   gap: 5px;
   align-items: stretch;
 }
-/* Share the upper cymbal switches across all visible beats. */
+/* Leave the top of the label column free for Focus. */
 .padGrid:not([data-focus]) :is(.padCol, .lanes) {
-  margin-top: 21px;
-}
-.cymbalLanes {
-  position: absolute;
-  inset: 0 0 auto;
-  grid-area: 1 / 2 / 2 / calc(var(--pads) + 2);
-  align-self: start;
-  margin-top: -5px;
-  display: flex;
-  justify-content: space-evenly;
-  container-type: inline-size;
-}
-.fullLane {
-  display: none;
-}
-@container (min-width: 195px) {
-  .cymbalLanes .laneSwitch span:first-of-type {
-    display: none;
-  }
-  .cymbalLanes .fullLane {
-    display: inline;
-  }
+  margin-top: 19px;
 }
 .body .laneSwitch {
   position: relative;
-  gap: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: auto;
   min-height: 0;
-  height: 24px;
   padding: 0;
   font: inherit;
   letter-spacing: inherit;
   color: inherit;
 }
-.cymbalLanes .laneSwitch {
-  flex: 1;
-  max-width: 76px;
+.laneSwitch span {
+  position: absolute;
+  transform: translateY(-50%);
+  line-height: 1;
 }
 .laneSwitch svg {
-  flex: none;
-  opacity: 0.75;
-  margin-right: 1px;
-}
-.laneTag .laneSwitch {
-  width: 100%;
-  height: 100%;
-  pointer-events: auto;
-}
-.laneTag .laneSwitch svg {
   position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
   right: calc(50% + 7px);
-  margin-right: 0;
+  opacity: 0.75;
 }
 .body .laneSwitch[data-changed] {
   color: var(--kit-cymbal);
@@ -877,17 +850,12 @@
 }
 .laneTag {
   position: absolute;
-  height: min(32px, 100% / 7);
   display: grid;
   grid-template-rows: 100%;
   place-items: center;
   left: -6px;
   right: -4px;
-  transform: translateY(-50%);
   text-align: center;
-}
-.laneTag,
-.cymbalLanes {
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.03em;
@@ -949,8 +917,6 @@
   white-space: nowrap;
 }
 .padBarline {
-  top: 25%;
-  height: 57.14%;
   width: 1.5px;
   background: currentColor;
   opacity: 0.4;
@@ -1750,15 +1716,18 @@
 /* ---- Short windows */
 @media (min-height: 521px) and (max-height: 755px) {
   .body {
-    --tab-h: 42px;
-    --ops-h: clamp(32px, 10dvh - 32px, 40px);
-    --tool-h: clamp(32px, 10dvh - 34px, 36px);
+    --tab-h: 38px;
+    --ops-h: clamp(32px, 10dvh - 35px, 40px);
+    --tool-h: clamp(29px, 10dvh - 38px, 36px);
     --stave-h: clamp(41px, 100dvh - 620px, 60px);
     --ribbon-stage-h: 21px;
     --pad-grid-h: 176px;
   }
   .padGrid {
     min-height: 176px;
+  }
+  .barStrip > .barRow:has([data-score-recording]:not(:empty)) {
+    height: 42px;
   }
   .padZone {
     --step-h: 26px;
@@ -1781,6 +1750,14 @@
   }
 }
 
+/* Leave more height for the pad on shorter phones. */
+@media (max-width: 519px) and (max-height: 800px) {
+  .top input[type='text'] {
+    min-height: 32px;
+    height: 32px;
+  }
+}
+
 /* Keep the side kit and counts in reach on the shortest phones. */
 @media (max-width: 519px) and (max-height: 660px) {
   .body[data-kit-side='true'] {
@@ -1791,13 +1768,6 @@
   }
   .body[data-kit-side='true'] .pad {
     min-height: 140px;
-  }
-  .body {
-    --tool-h: 29px;
-  }
-  .top input[type='text'] {
-    min-height: 32px;
-    height: 32px;
   }
 }
 
