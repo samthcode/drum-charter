@@ -15,6 +15,7 @@ import {
   type DrumHit,
   type DrumSheet,
 } from '@/lib/drums';
+import type { BarUnit } from '@/lib/score-rests';
 import { stepTimes } from '@/lib/polyrhythm-edit';
 import { computeBarLayout, DrumBar } from './drum-stave';
 import { useCrossStick } from './use-cross-stick';
@@ -156,23 +157,31 @@ const VideoBar = memo(function VideoBar({ sheet, bar }: { sheet: DrumSheet; bar:
 });
 
 /** The inside of a bar's tab: its number, any new metre, and what it plays. */
-export function BarTab({ sheet, bar, stave }: { sheet: DrumSheet; bar: number; stave: boolean }) {
-  const rest = restAt(sheet, bar);
-  const lastBar = rest && rest.bar === bar ? rest.bar + rest.bars - 1 : bar;
+export function BarTab({
+  sheet,
+  unit,
+  preview,
+}: {
+  sheet: DrumSheet;
+  unit: BarUnit;
+  preview: 'thumb' | 'stave' | null;
+}) {
+  const { start: bar, end: lastBar, rest } = unit;
   const passage = passageAt(sheet, bar);
   const ends = passage?.end === lastBar && passage.plays;
   return (
     <>
       <span className={styles.barNumber}>
-        {rest && rest.bar === bar ? `${bar + 1}–${lastBar + 1}` : bar + 1}
+        {lastBar !== bar ? `${bar + 1}–${lastBar + 1}` : bar + 1}
         {(!bar || meterChanges(sheet, bar)) && <small>{signatureOf(barMeter(sheet, bar))}</small>}
-        {rest && rest.bar === bar ? (
+        {rest ? (
           <small style={{ marginLeft: 'auto' }}>{rest.bars}</small>
         ) : (
           ends && <small>{ends}×</small>
         )}
       </span>
-      {stave ? <VideoBar sheet={sheet} bar={bar} /> : <BarThumb sheet={sheet} bar={bar} />}
+      {preview === 'stave' && <VideoBar sheet={sheet} bar={bar} />}
+      {preview === 'thumb' && <BarThumb sheet={sheet} bar={bar} />}
       {passage && (
         <span
           className={styles.bracket}

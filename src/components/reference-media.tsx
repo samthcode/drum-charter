@@ -1859,6 +1859,7 @@ export function ReferenceStage({
           Split<span className={styles.splitSuffix}> here</span>
         </span>
       </button>
+      {restart}
       {skip}
       <span className={styles.boundaryAdjust} role="group" aria-label="Adjust boundary">
         <button

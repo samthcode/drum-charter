@@ -114,6 +114,15 @@ describe('adding a bar', () => {
     expect(next.bars[2]).toBe(sheet.bars[1]);
     expect(DrumSheetSchema.safeParse(next).success).toBe(true);
   });
+
+  it('copies both bars of a two-bar repeat after the pair, which stays linked', () => {
+    const sheet = appendRepeatBar(four(3), 0, 1)!;
+    const { sheet: next, bar } = insertBars(sheet, 2, true, 3);
+    expect(bar).toBe(4);
+    expect(voices(next)).toEqual(['kick', 'snare', 'kick', 'snare', 'kick', 'snare', 'hat']);
+    expect(next.signs).toEqual([{ bar: 2, kind: 'two' }]);
+    expect(DrumSheetSchema.safeParse(next).success).toBe(true);
+  });
 });
 
 describe('repeat bar button', () => {

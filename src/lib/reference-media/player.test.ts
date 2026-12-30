@@ -116,6 +116,12 @@ describe('a recording beside a chart', () => {
       player.clock.seekSong(0);
       expect(player.get().status).toBe('paused');
       expect(media.time).toBe(0);
+
+      player.setLoop(intro);
+      player.seek(3);
+      player.clock.seekSong(0);
+      expect(player.get().loop).toBe(intro);
+      expect(media.time).toBe(0);
     },
   );
 

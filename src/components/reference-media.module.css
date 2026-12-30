@@ -394,7 +394,13 @@ html:has(.stage:not([data-leaving])) {
   width: 32px;
   padding: 0;
 }
-.chip.restart:enabled:is(:hover, :active) {
+@media (hover: hover) {
+  .chip.restart:enabled:hover {
+    color: var(--selection-ink);
+    background: var(--selection-fill);
+  }
+}
+.chip.restart:enabled:active {
   color: var(--selection-ink);
   background: var(--selection-fill);
 }
@@ -525,9 +531,13 @@ html:has(.stage:not([data-leaving])) {
     padding-inline: 4px;
   }
 }
-@media (max-width: 350px) {
-  .chipRow .loopLabel,
+@media (max-width: 390px) {
   .splitSuffix {
+    display: none;
+  }
+}
+@media (max-width: 350px) {
+  .chipRow .loopLabel {
     display: none;
   }
   .chipRow .chip:has(.loopLabel) svg {
@@ -892,8 +902,18 @@ html:has(.stage:not([data-leaving])) {
     font-size: 11px;
   }
   .stage[data-source='youtube'] .controls > .speed,
-  .stage[data-source='youtube'] .controls > .chip {
+  .stage[data-source='youtube'] .controls > .chip:not(.restart) {
     order: 1;
+  }
+  @media (min-width: 630px) {
+    .stage[data-source='youtube'] .place {
+      flex-basis: calc(100% - 202px);
+    }
+  }
+  @media (max-width: 629px) {
+    .stage[data-source='youtube'] .controls > .restart {
+      order: 1;
+    }
   }
   .stage[data-source='youtube'] .handle {
     display: none;
@@ -1910,30 +1930,33 @@ html:has(.stage[data-aligning]) {
 .scoreTransport button.scoreSwitch {
   color: var(--text);
   flex: none;
-  width: 44px;
+  width: 40px;
+  margin-right: -4px;
   padding: 0;
   height: 44px;
   flex-direction: column;
   gap: 0;
   font-size: 11px;
   font-weight: 600;
-  border-radius: 14px;
-  background: var(--drawer-control);
-  border: 3px solid transparent;
-  background-clip: padding-box;
+  background: none;
+  border: 0;
 }
-.scoreTransport .scoreSwitch[aria-pressed='true'] {
-  background-color: var(--accent-soft);
+.scoreTransport button.scoreSwitch:is([aria-pressed='true'], :hover, :active):enabled {
+  background: none;
+  color: var(--accent);
+}
+.scoreTransport:has(.scoreSwitch) .scoreSeek {
+  margin-right: 8px;
 }
 .scoreTransport [role='alert'] {
   margin-left: 4px;
 }
-@container (max-width: 310px) {
+@container (max-width: 350px) {
   .scoreTransport {
     gap: 0;
   }
   .scoreSeek {
-    margin-inline: 8px 0;
+    margin-inline: 8px 2px;
   }
   .scoreLabel {
     font-size: 10px;
@@ -1946,8 +1969,6 @@ html:has(.stage[data-aligning]) {
     gap: 6px;
     width: 78px;
     font-size: 13px;
-    border-radius: 999px;
-    border-width: 6px 3px;
   }
   .scoreLabel {
     font-size: 12px;
@@ -2008,6 +2029,9 @@ html:has(.stage[data-aligning]) {
   [data-video-view] .scoreTransport .skip button {
     width: 36px;
   }
+  [data-video-view='score'] .scoreTransport .skip button {
+    width: 32px;
+  }
 }
 
 @container (max-width: 296px) {
@@ -2028,14 +2052,16 @@ html:has(.stage[data-aligning]) {
   display: contents;
 }
 .scoreButtons .play,
+.scoreButtons .restart,
 .scoreButtons .skip button {
-  width: 40px;
+  width: clamp(34px, 10vw, 40px);
   height: 40px;
   background: none;
+  border: 0;
   color: inherit;
 }
-.scoreButtons .restart {
-  margin-right: 4px;
+.scoreButtons .restart::after {
+  content: none;
 }
 @media (min-width: 600px) and (max-height: 520px) {
   /* The landscape audio header and the bar row below it have shorter targets. */
@@ -2053,11 +2079,9 @@ html:has(.stage[data-aligning]) {
     bottom: 5px;
   }
   .scoreButtons .play,
+  .scoreButtons .restart,
   .scoreButtons .skip button {
     height: 36px;
-  }
-  .scoreButtons .restart::after {
-    inset-block: -4px;
   }
 }
 .scoreButtons .play {

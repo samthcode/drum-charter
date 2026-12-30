@@ -1526,7 +1526,9 @@ function useRangeDrag({
         // A menu opened from the row is its React child, and a rhythm's label has a hold of its own.
         const { target, currentTarget } = event;
         if (!(target instanceof Element) || !currentTarget.contains(target)) return;
-        if (target.closest('[data-layer]')) return;
+        // Nested counts must clear a preceding bar drag's click guard, but own their drag.
+        if (target.closest('[data-layer]') || (vertical && target.closest('[data-beat-selector]')))
+          return;
         end();
         const position = vertical ? event.clientY : event.clientX;
         const anchor = at(position);
@@ -2078,7 +2080,11 @@ export function DrumEditor({
   const { sheet, bar: rawBarIndex, beat: beatIndex, step } = draft;
   const activeRest = restAt(sheet, rawBarIndex);
   const barIndex = activeRest ? activeRest.bar : rawBarIndex;
-  const barUnits = useMemo(() => editorBarUnits(sheet), [sheet]);
+  const sign = signAt(sheet, barIndex);
+  const linked = !!sign && sign.kind !== 'written';
+  const barLocked = linked || !!activeRest;
+  const barUnits = useMemo(() => editorBarUnits(sheet, watching), [sheet, watching]);
+  const [firstVideoBar, setFirstVideoBar] = useState(0);
   // Keep the same bar handles and pad position on both sides of the video switch.
   const showBars = sheet.bars.length > 1 || compactVideo;
   const activeUnitIndex = Math.max(
@@ -2163,7 +2169,7 @@ export function DrumEditor({
     observer.observe(rail);
     observer.observe(tab);
     return () => observer.disconnect();
-  }, [activeUnitIndex, barUnits.length, draggingBars, watching, showBars]);
+  }, [activeUnitIndex, barUnits.length, barLocked, draggingBars, watching, showBars]);
   const bar = sheet.bars[barIndex];
   // A polyrhythm goes on the pad as one long beat with a tick for each step.
   const beat: DrumBeat = rhythm ? { division: rhythm.steps, hits: rhythm.hits } : bar[beatIndex];
@@ -2340,9 +2346,6 @@ export function DrumEditor({
   const activeDrums = new Set(active.map((h) => h.drum));
   /** Every note on the pad, for Focus to step through. */
   const neighbours = cellHits(beat, cell);
-  const sign = signAt(sheet, barIndex);
-  const linked = !!sign && sign.kind !== 'written';
-  const barLocked = linked || !!activeRest;
   /** The music a linked bar stands for, without the marks around it. */
   const repeated = linked && {
     ...scoreRange(sheet, sign.bar - (sign.kind === 'two' ? 2 : 1), sign.bar),
@@ -2457,10 +2460,10 @@ export function DrumEditor({
   const scopeName = nameSelection(sheet, place);
   const barFilled = (from: number, to: number) =>
     hasSelectedHits({ ...sheet, signs: undefined }, { kind: 'bars', from, to });
-  // Bars that share a polyrhythm or multi-bar rest go together.
-  const joined: [number, number] = activeRest
-    ? [activeRest.bar, activeRest.bar + activeRest.bars - 1]
-    : joinedBars(sheet, barIndex, barIndex);
+  // Whole-unit actions keep the same bars together as the tab they act on.
+  const unit = barUnits[activeUnitIndex];
+  const joined: [number, number] =
+    unit.start !== unit.end ? [unit.start, unit.end] : joinedBars(sheet, barIndex, barIndex);
   const joinedName = joined[0] === joined[1] ? 'bar' : `bars ${joined[0] + 1}–${joined[1] + 1}`;
   const copied: Selection =
     scopeKind === 'bars'
@@ -2701,14 +2704,33 @@ export function DrumEditor({
         },
     onRange: extendBeats,
   });
+  const draggingBeats = beatDrag.drag;
+  const countSlots = bar.reduce((n, beat) => n + (beat.split?.length ?? 1), 0);
   // Many beats or split quavers can need a horizontal scroll inside the vertical list.
   useLayoutEffect(() => {
     const row = beatsRow.current;
     if (!watching || !row) return;
     const selected = row.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (selected)
+    if (selected && !draggingBeats.current?.active)
       row.scrollLeft = selected.offsetLeft + (selected.offsetWidth - row.clientWidth) / 2;
-  }, [watching, barIndex, beatIndex, part, rhythm, room.width]);
+    const edges = () => {
+      row.toggleAttribute('data-scrolled', row.scrollLeft > 1);
+      row.toggleAttribute('data-more', row.scrollLeft + row.clientWidth < row.scrollWidth - 1);
+    };
+    edges();
+    row.addEventListener('scroll', edges);
+    return () => row.removeEventListener('scroll', edges);
+  }, [
+    watching,
+    barIndex,
+    beatIndex,
+    part,
+    rhythm,
+    room.width,
+    barLocked,
+    countSlots,
+    draggingBeats,
+  ]);
   const staveDrag = useRangeDrag({
     at: (x) => {
       const at = alongStave(x);
@@ -3388,7 +3410,7 @@ export function DrumEditor({
       restInputRef.current?.focus({ preventScroll: true });
       return;
     }
-    const outcome = addOrConvertRest(sheet, barIndex);
+    const outcome = addOrConvertRest(sheet, unit.end);
     if ('error' in outcome) {
       setNotice(outcome.error);
       return;
@@ -3422,7 +3444,7 @@ export function DrumEditor({
   }
   function duplicateBar() {
     edit((next) => {
-      const { sheet: grown, bar } = insertBars(next.sheet, barIndex, true);
+      const { sheet: grown, bar } = insertBars(next.sheet, unit.start, true, unit.end);
       Object.assign(next, { sheet: grown }, beatPlace(bar, 0));
     });
   }
@@ -4177,11 +4199,7 @@ export function DrumEditor({
       role="group"
       aria-label="Select beat"
       {...beatDrag.row}
-      onPointerDown={(event) => {
-        // Keep a horizontal beat selection out of the surrounding bar drag.
-        if (watching) event.stopPropagation();
-        beatDrag.row.onPointerDown(event);
-      }}
+      data-beat-selector=""
     >
       {windowSlots.map(({ bar: b, beat: i, flat }, n) => {
         if (barLinked(b)) return null;
@@ -4487,12 +4505,34 @@ export function DrumEditor({
                   Bar {barIndex + 1} of {sheet.bars.length}
                 </span>
                 {showBars && (
-                  <div className={styles.barTabs} role="group" aria-label="Bars" {...barDrag.row}>
+                  <div
+                    className={styles.barTabs}
+                    role="group"
+                    aria-label="Bars"
+                    {...barDrag.row}
+                    onScroll={
+                      watching
+                        ? (event) => {
+                            // Each video unit occupies half the rail, including its counts.
+                            const stride = barTabs.current[1]?.offsetTop;
+                            if (stride)
+                              setFirstVideoBar(Math.floor(event.currentTarget.scrollTop / stride));
+                          }
+                        : undefined
+                    }
+                  >
                     {barUnits.map((unit, uIndex) => {
                       const isCurrent = barIndex >= unit.start && barIndex <= unit.end;
                       const tabLabel = unit.rest
                         ? `Bars ${unit.start + 1}–${unit.end + 1}, ${unit.rest.bars}-bar rest`
-                        : `Bar ${unit.start + 1}`;
+                        : unit.end !== unit.start
+                          ? `Bars ${unit.start + 1}–${unit.end + 1}, two-bar repeat`
+                          : `Bar ${unit.start + 1}`;
+                      // Engrave just the viewport and its neighbours. Keep the destination
+                      // ready for keyboard jumps and the first frame after switching views.
+                      const nearby =
+                        Math.abs(uIndex - firstVideoBar) <= 3 ||
+                        Math.abs(uIndex - activeUnitIndex) <= 1;
                       const tab = (
                         <button
                           ref={(el) => {
@@ -4545,7 +4585,11 @@ export function DrumEditor({
                             barTabs.current[toIdx]?.click();
                           }}
                         >
-                          <BarTab sheet={sheet} bar={unit.start} stave={watching} />
+                          <BarTab
+                            sheet={sheet}
+                            unit={unit}
+                            preview={!watching ? 'thumb' : nearby ? 'stave' : null}
+                          />
                         </button>
                       );
                       return (

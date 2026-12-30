@@ -323,8 +323,9 @@ export function createReferencePlayer({
     engine?.pause();
     halt(state.status === 'loading' ? 'loading' : 'paused');
   }
-  function seek(to: number) {
-    // Going outside the loop leaves it.
+  function seek(target: number) {
+    // Compare the playable position. Bar 1 may fall before the recording starts.
+    const to = clamp(target, 0, length());
     const loop = mediaLoop();
     if (loop && (to < loop.start - 0.05 || to >= loop.end)) {
       state = { ...state, loop: null };

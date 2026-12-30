@@ -2086,7 +2086,7 @@
    player and scrubber stay outside the scrolling pad, as one pinned header. */
 .editor.withVideo:global(.modal.pill-sheet):has([data-video-view]) {
   --video-top: 0px;
-  --player-width: clamp(200px, 53%, 356px);
+  --player-width: clamp(200px, 100% - 230px, 356px);
   /* Transport, gap, player and section scrubber. */
   --video-header-h: calc(44px + 4px + 200px + 44px);
 }
@@ -2123,7 +2123,7 @@
 }
 .body[data-video-view='video'] .barRow {
   position: absolute;
-  inset: 48px 10px auto calc(16px + var(--player-width));
+  inset: 48px 6px auto calc(14px + var(--player-width));
   height: 200px;
 }
 .body[data-video-view='video'] .barTabs {
@@ -2138,9 +2138,13 @@
 }
 .body[data-video-view='video'] .barTab {
   width: 100%;
-  /* Two staves plus one row of counts. Share any space left by a locked bar. */
-  flex: 1 0 calc((100% - var(--count-h)) / 2 - var(--bar-gap));
-  padding: 3px 2px 5px;
+  /* Keep each unit's top in place as its counts appear or disappear. */
+  --unit-h: calc((100% - var(--bar-gap)) / 2);
+  flex: 1 0 var(--unit-h);
+  padding: 2px 0;
+}
+.body[data-video-view='video'] .barTab:has(+ .beats:not([hidden])) {
+  flex-basis: calc(var(--unit-h) - var(--count-h) - var(--bar-gap));
 }
 .body[data-video-view='video'] .barTab > span:first-child {
   padding-inline: 2px;
@@ -2155,17 +2159,29 @@
   display: flex;
   flex: none;
   height: var(--count-h);
-  gap: 2px;
   overflow-x: auto;
   scrollbar-width: none;
   overscroll-behavior-inline: contain;
 }
 .barTabs .beats button {
   position: relative;
-  flex: 1 0 24px;
+  flex: 1 0 19px;
   min-height: 0;
   padding: 0;
   font-size: 12px;
+}
+.barTabs .beatDot {
+  position: absolute;
+  bottom: 3px;
+}
+.barTabs .beats[data-more] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
+}
+.barTabs .beats[data-scrolled] {
+  mask-image: linear-gradient(to right, transparent, #000 12px);
+}
+.barTabs .beats[data-scrolled][data-more] {
+  mask-image: linear-gradient(to right, transparent, #000 12px calc(100% - 12px), transparent);
 }
 .barTabs .beats,
 .barTabs .beats button {
