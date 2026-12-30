@@ -168,6 +168,8 @@ for (const scenario of ['Section notes', 'Phrase text']) {
 for (const action of ['Cancel timing', 'Expand all types', 'Expand while closing']) {
   test(`${action} releases the sheet anchor during keyboard dismissal`, async ({ page }) => {
     await page.setViewportSize({ width: 430, height: 932 });
+    // Focus queues viewport frames. Install the clock before any can escape to real time.
+    await page.clock.install();
     await keyboardFixture(page);
     await openChart(page, false, (chart) => {
       chart.content.sections[0].sheets = [{ ...newDrumSheet('4/4'), name: 'Groove' }];
@@ -181,16 +183,17 @@ for (const action of ['Cancel timing', 'Expand all types', 'Expand while closing
       await expect.poll(() => sheet.evaluate((d) => !d.style.height)).toBe(true);
     } else await sheet.getByLabel('Section notes').evaluate((el) => el.blur());
     await sheet.getByLabel(timing ? 'Section BPM' : 'Section notes').tap();
-    await page.clock.install();
     await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000));
-    await showKeyboard(page, 560);
+    const keyboardTop = 560;
+    await showKeyboard(page, keyboardTop);
     await page.clock.runFor(400);
+    const bottomOf = () => sheet.evaluate((d) => d.getBoundingClientRect().bottom);
+    expect(await bottomOf()).toBeLessThanOrEqual(keyboardTop);
     if (action === 'Expand all types') {
       await sheet.getByRole('button', { name: /All types/ }).tap();
       await page.clock.runFor(600);
     }
     const topOf = () => sheet.evaluate((d) => d.getBoundingClientRect().top);
-    const bottomOf = () => sheet.evaluate((d) => d.getBoundingClientRect().bottom);
     const path = [await topOf()];
     await sheet.evaluate((d, action) => {
       if (action === 'Cancel timing')
