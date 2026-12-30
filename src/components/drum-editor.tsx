@@ -1811,7 +1811,7 @@ function barsInView(
 const WIDE_STAGE = 600;
 /** Narrower than this, a beat's steps stand too close together to tap. */
 const PAD_MIN = 118;
-const PAD_TOOLS = '[data-pad-tools], [data-focus-trigger], [data-pad-command]';
+const PAD_TOOLS = '[data-pad-tools], [data-pad-command]';
 const drawnWidth = (beats: DrumBeat[]) =>
   beats.reduce((total, b) => total + Math.max(46, new Set(b.hits.map((h) => h.tick)).size * 24), 0);
 /** The last bar of the sign that starts at a bar. */
@@ -4123,6 +4123,7 @@ export function DrumEditor({
           {fillButton}
         </div>
       )}
+      {!barLocked && focusButton}
       {barLocked && selection && fillButton}
     </div>
   );
@@ -5005,7 +5006,6 @@ export function DrumEditor({
                 ))}
                 {!focused && !barLocked && (
                   <>
-                    {focusButton}
                     {padTools}
                     {repeatBeatBtn}
                   </>

@@ -742,7 +742,8 @@
 
 /* Keep the kit below the pad. The sheet can scroll when both no longer fit. */
 .padZone {
-  --step-h: 30px;
+  /* The last of seven tool rows also holds Repeat and the counts. */
+  --step-h: calc(100% / 7);
   position: relative;
   flex: 1 1 auto;
   min-height: min-content;
@@ -790,10 +791,6 @@
   grid-template-rows: minmax(0, 1fr);
   gap: 5px;
   align-items: stretch;
-}
-/* Leave the top of the label column free for Focus. */
-.padGrid:not([data-focus]) :is(.padCol, .lanes) {
-  margin-top: 19px;
 }
 .body .laneSwitch {
   position: relative;
@@ -845,7 +842,7 @@
 .lanes {
   grid-area: 1 / 1;
   position: relative;
-  margin-bottom: var(--step-h);
+  height: calc(100% - var(--step-h));
   pointer-events: none;
 }
 .laneTag {
@@ -981,8 +978,8 @@
 }
 .steps button {
   flex: 1;
-  min-height: var(--step-h);
-  height: 100%;
+  min-height: 0;
+  height: min(100%, 30px);
   flex-direction: row;
   gap: 4px;
   padding: 0 2px;
@@ -1058,7 +1055,7 @@
 }
 .padTools {
   display: grid;
-  grid-auto-rows: minmax(0, 1fr);
+  grid-template-rows: repeat(3, minmax(0, 2fr)) minmax(0, 1fr);
   grid-area: 1 / calc(var(--pads) + 2);
 }
 .padTools > div {
@@ -1074,17 +1071,12 @@
   width: 44%;
   border-top: 1px solid var(--border-subtle);
 }
-/* Focus and Repeat bracket the lane labels, outside the count targets. */
+/* Repeat shares the count row with Focus at the foot of the tool column. */
 .padGrid > button {
   grid-area: 1 / 1;
   align-self: end;
   height: var(--step-h);
   margin-inline: -6px -4px;
-}
-.padGrid > [data-focus-trigger] {
-  align-self: start;
-  margin-top: -5px;
-  height: 24px;
 }
 .body .padTools button,
 .body .padGrid > button {
@@ -1145,7 +1137,7 @@
   z-index: 2;
   width: var(--rail);
   transform: translateY(-50%);
-  grid-auto-rows: auto;
+  grid-template-rows: none;
 }
 .controls[data-linked] > .padTools button {
   height: 40px;
@@ -1357,7 +1349,7 @@
   grid-template-columns: 16px minmax(0, 1fr) min(45%, 170px);
 }
 .padGrid[data-focus='true'] .lanes {
-  margin-bottom: 0;
+  height: 100%;
 }
 .focusNav {
   display: flex;
@@ -1733,9 +1725,6 @@
   .barStrip > .barRow:has([data-score-recording]:not(:empty)) {
     height: 42px;
   }
-  .padZone {
-    --step-h: 26px;
-  }
   .body .kit {
     padding-block: 2px;
   }
@@ -1836,7 +1825,6 @@
     border-top: 0;
   }
   .padZone {
-    --step-h: 24px;
     grid-area: padZone;
     align-self: stretch;
     padding-block: 5px 6px;

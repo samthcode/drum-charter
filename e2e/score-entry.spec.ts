@@ -268,14 +268,22 @@ test.describe('phone', () => {
     const fill = button(editor, 'Fill bar · Kick');
     await expect(fill).toBeVisible();
     const note = editor.locator('svg[data-note="kick0"]');
-    const targets = [
-      fill,
-      button(editor, 'Focus'),
-      button(editor, 'Repeat beat'),
-      editor.getByRole('group', { name: 'Count', exact: true }),
-      note,
-    ];
+    const tools = editor.getByRole('group', { name: 'Beat tools' });
+    const focus = tools.getByRole('button').last();
+    await expect(focus).toHaveAccessibleName('Focus');
+    const repeat = button(editor, 'Repeat beat');
+    const counts = editor.getByRole('group', { name: 'Count', exact: true });
+    const targets = [fill, focus, repeat, counts, note];
     const boxes = await Promise.all(targets.map(async (target) => (await target.boundingBox())!));
+    // The two actions flank the counts, leaving every step available.
+    const [, right, left, row] = boxes;
+    expect(left.x + left.width).toBeLessThanOrEqual(row.x);
+    expect(right.x).toBeGreaterThanOrEqual(row.x + row.width);
+    for (const action of [left, right]) {
+      const centre = action.y + action.height / 2;
+      expect(centre).toBeGreaterThan(row.y);
+      expect(centre).toBeLessThan(row.y + row.height);
+    }
     for (const [index, a] of boxes.entries()) {
       for (const b of boxes.slice(index + 1)) {
         expect(
