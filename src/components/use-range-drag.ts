@@ -61,6 +61,7 @@ export function useRangeDrag<T>({
     x: number;
     start: number;
     dragged: boolean;
+    ranged: boolean;
   }>(null);
   function follow() {
     const held = press.current;
@@ -68,6 +69,7 @@ export function useRangeDrag<T>({
     const to = at(held.x);
     if (to === held.to) return;
     held.to = to;
+    held.ranged = true;
     onRange(held.from, to);
   }
   const edge = useEdgeScroll(follow);
@@ -87,6 +89,7 @@ export function useRangeDrag<T>({
         x: event.clientX,
         start: event.clientX,
         dragged: false,
+        ranged: false,
       };
     },
     onPointerMove(event: PointerEvent<HTMLElement>) {
@@ -102,8 +105,7 @@ export function useRangeDrag<T>({
       const held = press.current;
       if (held?.id !== event.pointerId) return;
       end();
-      if (held.from === held.to && Math.abs(event.clientX - held.start) < SLOP * 2)
-        onTap(held.from, event);
+      if (!held.ranged && Math.abs(event.clientX - held.start) < SLOP * 2) onTap(held.from, event);
     },
     onPointerCancel(event: PointerEvent<HTMLElement>) {
       if (press.current?.id !== event.pointerId) return;

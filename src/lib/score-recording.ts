@@ -24,8 +24,11 @@ export function songSpans(sheet: DrumSheet, tape: Tape, passes: readonly ScorePa
   const spans: TimedSpan[] = [];
   let last: { x: number; time: number } | undefined;
   const to = (x: number, time: number) => {
-    if (last && time > last.time && x > last.x)
+    if (last) {
+      // Swing can move a note past one of a polyrhythm that is written after it.
+      if (time <= last.time || x <= last.x) return;
       spans.push({ left: last.x, right: x, from: last.time, to: time });
+    }
     last = { x, time };
   };
   /** The end of the bar before, until it is known whether the song carries on from there. */
@@ -41,18 +44,21 @@ export function songSpans(sheet: DrumSheet, tape: Tape, passes: readonly ScorePa
     if (card) {
       last = undefined;
       to(left, pass.start);
-      to(right, (passes.find((p) => p.bar === end) ?? pass).end);
+      // The song can leave before the rest is over.
+      const run = passes.slice(passes.indexOf(pass)).filter((p, i) => p.bar === bar + i);
+      const heard = run.findLast((p) => p.bar <= end)!;
+      const bars = heard.bar - bar + (heard.end - heard.start) / heard.whole;
+      to(left + ((right - left) * bars) / (end - bar + 1), heard.end);
       last = undefined;
       continue;
     }
     const lengths = beatLengths(barMeter(sheet, bar));
-    const total = lengths.reduce((a, b) => a + b, 0);
     const starts = lengths.map((_, i) => lengths.slice(0, i).reduce((a, b) => a + b, 0));
     const steps = tape.columns
       .filter((c) => c.bar === bar)
       .map(({ beat, tick, x }) => ({
         x,
-        time: pass.start + ((starts[beat] + tick) / total) * pass.whole,
+        time: pass.at(starts[beat] + tick),
       }));
     // A shorter bar of the song leaves the rest of this one out.
     const cut = steps.find((s) => s.time > pass.end - 1e-6);

@@ -4,6 +4,7 @@ import { createDemo } from '../src/lib/demo';
 import { emptyLibrary, newSection } from '../src/lib/model';
 import {
   barOf,
+  beatOf,
   button,
   count,
   drag,
@@ -104,6 +105,31 @@ test.describe('phone', () => {
     await expect(button(editor, 'Drag')).toHaveAttribute('aria-pressed', 'false');
   });
 
+  test('holding any brush puts the whole brush down', async ({ page }) => {
+    const editor = await newScore(page);
+    await button(editor, 'Accent').tap();
+    await button(editor, 'Flam').tap();
+    await expect(button(editor, 'Flam')).toHaveAttribute('aria-pressed', 'true');
+    const touch = await finger(page);
+    await touch('touchStart', await middle(button(editor, 'Flam')));
+    await expect(button(editor, 'Accent')).toHaveAttribute('aria-pressed', 'false');
+    await touch('touchEnd');
+    await expect(button(editor, 'Flam')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('a note held while the score changes does not undo the change', async ({ page }) => {
+    const editor = await newScore(page);
+    await button(editor, 'Snare').tap();
+    const touch = await finger(page);
+    await touch('touchStart', await padAt(editor, 'Snare', count(editor, 1)));
+    await page.keyboard.press('k');
+    await written(editor, /Kick/);
+    // Long enough for the hold to have opened the note.
+    await page.waitForTimeout(700);
+    await written(editor, /Kick/);
+    await touch('touchEnd');
+  });
+
   test('sticking walks from note to note, and a pattern covers the bar', async ({ page }) => {
     const editor = await newScore(page);
     await button(editor, '1/16').tap();
@@ -190,6 +216,97 @@ test('the lines of the stave and the pad run straight on past the drum names', a
         .toEqual({ lines: 10, whole: true });
     }
   }
+});
+
+test('beats that fill a bar repeat as a new bar, as the bar itself does', async ({ page }) => {
+  const editor = await newScore(page);
+  await button(editor, 'Snare').click();
+  await button(editor, 'New bar').click();
+  await button(editor, 'Kick').click();
+  await beatOf(editor, 1).click();
+  await beatOf(editor, 4).click({ modifiers: ['Shift'] });
+  await button(editor, 'Repeat bar 1').click();
+  await expect(barOf(editor, 3)).toBeVisible();
+  await barOf(editor, 3).click();
+  await written(editor, 'Bar 3 of 3, beat 1, 1 of 2 Kick. Bar 3 selected');
+});
+
+test('a tap reaches either of two notes that share a place', async ({ page }) => {
+  const editor = await newScore(page);
+  await button(editor, 'Every drum').click();
+  await button(editor, 'High tom').click();
+  await button(editor, 'Cowbell').click();
+  await written(editor, /High tom.*Cowbell|Cowbell.*High tom/);
+  const head = async (drum: string) => middle(editor.locator(`[data-pad] [data-note="${drum}"]`));
+  const cowbell = await head('cowbell');
+  await page.mouse.click(cowbell.x, cowbell.y);
+  await written(editor, 'Bar 1 of 1, beat 1, 1 of 2 High tom');
+  await button(editor, 'Cowbell').click();
+  const tom = await head('high');
+  await page.mouse.click(tom.x, tom.y);
+  await written(editor, 'Bar 1 of 1, beat 1, 1 of 2 Cowbell');
+});
+
+test('undo in the middle of a drag leaves the editor working', async ({ page }) => {
+  const editor = await newScore(page);
+  await button(editor, 'Snare').click();
+  await button(editor, 'New bar').click();
+  const [one, two] = [await middle(barOf(editor, 1)), await middle(barOf(editor, 2))];
+  await page.mouse.move(two.x, two.y);
+  await page.mouse.down();
+  await page.mouse.move(one.x, one.y, { steps: 4 });
+  await page.mouse.move(two.x, two.y, { steps: 4 });
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(barOf(editor, 2)).toHaveCount(0);
+  await page.mouse.move(one.x, one.y, { steps: 4 });
+  await page.mouse.up();
+  await written(editor, 'Bar 1 of 1, beat 1, 1 of 2 Snare');
+
+  await button(editor, 'New bar').click();
+  const [from, to] = [
+    await middle(count(editor, 1, '1', 2)),
+    await middle(count(editor, 2, '2', 2)),
+  ];
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(barOf(editor, 2)).toHaveCount(0);
+  await page.mouse.move(from.x, from.y, { steps: 4 });
+  await page.mouse.up();
+  await written(editor, /^Bar 1 of 1/);
+});
+
+test('a drag along the counts that comes back writes nothing', async ({ page }) => {
+  const editor = await newScore(page);
+  const kick = await middle(button(editor, 'Kick'));
+  await page.mouse.move(kick.x, kick.y);
+  await page.mouse.down();
+  await expect(button(editor, 'Kick, locked')).toBeVisible();
+  await page.mouse.up();
+  const [from, to] = [await middle(count(editor, 2)), await middle(count(editor, 3))];
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  await page.mouse.move(from.x, from.y, { steps: 4 });
+  await page.mouse.up();
+  await written(editor, /beat 2, rest$/);
+});
+
+test('the keyboard stays in Focus while it covers the kit', async ({ page }) => {
+  const editor = await newScore(page);
+  await button(editor, 'Snare').click();
+  await tool(editor, 'Edit note');
+  await expect(button(editor, 'Finish focus')).toBeFocused();
+  const covered = editor.getByRole('group', { name: /^(Drum kit|Count)$/ }).locator(':focus');
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press('Shift+Tab');
+    await expect(covered).toHaveCount(0);
+    for (const name of ['Every drum', 'New bar'])
+      await expect(button(editor, name)).not.toBeFocused();
+  }
+  await button(editor, 'Finish focus').click();
+  await expect(button(editor, 'Kick')).toBeVisible();
 });
 
 test('selected steps are marked, moved and repeated', async ({ page }) => {

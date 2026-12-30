@@ -77,6 +77,7 @@ const AWAY = 28;
 const NOTE_REACH = 24;
 /** The height of a polyrhythm's label, in CSS pixels. */
 const LABEL = 22;
+const LABEL_WIDTH = 48;
 
 type TapeCursor = {
   bar: number;
@@ -222,6 +223,19 @@ function byTick(hits: readonly DrumHit[]) {
 }
 
 /** Every note on show, on the lines and spaces of the pad. */
+/** The notes of one step, side by side where they would not fit over each other. */
+function headsAt(
+  hits: DrumHit[],
+  x: number,
+  { left, right }: Pick<Column, 'left' | 'right'>,
+  pad: Pad,
+  px: Geometry['px'],
+) {
+  // Neighbours may all but touch, so that one with a ledger line is as large as the rest.
+  const room = 4 + 2 * Math.min(px(x) - px(left), px(right) - px(x));
+  return layoutBeatPadTick(hits, pad.space * PAD_SPACES, room, pad.head);
+}
+
 const PadNotes = memo(function PadNotes({
   sheet,
   tape,
@@ -256,9 +270,6 @@ const PadNotes = memo(function PadNotes({
     for (const [tick, hits] of byTick(p.hits))
       add(`r${i}.${tick}`, tape.rhythms[i][tick]?.x, hits, i !== rhythm);
   return stacks.map(({ key, x, hits, ghost }) => {
-    const { left, right } = columns[columnAt(columns, x)];
-    // Neighbours may all but touch, so that one with a ledger line is as large as the rest.
-    const room = 4 + 2 * Math.min(px(x) - px(left), px(right) - px(x));
     if (ghost)
       return hits.map((hit) => (
         <NoteHead
@@ -270,7 +281,7 @@ const PadNotes = memo(function PadNotes({
           style={{ left: px(x), top: pad.y(KIT[hit.drum].y) }}
         />
       ));
-    return layoutBeatPadTick(hits, pad.space * PAD_SPACES, room, pad.head).map((note) => (
+    return headsAt(hits, x, columns[columnAt(columns, x)], pad, px).map((note) => (
       <PadNote key={key + note.hit.drum} note={note} x={px(x)} y={pad.y} space={pad.space} />
     ));
   });
@@ -320,13 +331,19 @@ function PadSurface({
     const share = Math.max(0, Math.min(0.9999, y / box.height));
     const { top } = places[0];
     const drum = drumAt(places, top + share * (places.at(-1)!.bottom - top), slid);
-    // A tap on a note means that note, where another drum has the place to itself.
-    const there = hitsAt(column).map((h) => h.drum);
-    const written =
-      slid || there.includes(drum)
-        ? undefined
-        : places.find((p) => p.drum === drum)?.others.find((d) => there.includes(d));
-    return { column, drum: locked ?? written ?? drum };
+    // A tap on a note means that note, even where another drum has the place to itself.
+    return { column, drum: locked ?? (slid ? undefined : nearest(column, drum, x)) ?? drum };
+  }
+  /** The one that was tapped, where notes that share a place stand side by side. */
+  function nearest(column: Column, drum: Drum, x: number) {
+    const place = places.find((p) => p.drum === drum);
+    const hits = hitsAt(column);
+    const share = hits.filter((h) => h.drum === drum || place?.others.includes(h.drum));
+    if (share.length < 2) return share[0]?.drum;
+    const away = ({ dx }: { dx: number }) => Math.abs(px(column.x) + dx - x);
+    return headsAt(hits, column.x, column, pad, px)
+      .filter(({ hit }) => share.includes(hit))
+      .reduce((best, note) => (away(note) < away(best) ? note : best)).hit.drum;
   }
   function clear() {
     clearTimeout(press.current?.label);
@@ -341,6 +358,8 @@ function PadSurface({
     },
     [],
   );
+  // A note held as the score changes may no longer be there to open.
+  useEffect(() => () => clearTimeout(press.current?.hold), [sheet]);
   const size = Math.min(34, Math.max(20, space * 0.75));
   return (
     <div
@@ -392,7 +411,7 @@ function PadSurface({
         clear();
         if (target) onHit(target.column, target.drum);
       }}
-      onPointerCancel={clear}
+      onPointerCancel={(event) => press.current?.id === event.pointerId && clear()}
       onPointerLeave={() => !press.current && setAim(undefined)}
       onContextMenu={(event) => press.current && event.preventDefault()}
     >
@@ -480,6 +499,7 @@ function DrumNames({
   active,
   locked,
   wide,
+  inert,
   onPick,
   onLock,
 }: {
@@ -487,6 +507,7 @@ function DrumNames({
   active: ReadonlySet<Drum>;
   locked?: Drum;
   wide: boolean;
+  inert: boolean;
   onPick: (drum: Drum) => void;
   onLock: (drum: Drum) => void;
 }) {
@@ -502,7 +523,13 @@ function DrumNames({
     onLock,
   });
   return (
-    <div className={styles.names} role="group" aria-label="Drum kit" style={{ height: pad.height }}>
+    <div
+      className={styles.names}
+      role="group"
+      aria-label="Drum kit"
+      inert={inert}
+      style={{ height: pad.height }}
+    >
       {pad.places.map(({ y, drum, others, top, bottom, line }) => (
         <div
           key={y}
@@ -824,8 +851,9 @@ export function ScoreTape({
   };
   const row = useRangeDrag({
     at: (clientX): Column | undefined => columns[columnAt(columns, under(clientX))],
-    onTap: (column, event) => column && onStep(column, event),
-    onRange: (from, to) => from && to && onSteps(from, to),
+    // Undo can take away the step a press began on.
+    onTap: (column, event) => column && columns.includes(column) && onStep(column, event),
+    onRange: (from, to) => from && to && columns.includes(from) && onSteps(from, to),
     roll,
   });
   const notes = useMemo(
@@ -901,6 +929,7 @@ export function ScoreTape({
         <button
           type="button"
           className={styles.everything}
+          inert={!!over}
           aria-pressed={everything}
           aria-label="Every drum"
           title={everything ? 'Show the main drums' : 'Show every drum'}
@@ -914,6 +943,7 @@ export function ScoreTape({
           active={active}
           locked={locked}
           wide={shape.wide}
+          inert={!!over}
           onPick={onDrum}
           onLock={onLock}
         />
@@ -999,7 +1029,17 @@ export function ScoreTape({
                 ),
             )}
             {rhythms?.(
-              labels.map((l) => ({ ...l, x: px(l.x), y: Math.max(11, staveTop + l.y * k) })),
+              labels.map((l, i) => {
+                // Two over the same beats stand side by side.
+                const met = labels
+                  .slice(0, i)
+                  .some((o) => o.y === l.y && Math.abs(px(l.x) - px(o.x)) < LABEL_WIDTH);
+                return {
+                  ...l,
+                  x: px(l.x) + (met ? LABEL_WIDTH : 0),
+                  y: Math.max(11, staveTop + l.y * k),
+                };
+              }),
             )}
           </div>
           {counts ? (
@@ -1009,6 +1049,7 @@ export function ScoreTape({
           ) : (
             <div
               ref={claimTouches}
+              inert={!!over}
               className={styles.counts}
               style={{ width: end }}
               role="group"
@@ -1097,13 +1138,14 @@ export function ScoreTape({
                 <div
                   key={b.bar}
                   className={styles.card}
+                  inert={!!over}
                   style={{ left: px(b.left) + 1, width: px(b.right) - px(b.left) - 2 }}
                 >
                   {card(b)}
                 </div>
               ),
           )}
-          <div className={styles.next} style={{ left: end + 10 }}>
+          <div className={styles.next} inert={!!over} style={{ left: end + 10 }}>
             {next}
           </div>
           {head && <Playhead {...geometry} {...head} sheet={sheet} roll={roll} />}

@@ -75,7 +75,7 @@ export function BarRuler({
   useEffect(() => {
     hold.current = (unit) => {
       const held = press.current;
-      if (!held || held.moved) return;
+      if (!held || held.moved || !units[unit]) return;
       held.extends = held.moved = true;
       onExtend(units[unit].start, units[unit].end);
     };
@@ -123,6 +123,8 @@ export function BarRuler({
         onPointerMove={(event) => {
           const held = press.current;
           if (held?.id !== event.pointerId) return;
+          // Undo can take away the bar it began on.
+          if (!units[held.from]) return release();
           if (!held.moved && Math.abs(event.clientX - held.x) < HOLD_SLOP) return;
           clearTimeout(held.timer);
           const to = under(event.clientX);
@@ -141,11 +143,11 @@ export function BarRuler({
           const held = press.current;
           if (held?.id !== event.pointerId) return;
           release();
-          if (held.moved) return;
+          if (held.moved || !units[held.from]) return;
           if (event.shiftKey) onExtend(bar, units[held.from].start);
           else onSelect(units[held.from].start);
         }}
-        onPointerCancel={release}
+        onPointerCancel={(event) => press.current?.id === event.pointerId && release()}
         onContextMenu={(event) => press.current && event.preventDefault()}
       >
         {units.map((unit, i) => (
@@ -187,7 +189,7 @@ export function BarRuler({
           </button>
         ))}
         <span ref={windowRef} className={styles.window} aria-hidden="true" />
-        {scrub !== undefined && (
+        {scrub !== undefined && units[scrub] && (
           <b
             className={styles.loupe}
             style={{

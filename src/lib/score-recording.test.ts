@@ -81,6 +81,30 @@ describe('songSpans', () => {
     expect(spans.at(-1)!.right).toBeCloseTo(third.x, 6);
   });
 
+  it('puts a swung note where it is played', () => {
+    const sheet = blank(1);
+    sheet.expressions = [{ kind: 'feel', at: { bar: 0, beat: 0, tick: 0 }, value: 'swing-8' }];
+    sheet.bars[0][0] = {
+      division: 2,
+      hits: [0, 24].map((tick) => ({ tick, drum: 'hat' as const })),
+    };
+    const tape = tapeOf(sheet);
+    const spans = songSpans(sheet, tape, passesAt(track(sheet, { bars: 1 }), 0));
+    const offbeat = tape.columns.find((c) => !c.beat && c.tick === 24)!;
+    // Two thirds of the way through a beat of half a second.
+    expect(spans.find((s) => Math.abs(s.left - offbeat.x) < 1e-6)!.from).toBeCloseTo(1 / 3, 6);
+    expect(spans.at(-1)!.to).toBeCloseTo(2, 6);
+  });
+
+  it('stops part of the way through a rest that the song cuts short', () => {
+    const sheet: DrumSheet = { ...blank(5), rests: [{ bar: 0, bars: 4 }] };
+    const tape = tapeOf(sheet);
+    // Bars 6 and 7 of the section are the first two of the rest again.
+    const spans = songSpans(sheet, tape, passesAt(track(sheet, { bars: 7 }), 12));
+    const { left, right } = tape.bars[0];
+    expect(spans).toEqual([{ left, right: left + (right - left) / 2, from: 10, to: 14 }]);
+  });
+
   it('leaves out a bar that the song does not play', () => {
     const sheet = blank(3);
     const tape = tapeOf(sheet);

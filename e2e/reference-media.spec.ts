@@ -2388,6 +2388,26 @@ test('the score editor shares the recording, shows it over the stave and keeps s
   await expect(page.getByText('Quiet verse', { exact: true }).first()).toBeVisible();
 });
 
+test('a score with a place in its section still has the recording over it when it is edited', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  const made = chartLibrary();
+  const score = { ...newDrumSheet('4/4'), name: 'Pocket', playsFrom: { bar: 1, loop: true } };
+  score.bars[0][0].hits = [{ tick: 0, drum: 'kick' }];
+  made.chart.content.sections[0].sheets = [score];
+  await openWithAudio(page, { made });
+  await closeSheet(page);
+  await page
+    .getByRole('button', { name: /^Preview Pocket/ })
+    .first()
+    .click();
+  const preview = page.getByRole('dialog', { name: 'Pocket', exact: true });
+  await preview.getByRole('button', { name: 'Edit', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Write sheet music' });
+  await expect(editor.locator('[data-score-wave]')).toBeVisible();
+});
+
 test('video stays visible in the score editor and returns to the chart at the same place', async ({
   page,
 }) => {

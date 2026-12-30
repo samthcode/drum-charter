@@ -85,3 +85,16 @@ test('ordinary counts beside a polyrhythm are selected as themselves', async ({ 
   await expect(button(editor, /^\d+ over 4, bar 1$/)).toHaveAttribute('aria-pressed', 'false');
   await expect(button(editor, 'Copy part of beats 1–2')).toBeVisible();
 });
+
+test('two rhythms over the same beats each have a label to tap', async ({ page }) => {
+  const editor = await newScore(page);
+  await tool(editor, 'Polyrhythm');
+  await button(editor, 'Write in the beats').click();
+  await tool(editor, 'Polyrhythm');
+  const labels = editor.getByRole('group', { name: 'Rhythms', exact: true }).getByRole('button');
+  await expect(labels).toHaveCount(2);
+  for (const i of [0, 1]) {
+    await labels.nth(i).click();
+    await expect(labels.nth(i)).toHaveAttribute('aria-pressed', 'true');
+  }
+});

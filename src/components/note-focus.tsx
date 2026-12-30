@@ -147,7 +147,7 @@ export function NoteFocus({
           if (!far) onChoose(held.hit);
           else if (drum) onGrace(held.hit, drum);
         }}
-        onPointerCancel={drop}
+        onPointerCancel={(event) => drag.current?.id === event.pointerId && drop()}
       >
         {[0, 1, 2, 3, 4].map((line) => (
           <i key={line} style={{ top: y(line) }} />

@@ -118,6 +118,7 @@ import {
   type Lift,
   type Outcome,
   type Selection,
+  wholeSelection,
 } from '@/lib/score-selection';
 import {
   brushChoices,
@@ -486,7 +487,7 @@ export function DrumEditor({
   tempo?: number;
   /** The chart it is in, if it is in one. */
   chartId?: string;
-  /** The chart section it is in, if it is in one, and where in it the score plays or will play. */
+  /** The chart section it is in, if it is in one, and where in it a new score will play. */
   section?: string;
   placeOf?: (sheet: DrumSheet) => PlaysFrom | undefined;
 }) {
@@ -816,7 +817,8 @@ export function DrumEditor({
     () => undefined,
   );
   const hearing = heard?.status === 'playing' || heard?.status === 'waiting';
-  const { bar: playsFrom, loop: loops } = (timeline && section && placeOf?.(sheet)) || {};
+  const { bar: playsFrom, loop: loops } =
+    (timeline && section && (initial.playsFrom ?? placeOf?.(sheet))) || {};
   const { swing } = prefs.playback;
   /** Where the recording is in this score, for one with a set place in the song. */
   const track = useMemo(
@@ -1154,7 +1156,9 @@ export function DrumEditor({
       if ('error' in swell) setNotice(swell.error);
       else keep(swell.sheet);
     } else if (action === 'repeat') {
-      apply(repeatSelection(sheet, selection));
+      // Beats that fill a bar are that bar, which goes in again as a new one.
+      const whole = wholeSelection(sheet, selection);
+      apply(repeatSelection(sheet, whole.kind === 'bars' ? onPage(sheet, whole) : selection));
     } else if (action === 'rest') {
       const outcome = makeMultiBarRest(sheet, range);
       if ('error' in outcome) setNotice(outcome.error);
@@ -1842,6 +1846,13 @@ export function DrumEditor({
       on: brushChoices(held).includes(choice),
       disabled: !!focused && !suitsDrum(focused.drum, choice.brush),
       onClick: () => pickBrush(choice),
+      onHold:
+        selection || focused
+          ? undefined
+          : () => {
+              setNotice('');
+              setBrush({});
+            },
     };
   };
   const gridTools = (rhythm ? [] : grids).map((n): Tool => ({
@@ -1907,7 +1918,7 @@ export function DrumEditor({
           }),
   };
   const repeatTool: Tool = {
-    label: `Repeat ${selection ? scopeName : unitName}`,
+    label: `Repeat ${selection ? scopeName : rhythm ? 'step' : 'beat'}`,
     name: 'Repeat',
     glyph: <Repeat2 size={17} />,
     disabled: selection ? false : barLocked || !canRepeat,

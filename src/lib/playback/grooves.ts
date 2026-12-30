@@ -3,6 +3,7 @@ import type { FollowTimeline } from '../play-follow';
 import { pieceDuration, pieceTimeAtBar } from '../section-tempo';
 import { quartersIn, scoresByBar, type HeardBar } from '../score-placement';
 import {
+  lastBefore,
   perform,
   placeAt,
   QUARTER,
@@ -145,7 +146,15 @@ export type ChartScorePosition = {
 
 /** One bar of a score as the song plays it: `index` is its place in playing order, and `whole` how
  * long it would last if its section did not cut it short. */
-export type ScorePass = { bar: number; index: number; start: number; end: number; whole: number };
+export type ScorePass = {
+  bar: number;
+  index: number;
+  start: number;
+  end: number;
+  whole: number;
+  /** When it reaches a place in the bar, in ticks from its barline. */
+  at: (tick: number) => number;
+};
 
 export type ChartScoreTrack = {
   /** Every bar played, in the order of the song. */
@@ -186,12 +195,25 @@ export function chartScoreTrack(
   });
 
   return {
-    passes: slots.map(({ bar, index, start, end, whole }) => ({
+    passes: slots.map(({ bar, perf: { moments }, index, start, end, whole }) => ({
       bar: bar.bar,
       index,
       start,
       end,
       whole,
+      at(tick) {
+        const place = bar.ticks[0] + tick;
+        const after = (i: number) =>
+          moments[i + 1]?.time < bar.end - 1e-6
+            ? moments[i + 1]
+            : { time: bar.end, tick: bar.ticks[1] };
+        let i = lastBefore(moments, bar.time);
+        while (after(i).tick <= place && after(i).time < bar.end - 1e-6) i++;
+        const [from, to] = [moments[i], after(i)];
+        const time =
+          from.time + ((place - from.tick) / (to.tick - from.tick)) * (to.time - from.time);
+        return start + ((time - bar.time) / (bar.end - bar.time)) * whole;
+      },
     })),
     at(time: number, countIn = false) {
       if (!slots.length) return null;

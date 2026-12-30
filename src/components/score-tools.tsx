@@ -2,6 +2,7 @@
 
 import { Fragment, type ReactNode } from 'react';
 import { ActionMenu } from './action-menu';
+import { useHoldPress } from './use-hold-press';
 import styles from './score-tools.module.css';
 
 /** Something to do, as a button in the row or a tile in the menu. */
@@ -18,6 +19,7 @@ export type Tool = {
   /** The drum family it works with. */
   family?: string;
   onClick: () => void;
+  onHold?: () => void;
 };
 export type ToolGroup = {
   label: string;
@@ -27,6 +29,28 @@ export type ToolGroup = {
   /** Buttons that look after themselves. */
   children?: ReactNode;
 };
+
+function ToolButton({ tool, shows }: { tool: Tool; shows: ToolGroup['shows'] }) {
+  const { handlers } = useHoldPress({
+    enabled: !!tool.onHold,
+    onTrigger: () => tool.onHold?.(),
+  });
+  return (
+    <button
+      type="button"
+      aria-label={tool.label}
+      title={tool.label}
+      aria-pressed={tool.on}
+      disabled={tool.disabled}
+      data-fam={tool.family}
+      onClick={tool.onClick}
+      {...handlers}
+    >
+      {shows !== 'words' && tool.glyph}
+      {shows && <small aria-hidden="true">{tool.name}</small>}
+    </button>
+  );
+}
 
 const Dots = () => (
   <span className={styles.dots} aria-hidden="true">
@@ -101,19 +125,7 @@ export function ScoreTools({
             data-shows={group.shows}
           >
             {group.tools?.map((tool) => (
-              <button
-                key={tool.label}
-                type="button"
-                aria-label={tool.label}
-                title={tool.label}
-                aria-pressed={tool.on}
-                disabled={tool.disabled}
-                data-fam={tool.family}
-                onClick={tool.onClick}
-              >
-                {group.shows !== 'words' && tool.glyph}
-                {group.shows && <small aria-hidden="true">{tool.name}</small>}
-              </button>
+              <ToolButton key={tool.label} tool={tool} shows={group.shows} />
             ))}
             {group.children}
             {shape === 'stack' && i === groups.length - 1 && (

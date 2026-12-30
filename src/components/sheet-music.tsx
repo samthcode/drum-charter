@@ -211,8 +211,9 @@ type LinkedSave = {
   copyLabel: string;
   updateLabel: string;
   sourceMeter?: string;
-  /** The chart it is in, if it is in one. */
+  /** The chart it is in, if it is in one, and the section there. */
   chartId?: string;
+  section?: string;
   tempo?: number;
   onCopy: (next: DrumSheet) => void;
   onUpdate: (next: DrumSheet) => void;
@@ -274,6 +275,7 @@ function LinkedSavePrompt({
         mode="linked"
         sourceMeter={save.sourceMeter}
         chartId={save.chartId}
+        section={save.section}
         tempo={save.tempo}
         onPageLeaveSave={save.onPageLeaveSave}
         onCancel={save.onCancel}
@@ -344,8 +346,9 @@ type DrumPreviewProps = {
   sourceMeter?: string;
   /** The chart's tempo here, in quarter notes a minute. */
   tempo?: number;
-  /** The chart it is in, if it is in one. */
+  /** The chart it is in, if it is in one, and the section there. */
   chartId?: string;
+  section?: string;
   onClose: () => void;
   /** Whether edits reach other linked placements (prompts at the end instead of autosaving over them). */
   linkedEdit?: boolean;
@@ -369,6 +372,7 @@ export function DrumPreview({
   sourceMeter,
   tempo,
   chartId,
+  section,
   onClose,
   linkedEdit = false,
   onEdit,
@@ -413,6 +417,7 @@ export function DrumPreview({
         sourceMeter={sourceMeter}
         tempo={tempo}
         chartId={chartId}
+        section={section}
         onSave={onEdit}
         onAutosave={editing.mode === 'edit' ? onAutosave : undefined}
         onPageLeaveSave={editing.mode === 'linked' ? onPageLeaveSave : undefined}
@@ -638,6 +643,11 @@ export function MusicReader({
     changed: boolean;
   } | null>(null);
   const shadowRef = useRef<{ copyId: string; lastWritten: DrumSheet } | null>(null);
+  /** The section a score is on, for one that plays with the recording. */
+  const sectionOf = (id: string) =>
+    library.charts
+      .find((c) => c.id === chartMusic.chartId)
+      ?.content.sections.find((s) => s.sheets?.some((sheet) => sheet.id === id))?.id;
   function startEditSession(original: DrumSheet) {
     editSessionRef.current = {
       original,
@@ -815,6 +825,7 @@ export function MusicReader({
         message: linkedSaveMessage(targets, 'chart'),
         sourceMeter: meterForSheet(original.id),
         chartId: chartMusic.chartId,
+        section: sectionOf(original.id),
         tempo: tempoForSheet?.(original.id),
         onCopy: saveCopy,
         onUpdate: updateLinked,
@@ -867,6 +878,7 @@ export function MusicReader({
           sourceMeter={meterForSheet(sheet.id)}
           tempo={tempoForSheet?.(sheet.id)}
           chartId={chartMusic.chartId}
+          section={sectionOf(sheet.id)}
           linkedEdit={Boolean(sheet.sourceId && usedIn?.length)}
           onClose={() => open(null)}
           onEditStart={() => startEditSession(sheet)}
@@ -1790,6 +1802,7 @@ export function SheetAttachments({
   const host = useContext(ChartMusic);
   if (!host) throw new Error('Chart music host missing');
   const { chartId, title, updateLinked, recordUndo, dropUndo } = host;
+  const sectionId = target.kind === 'section' ? target.sectionId : undefined;
   const fullTarget: ChartScoreTarget = useMemo(() => ({ ...target, chartId }), [target, chartId]);
   const fullTargetRef = useRef(fullTarget);
   useEffect(() => {
@@ -2427,6 +2440,7 @@ export function SheetAttachments({
       message: linkedSaveMessage(targets, 'chart'),
       sourceMeter: meter,
       chartId,
+      section: sectionId,
       tempo,
       onCopy: saveCopy,
       onUpdate: updateAll,
@@ -2639,16 +2653,16 @@ export function SheetAttachments({
                 sourceMeter={meter}
                 tempo={tempo}
                 chartId={chartId}
-                section={target.kind === 'section' ? target.sectionId : undefined}
-                placeOf={(sheet) =>
-                  editing.sheet.playsFrom ??
-                  (editing.mode === 'new'
-                    ? defaultPlace(
-                        sheet,
-                        sheets.filter((s) => s.id !== newSessionRef.current?.placementId),
-                        meters,
-                      )
-                    : undefined)
+                section={sectionId}
+                placeOf={
+                  editing.mode === 'new'
+                    ? (sheet) =>
+                        defaultPlace(
+                          sheet,
+                          sheets.filter((s) => s.id !== newSessionRef.current?.placementId),
+                          meters,
+                        )
+                    : undefined
                 }
                 onSave={save}
                 onAutosave={
