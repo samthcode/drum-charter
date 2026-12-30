@@ -88,6 +88,37 @@ describe('a recording beside a chart', () => {
     expect(media.time).toBe(39);
   });
 
+  it.each(['audio', 'youtube'] as const)(
+    'seeks %s to bar 1 without the lead-in or a change of playback state',
+    (source) => {
+      const { player, ready, media, run, events } = setUp({ source, offset: 5, lag: 250 });
+      ready();
+      player.seek(18);
+      player.setLoop({ id: 'verse', label: 'Verse', start: 8, end: 24 });
+      player.play();
+      player.setOffset(6.125);
+      player.clock.seekSong(0);
+      expect(player.get().loop).toBeNull();
+      expect(media).toMatchObject({ time: 6.125, playing: true });
+      run(1);
+      expect(media.time).toBeCloseTo(7.125);
+
+      player.pause();
+      const intro = { id: 'intro', label: 'Intro', start: 0, end: 8 };
+      player.setLoop(intro);
+      player.clock.seekSong(0);
+      expect(player.get().loop).toBe(intro);
+      expect(media).toMatchObject({ time: 6.125, playing: false });
+
+      player.setLoop(null);
+      events.ended();
+      player.setOffset(-2);
+      player.clock.seekSong(0);
+      expect(player.get().status).toBe('paused');
+      expect(media.time).toBe(0);
+    },
+  );
+
   it.each([0.5, 0.75] as const)('keeps time at %s×', (rate) => {
     const { player, ready, run, at } = setUp();
     ready();

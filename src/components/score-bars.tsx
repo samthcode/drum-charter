@@ -16,6 +16,8 @@ import {
   type DrumSheet,
 } from '@/lib/drums';
 import { stepTimes } from '@/lib/polyrhythm-edit';
+import { computeBarLayout, DrumBar } from './drum-stave';
+import { useCrossStick } from './use-cross-stick';
 import { symbols } from './music-symbols';
 import styles from './score-entry.module.css';
 
@@ -138,8 +140,23 @@ export const BarThumb = memo(
     restAt(a.sheet, a.bar)?.bar === restAt(b.sheet, b.bar)?.bar,
 );
 
+/** The regular single-bar engraving, including repeat signs and multi-bar rests. */
+const VideoBar = memo(function VideoBar({ sheet, bar }: { sheet: DrumSheet; bar: number }) {
+  useCrossStick();
+  const meter = barMeter(sheet, bar);
+  const beats = sheet.bars[bar];
+  return (
+    <DrumBar
+      sheet={sheet}
+      bar={beats}
+      meter={meter}
+      layout={computeBarLayout(beats, meter, sheet, bar)}
+    />
+  );
+});
+
 /** The inside of a bar's tab: its number, any new metre, and what it plays. */
-export function BarTab({ sheet, bar }: { sheet: DrumSheet; bar: number }) {
+export function BarTab({ sheet, bar, stave }: { sheet: DrumSheet; bar: number; stave: boolean }) {
   const rest = restAt(sheet, bar);
   const lastBar = rest && rest.bar === bar ? rest.bar + rest.bars - 1 : bar;
   const passage = passageAt(sheet, bar);
@@ -155,7 +172,7 @@ export function BarTab({ sheet, bar }: { sheet: DrumSheet; bar: number }) {
           ends && <small>{ends}×</small>
         )}
       </span>
-      <BarThumb sheet={sheet} bar={bar} />
+      {stave ? <VideoBar sheet={sheet} bar={bar} /> : <BarThumb sheet={sheet} bar={bar} />}
       {passage && (
         <span
           className={styles.bracket}

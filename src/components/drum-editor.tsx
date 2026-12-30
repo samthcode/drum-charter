@@ -2079,8 +2079,8 @@ export function DrumEditor({
   const activeRest = restAt(sheet, rawBarIndex);
   const barIndex = activeRest ? activeRest.bar : rawBarIndex;
   const barUnits = useMemo(() => editorBarUnits(sheet), [sheet]);
-  // In the compact video view the tabs are the only view of the music.
-  const showBars = sheet.bars.length > 1 || watching;
+  // Keep the same bar handles and pad position on both sides of the video switch.
+  const showBars = sheet.bars.length > 1 || compactVideo;
   const activeUnitIndex = Math.max(
     0,
     barUnits.findIndex((u) => barIndex >= u.start && barIndex <= u.end),
@@ -2141,10 +2141,10 @@ export function DrumEditor({
     // On a change of axis, show the selected bar from the first frame.
     const mounted = rail === lastRail.current?.element && watching === lastRail.current.vertical;
     lastRail.current = { element: rail, vertical: watching };
+    // Keep two whole bars in view beside the video, with the active one's counts
+    // just below it. The last bar naturally stops at the bottom of the rail.
     const centre = () =>
-      watching
-        ? tab.offsetTop + (tab.offsetHeight - rail.clientHeight) / 2
-        : tab.offsetLeft + (tab.offsetWidth - rail.clientWidth) / 2;
+      watching ? tab.offsetTop : tab.offsetLeft + (tab.offsetWidth - rail.clientWidth) / 2;
     let position = centre();
     // A drag picks its own tabs, so the row must not slide away beneath it.
     if (!draggingBars.current?.active)
@@ -2508,6 +2508,7 @@ export function DrumEditor({
   // Changing the beats it covers brings the neighbouring bars into view, until it is as long as
   // it can be. Otherwise the stave shows as many bars as it has the room for.
   const windowBars = ((): Range => {
+    if (watching) return [barIndex, restEnd(sheet, barIndex)];
     if (!over || !rhythm) return barsInView(sheet, viewBar, room.stage);
     const [from, to] = polyrhythmBars(sheet, rhythm);
     const more = to - from + 1 < POLYRHYTHM_BARS_MAX ? 1 : 0;
@@ -2681,16 +2682,33 @@ export function DrumEditor({
   }
   const beatsRow = useRef<HTMLDivElement>(null);
   const beatDrag = useRangeDrag({
-    at: beatUnder,
-    turn: (by) => {
-      const bar = turnTo(by);
-      if (bar === undefined) return;
-      return by > 0
-        ? beatsOf.findIndex((b) => b.bar === bar)
-        : beatsOf.findLastIndex((b) => b.bar === bar);
+    scrolls: watching,
+    at: (x) => {
+      if (!watching) return beatUnder(x);
+      const beat = windowSlots.findLastIndex(
+        (_, i) => (beatBtns.current[i]?.getBoundingClientRect().left ?? Infinity) <= x,
+      );
+      return windowStart + Math.max(0, beat);
     },
+    turn: watching
+      ? undefined
+      : (by) => {
+          const bar = turnTo(by);
+          if (bar === undefined) return;
+          return by > 0
+            ? beatsOf.findIndex((b) => b.bar === bar)
+            : beatsOf.findLastIndex((b) => b.bar === bar);
+        },
     onRange: extendBeats,
   });
+  // Many beats or split quavers can need a horizontal scroll inside the vertical list.
+  useLayoutEffect(() => {
+    const row = beatsRow.current;
+    if (!watching || !row) return;
+    const selected = row.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (selected)
+      row.scrollLeft = selected.offsetLeft + (selected.offsetWidth - row.clientWidth) / 2;
+  }, [watching, barIndex, beatIndex, part, rhythm, room.width]);
   const staveDrag = useRangeDrag({
     at: (x) => {
       const at = alongStave(x);
@@ -3578,7 +3596,12 @@ export function DrumEditor({
   });
 
   function restoreToolFocus(event: KeyboardEvent, toStave = false) {
-    if (!(event.target instanceof Element && event.target.closest(PAD_TOOLS))) return;
+    if (!(event.target instanceof Element)) return;
+    if (watching && beatsRow.current?.contains(event.target)) {
+      focusSoon(() => selectedButton('Select beat') ?? selectedButton('Bars'));
+      return;
+    }
+    if (!event.target.closest(PAD_TOOLS)) return;
     focusSoon(
       () =>
         (toStave && selectedButton('Select beat')) ||
@@ -3720,7 +3743,8 @@ export function DrumEditor({
         target.closest('[role="slider"]')) ||
       (event.key.startsWith('Arrow') &&
         target instanceof Element &&
-        target.closest('[aria-label="Bars"]'))
+        target.closest('[aria-label="Bars"]') &&
+        !beatsRow.current?.contains(target))
     )
       return;
     if (!(repeating ? repeatKey(event) : type(event))) return;
@@ -4125,6 +4149,74 @@ export function DrumEditor({
       {barLocked && selection && fillButton}
     </div>
   );
+  const scorePlay = (
+    <EditorPlayButton
+      player={player}
+      className={styles.flank}
+      disabled={!hasNotes}
+      onToggle={togglePlay}
+    />
+  );
+  const fullPlay = (
+    <PlayFullScreen
+      sheet={named}
+      tempo={tempo}
+      chartId={chartId}
+      player={player}
+      bar={selection?.kind === 'bars' ? range[0] : barIndex}
+      className={styles.flank}
+      disabled={!hasNotes}
+    />
+  );
+  const beatSelector = (
+    <div
+      ref={beatsRow}
+      hidden={!!over}
+      aria-hidden={windowSlots.every((b) => barLinked(b.bar)) || undefined}
+      className={styles.beats}
+      role="group"
+      aria-label="Select beat"
+      {...beatDrag.row}
+      onPointerDown={(event) => {
+        // Keep a horizontal beat selection out of the surrounding bar drag.
+        if (watching) event.stopPropagation();
+        beatDrag.row.onPointerDown(event);
+      }}
+    >
+      {windowSlots.map(({ bar: b, beat: i, flat }, n) => {
+        if (barLinked(b)) return null;
+        const item = sheet.bars[b][i];
+        const box = music.boxes[n];
+        const current = !rhythm && b === barIndex && beatIndex === i;
+        const named = b === barIndex ? `Beat ${i + 1}` : `Bar ${b + 1}, beat ${i + 1}`;
+        const run = selection?.kind === 'beats' ? rangeProps(range, flat) : undefined;
+        // A split beat offers each eighth as a joined segment under the stave.
+        const cells = beatCells(item, beatsOf[flat].length);
+        return cells.map((c, j) => (
+          <button
+            ref={(el) => {
+              if (!j && b === barIndex) beatBtns.current[i] = el;
+            }}
+            type="button"
+            key={`${flat}-${j}`}
+            className={box.cells && styles.cellTab}
+            data-edge={
+              !box.cells ? undefined : !j ? 'start' : j === cells.length - 1 ? 'end' : 'middle'
+            }
+            data-current={(box.cells && current) || undefined}
+            style={watching ? undefined : staveBox(box.cells?.[j] ?? box)}
+            aria-label={box.cells ? `${named}, ${partName(j)}` : named}
+            aria-pressed={current && part === j}
+            {...run}
+            onClick={(e) => (e.shiftKey ? extendBeats(here, flat) : choose(b, i, j))}
+          >
+            <span>{count(i, c.start, beatsOf[flat].length, c)}</span>
+            {cellHits(item, c).length > 0 && <span className={styles.beatDot} aria-hidden="true" />}
+          </button>
+        ));
+      })}
+    </div>
+  );
   const panelProps = {
     sheet,
     close: () => setPanel(undefined),
@@ -4331,6 +4423,12 @@ export function DrumEditor({
                 data-score-recording
               />
             )}
+            {watching && !details && (
+              <>
+                {scorePlay}
+                {fullPlay}
+              </>
+            )}
             <label className={styles.name} data-wrap={wrapTitle || undefined}>
               {wrapTitle && <span aria-hidden="true">{name || 'Name this score'}</span>}
               <input
@@ -4395,13 +4493,12 @@ export function DrumEditor({
                       const tabLabel = unit.rest
                         ? `Bars ${unit.start + 1}–${unit.end + 1}, ${unit.rest.bars}-bar rest`
                         : `Bar ${unit.start + 1}`;
-                      return (
+                      const tab = (
                         <button
                           ref={(el) => {
                             barTabs.current[uIndex] = el;
                           }}
                           type="button"
-                          key={unit.start}
                           className={styles.barTab}
                           data-rest={unit.rest ? '' : undefined}
                           aria-label={tabLabel}
@@ -4448,8 +4545,14 @@ export function DrumEditor({
                             barTabs.current[toIdx]?.click();
                           }}
                         >
-                          <BarTab sheet={sheet} bar={unit.start} />
+                          <BarTab sheet={sheet} bar={unit.start} stave={watching} />
                         </button>
+                      );
+                      return (
+                        <Fragment key={unit.start}>
+                          {tab}
+                          {watching && isCurrent && !barLocked && beatSelector}
+                        </Fragment>
                       );
                     })}
                   </div>
@@ -4568,12 +4671,7 @@ export function DrumEditor({
                 } as CSSProperties
               }
             >
-              <EditorPlayButton
-                player={player}
-                className={styles.flank}
-                disabled={!hasNotes}
-                onToggle={togglePlay}
-              />
+              {!watching && scorePlay}
               <div ref={preview} className={styles.preview} hidden={watching}>
                 <div
                   ref={stage}
@@ -4692,68 +4790,10 @@ export function DrumEditor({
                       onCommit={coverBeats}
                     />
                   )}
-                  <div
-                    ref={beatsRow}
-                    hidden={!!over}
-                    aria-hidden={windowSlots.every((b) => barLinked(b.bar)) || undefined}
-                    className={styles.beats}
-                    role="group"
-                    aria-label="Select beat"
-                    {...beatDrag.row}
-                  >
-                    {windowSlots.map(({ bar: b, beat: i, flat }, n) => {
-                      if (barLinked(b)) return null;
-                      const item = sheet.bars[b][i];
-                      const box = music.boxes[n];
-                      const current = !rhythm && b === barIndex && beatIndex === i;
-                      const named =
-                        b === barIndex ? `Beat ${i + 1}` : `Bar ${b + 1}, beat ${i + 1}`;
-                      const run = selection?.kind === 'beats' ? rangeProps(range, flat) : undefined;
-                      // A split beat offers each eighth as a joined segment under the stave.
-                      const cells = beatCells(item, beatsOf[flat].length);
-                      return cells.map((c, j) => (
-                        <button
-                          ref={(el) => {
-                            if (!j && b === barIndex) beatBtns.current[i] = el;
-                          }}
-                          type="button"
-                          key={`${flat}-${j}`}
-                          className={box.cells && styles.cellTab}
-                          data-edge={
-                            !box.cells
-                              ? undefined
-                              : !j
-                                ? 'start'
-                                : j === cells.length - 1
-                                  ? 'end'
-                                  : 'middle'
-                          }
-                          data-current={(box.cells && current) || undefined}
-                          style={staveBox(box.cells?.[j] ?? box)}
-                          aria-label={box.cells ? `${named}, ${partName(j)}` : named}
-                          aria-pressed={current && part === j}
-                          {...run}
-                          onClick={(e) => (e.shiftKey ? extendBeats(here, flat) : choose(b, i, j))}
-                        >
-                          <span>{count(i, c.start, beatsOf[flat].length, c)}</span>
-                          {cellHits(item, c).length > 0 && (
-                            <span className={styles.beatDot} aria-hidden="true" />
-                          )}
-                        </button>
-                      ));
-                    })}
-                  </div>
+                  {!watching && beatSelector}
                 </div>
               </div>
-              <PlayFullScreen
-                sheet={named}
-                tempo={tempo}
-                chartId={chartId}
-                player={player}
-                bar={selection?.kind === 'bars' ? range[0] : barIndex}
-                className={styles.flank}
-                disabled={!hasNotes}
-              />
+              {!watching && fullPlay}
             </div>
           </div>
 

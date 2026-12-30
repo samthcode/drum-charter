@@ -29,7 +29,8 @@
   --tab-h: 46px;
   --ops-h: 40px;
   --tool-h: 36px;
-  --stave-h: clamp(60px, 30dvh - 154px, 110px);
+  --regular-stave-h: clamp(60px, 30dvh - 154px, 110px);
+  --stave-h: var(--regular-stave-h);
   --ribbon-stage-h: clamp(25px, 13dvh - 77px, 38px);
   --pad-grid-h: 208px;
   --rail: 42px;
@@ -244,7 +245,7 @@
   align-items: center;
   justify-content: center;
 }
-.stageRow .flank {
+.body .flank {
   width: 32px;
   height: 40px;
   min-height: 32px;
@@ -252,29 +253,18 @@
   padding: 0;
   color: var(--muted);
 }
-.stageRow .flank svg {
+.body .flank svg {
   width: 15px;
   height: 15px;
   fill: none;
 }
-.stageRow:has(.preview:not([hidden])) .flank {
+.stageRow .flank {
   height: 32px;
   align-self: flex-end;
 }
-.stageRow:has(.preview:not([hidden])) .flank,
+.stageRow .flank,
 .scoreStage .addRhythm {
   background: transparent;
-}
-.body:has(.top[data-recording='details']) .stageRow:has(.preview[hidden]) {
-  visibility: hidden;
-}
-.stageRow:has(.preview[hidden]) {
-  justify-content: flex-end;
-  position: absolute;
-  top: 0;
-  right: 64px;
-  width: auto;
-  z-index: 3;
 }
 /* The bars, what can be done to the chosen one, and the stave. */
 .score {
@@ -1991,14 +1981,24 @@
   flex: 1;
   min-width: 0;
 }
-.top .detailsButton {
+.top .detailsButton,
+.top .videoSwitch {
   flex: none;
   width: 40px;
   height: 44px;
   padding: 0;
+  color: var(--text);
+}
+.body .top :is(.detailsButton, .videoSwitch):is(:hover, :active):enabled {
+  background: none;
+  color: var(--accent);
+}
+.top .detailsButton {
+  margin-left: -6px;
+  justify-content: flex-start;
+  padding-left: 6px;
   font-size: 17px;
   font-weight: 620;
-  color: var(--text);
 }
 .top[data-recording='controls'] .name,
 .recording[hidden] {
@@ -2086,7 +2086,7 @@
    player and scrubber stay outside the scrolling pad, as one pinned header. */
 .editor.withVideo:global(.modal.pill-sheet):has([data-video-view]) {
   --video-top: 0px;
-  --player-width: clamp(200px, 100% - 196px, 356px);
+  --player-width: clamp(200px, 53%, 356px);
   /* Transport, gap, player and section scrubber. */
   --video-header-h: calc(44px + 4px + 200px + 44px);
 }
@@ -2097,70 +2097,83 @@
   margin-top: var(--video-header-h);
 }
 .top .videoSwitch {
-  flex: none;
+  margin-right: -4px;
   flex-direction: column;
   gap: 1px;
-  width: 46px;
-  height: 44px;
   font-size: 11px;
   font-weight: 630;
-  border-radius: 12px;
-  background: var(--drawer-control);
-  background-clip: padding-box;
-  border: 2px solid transparent;
-  color: var(--text);
 }
-.body[data-video-view='video'] {
-  /* Compare only the rows that switch. Bar actions and pad gaps are shared.
-     Score header, body inset, tabs, stave with counts, and two tool rows. */
-  --score-header-h: calc(
-    44px + 6px + var(--tab-h) + 11px + var(--stave-h) + 32px + 2 * var(--tool-h) + 3px
-  );
-  min-height: calc(100% + max(0px, var(--video-header-h) - var(--score-header-h)));
+.body[data-video-view] {
+  /* Hold the pad still across the switch. Give the taller of the two headers
+     to both views, spending spare height on the stave or around bar actions. */
+  --score-fixed-h: calc(44px + 6px + var(--tab-h) + 11px + 32px + 2 * var(--tool-h) + 3px);
+  --stave-h: max(var(--video-header-h) - var(--score-fixed-h), var(--regular-stave-h));
 }
 .withVideo:has([data-video-view='video']) :global(.pill-sheet-body) {
   padding-top: 0;
 }
-.body[data-video-view='video'] .preview,
+.body[data-video-view='video'] .stageRow,
 .body[data-video-view='video'] .toolbar {
   display: none;
 }
 .body[data-video-view='video'] .barStrip {
   /* Centre the actions in any spare height so the pad stays in place. */
-  padding: max(0px, (var(--score-header-h) - var(--video-header-h)) / 2) 0;
+  padding: calc((var(--score-fixed-h) + var(--stave-h) - var(--video-header-h)) / 2) 0;
   border: 0;
 }
 .body[data-video-view='video'] .barRow {
   position: absolute;
-  inset: 48px 10px auto calc(20px + var(--player-width));
+  inset: 48px 10px auto calc(16px + var(--player-width));
   height: 200px;
 }
 .body[data-video-view='video'] .barTabs {
+  --count-h: 32px;
+  --bar-gap: 4px;
   margin-right: 0;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--bar-gap);
   overflow: hidden auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
 }
 .body[data-video-view='video'] .barTab {
   width: 100%;
-  height: 47px;
-  flex-direction: row;
-  padding: 3px 6px;
+  /* Two staves plus one row of counts. Share any space left by a locked bar. */
+  flex: 1 0 calc((100% - var(--count-h)) / 2 - var(--bar-gap));
+  padding: 3px 2px 5px;
 }
 .body[data-video-view='video'] .barTab > span:first-child {
-  width: auto;
-  min-width: 24px;
   padding-inline: 2px;
-  flex-direction: column;
-  gap: 0;
-  align-items: center;
-  font-size: 13px;
+  font-size: 12px;
 }
 .body[data-video-view='video'] .barTab > svg {
-  min-width: 0;
-  max-width: 112px;
-  height: 32px;
+  flex: 1;
+  min-height: 0;
+  height: 0;
+}
+.barTabs .beats {
+  display: flex;
+  flex: none;
+  height: var(--count-h);
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-inline: contain;
+}
+.barTabs .beats button {
+  position: relative;
+  flex: 1 0 24px;
+  min-height: 0;
+  padding: 0;
+  font-size: 12px;
+}
+.barTabs .beats,
+.barTabs .beats button {
+  touch-action: manipulation;
+}
+.barTabs .beats::before,
+.barTabs .beats button::before {
+  content: none;
 }
 .body[data-video-view='video'] .barTab[data-range-start]:not([data-range-end]) {
   border-radius: 10px 10px 0 0;
