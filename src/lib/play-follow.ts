@@ -1,3 +1,4 @@
+import { edgeScrollSpeed } from './reorder';
 import { sectionBars } from './bar-count';
 import { computeSectionSpans, hasValidLyricTiming } from './bar-detection';
 import {
@@ -328,6 +329,47 @@ function placeWithin(
       endBpm !== null && last
         ? { bpm: endBpm, meter: last.meter, ...(last.unit && { unit: last.unit }) }
         : null,
+  };
+}
+
+/**
+ * Inverse of the spine playhead. Rows can have very different heights (lyrics, scores),
+ * so look up just the boxes needed for this frame. Cue rows have no duration of their own.
+ */
+export function timeAtY(
+  timeline: FollowTimeline,
+  y: number,
+  box: (segment: FollowSegment) => { top: number; bottom: number } | null,
+): number | null {
+  let low = 0;
+  let high = timeline.segments.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    const segment = timeline.segments[mid];
+    const rect = box(segment);
+    if (!rect) return null;
+    if (y < rect.top) high = mid;
+    else if (y >= rect.bottom) low = mid + 1;
+    else return segment.start + segment.duration * ((y - rect.top) / (rect.bottom - rect.top));
+  }
+  return timeline.segments[low]?.start ?? timeline.total;
+}
+
+/** The finger can travel over the header or dock at full speed. The handle
+ * stays clear of both, easing in from its existing position if grabbed there. */
+export function scrubPoint(
+  pointer: number,
+  offset: number,
+  previous: number,
+  top: number,
+  height: number,
+) {
+  const bottom = top + height;
+  const min = Math.min(top + 16, previous);
+  const max = Math.max(bottom - 50, previous);
+  return {
+    y: Math.max(min, Math.min(max, pointer - offset)),
+    speed: edgeScrollSpeed(pointer, top, bottom, Math.min(80, height * 0.22), 720),
   };
 }
 

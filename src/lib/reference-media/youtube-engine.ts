@@ -13,6 +13,7 @@ type YTPlayer = {
   unMute: () => void;
   getAvailablePlaybackRates: () => number[];
   getCurrentTime: () => number;
+  getPlayerState: () => number;
   getDuration: () => number;
   destroy: () => void;
 };
@@ -97,6 +98,8 @@ export function createYouTubeEngine(
   /** Until it has been played, moving it would start it, so it is cued again instead. */
   let begun = false;
   let cued = 0;
+  let previewAt = -Infinity;
+  let previewTime: number | null = null;
   let asked = false;
   let rate = 1;
   let level = 1;
@@ -188,7 +191,16 @@ export function createYouTubeEngine(
       clearTimeout(starting);
       player?.pauseVideo();
     },
+    // Let the chart paint every frame. Only ask for the latest video frame a few times a
+    // second, without forcing a download. Release always seeks with allowSeekAhead.
+    preview(time) {
+      if (!begun || time === previewTime || performance.now() - previewAt < 120) return;
+      previewAt = performance.now();
+      previewTime = time;
+      player?.seekTo(time, false);
+    },
     seek(time) {
+      previewTime = null;
       if (begun) player?.seekTo(time, true);
       else {
         cued = time;
@@ -204,6 +216,8 @@ export function createYouTubeEngine(
       level = next;
       applyLevel();
     },
+    isPaused: () => player?.getPlayerState() === STATE.paused,
+    hasEnded: () => player?.getPlayerState() === STATE.ended,
     time: () => (begun ? (player?.getCurrentTime() ?? 0) : cued),
     destroy() {
       gone = true;

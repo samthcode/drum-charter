@@ -51,6 +51,7 @@ export async function mockYouTube(page: Page, { error }: { error?: number } = {}
               : this.on.onReady({ target: this }), 20);
           }
           say(data) { setTimeout(() => this.on.onStateChange({ data, target: this }), 10); }
+          getPlayerState() { return this.since === null ? 2 : 1; }
           getCurrentTime() {
             // It hears from its frame only a few times a second.
             const at = this.since === null ? this.at

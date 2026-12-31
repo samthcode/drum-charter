@@ -55,25 +55,18 @@ test('empty charts offer a first section, and custom titles retain their musical
   await sheet.getByRole('button', { name: 'Custom title…', exact: true }).click();
   await sheet.getByRole('textbox', { name: 'Custom section title', exact: true }).fill('Big hook');
   await sheet.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(
-    page.getByRole('button', { name: 'Cycle highlight for Big hook: Orchid', exact: true }),
-  ).toBeVisible();
-  for (const name of ['Orchid', 'Amber', 'Crimson'])
-    await page
-      .getByRole('button', { name: `Cycle highlight for Big hook: ${name}`, exact: true })
-      .click();
-  await expect(
-    page.getByRole('button', { name: 'Cycle highlight for Big hook: Off', exact: true }),
-  ).toBeVisible();
   await page.getByRole('button', { name: 'Edit Big hook type', exact: true }).click();
   sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('button', { name: 'Highlight: Orchid' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await sheet.getByRole('button', { name: 'Highlight: Off' }).click();
   await expect(sheet.getByRole('button', { name: 'Chorus', exact: true })).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Re-intro', exact: true })).toBeVisible();
   await sheet.getByRole('button', { name: 'Use automatic title', exact: true }).click();
   await sheet.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(
-    page.getByRole('button', { name: 'Cycle highlight for Chorus 1: Off', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit Chorus 1 type' })).toBeVisible();
   const exported = await backup(page),
     section = exported.library.charts.find((item) => item.id === chart.id)!.content.sections[0];
   expect(section.role).toBe('chorus');

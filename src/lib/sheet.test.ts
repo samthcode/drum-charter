@@ -24,7 +24,6 @@ import {
   confirmSectionBars,
   insertSheetLine,
   isUncertainBars,
-  nextSheetHighlight,
   sheetHighlight,
   noteText,
   preferredView,
@@ -92,14 +91,6 @@ describe('timeline tempo changes', () => {
 });
 
 describe('chart sheet lines', () => {
-  it('cycles every highlight and returns to an unannotated section', () => {
-    expect(nextSheetHighlight(undefined)).toBe('purple');
-    expect(nextSheetHighlight('purple')).toBe('amber');
-    expect(nextSheetHighlight('amber')).toBe('crimson');
-    expect(nextSheetHighlight('crimson')).toBe('none');
-    expect(nextSheetHighlight('none')).toBe('purple');
-  });
-
   it('inserts on either side without changing existing occurrences or hidden candidates', () => {
     const first = blankSheetLine(),
       hidden = blankSheetLine(),

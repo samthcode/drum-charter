@@ -768,17 +768,15 @@ function ChartReader({
           },
         }
       : undefined;
-  const playheadRef = useRef<HTMLSpanElement>(null);
-  const keepInViewRef = useRef<ChartPlayheadController['activeBox'] | null>(null);
+  const scorePlayheadRef = useRef<ChartPlayheadController | null>(null);
   const follow = usePlayFollow({
     media: referenceClock,
     timeline: followTimeline,
     rootRef: scrollRef,
-    playheadRef,
     // Without a main source the lyrics view assembles section copies; their lines don't
     // match the timeline's, so only section rows can be followed.
     lineAnchors: Boolean(chartSource?.lines.length),
-    keepInView: keepInViewRef,
+    scorePlayheadRef,
   });
   // An editor opened over a closed stage has its own clock. Keep the chart's
   // timer and its paused position, stopping it only when that recording plays.
@@ -791,8 +789,9 @@ function ChartReader({
       }),
     [borrowed, pauseChart],
   );
+  const soundStatus = follow.scrubbing ? 'paused' : follow.status;
   usePlayClick({
-    status: follow.status,
+    status: soundStatus,
     run: follow.run,
     elapsed: follow.elapsed,
     timeline: followTimeline,
@@ -807,7 +806,7 @@ function ChartReader({
   });
   const grooves = usePlayGrooves({
     // Two songs are here while a gig turns the page. Only the one on stage sounds.
-    status: standby ? 'idle' : follow.status,
+    status: standby ? 'idle' : soundStatus,
     run: follow.run,
     elapsed: follow.elapsed,
     timeline: followTimeline,
@@ -819,6 +818,7 @@ function ChartReader({
     media: referenceClock,
   });
   const scorePlayhead = useChartPlayhead({
+    scrubbing: follow.scrubbing,
     status: standby ? 'idle' : follow.status,
     elapsed: follow.elapsed,
     timeline: followTimeline,
@@ -826,7 +826,7 @@ function ChartReader({
     media: referenceClock,
   });
   useLayoutEffect(() => {
-    keepInViewRef.current = scorePlayhead?.activeBox ?? null;
+    scorePlayheadRef.current = scorePlayhead;
   }, [scorePlayhead]);
 
   // A song on its way out of the gig stage stops with it. Before paint, so its follow never
@@ -2451,7 +2451,7 @@ function ChartReader({
                 }
                 paired={paired}
                 lyricControls={paired ? pairedSizeControl : undefined}
-                playheadRef={followTimeline ? playheadRef : undefined}
+                playhead={follow.playhead}
                 onEditLyrics={gig || snapshot ? undefined : setLyricEditingId}
                 onOpenLyrics={hasLinkedLyrics ? openSectionLyrics : undefined}
                 onCue={gig || snapshot ? undefined : pinCue}
