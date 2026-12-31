@@ -41,6 +41,10 @@ export function barTempo({
   const target = ramp?.bpm ?? displayBpm(here.bpm);
   const base = from === 1 && !ramp && !tempos.some((c) => c.bar === 1);
   const last = Math.min(count + 1, tempos.find((c) => c.bar > from)?.bar ?? Infinity);
+  // A later BPM can interrupt a stored ramp. Edit its audible span without
+  // moving or replacing the interruption, or silently extending the ramp.
+  const stop = Math.min(last, arrival);
+  const interrupted = !!ramp && stop < arrival;
   const previous = tempos.findLast((c) => c.bar < from);
   const existing = changes.find((c) => c.bar === from);
   const incoming = from === 1 ? start.bpm : bars[from - 2].endBpm;
@@ -69,7 +73,7 @@ export function barTempo({
     } else onChange(editBar(changes, from, { toBar: undefined }));
   }
   function move(next: number) {
-    if (!ramp || next === from) return;
+    if (!ramp || next === from || next <= (previous?.bar ?? 0) || next >= stop) return;
     onChange(
       editBar(clear(changes), next, {
         bpm: ramp.bpm,
@@ -90,7 +94,11 @@ export function barTempo({
   }
   if (target && !limit)
     handles.push({
-      index: ramp ? arrival - 1 : from - 1,
+      index: ramp ? stop - 1 : from - 1,
+      ...(interrupted && {
+        position: bars[stop - 2].endBpm,
+        sensitivity: (arrival - from) / (stop - from),
+      }),
       label: ramp ? 'Target BPM' : 'Tempo at bar ' + from,
       value: target,
       set: apply,
@@ -105,7 +113,7 @@ export function barTempo({
               value={from}
               onChange={(e) => move(Number(e.target.value))}
             >
-              {bars.slice(0, arrival - 1).map((_, i) => (
+              {bars.slice(0, stop - 1).map((_, i) => (
                 <option key={i} value={i + 1} disabled={i + 1 <= (previous?.bar ?? 0)}>
                   Bar {i + 1}
                 </option>
@@ -156,17 +164,17 @@ export function barTempo({
         label={(ramp ? 'Target ' : '') + tempoUnitText(here.meter, here.unit)}
       />
       <div className={styles.choice}>
+        {ramp && (
+          <button type="button" onClick={() => onChange(clear(changes))}>
+            Remove
+          </button>
+        )}
         <button type="button" aria-pressed={!ramp} onClick={jump}>
           Jump
         </button>
         <button type="button" aria-pressed={!!ramp} disabled={!canRamp} onClick={gradual}>
           Gradual
         </button>
-        {ramp && (
-          <button type="button" onClick={() => onChange(clear(changes))}>
-            Remove
-          </button>
-        )}
       </div>
     </>
   );
@@ -184,6 +192,7 @@ function BpmInput({
   label: string;
   disabled: boolean;
 }) {
+  // Applying each digit can shrink an automatic count past the bar being edited.
   const [typed, setTyped] = useState<string | null>(null);
   function step(delta: number) {
     setTyped(null);
@@ -212,12 +221,19 @@ function BpmInput({
         disabled={disabled}
         value={typed ?? (value || '')}
         onFocus={(e) => e.target.select()}
-        onChange={(e) => {
-          setTyped(e.target.value);
-          if (e.target.validity.valid && e.target.valueAsNumber > 0)
-            onChange(e.target.valueAsNumber);
+        onChange={(e) => setTyped(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
         }}
-        onBlur={() => setTyped(null)}
+        onBlur={(e) => {
+          const input = e.currentTarget;
+          if (typed !== null && input.validity.valid && input.valueAsNumber > 0)
+            onChange(input.valueAsNumber);
+          setTyped(null);
+        }}
       />
       <button
         type="button"

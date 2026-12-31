@@ -253,11 +253,21 @@ export function SectionEditSheet({
   const customInputRef = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [savedFlash, setSavedFlash] = useState(false);
+  const sectionTimingLink = useRef<HTMLButtonElement>(null);
+  const barsScroll = useRef({ top: 0, left: 0 });
   const timingLink = useRef<HTMLButtonElement>(null);
   const arrangeLink = useRef<HTMLButtonElement>(null);
   function backToSection(fermata = false) {
     if (page === 'timing' && timingParent === 'bars' && !fermata) {
       setPage('bars');
+      requestAnimationFrame(() => {
+        const dialog = sectionTimingLink.current?.closest('dialog');
+        const body = dialog?.querySelector<HTMLElement>('.pill-sheet-body');
+        const strip = dialog?.querySelector<HTMLElement>('[data-bar-strip]');
+        if (body) body.scrollTop = barsScroll.current.top;
+        if (strip) strip.scrollLeft = barsScroll.current.left;
+        sectionTimingLink.current?.focus({ preventScroll: true });
+      });
       return;
     }
     const link = page === 'arrange' ? arrangeLink : timingLink;
@@ -818,12 +828,25 @@ export function SectionEditSheet({
               <button
                 type="button"
                 className={styles.sheetBarAction}
-                onClick={() => {
+                ref={sectionTimingLink}
+                title={changes.length ? 'Review changes to neighbouring bar counts' : undefined}
+                onClick={(event) => {
+                  const dialog = event.currentTarget.closest('dialog');
+                  barsScroll.current = {
+                    top: dialog?.querySelector('.pill-sheet-body')?.scrollTop ?? 0,
+                    left: dialog?.querySelector('[data-bar-strip]')?.scrollLeft ?? 0,
+                  };
                   setTimingParent('bars');
                   setPage('timing');
+                  requestAnimationFrame(() =>
+                    dialog
+                      ?.querySelector<HTMLElement>('.pill-sheet-dismiss')
+                      ?.focus({ preventScroll: true }),
+                  );
                 }}
               >
                 <SlidersHorizontal size={15} /> Section timing
+                {changes.length > 0 && <span aria-hidden="true">· {changes.length}</span>}
               </button>
               <PillHeroButton type="submit" form={formId}>
                 {shortcut ? (savedFlash ? 'Saved' : 'Save') : 'Done'}
@@ -954,8 +977,9 @@ export function SectionEditSheet({
               onMusic={updateMusic}
               discard={pendingDiscard}
             />
-            {showConfirmChip && (
+            {isUncertainBars(section) && (
               <button
+                style={{ visibility: showConfirmChip ? 'visible' : 'hidden' }}
                 type="button"
                 className={styles.confirmBarsChip}
                 aria-label={`Confirm ${confirmCount}`}
@@ -964,7 +988,7 @@ export function SectionEditSheet({
                 Confirm {initialBars}
               </button>
             )}
-            {estimateRows()}
+            {/* Estimates stay in Section timing so they never move a control under a tap. */}
           </form>
         ) : page === 'timing' ? (
           <SectionTiming

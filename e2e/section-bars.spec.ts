@@ -106,3 +106,54 @@ test('a long strip pans, follows keyboard selection and lets you drag a ramp und
   await button(page, 'Remove').click();
   await expect(target).toHaveCount(0);
 });
+
+test('typing a tempo one digit at a time keeps the edited bar in an automatic count', async ({
+  page,
+}) => {
+  await openChart(page, false, (chart) => {
+    chart.content.bpmAuto = false;
+    Object.assign(chart.content.sections[0], { bars: 8, barsAuto: true });
+  });
+  await shortcut(page);
+  await bar(page, 4).click();
+  await button(page, 'Tempo').click();
+  const field = page.getByRole('spinbutton', { name: 'BPM', exact: true });
+  await field.selectText();
+  await field.pressSequentially('125');
+  await expect(field).toHaveValue('125');
+  await field.press('Enter');
+  await expect(bar(page, 4)).toHaveAccessibleName(/125 BPM/);
+  await expect(page.getByLabel('Bar count or expression')).toHaveValue('10');
+});
+
+test('repeated tempo taps stay on the stepper when the edit changes a neighbouring estimate', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await openChart(page, false, (chart) => {
+    chart.content.bpmAuto = false;
+    chart.content.bpm = 96;
+    Object.assign(chart.content.sections[0], {
+      bars: 8,
+      barsAuto: false,
+      changeScope: 'section',
+      changes: [
+        { id: 'r', bar: 3, bpm: 120, meter: '', note: '', toBar: 7 },
+        { id: 'm', bar: 5, bpm: null, meter: '3/4', note: '' },
+        { id: 'back', bar: 6, bpm: null, meter: '4/4', note: '' },
+      ],
+    });
+  });
+  await shortcut(page);
+  await bar(page, 4).click();
+  await button(page, 'Tempo').click();
+  await seeWhatIsThere(page);
+  const box = (await button(page, 'Increase BPM').boundingBox())!;
+  for (let i = 0; i < 7; i++) {
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await seeWhatIsThere(page);
+  }
+  await expect(page.getByRole('spinbutton', { name: 'Target BPM' })).toHaveValue('127');
+  await button(page, 'Section timing').click();
+  await expect(page.getByRole('switch', { name: /Also update/ }).first()).toBeVisible();
+});

@@ -66,23 +66,43 @@ export function setBarMeter(
   const old = nextTempo(before, current ?? {});
   const following = changes.find((c) => c.bar === bar + 1);
   const unit = stateTempo(before, { meter, bpm: null, relation }).tempoUnit;
+  // Old charts with no stored unit count the written beat at *each* metre.
+  // Avoid turning that into an explicit unit that carries across later changes.
+  const stated =
+    before.unit || unit !== writtenUnit(before.meter) || unit !== writtenUnit(meter)
+      ? unit
+      : undefined;
   const next = editBar(changes, bar, {
     meter: meter === before.meter ? '' : meter,
-    tempoUnit: current?.bpm ? (current.tempoUnit ?? unit) : unit,
+    tempoUnit: current?.bpm ? (current.tempoUnit ?? stated) : stated,
   });
-  // Reverting an odd bar should also clear the now redundant return marker. Keep
-  // any independent note, pulse change or ramp on that boundary.
+  // Reverting an odd bar also clears its redundant return. Keep any independent
+  // note, pulse change or ramp on that boundary.
   if (
     meter === before.meter &&
     old.meter !== meter &&
     following?.meter === meter &&
     !following.bpm &&
-    following.tempoUnit === (before.unit ?? writtenUnit(meter))
+    (following.tempoUnit ?? writtenUnit(meter)) === (before.unit ?? writtenUnit(meter))
   )
     return editBar(next, bar + 1, { meter: '', tempoUnit: undefined });
-  if (!only || bar >= count || following?.meter || meter === old.meter) return next;
-  return editBar(next, bar + 1, {
-    meter: old.meter,
-    tempoUnit: following?.tempoUnit ?? old.unit ?? writtenUnit(old.meter),
-  });
+  if (!only || bar >= count || meter === old.meter) return next;
+
+  let result = following?.meter ? next : editBar(next, bar + 1, { meter: old.meter });
+  // An explicit pulse can be necessary for the odd bar (e.g. quavers held
+  // into 6/8). Preserve the original pulse until the two histories converge.
+  let original = old;
+  let edited = nextTempo(before, next.find((c) => c.bar === bar) ?? {});
+  for (const change of result.filter((c) => c.bar > bar).sort((a, b) => a.bar - b.bar)) {
+    original = nextTempo(original, changes.find((c) => c.bar === change.bar) ?? {});
+    edited = nextTempo(edited, change);
+    if (edited.unit === original.unit) break;
+    if (!change.meter) continue;
+    const expected = original.unit ?? writtenUnit(original.meter);
+    if (expected && expected !== (edited.unit ?? writtenUnit(edited.meter))) {
+      result = editBar(result, change.bar, { tempoUnit: expected });
+      edited = { ...edited, unit: expected };
+    }
+  }
+  return result;
 }

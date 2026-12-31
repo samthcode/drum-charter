@@ -1,14 +1,21 @@
 'use client';
 
-import { useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import {
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from 'react';
 import { ChartSpline, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import { scoreName, type SheetsDraft } from '@/lib/drums';
 import { playedTempo } from '@/lib/playback/chart-tempo';
 import { scoresByBar, placeNote } from '@/lib/score-placement';
 import { editBar, sectionBarsLayout, setBarMeter } from '@/lib/section-bars';
-import { buildSectionRuns } from '@/lib/section-tempo';
+import { buildSectionRuns, displayBpm } from '@/lib/section-tempo';
 import { meterRelation } from '@/lib/section-meter';
-import type { Tempo } from '@/lib/tempo-unit';
+import { shownTempo, tempoText, tempoUnitText, type Tempo } from '@/lib/tempo-unit';
 import type { SectionChange } from '@/lib/model-core';
 import { BarStrip } from './bar-strip';
 import { barTempo } from './bar-tempo';
@@ -53,6 +60,7 @@ export function SectionBars({
   onMusic: Dispatch<SetStateAction<SheetsDraft>>;
   discard: PendingDiscardController;
 }) {
+  const inspector = useRef<HTMLDivElement>(null);
   const [only, setOnly] = useState(true);
   const [loop, setLoop] = useState(false);
   const [placing, setPlacing] = useState(false);
@@ -95,9 +103,10 @@ export function SectionBars({
     return (
       <div className={styles.inspector}>
         {header}
-        <p className="muted">Enter a bar count to show the strip.</p>
+        <div className={styles.empty}>Enter a bar count to show the strip.</div>
       </div>
     );
+  const shown = shownTempo(current);
   const change = changes.find((c) => c.bar === bar);
   const sheet = heard[bar - 1];
   const score =
@@ -122,6 +131,10 @@ export function SectionBars({
   }
   function open(next: BarTool | null) {
     setTool(next);
+    const focus = next ? '[data-back]' : '[data-tool="' + tool + '"]';
+    requestAnimationFrame(() =>
+      inspector.current?.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true }),
+    );
     setOnly(true);
     setMeterBase(undefined);
     setPlacing(false);
@@ -146,16 +159,37 @@ export function SectionBars({
   }
   const tempo =
     tool === 'tempo'
-      ? barTempo({ bars, bar, start, changes, onChange: update, onStart, onSelect: select, stated })
+      ? barTempo({
+          bars,
+          bar,
+          start,
+          changes,
+          onChange: update,
+          onStart,
+          onSelect: setSelection,
+          stated,
+        })
       : null;
   const row = (key: BarTool, title: string, value: string) => (
-    <button type="button" className={styles.property} onClick={() => open(key)}>
+    <button type="button" data-tool={key} className={styles.property} onClick={() => open(key)}>
       {title}
       <span>{value}</span>
       <ChevronRight size={15} />
     </button>
   );
-  const choices = (a: string, b: string, second: boolean, onPick: (next: boolean) => void) => (
+  // Playback carries the notes or the beat into a ramp according to both
+  // metres. A 4/4 ↔ 12/8 boundary can change that reading even for one bar.
+  const rampNext = only && bar < count && changes.some((c) => c.bar === bar + 1 && c.toBar);
+  const priorRampStart =
+    rampNext && meterBase ? sectionBarsLayout(start, meterBase, count).bars[bar] : undefined;
+  const relation = meterRelation(before, current.meter, change?.tempoUnit);
+  const choices = (
+    a: string,
+    b: string,
+    second: boolean,
+    onPick: (next: boolean) => void,
+    extra?: ReactNode,
+  ) => (
     <div className={styles.choice}>
       <button type="button" aria-pressed={!second} onClick={() => onPick(false)}>
         {a}
@@ -163,13 +197,15 @@ export function SectionBars({
       <button type="button" aria-pressed={second} onClick={() => onPick(true)}>
         {b}
       </button>
+      {extra}
     </div>
   );
   return (
-    <div className={styles.inspector}>
+    <div ref={inspector} className={styles.inspector}>
       {header}
       <BarStrip
         {...layout}
+        tool={tool}
         heard={heard}
         sheets={sheets}
         selected={bar - 1}
@@ -180,15 +216,22 @@ export function SectionBars({
       <div className={styles.toolbar}>
         <button
           type="button"
+          data-back=""
           disabled={!tool}
           onClick={() => open(null)}
           aria-label={tool ? 'Back to bar ' + bar : undefined}
         >
           {tool && <ChevronLeft size={17} />}Bar {bar}
-          {current.seconds !== null && <small>{current.seconds.toFixed(2)} s</small>}
+          {current.seconds !== null && (
+            <small>
+              {current.seconds.toFixed(2)} s · {displayBpm(shown.bpm)}{' '}
+              {tempoUnitText(current.meter, shown.unit)}
+            </small>
+          )}
         </button>
         <button
           type="button"
+          data-tool="tempo"
           aria-pressed={tool === 'tempo'}
           onClick={() => open(tempo ? null : 'tempo')}
         >
@@ -213,31 +256,53 @@ export function SectionBars({
               onChange={(meter) => {
                 const original = meterBase ?? changes;
                 setMeterBase(original);
-                update(setBarMeter(start, original, count, bar, meter, only));
+                update(
+                  setBarMeter(
+                    start,
+                    original,
+                    count,
+                    bar,
+                    meter,
+                    only,
+                    meter === current.meter ? relation : undefined,
+                  ),
+                );
               }}
             />
-            {choices('This bar', 'From here', !only, (from) => {
-              setOnly(!from);
-              if (meterBase)
-                update(setBarMeter(start, meterBase, count, bar, current.meter, !from));
-            })}
-            {change?.meter && (
-              <button
-                type="button"
-                className={styles.inherit}
-                onClick={() => {
-                  setMeterBase(undefined);
-                  update(setBarMeter(start, changes, count, bar, before.meter, false));
-                }}
-              >
-                Inherit · {before.meter}
-              </button>
+            {choices(
+              'This bar',
+              'From here',
+              !only,
+              (from) => {
+                setOnly(!from);
+                if (meterBase)
+                  update(setBarMeter(start, meterBase, count, bar, current.meter, !from, relation));
+              },
+              change?.meter && (
+                <button
+                  type="button"
+                  aria-label={'Inherit · ' + before.meter}
+                  title={'Inherit · ' + before.meter}
+                  onClick={() => {
+                    setMeterBase(undefined);
+                    update(setBarMeter(start, changes, count, bar, before.meter, false));
+                  }}
+                >
+                  Inherit
+                </button>
+              ),
             )}
-            {!change?.bpm && !(only && changes.some((c) => c.bar === bar + 1 && c.toBar)) && (
+            {priorRampStart && priorRampStart.bpm !== bars[bar].bpm && (
+              <span role="status">
+                The ramp at bar {bar + 1} now starts at {tempoText(bars[bar])} (was{' '}
+                {tempoText(priorRampStart)}).
+              </span>
+            )}
+            {!change?.bpm && !rampNext && (
               <RelationChoice
                 before={before}
                 meter={current.meter}
-                value={meterRelation(before, current.meter, change?.tempoUnit)}
+                value={relation}
                 onChange={(relation) =>
                   update(
                     setBarMeter(
@@ -319,22 +384,21 @@ export function SectionBars({
                 )}
               </>
             )}
-            <div hidden={!adding && !discard.pending}>
-              <SheetAttachments
-                draft={music}
-                onChange={(fn) => {
-                  onMusic(fn);
-                  setPlacing(false);
-                }}
-                label={label}
-                target={{ kind: 'section', sectionId }}
-                meter={current.meter}
-                tempo={playedTempo(current)}
-                meters={meters}
-                place={{ bar, loop }}
-                discard={discard}
-              />
-            </div>
+            <SheetAttachments
+              showTools={adding}
+              draft={music}
+              onChange={(fn) => {
+                onMusic(fn);
+                setPlacing(false);
+              }}
+              label={label}
+              target={{ kind: 'section', sectionId }}
+              meter={current.meter}
+              tempo={playedTempo(current)}
+              meters={meters}
+              place={{ bar, loop }}
+              discard={discard}
+            />
           </>
         )}
         {(error || (limit && tool && tool !== 'score')) && (

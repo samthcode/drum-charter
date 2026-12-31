@@ -54,3 +54,18 @@ test('reverting an odd bar clears its return marker and leaves the next note int
   const odd = setBarMeter(start, note, 8, 5, '3/4', true);
   expect(setBarMeter(start, odd, 8, 5, '4/4', false)).toEqual(note);
 });
+
+test('one odd bar preserves the written beats of legacy changes with no pulse marked', () => {
+  const changes = editBar([], 5, { meter: '6/8' });
+  const expected = sectionBarsLayout(start, changes, 8)
+    .bars.slice(3)
+    .map((b) => b.seconds);
+  for (const meter of ['3/4', '6/8']) {
+    const next = setBarMeter(start, changes, 8, 3, meter, true);
+    expect(
+      sectionBarsLayout(start, next, 8)
+        .bars.slice(3)
+        .map((b) => b.seconds),
+    ).toEqual(expected);
+  }
+});

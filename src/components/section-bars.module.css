@@ -75,13 +75,16 @@
   cursor: grab;
   --fade-left: 0px;
   --fade-right: 0px;
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    black var(--fade-left),
-    black calc(100% - var(--fade-right)),
-    transparent
-  );
+  /* Leave sticky score names fully legible above the fading bar edges. */
+  mask-image:
+    linear-gradient(black 44px, transparent 44px),
+    linear-gradient(
+      to right,
+      transparent,
+      black var(--fade-left),
+      black calc(100% - var(--fade-right)),
+      transparent
+    );
 }
 .tape[data-left] {
   --fade-left: 14px;
@@ -91,11 +94,6 @@
 }
 .bar > :not(.ticks) {
   transform: translateX(var(--label-x));
-}
-.speed em {
-  font-size: 9px;
-  font-weight: 500;
-  font-style: normal;
 }
 .speed {
   font-weight: 550;
@@ -377,14 +375,15 @@
 }
 .choice button {
   flex: 1;
+  font-size: 14px;
   padding: 0 6px;
 }
-.inherit {
-  background: none;
-  border: 0;
+.empty {
+  min-height: calc(56px + 178px + 64px + 154px);
+  display: grid;
+  place-items: center;
   color: var(--muted);
-  font-size: 13px;
-  min-height: 44px;
+  font-size: 14px;
 }
 .note {
   display: grid;

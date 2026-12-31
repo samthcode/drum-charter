@@ -1761,7 +1761,9 @@ export function SheetAttachments({
   reuse,
   meters,
   place,
+  showTools = true,
 }: {
+  showTools?: boolean;
   /** The bar inspector supplies an explicit placement and shows its own score controls. */
   place?: DrumSheet['playsFrom'];
   draft: SheetsDraft;
@@ -2440,26 +2442,33 @@ export function SheetAttachments({
   }
   return (
     <div className={styles.attachments} ref={container}>
-      <div className={styles.tools}>
-        <button
-          ref={addBtnRef}
-          type="button"
-          className={styles.action}
-          onClick={() => {
-            if (meter && !supportedMeter(meter)) setChoosingMeter(true);
-            else startNew(meter);
-          }}
-        >
-          <Plus size={15} />
-          {place ? 'Write score' : 'Add sheet music'}
-        </button>
-        {saved.length > 0 && (
-          <button type="button" className={styles.action} onClick={() => setPicking(true)}>
-            <LibraryIcon size={14} />
-            From Sheet Music
+      {place && conflict && (
+        <p className={styles.conflict} role="status">
+          Score changed elsewhere. Saved a copy.
+        </p>
+      )}
+      {showTools && (
+        <div className={styles.tools}>
+          <button
+            ref={addBtnRef}
+            type="button"
+            className={styles.action}
+            onClick={() => {
+              if (meter && !supportedMeter(meter)) setChoosingMeter(true);
+              else startNew(meter);
+            }}
+          >
+            <Plus size={15} />
+            {place ? 'Write score' : 'Add sheet music'}
           </button>
-        )}
-      </div>
+          {saved.length > 0 && (
+            <button type="button" className={styles.action} onClick={() => setPicking(true)}>
+              <LibraryIcon size={14} />
+              From Sheet Music
+            </button>
+          )}
+        </div>
+      )}
       {discard.pending ? (
         <div
           ref={discardNoticeRef}

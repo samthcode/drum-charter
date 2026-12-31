@@ -25,6 +25,8 @@ test('author gradual speed-up inside a section, view contour graph, and read in 
   await dialog.getByLabel('Ramp arrives at').selectOption('8');
   await dialog.getByRole('spinbutton', { name: 'Target BPM' }).fill('128');
 
+  await page.keyboard.press('Tab');
+
   // The overlay follows the new endpoints.
   const graph = dialog.getByRole('img', { name: /Tempo contour from 96 to 128 BPM/ });
   await expect(graph).toBeVisible();

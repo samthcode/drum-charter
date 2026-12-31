@@ -15,7 +15,14 @@ const tones = [
   'var(--role-bridge)',
   'var(--cue-between-ink)',
 ];
-export type Handle = { index: number; value: number; label: string; set: (bpm: number) => void };
+export type Handle = {
+  index: number;
+  value: number;
+  position?: number;
+  sensitivity?: number;
+  label: string;
+  set: (bpm: number) => void;
+};
 
 export function BarStrip({
   bars,
@@ -27,6 +34,7 @@ export function BarStrip({
   selected,
   onSelect,
   handles,
+  tool,
 }: {
   bars: SectionBar[];
   total: number;
@@ -37,6 +45,7 @@ export function BarStrip({
   selected: number;
   onSelect: (index: number, score?: boolean) => void;
   handles?: Handle[];
+  tool: string | null;
 }) {
   const tape = useRef<HTMLDivElement>(null);
   const windowRef = useRef<HTMLSpanElement>(null);
@@ -91,6 +100,8 @@ export function BarStrip({
     drag && handles?.[drag.index] ? pos(handles[drag.index].index) * scale : undefined;
   useLayoutEffect(() => {
     const el = tape.current!;
+    // Opening an inspector tool should always reveal the bar it will edit.
+    const margin = tool ? 14 : 0;
     // A tempo edit changes every x position. Keep the grabbed point under the pointer.
     if (drag && dragLeft !== undefined) {
       el.scrollLeft = dragLeft - drag.x;
@@ -104,10 +115,10 @@ export function BarStrip({
     if (from !== undefined && to !== undefined && to - from + 44 <= el.clientWidth) {
       if (from - 22 < el.scrollLeft || to + 22 > el.scrollLeft + el.clientWidth)
         el.scrollLeft = (from + to - el.clientWidth) / 2;
-    } else if (left < el.scrollLeft || right > el.scrollLeft + el.clientWidth)
+    } else if (left < el.scrollLeft + margin || right > el.scrollLeft + el.clientWidth - margin)
       el.scrollLeft = left - Math.max(0, (el.clientWidth - (right - left)) / 2);
     track();
-  }, [left, right, from, to, drag, dragLeft]);
+  }, [left, right, from, to, drag, dragLeft, tool]);
   function scrub(event: PointerEvent<HTMLDivElement>) {
     const box = windowRef.current!.parentElement!.getBoundingClientRect();
     const el = tape.current!;
@@ -142,6 +153,8 @@ export function BarStrip({
     }
     cursor = end;
   }
+  // Inset the curve endpoints to the centres of their 44px touch targets.
+  const curveX = (i: number) => Math.max(22, Math.min(width - 22, pos(i) * scale));
   const start = bars[0].bpm,
     end = bars.at(-1)!.endBpm;
   return (
@@ -170,6 +183,7 @@ export function BarStrip({
         <span>{bars.length}</span>
       </div>
       <div
+        data-bar-strip=""
         className={styles.tape}
         role="group"
         aria-label="Section bars"
@@ -264,9 +278,6 @@ export function BarStrip({
                     <span data-change={b.meter !== bars[i - 1]?.meter || undefined}>{b.meter}</span>
                     <span className={styles.speed}>
                       {speed ? (unit === 'BPM' ? speed : unit + ' ' + speed) : '—'}
-                      {speed > 0 && unit === 'BPM' && speed < 1000 && Number.isInteger(speed) && (
-                        <em> BPM</em>
-                      )}
                     </span>
                     <small title={note}>{note}</small>
                   </>
@@ -291,7 +302,7 @@ export function BarStrip({
                     .map((b, i) =>
                       !b.bpm
                         ? ''
-                        : `${bars[i - 1]?.bpm ? 'L' : 'M'}${b.left * scale} ${y(b.bpm)} L${pos(i + 1) * scale} ${y(b.endBpm)}`,
+                        : `${bars[i - 1]?.bpm ? 'L' : 'M'}${curveX(i)} ${y(b.bpm)} L${curveX(i + 1)} ${y(b.endBpm)}`,
                     )
                     .join(' ')}
                 />
@@ -308,8 +319,8 @@ export function BarStrip({
                   aria-valuenow={handle.value}
                   aria-orientation="vertical"
                   style={{
-                    left: Math.max(22, Math.min(width - 22, pos(handle.index) * scale)),
-                    top: 44 + y(handle.value),
+                    left: curveX(handle.index),
+                    top: 44 + y(handle.position ?? handle.value),
                   }}
                   onPointerDown={(e) => {
                     e.stopPropagation();
@@ -327,7 +338,8 @@ export function BarStrip({
                   onPointerMove={(e) => {
                     if (drag?.index === i && e.currentTarget.hasPointerCapture(e.pointerId)) {
                       const next = Math.round(
-                        drag.start + ((drag.y - e.clientY) * drag.range) / 71,
+                        drag.start +
+                          ((drag.y - e.clientY) * drag.range * (handle.sensitivity ?? 1)) / 71,
                       );
                       if (next !== handle.value) handle.set(Math.max(1, Math.min(999, next)));
                     }
