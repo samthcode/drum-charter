@@ -527,8 +527,19 @@ html:has(.stage:not([data-leaving])) {
   }
 }
 @media (max-width: 375px) {
+  .chipRow {
+    gap: 2px;
+    padding-inline: max(4px, env(safe-area-inset-left, 0px))
+      max(4px, env(safe-area-inset-right, 0px));
+  }
   .chipRow .chip:not(.iconOnly) {
     padding-inline: 4px;
+  }
+  .speed {
+    width: 44px;
+  }
+  .skip button {
+    width: 33px;
   }
 }
 @media (max-width: 390px) {
