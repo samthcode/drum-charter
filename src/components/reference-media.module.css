@@ -391,7 +391,7 @@ html:has(.stage:not([data-leaving])) {
   color: var(--selection-ink);
 }
 .chip.restart {
-  width: 32px;
+  width: 40px;
   padding: 0;
 }
 @media (hover: hover) {
@@ -522,7 +522,8 @@ html:has(.stage:not([data-leaving])) {
   .speed svg {
     display: none;
   }
-  .skip button {
+  .skip button,
+  .chipRow .chip.restart {
     width: 36px;
   }
 }
@@ -538,7 +539,8 @@ html:has(.stage:not([data-leaving])) {
   .speed {
     width: 44px;
   }
-  .skip button {
+  .skip button,
+  .chipRow .chip.restart {
     width: 33px;
   }
 }
@@ -557,7 +559,8 @@ html:has(.stage:not([data-leaving])) {
   .chipRow .chip:has(.loopLabel) {
     width: 28px;
   }
-  .skip button {
+  .skip button,
+  .chipRow .chip.restart {
     width: 32px;
     gap: 1px;
   }
@@ -648,6 +651,14 @@ html:has(.stage:not([data-leaving])) {
     width: 30px;
     padding: 0;
   }
+  .stage[data-source='youtube'] .chip.restart {
+    width: 36px;
+  }
+}
+@media (max-width: 375px) {
+  .stage[data-source='youtube'] .chip.restart {
+    width: 33px;
+  }
 }
 @media (max-width: 350px) {
   .stage[data-source='youtube'] :is(.play, .close) {
@@ -656,6 +667,10 @@ html:has(.stage:not([data-leaving])) {
   .stage[data-source='youtube'] .controls > .chip {
     width: 28px;
     padding: 0;
+  }
+  .stage[data-source='youtube'] .skip button,
+  .stage[data-source='youtube'] .controls > .chip.restart {
+    width: 30px;
   }
   .stage[data-source='youtube'] .speed {
     width: 44px;
@@ -909,7 +924,8 @@ html:has(.stage:not([data-leaving])) {
     width: auto;
     max-width: none;
   }
-  .stage[data-source='youtube'] .skip button {
+  .stage[data-source='youtube'] .skip button,
+  .stage[data-source='youtube'] .chip.restart {
     width: 32px;
     font-size: 11px;
   }
@@ -1873,9 +1889,12 @@ html:has(.stage[data-aligning]) {
   border: 4px solid transparent;
   border-radius: 50%;
 }
+.scoreTransport .skip button,
+.scoreTransport .restart {
+  width: 44px;
+}
 .scoreTransport .skip button {
   height: 44px;
-  width: 44px;
   gap: 2px;
 }
 .scoreTransport .skip button::after {
@@ -2013,7 +2032,7 @@ html:has(.stage[data-aligning]) {
   display: none;
 }
 :global(dialog):has([data-video-view='video']) .scoreVideo {
-  inset: 48px auto auto 10px;
+  inset: calc(var(--video-top) + 48px) auto auto 10px;
   width: var(--player-width);
 }
 [data-video-view='video'] [data-recording='details'] .scoreTransport > :is(.play, .skip, .restart) {
@@ -2038,16 +2057,16 @@ html:has(.stage[data-aligning]) {
   gap: clamp(4px, 3cqi - 5px, 16px);
 }
 @container (max-width: 399px) {
-  [data-video-view] .scoreTransport .skip button {
+  [data-video-view] .scoreTransport :is(.restart, .skip button) {
     width: 36px;
   }
-  [data-video-view='score'] .scoreTransport .skip button {
+  [data-video-view='score'] .scoreTransport :is(.restart, .skip button) {
     width: 32px;
   }
 }
 
 @container (max-width: 296px) {
-  [data-video-view] .scoreTransport .skip button {
+  [data-video-view] .scoreTransport :is(.restart, .skip button) {
     width: 30px;
   }
   /* Give the section strip what the narrowest phones can spare. */

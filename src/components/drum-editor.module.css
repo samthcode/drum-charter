@@ -2049,6 +2049,7 @@
   /* Reserve space inside the sheet. Padding on the dialog would stop its
      closing copy shrinking past the height of the video. */
   margin-top: calc(var(--video-top) + 44px);
+  padding-top: 4px;
   /* The video restores this scroll position when the available space changes. */
   overflow-anchor: none;
 }
@@ -2076,7 +2077,7 @@
 @media (min-width: 1024px), (min-width: 520px) and (max-height: 520px) {
   .editor.withVideo:global(.modal.pill-sheet) {
     --editor-video: clamp(210px, 100vw - 814px, 360px);
-    --video-top: 0px;
+    --video-top: 4px;
     --video-left: var(--editor-video);
   }
 }
@@ -2100,10 +2101,10 @@
 /* On a phone the video and the bar list take the stave's place. The transport,
    player and scrubber stay outside the scrolling pad, as one pinned header. */
 .editor.withVideo:global(.modal.pill-sheet):has([data-video-view]) {
-  --video-top: 0px;
+  --video-top: 4px;
   --player-width: clamp(200px, 100% - 230px, 356px);
-  /* Transport, gap, player and section scrubber. */
-  --video-header-h: calc(44px + 4px + 200px + 44px);
+  /* Top inset, transport, gap, player and section scrubber. */
+  --video-header-h: calc(var(--video-top) + 44px + 4px + 200px + 44px);
 }
 .editor.withVideo:global(.modal.pill-sheet):has([data-video-view='video']):not(
     :global([data-video-hidden])
@@ -2121,7 +2122,9 @@
 .body[data-video-view] {
   /* Hold the pad still across the switch. Give the taller of the two headers
      to both views, spending spare height on the stave or around bar actions. */
-  --score-fixed-h: calc(44px + 6px + var(--tab-h) + 11px + 32px + 2 * var(--tool-h) + 3px);
+  --score-fixed-h: calc(
+    var(--video-top) + 44px + 4px + var(--tab-h) + 11px + 32px + 2 * var(--tool-h) + 3px
+  );
   --stave-h: max(var(--video-header-h) - var(--score-fixed-h), var(--regular-stave-h));
 }
 .withVideo:has([data-video-view='video']) :global(.pill-sheet-body) {
@@ -2138,7 +2141,7 @@
 }
 .body[data-video-view='video'] .barRow {
   position: absolute;
-  inset: 48px 6px auto calc(14px + var(--player-width));
+  inset: calc(var(--video-top) + 48px) 6px auto calc(14px + var(--player-width));
   height: var(--rail-h);
   /* Two units fill the rail. Each has one stave slot, with room below it for the counts,
      so choosing a bar never moves or rescales its music. */
