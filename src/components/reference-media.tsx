@@ -31,6 +31,7 @@ import {
   RotateCcw,
   RotateCw,
   Scissors,
+  SkipBack,
   SlidersHorizontal,
   Undo2,
   X,
@@ -1841,7 +1842,7 @@ export function ReferenceStage({
       disabled={status === 'error'}
       onClick={() => player.clock.seekSong(0)}
     >
-      <RotateCcw size={15} aria-hidden="true" />
+      <SkipBack size={15} aria-hidden="true" />
     </button>
   );
   const skip = <SkipButtons player={player} disabled={status === 'error'} />;

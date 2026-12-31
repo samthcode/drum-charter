@@ -2081,10 +2081,10 @@ html:has(.stage[data-aligning]) {
 .scoreButtons .restart::after {
   content: none;
 }
-/* Balance the open arrow with the skip icons, which carry a number. */
+/* Balance Restart with the skip icons, which carry a number. */
 :is(.scoreTransport, .scoreButtons) .restart svg {
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
 }
 @media (min-width: 600px) and (max-height: 520px) {
   /* The landscape audio header and the bar row below it have shorter targets. */
