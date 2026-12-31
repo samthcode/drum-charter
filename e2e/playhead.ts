@@ -10,7 +10,7 @@ export async function grabPlayhead(page: Page) {
   await page.mouse.down();
   return {
     head,
-    label: head.locator('.timeline-scrub-label'),
+    label: head.locator('~ .timeline-scrub-label'),
     time: async () => Number(await head.getAttribute('aria-valuenow')),
     move: (y: number) => page.mouse.move(x, y),
     async row(index: number, progress = 0.5) {

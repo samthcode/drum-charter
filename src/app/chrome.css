@@ -2135,7 +2135,7 @@ html[data-scroll-locked='true'] .sheet-head {
   pointer-events: none;
 }
 /* Back at the start it fades out where it stands, quickly; it fades in more gently. */
-.timeline-follow > * {
+.timeline-follow > .timeline-follow-head {
   opacity: 0;
   transition: opacity 140ms ease-out;
 }
@@ -2145,7 +2145,7 @@ html[data-scroll-locked='true'] .sheet-head {
     [data-state='paused'],
     [data-state='ended']
   )
-  > * {
+  > .timeline-follow-head {
   opacity: 1;
   transition-duration: 240ms;
 }
@@ -2162,6 +2162,7 @@ html[data-scroll-locked='true'] .sheet-head {
   box-shadow:
     0 0 0 3px var(--canvas),
     0 0 0 4px rgba(244, 244, 246, 0.2);
+  will-change: transform;
   transition:
     background-color var(--dur-instant, 120ms) ease,
     opacity 140ms ease-out;
@@ -2225,14 +2226,19 @@ html[data-scroll-locked='true'] .sheet-head {
       0 0 0 8px rgba(244, 244, 246, 0.2);
   }
 }
+/* Keep the scrub label on its own sibling compositing layer rather than overflowing the 10px
+   playhead dot and toggling display: none, which can leave a 1px rounded top-border ghost on
+   iOS Safari backing tiles after release. */
 .timeline-scrub-label {
-  display: none;
+  display: flex;
+  visibility: hidden;
+  opacity: 0;
   position: absolute;
+  z-index: 4;
   pointer-events: none;
-  top: 50%;
-  transform: translateY(-50%);
-  /* From where the section names start, so none of the one underneath shows beside it. */
-  left: 22px;
+  top: 0;
+  /* From where the section names start (spine + 17px), so none of the one underneath shows beside it. */
+  left: 17px;
   width: max-content;
   max-width: min(480px, calc(100vw - var(--beside-video, 0px) - 82px));
   padding: 4px 9px;
@@ -2245,9 +2251,13 @@ html[data-scroll-locked='true'] .sheet-head {
   font-weight: 550;
   white-space: pre;
   font-variant-numeric: tabular-nums;
+  transform: translate3d(0, 0, 0) translateY(-50%);
+  backface-visibility: hidden;
+  will-change: transform, opacity;
 }
 .timeline-follow[data-scrubbing] .timeline-scrub-label {
-  display: flex;
+  visibility: visible;
+  opacity: 1;
 }
 .timeline-scrub-label > :first-child {
   overflow: hidden;

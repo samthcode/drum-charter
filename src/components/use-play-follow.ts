@@ -738,9 +738,11 @@ export function usePlayFollow({
           if (spine instanceof HTMLElement)
             spine.style.setProperty('--follow-y', `${Math.max(0, playheadY).toFixed(1)}px`);
           const head = layer.firstElementChild as HTMLElement;
-          head.style.transform = `translateY(${playheadY.toFixed(1)}px)`;
-          if (held) {
-            const caption = head.firstElementChild!;
+          const caption = head.nextElementSibling as HTMLElement | null;
+          const y = playheadY.toFixed(1);
+          head.style.transform = `translate3d(0, ${y}px, 0)`;
+          if (held && caption) {
+            caption.style.transform = `translate3d(0, ${y}px, 0) translateY(-50%)`;
             const { label: name, estimated, assumed } = line.segments[position.index];
             const bar =
               t < 0 || position.bar === null
