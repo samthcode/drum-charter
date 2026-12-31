@@ -40,6 +40,18 @@ function grooveSheet(): DrumSheet {
   return sheet;
 }
 
+it('groups a two-bar repeat only when the tab engraves both bars together', () => {
+  const sheet = grooveSheet();
+  sheet.bars.push(emptyBar('4/4'), structuredClone(sheet.bars[0]), emptyBar('4/4'));
+  sheet.signs = [{ bar: 2, kind: 'two' }];
+  expect(editorBarUnits(sheet)).toHaveLength(4);
+  expect(editorBarUnits(sheet, true)).toEqual([
+    { start: 0, end: 0 },
+    { start: 1, end: 1 },
+    { start: 2, end: 3 },
+  ]);
+});
+
 describe('multi-bar rests model and operations', () => {
   it('inserts, resizes, writes out, and shrinks back to a single editable bar', () => {
     const start = grooveSheet();

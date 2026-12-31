@@ -10,6 +10,7 @@ import {
   passageAt,
   restAt,
   restEnd,
+  signAt,
   stretchAt,
   syncMusic,
   writeOutRest,
@@ -29,14 +30,17 @@ export type BarUnit = {
   rest?: MultiBarRest;
 };
 
-/** Collapse each multi-bar rest into a single tab unit for the score editor bar strip. */
-export function editorBarUnits(sheet: DrumSheet): BarUnit[] {
+/** One tab per rest, and per two-bar sign when showing full staves beside the video. */
+export function editorBarUnits(sheet: DrumSheet, staves = false): BarUnit[] {
   const units: BarUnit[] = [];
   for (let i = 0; i < sheet.bars.length; i++) {
     const rest = restAt(sheet, i);
     if (rest && rest.bar === i) {
       units.push({ start: rest.bar, end: rest.bar + rest.bars - 1, rest });
       i = rest.bar + rest.bars - 1;
+    } else if (staves && signAt(sheet, i)?.kind === 'two') {
+      units.push({ start: i, end: i + 1 });
+      i++;
     } else {
       units.push({ start: i, end: i });
     }

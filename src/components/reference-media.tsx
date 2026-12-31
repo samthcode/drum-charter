@@ -31,6 +31,7 @@ import {
   RotateCcw,
   RotateCw,
   Scissors,
+  SkipBack,
   SlidersHorizontal,
   Undo2,
   X,
@@ -1038,15 +1039,13 @@ function ScoreTransport({
   timeline,
   loopId,
   here,
-  play,
-  skip,
+  buttons,
   transport,
   waveform,
   video,
 }: Omit<React.ComponentProps<typeof Rail>, 'tape' | 'stopOnDrag'> & {
   here: MediaSection | null;
-  play: ReactNode;
-  skip: ReactNode;
+  buttons: ReactNode;
   transport: HTMLDivElement | null;
   video: boolean;
 }) {
@@ -1075,20 +1074,9 @@ function ScoreTransport({
   const time = <span ref={clock} className={styles.scoreTime} />;
   return (
     <div className={styles.scoreTransport} role="group" aria-label="Reference playback">
-      {transport && !video ? (
-        createPortal(
-          <div className={styles.scoreButtons}>
-            {play}
-            {skip}
-          </div>,
-          transport,
-        )
-      ) : (
-        <>
-          {play}
-          {skip}
-        </>
-      )}
+      {transport && !video
+        ? createPortal(<div className={styles.scoreButtons}>{buttons}</div>, transport)
+        : buttons}
       {failure ? (
         <span role="alert" title={failure.message}>
           {hint}
@@ -1845,6 +1833,18 @@ export function ReferenceStage({
     }
   }, [media.splitMode]);
 
+  const restart = (
+    <button
+      type="button"
+      className={`${styles.chip} ${styles.iconOnly} ${styles.restart}`}
+      aria-label="Restart from bar 1"
+      title="Restart from bar 1"
+      disabled={status === 'error'}
+      onClick={() => player.clock.seekSong(0)}
+    >
+      <SkipBack size={15} aria-hidden="true" />
+    </button>
+  );
   const skip = <SkipButtons player={player} disabled={status === 'error'} />;
   const splitChips = split && (
     <>
@@ -1860,6 +1860,7 @@ export function ReferenceStage({
           Split<span className={styles.splitSuffix}> here</span>
         </span>
       </button>
+      {restart}
       {skip}
       <span className={styles.boundaryAdjust} role="group" aria-label="Adjust boundary">
         <button
@@ -1929,6 +1930,7 @@ export function ReferenceStage({
 
   const chips = (
     <>
+      {restart}
       {skip}
       <button
         type="button"
@@ -2087,9 +2089,14 @@ export function ReferenceStage({
             timeline={timeline}
             loopId={loopId}
             here={here}
-            play={play(true)}
+            buttons={
+              <>
+                {restart}
+                {play(true)}
+                {skip}
+              </>
+            }
             video={!isTape}
-            skip={skip}
             transport={scoreTransport}
             waveform={
               pyramid && (

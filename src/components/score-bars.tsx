@@ -15,7 +15,10 @@ import {
   type DrumHit,
   type DrumSheet,
 } from '@/lib/drums';
+import type { BarUnit } from '@/lib/score-rests';
 import { stepTimes } from '@/lib/polyrhythm-edit';
+import { computeBarLayout, DrumBar } from './drum-stave';
+import { useCrossStick } from './use-cross-stick';
 import { symbols } from './music-symbols';
 import styles from './score-entry.module.css';
 
@@ -138,24 +141,53 @@ export const BarThumb = memo(
     restAt(a.sheet, a.bar)?.bar === restAt(b.sheet, b.bar)?.bar,
 );
 
+/** The regular single-bar engraving, including repeat signs and multi-bar rests. */
+const VideoBar = memo(function VideoBar({ sheet, bar }: { sheet: DrumSheet; bar: number }) {
+  useCrossStick();
+  const meter = barMeter(sheet, bar);
+  const beats = sheet.bars[bar];
+  const layout = computeBarLayout(beats, meter, sheet, bar);
+  const marked = layout.marks.some(({ box: [left, top] }) => top < 0 && left < 100);
+  return (
+    <span className={styles.stave} data-marked={marked || undefined}>
+      <DrumBar sheet={sheet} bar={beats} meter={meter} layout={layout} />
+    </span>
+  );
+});
+
 /** The inside of a bar's tab: its number, any new metre, and what it plays. */
-export function BarTab({ sheet, bar }: { sheet: DrumSheet; bar: number }) {
-  const rest = restAt(sheet, bar);
-  const lastBar = rest && rest.bar === bar ? rest.bar + rest.bars - 1 : bar;
+export function BarTab({
+  sheet,
+  unit,
+  preview,
+}: {
+  sheet: DrumSheet;
+  unit: BarUnit;
+  preview: 'thumb' | 'stave' | null;
+}) {
+  const { start: bar, end: lastBar, rest } = unit;
   const passage = passageAt(sheet, bar);
   const ends = passage?.end === lastBar && passage.plays;
   return (
     <>
-      <span className={styles.barNumber}>
-        {rest && rest.bar === bar ? `${bar + 1}–${lastBar + 1}` : bar + 1}
-        {(!bar || meterChanges(sheet, bar)) && <small>{signatureOf(barMeter(sheet, bar))}</small>}
-        {rest && rest.bar === bar ? (
-          <small style={{ marginLeft: 'auto' }}>{rest.bars}</small>
-        ) : (
-          ends && <small>{ends}×</small>
+      <span className={styles.barNumber} data-corner={preview !== 'thumb' || undefined}>
+        {lastBar !== bar ? `${bar + 1}–${lastBar + 1}` : bar + 1}
+        {/* A full stave already shows its metre, rest length and repeats. */}
+        {preview === 'thumb' && (
+          <>
+            {(!bar || meterChanges(sheet, bar)) && (
+              <small>{signatureOf(barMeter(sheet, bar))}</small>
+            )}
+            {rest ? (
+              <small style={{ marginLeft: 'auto' }}>{rest.bars}</small>
+            ) : (
+              ends && <small>{ends}×</small>
+            )}
+          </>
         )}
       </span>
-      <BarThumb sheet={sheet} bar={bar} />
+      {preview === 'stave' && <VideoBar sheet={sheet} bar={bar} />}
+      {preview === 'thumb' && <BarThumb sheet={sheet} bar={bar} />}
       {passage && (
         <span
           className={styles.bracket}

@@ -379,6 +379,7 @@ export function createReferencePlayer({
     halt(state.status === 'loading' ? 'loading' : 'paused');
   }
   function seek(target: number, release?: { touchedEnd: boolean; resume: boolean }) {
+    // Compare the playable position. Bar 1 may fall before the recording starts.
     const to = seekTarget(target);
     // A second seek can overtake the echoes of the first.
     const pending = settling();

@@ -141,13 +141,14 @@ function unitRange(sheet: DrumSheet, from: number, to: number): [number, number]
   }
 }
 
-/** The score with a blank bar after this one, or a copy of it. A blank bar starts on this bar's
- * grids, as a groove rarely changes its feel at a barline. Bars that share a polyrhythm or
- * multi-bar rest are copied together, and nothing goes in between them. `bar` is the first new one. */
-export function insertBars(sheet: DrumSheet, index: number, copy: boolean) {
+/** The score with a blank bar after this one, or a copy of the chosen unit. A blank bar starts on
+ * this bar's grids, as a groove rarely changes its feel at a barline. Bars that share a polyrhythm
+ * or multi-bar rest are copied together, and nothing goes in between them. `through` is the last
+ * bar to copy, and only applies when `copy` is true. `bar` is the first new one. */
+export function insertBars(sheet: DrumSheet, index: number, copy: boolean, through = index) {
   const next = draftOf(sheet);
-  const [from, to] = copy ? unitRange(sheet, index, index) : [index, index];
-  const bar = Math.max(gapAfter(sheet, index + 1), restEnd(sheet, index) + 1);
+  const [from, to] = copy ? unitRange(sheet, index, through) : [index, index];
+  const bar = Math.max(gapAfter(sheet, to + 1), restEnd(sheet, to) + 1);
   resizeBars(next, bar, to - from + 1, barMeter(sheet, index));
   if (!copy)
     next.bars[bar] = next.bars[bar].map((beat, i) => ({
