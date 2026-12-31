@@ -722,7 +722,8 @@ html:has(.stage:not([data-leaving])) {
       min(42vw, calc(100vw - 390px))
     );
     --page-start: max(var(--page-gutter), env(safe-area-inset-left, 0px));
-    --video-inset: calc(var(--video-column) + 14px - var(--page-start));
+    --video-gap: 14px;
+    --video-inset: calc(var(--video-column) + var(--video-gap) - var(--page-start));
     --page-inset-left: calc(var(--page-start) + var(--beside-video));
   }
   :global(.app-shell):has(.stage[data-source='youtube']:not([data-leaving], [data-standby])) {

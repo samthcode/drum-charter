@@ -12,7 +12,7 @@ const MAX_LEAN = 0.05;
 /** Further out than this, the media really is somewhere else. */
 export const SNAP = 0.35;
 /** How long after a seek the media may go on reporting where it was. */
-const SEEK_WAIT = 1500;
+export const SEEK_WAIT = 1500;
 
 export type SmoothClock = ReturnType<typeof createSmoothClock>;
 

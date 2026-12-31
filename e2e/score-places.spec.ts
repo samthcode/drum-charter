@@ -548,6 +548,17 @@ test('Play moves a playhead across placed chart scores and hides it on silent sc
   await page.clock.runFor(50);
   expect((await readHead(verseBeat.id)).state).toBe('paused');
 
+  // There is no ticking clock to repaint either score after a paused seek.
+  const slider = page.getByRole('slider', { name: 'Chart position' });
+  await slider.press('Home');
+  await page.clock.runFor(50);
+  expect((await readHead(verseBeat.id)).state).toBe('hidden');
+  expect((await readHead(groove.id)).state).toBe('paused');
+  await slider.press('PageDown');
+  await page.clock.runFor(50);
+  expect((await readHead(groove.id)).state).toBe('hidden');
+  expect((await readHead(verseBeat.id)).state).toBe('paused');
+
   await shelf.getByRole('button', { name: 'Start again', exact: true }).click();
   await expect(page.locator('[data-score-playhead]')).toHaveCount(0);
 });

@@ -7,7 +7,7 @@ export function holdView(sheet: HTMLElement | null): HTMLElement | null {
   const copy = sheet.cloneNode(true) as HTMLElement;
   copy.inert = true;
   copy.setAttribute('aria-hidden', 'true');
-  copy.style.cssText = `position: fixed; top: ${top}px; left: ${left}px; width: ${width}px; max-width: none; margin: 0; pointer-events: none;`;
+  copy.style.cssText = `position: fixed; box-sizing: border-box; top: ${top}px; left: ${left}px; width: ${width}px; max-width: none; margin: 0; pointer-events: none;`;
   return copy;
 }
 

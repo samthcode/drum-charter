@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { grabPlayhead } from './playhead';
 import { newDrumSheet, type DrumSheet } from '../src/lib/drums';
 import {
   emptyLibrary,
@@ -475,4 +476,35 @@ test('a song’s scores go quiet as the gig moves to the next song', async ({ pa
   await expect(page.getByRole('status').filter({ hasText: 'song 2 of 2' })).toBeAttached();
   await page.waitForTimeout(300);
   expect(await sounding(page)).toBe(false);
+});
+
+test('a dot drag holds Click and Hear scores until release', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript(() => {
+    const probe = Object.assign(window, { clicks: 0 });
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...args) {
+      probe.clicks++;
+      return start.apply(this, args);
+    };
+  });
+  const clicks = () => page.evaluate(() => (window as unknown as { clicks: number }).clicks);
+  const id = await library(page, {
+    countInLength: 'none',
+    playClick: true,
+    playback: { grooves: true },
+  });
+  await page.goto(`/charts/${id}/play`);
+  await button(page, 'Play 150 BPM').click();
+  await expect.poll(() => drums(page)).toBeGreaterThan(0);
+  await expect.poll(clicks).toBeGreaterThan(0);
+  const dot = await grabPlayhead(page);
+  await dot.row(0, 0.55);
+  await expect.poll(dot.time).toBeGreaterThanOrEqual(6);
+  const held = await clicks();
+  expect(await sounding(page)).toBe(false);
+  expect(await clicks()).toBe(held);
+  await page.mouse.up();
+  await expect.poll(clicks).toBeGreaterThan(held);
+  expect(await sounding(page)).toBe(true);
 });

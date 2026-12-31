@@ -169,16 +169,19 @@ test('in-place chart edits and cut page restructuring persist with highlights, b
   await page.getByRole('dialog').getByLabel('Bar count or expression').fill('8 + 8');
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
 
-  // Cycle highlight subtly via the spine marker node
-  await rows()
-    .first()
-    .getByRole('button', { name: /^Cycle highlight/ })
-    .click();
-  await expect(
-    rows()
-      .first()
-      .getByRole('button', { name: /^Cycle highlight/ }),
-  ).toHaveAttribute('aria-label', 'Cycle highlight for Intro: Orchid');
+  // Highlight belongs to the section editor. A tap on the spine leaves it alone.
+  await page.getByRole('button', { name: 'Edit Intro type' }).click();
+  await sheet.getByRole('button', { name: 'Highlight: Orchid' }).click();
+  await sheet.getByRole('button', { name: 'Save', exact: true }).click();
+  await seeWhatIsThere(page);
+  await rows().first().locator('.timeline-node').click();
+  await expect(sheet).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit Intro type' }).click();
+  await expect(sheet.getByRole('button', { name: 'Highlight: Orchid' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await sheet.getByRole('button', { name: 'Save', exact: true }).click();
 
   await expect(page.locator('.timeline-reading')).toContainText(['32', 'Stop on one', '8 + 8']);
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();

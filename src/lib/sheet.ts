@@ -267,12 +267,6 @@ export function applyCue(section: Section): void {
   section.cue = true;
 }
 
-/** The timeline marker cycles annotations without changing a section's musical type. */
-export function nextSheetHighlight(current: Highlight | undefined): Highlight {
-  const cycle = ['none', 'purple', 'amber', 'crimson'] as const;
-  return cycle[(cycle.indexOf(current ?? 'none') + 1) % cycle.length];
-}
-
 /** Insert beside the chosen occurrence, retaining hidden candidates and existing IDs. */
 export function insertSheetLine(
   sections: Section[],

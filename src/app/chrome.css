@@ -2135,7 +2135,7 @@ html[data-scroll-locked='true'] .sheet-head {
   pointer-events: none;
 }
 /* Back at the start it fades out where it stands, quickly; it fades in more gently. */
-.timeline-follow > * {
+.timeline-follow > .timeline-follow-head {
   opacity: 0;
   transition: opacity 140ms ease-out;
 }
@@ -2145,7 +2145,7 @@ html[data-scroll-locked='true'] .sheet-head {
     [data-state='paused'],
     [data-state='ended']
   )
-  > * {
+  > .timeline-follow-head {
   opacity: 1;
   transition-duration: 240ms;
 }
@@ -2162,9 +2162,36 @@ html[data-scroll-locked='true'] .sheet-head {
   box-shadow:
     0 0 0 3px var(--canvas),
     0 0 0 4px rgba(244, 244, 246, 0.2);
+  will-change: transform;
   transition:
     background-color var(--dur-instant, 120ms) ease,
     opacity 140ms ease-out;
+}
+/* Extend into the gutter, stopping before the section label. Only the visible dot
+   takes a drag, leaving the rest of the spine free for ordinary scrolling. */
+.sheet-scroll:has(.timeline-follow) {
+  /* Keep horizontal clipping, but include the gutter in the sheet's hit area. */
+  box-sizing: content-box;
+  padding-left: var(--video-gap, 18px);
+  margin-left: calc(-1 * var(--video-gap, 18px));
+}
+.timeline-follow-head[aria-hidden='false']::before {
+  content: '';
+  position: absolute;
+  inset: -20px -11px -20px -23px;
+}
+.timeline-follow-head[aria-hidden='false'] {
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.timeline-follow-head[aria-hidden='false']:active {
+  cursor: grabbing;
+}
+.timeline-follow-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 5px;
 }
 /* Hollow while the reader has scrolled away; dimmed while paused. */
 .timeline-follow[data-following='false'] .timeline-follow-head {
@@ -2182,6 +2209,62 @@ html[data-scroll-locked='true'] .sheet-head {
   box-shadow:
     0 0 0 3px var(--canvas),
     inset 0 0 0 1.5px color-mix(in srgb, var(--text) 60%, var(--canvas));
+}
+.timeline-follow[data-state] .timeline-follow-head:focus-visible,
+.timeline-follow[data-scrubbing] .timeline-follow-head {
+  background: var(--text);
+  box-shadow:
+    0 0 0 2px var(--text),
+    0 0 0 5px var(--canvas),
+    0 0 0 8px rgba(244, 244, 246, 0.2);
+}
+@media (hover: hover) {
+  .timeline-follow:not([data-scrubbing]) .timeline-follow-head[aria-hidden='false']:hover {
+    background: var(--text);
+    box-shadow:
+      0 0 0 3px var(--canvas),
+      0 0 0 8px rgba(244, 244, 246, 0.2);
+  }
+}
+/* Keep the scrub label on its own sibling compositing layer rather than overflowing the 10px
+   playhead dot and toggling display: none, which can leave a 1px rounded top-border ghost on
+   iOS Safari backing tiles after release. */
+.timeline-scrub-label {
+  display: flex;
+  visibility: hidden;
+  opacity: 0;
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  top: 0;
+  /* From where the section names start (spine + 17px), so none of the one underneath shows beside it. */
+  left: 17px;
+  width: max-content;
+  max-width: min(480px, calc(100vw - var(--beside-video, 0px) - 82px));
+  padding: 4px 9px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 550;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+  transform: translate3d(0, 0, 0) translateY(-50%);
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+.timeline-follow[data-scrubbing] .timeline-scrub-label {
+  visibility: visible;
+  opacity: 1;
+}
+.timeline-scrub-label > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.timeline-scrub-label > :last-child {
+  color: var(--muted);
 }
 .sheet-page[data-gig-columns='true'] .timeline-follow {
   display: none;
@@ -2309,24 +2392,6 @@ html[data-scroll-locked='true'] .sheet-head {
   left: var(--timeline-spine-x);
   top: 0;
   translate: -50% -50%;
-  width: 44px;
-  height: 44px;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  display: grid;
-  place-items: center;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
-.timeline-marker-editable {
-  cursor: pointer;
-}
-.timeline-marker-editable:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -8px;
 }
 .timeline-node {
   --node-size: 8px;
@@ -2656,9 +2721,6 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .timeline-edit-cell:hover .timeline-empty-hint {
     opacity: 0.36;
-  }
-  .timeline-marker-editable:hover .timeline-node {
-    border-color: var(--text);
   }
 }
 @media (max-width: 760px) {
@@ -3017,9 +3079,6 @@ html[data-scroll-locked='true'] .sheet-head {
 }
 .arrangement-timeline .timeline-reading {
   min-height: 22px;
-}
-.arrangement-timeline .timeline-marker {
-  pointer-events: none;
 }
 .arrangement-timeline .timeline-notes,
 .arrangement-timeline .timeline-bars {
@@ -5652,6 +5711,7 @@ html[data-scroll-locked='true'] .sheet-head {
     pointer-events: none;
   }
   .pill-shelf-inner {
+    container-type: inline-size;
     width: 100%;
     min-width: 0;
     min-height: var(--shelf-row);
@@ -7260,6 +7320,26 @@ html[data-scroll-locked='true'] .sheet-head {
     color: var(--text);
     font-weight: 600;
   }
+  /* Once playing, the controls keep to the ends of the shelf and the words change between
+     them, so nothing under a thumb moves with a section name or on Pause and Resume. */
+  .play-transport:not([data-status='idle']) {
+    flex-grow: 1;
+  }
+  .play-transport-readout,
+  .play-transport-from {
+    margin-inline: auto;
+  }
+  /* A paused name shortens before Start again loses its word. Only the shelf's own width
+     decides that, not the name being dragged past. */
+  .play-transport[data-status='paused'] {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  @container (max-width: 289px) {
+    .play-transport[data-status='paused'] .play-transport-word {
+      display: none;
+    }
+  }
   .play-transport-quiet strong {
     color: #c2c2cc;
     font-weight: 520;
@@ -7285,8 +7365,8 @@ html[data-scroll-locked='true'] .sheet-head {
   .play-transport[data-status='countin'] .play-transport-readout {
     color: var(--role-chorus, #b997e8);
   }
-  /* Narrow shelves step down: "of N" goes first, then the clock and the secondary words
-     ("From", "Start"), then "bar"; only the icon level shortens a section name. The primary
+  /* Narrow shelves step down: "of N" goes first, then the clock and the "From" beside a
+     section name, then "bar"; only the icon level shortens a section name. The primary
      button keeps its word, so Follow and Resume never read as Play. */
   .sheet-reading-tools:is([data-fit='short'], [data-fit='tight'], [data-fit='icon'])
     .play-transport-of {
@@ -7300,7 +7380,7 @@ html[data-scroll-locked='true'] .sheet-head {
     display: none;
   }
   .sheet-reading-tools[data-fit='icon'] .play-transport {
-    flex: 0 1 auto;
+    flex-shrink: 1;
     min-width: 0;
   }
   .pill-chart-dock .pill-audio-cell {
