@@ -326,6 +326,21 @@
 .barTabs::-webkit-scrollbar {
   display: none;
 }
+/* Dim whatever runs past either end of a scrolling row. */
+:is(.barTabs, .beats):is([data-scrolled], [data-more]) {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade-start, 0px) calc(100% - var(--fade-end, 0px)),
+    transparent
+  );
+}
+:is(.barTabs, .beats)[data-scrolled] {
+  --fade-start: 22px;
+}
+:is(.barTabs, .beats)[data-more] {
+  --fade-end: 22px;
+}
 .barOps {
   container-type: inline-size;
   display: flex;
@@ -2124,11 +2139,16 @@
 .body[data-video-view='video'] .barRow {
   position: absolute;
   inset: 48px 6px auto calc(14px + var(--player-width));
-  height: 200px;
+  height: var(--rail-h);
+  /* Two units fill the rail. Each has one stave slot, with room below it for the counts,
+     so choosing a bar never moves or rescales its music. */
+  --rail-h: 200px;
+  --bar-gap: 4px;
+  --count-h: 32px;
+  --unit-h: calc((var(--rail-h) - var(--bar-gap)) / 2);
+  --stave-slot: calc(var(--unit-h) - var(--count-h) - var(--bar-gap));
 }
 .body[data-video-view='video'] .barTabs {
-  --count-h: 32px;
-  --bar-gap: 4px;
   margin-right: 0;
   flex-direction: column;
   gap: var(--bar-gap);
@@ -2138,22 +2158,30 @@
 }
 .body[data-video-view='video'] .barTab {
   width: 100%;
-  /* Keep each unit's top in place as its counts appear or disappear. */
-  --unit-h: calc((100% - var(--bar-gap)) / 2);
-  flex: 1 0 var(--unit-h);
+  min-width: 0;
+  height: var(--unit-h);
   padding: 2px 0;
+  justify-content: flex-start;
 }
 .body[data-video-view='video'] .barTab:has(+ .beats:not([hidden])) {
-  flex-basis: calc(var(--unit-h) - var(--count-h) - var(--bar-gap));
+  height: var(--stave-slot);
 }
-.body[data-video-view='video'] .barTab > span:first-child {
-  padding-inline: 2px;
-  font-size: 12px;
+/* The bar playing is underlined at its stave, like a passage. */
+.body[data-video-view='video'] .barTab[data-playing]::after {
+  inset-block: calc(var(--stave-slot) - 3px) auto;
 }
-.body[data-video-view='video'] .barTab > svg {
-  flex: 1;
-  min-height: 0;
-  height: 0;
+/* A range runs on through the gaps, and behind any counts between its bars. */
+.body[data-video-view='video'] .barTab[data-selected-range]:not([data-range-end])::before {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: var(--bar-gap);
+  background: var(--hl-fill);
+  pointer-events: none;
+}
+.body[data-video-view='video']
+  .barTab[data-selected-range]:not([data-range-end]):has(+ .beats:not([hidden]))::before {
+  height: calc(var(--count-h) + 2 * var(--bar-gap));
 }
 .barTabs .beats {
   display: flex;
@@ -2165,7 +2193,7 @@
 }
 .barTabs .beats button {
   position: relative;
-  flex: 1 0 19px;
+  flex: 1 0 var(--count-w, 19px);
   min-height: 0;
   padding: 0;
   font-size: 12px;
@@ -2173,15 +2201,6 @@
 .barTabs .beatDot {
   position: absolute;
   bottom: 3px;
-}
-.barTabs .beats[data-more] {
-  mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
-}
-.barTabs .beats[data-scrolled] {
-  mask-image: linear-gradient(to right, transparent, #000 12px);
-}
-.barTabs .beats[data-scrolled][data-more] {
-  mask-image: linear-gradient(to right, transparent, #000 12px calc(100% - 12px), transparent);
 }
 .barTabs .beats,
 .barTabs .beats button {

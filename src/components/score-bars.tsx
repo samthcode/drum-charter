@@ -146,13 +146,12 @@ const VideoBar = memo(function VideoBar({ sheet, bar }: { sheet: DrumSheet; bar:
   useCrossStick();
   const meter = barMeter(sheet, bar);
   const beats = sheet.bars[bar];
+  const layout = computeBarLayout(beats, meter, sheet, bar);
+  const marked = layout.marks.some(({ box: [left, top] }) => top < 0 && left < 100);
   return (
-    <DrumBar
-      sheet={sheet}
-      bar={beats}
-      meter={meter}
-      layout={computeBarLayout(beats, meter, sheet, bar)}
-    />
+    <span className={styles.stave} data-marked={marked || undefined}>
+      <DrumBar sheet={sheet} bar={beats} meter={meter} layout={layout} />
+    </span>
   );
 });
 
@@ -171,13 +170,20 @@ export function BarTab({
   const ends = passage?.end === lastBar && passage.plays;
   return (
     <>
-      <span className={styles.barNumber}>
+      <span className={styles.barNumber} data-corner={preview !== 'thumb' || undefined}>
         {lastBar !== bar ? `${bar + 1}–${lastBar + 1}` : bar + 1}
-        {(!bar || meterChanges(sheet, bar)) && <small>{signatureOf(barMeter(sheet, bar))}</small>}
-        {rest ? (
-          <small style={{ marginLeft: 'auto' }}>{rest.bars}</small>
-        ) : (
-          ends && <small>{ends}×</small>
+        {/* A full stave already shows its metre, rest length and repeats. */}
+        {preview === 'thumb' && (
+          <>
+            {(!bar || meterChanges(sheet, bar)) && (
+              <small>{signatureOf(barMeter(sheet, bar))}</small>
+            )}
+            {rest ? (
+              <small style={{ marginLeft: 'auto' }}>{rest.bars}</small>
+            ) : (
+              ends && <small>{ends}×</small>
+            )}
+          </>
         )}
       </span>
       {preview === 'stave' && <VideoBar sheet={sheet} bar={bar} />}

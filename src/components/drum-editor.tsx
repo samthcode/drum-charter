@@ -1400,6 +1400,12 @@ type RangeDrag = {
 /** Resting this close to the end of the stave turns to the next bar, after this long. */
 const TURN_EDGE = 18;
 const TURN_MS = 600;
+/** Marks the ends of a scrolling row that have more beyond them, for its fades. */
+function markEdges(row: HTMLElement) {
+  row.toggleAttribute('data-scrolled', row.scrollLeft > 1);
+  row.toggleAttribute('data-more', row.scrollLeft + row.clientWidth < row.scrollWidth - 1);
+}
+
 /** Dragging along a row of handles selects a run of them. `at` finds the handle under a
  * position along the strip, even when the pointer wanders off it. `turn` brings what comes after the
  * end of the row into view, and gives the first handle of it. */
@@ -2119,7 +2125,9 @@ export function DrumEditor({
     const row = barRow.current;
     const last = barTabs.current[barUnits.length - 1];
     const player = row?.querySelector<HTMLElement>('[data-score-recording]');
-    if (!row || !hasTransport || !showBars || !last || !player) return;
+    const rail = last?.parentElement;
+    if (!row || !hasTransport || !showBars || !rail || !player) return;
+    const edges = () => markEdges(rail);
     const align = () => {
       const half = player.offsetWidth / 2;
       row.style.setProperty('--half-transport', half + 'px');
@@ -2127,14 +2135,19 @@ export function DrumEditor({
         'data-centred',
         last.offsetLeft + last.offsetWidth + 6 + half <= row.clientWidth / 2,
       );
+      edges();
     };
     align();
     const observer = new ResizeObserver(align);
     observer.observe(row);
     observer.observe(player);
     observer.observe(last);
+    rail.addEventListener('scroll', edges);
     return () => {
       observer.disconnect();
+      rail.removeEventListener('scroll', edges);
+      rail.removeAttribute('data-scrolled');
+      rail.removeAttribute('data-more');
       row.removeAttribute('data-centred');
       row.style.removeProperty('--half-transport');
     };
@@ -2153,11 +2166,14 @@ export function DrumEditor({
       watching ? tab.offsetTop : tab.offsetLeft + (tab.offsetWidth - rail.clientWidth) / 2;
     let position = centre();
     // A drag picks its own tabs, so the row must not slide away beneath it.
-    if (!draggingBars.current?.active)
+    if (!draggingBars.current?.active) {
+      // Only nearby staves are engraved, so a long way down the video's list has nothing to show.
+      const far = watching && Math.abs(position - rail.scrollTop) > 2 * rail.clientHeight;
       rail.scrollTo({
         [watching ? 'top' : 'left']: position,
-        behavior: mounted && !prefersReducedMotion() ? 'smooth' : 'instant',
+        behavior: mounted && !far && !prefersReducedMotion() ? 'smooth' : 'instant',
       });
+    }
     // The observer also fires on registration. Only a real resize should
     // interrupt the animated move to the newly selected bar.
     const observer = new ResizeObserver(() => {
@@ -2710,13 +2726,23 @@ export function DrumEditor({
   useLayoutEffect(() => {
     const row = beatsRow.current;
     if (!watching || !row) return;
+    const { clientWidth } = row;
+    // Four counts always fit. Any more scroll once they would be too narrow to tap, at a
+    // width that leaves most of the next one showing under the fade.
+    const scrolling = countSlots > 4 && clientWidth / countSlots < 22;
+    const slot = clientWidth / (Math.floor(clientWidth / 26 - 0.7) + 0.7);
+    if (scrolling) row.style.setProperty('--count-w', slot + 'px');
+    else row.style.removeProperty('--count-w');
     const selected = row.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (selected && !draggingBeats.current?.active)
-      row.scrollLeft = selected.offsetLeft + (selected.offsetWidth - row.clientWidth) / 2;
-    const edges = () => {
-      row.toggleAttribute('data-scrolled', row.scrollLeft > 1);
-      row.toggleAttribute('data-more', row.scrollLeft + row.clientWidth < row.scrollWidth - 1);
-    };
+    if (selected && !draggingBeats.current?.active) {
+      const centre = selected.offsetLeft + (selected.offsetWidth - clientWidth) / 2;
+      // Between the ends, share the part-counts so that both sides show one.
+      const before = Math.round(centre / slot - 0.15);
+      const last = row.scrollWidth - clientWidth;
+      const shared = (before + 0.15) * slot;
+      row.scrollLeft = before < 1 ? 0 : last - shared < slot / 2 ? last : shared;
+    }
+    const edges = () => markEdges(row);
     edges();
     row.addEventListener('scroll', edges);
     return () => row.removeEventListener('scroll', edges);
@@ -4575,6 +4601,8 @@ export function DrumEditor({
                             if (!target) return;
                             if (e.shiftKey) {
                               extendBars(barIndex, target.start);
+                              // Engrave the far end before it scrolls into view.
+                              if (watching) setFirstVideoBar(toIdx);
                               barTabs.current[toIdx]?.scrollIntoView({
                                 block: 'nearest',
                                 inline: 'nearest',

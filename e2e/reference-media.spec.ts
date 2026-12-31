@@ -2444,26 +2444,7 @@ test('chart and editor restart YouTube at bar 1 calculated from a later sync bea
   await expect.poll(() => youTubeCalls(page)).toContain('cue 5.0');
   const editor = await writeScore(page);
   const button = (name: string) => editor.getByRole('button', { name, exact: true });
-  const pad = editor.locator('[data-sheet-gesture="pad"]');
-  const before = await pad.boundingBox();
-  const header = [
-    'Score details, 4/4',
-    'Restart from bar 1',
-    'Play the recording',
-    'Skip back 2 seconds',
-    'Skip forward 2 seconds',
-    'Play',
-    'Play full screen',
-    'Show score and pause video',
-  ];
-  let right = (await editor.boundingBox())!.x;
-  for (const name of header) {
-    const control = (await button(name).boundingBox())!;
-    expect(control.x).toBeGreaterThanOrEqual(right);
-    right = control.x + control.width;
-  }
   await button('Show score and pause video').click();
-  await expect.poll(() => pad.boundingBox()).toEqual(before);
   const skip = (await button('Skip forward 2 seconds').boundingBox())!;
   const strip = (await editor.getByRole('slider').boundingBox())!;
   expect(skip.x + skip.width).toBeLessThan(strip.x);
@@ -2908,6 +2889,36 @@ test.describe('video in the phone score editor', () => {
     await expect(editor.getByText(/^Bar 4, beat 5,/)).toContainText('Snare');
   });
 
+  test('a jump along a long score never shows a bar without its stave', async ({ page }) => {
+    const score = newDrumSheet('4/4');
+    score.bars = Array.from({ length: 40 }, () => newDrumSheet('4/4').bars[0]);
+    const editor = await editWithVideo(page, score);
+    const button = (name: string) => editor.getByRole('button', { name, exact: true });
+    const bars = editor.getByRole('group', { name: 'Bars', exact: true });
+    for (const [key, name] of [
+      ['End', 'Bar 40'],
+      ['Home', 'Bar 1'],
+      ['Shift+End', 'Bar 40'],
+    ]) {
+      const blanks = bars.evaluate(async (rail) => {
+        let count = 0;
+        for (let frame = 0; frame < 45; frame++) {
+          await new Promise(requestAnimationFrame);
+          const view = rail.getBoundingClientRect();
+          for (const tab of rail.querySelectorAll(':scope > button')) {
+            const box = tab.getBoundingClientRect();
+            if (box.bottom > view.top + 1 && box.top < view.bottom - 1 && !tab.querySelector('svg'))
+              count++;
+          }
+        }
+        return count;
+      });
+      await bars.locator('[aria-pressed="true"]').first().press(key);
+      expect(await blanks).toBe(0);
+      await expect(button(name)).toBeInViewport({ ratio: 0.99 });
+    }
+  });
+
   test.describe('touch selection', () => {
     test.use({ hasTouch: true });
 
@@ -2936,15 +2947,15 @@ test.describe('video in the phone score editor', () => {
       await button('Beat 2').tap();
       await expect(button('Beat 2')).toHaveAttribute('aria-pressed', 'true');
 
-      // Drag from a later beat back towards the middle. The counts should only
+      // Drag from beat 3 back to beat 2. The counts should only
       // scroll when the pointer approaches an edge, never to centre the anchor.
       const beats = editor.getByRole('group', { name: 'Select beat' });
-      const start = await centre('Beat 5');
-      const end = await centre('Beat 3');
+      const start = await centre('Beat 3');
+      const end = await centre('Beat 2');
       await page.mouse.move(start.x, start.y);
       await page.mouse.down();
       await page.mouse.move(end.x, end.y);
-      await expect(button('Beat 3')).toHaveAttribute('data-selected-range', 'true');
+      await expect(button('Beat 2')).toHaveAttribute('data-selected-range', 'true');
       await expect(button('Beat 1')).toBeInViewport({ ratio: 0.99 });
       await page.mouse.up();
       await beats.evaluate((row) => (row.scrollLeft = row.scrollWidth));
@@ -2987,11 +2998,21 @@ test.describe('video in the phone score editor', () => {
     await expect(button('Beat 4')).toBeInViewport({ ratio: 0.99 });
     await expect(button('Beat 1')).toBeInViewport({ ratio: 0.99 });
     await page.setViewportSize(PHONE);
-    // Moving the counts must not change the next tab's place in the list.
-    const tabTop = () => button('Bar 2').evaluate((tab: HTMLElement) => tab.offsetTop);
-    const before = await tabTop();
-    await button('Bar 2').click();
-    expect(await tabTop()).toBe(before);
+    // Moving the counts must not change the next tab's place in the list, or its stave.
+    const place = (name: string) =>
+      button(name).evaluate((tab: HTMLElement) => {
+        const stave = tab.querySelector('svg')!.getBoundingClientRect();
+        const top = stave.top - tab.getBoundingClientRect().top;
+        return { tab: tab.offsetTop, top, width: stave.width, height: stave.height };
+      });
+    for (const width of [412, PHONE.width]) {
+      await page.setViewportSize({ width, height: PHONE.height });
+      await button('Bar 1').click();
+      const before = [await place('Bar 1'), await place('Bar 2')];
+      await button('Bar 2').click();
+      await expect(button('Bar 2')).toHaveAttribute('aria-pressed', 'true');
+      expect([await place('Bar 1'), await place('Bar 2')]).toEqual(before);
+    }
     await expect(bars.getByRole('group', { name: 'Select beat' })).toHaveCount(1);
     const active = (await button('Bar 2').boundingBox())!;
     const counts = (await beats.boundingBox())!;

@@ -2038,6 +2038,13 @@ html:has(.stage[data-aligning]) {
   [data-video-view] .scoreTransport .skip button {
     width: 30px;
   }
+  /* Give the section strip what the narrowest phones can spare. */
+  [data-video-view='score'] .scoreTransport :is(.restart, .skip button) {
+    width: 28px;
+  }
+  [data-video-view='score'] .scoreSeek {
+    margin-inline: 5px 0;
+  }
   [data-video-view] .scoreTransport .play {
     width: 38px;
     height: 38px;
@@ -2062,6 +2069,11 @@ html:has(.stage[data-aligning]) {
 }
 .scoreButtons .restart::after {
   content: none;
+}
+/* Balance the open arrow with the skip icons, which carry a number. */
+:is(.scoreTransport, .scoreButtons) .restart svg {
+  width: 20px;
+  height: 20px;
 }
 @media (min-width: 600px) and (max-height: 520px) {
   /* The landscape audio header and the bar row below it have shorter targets. */
