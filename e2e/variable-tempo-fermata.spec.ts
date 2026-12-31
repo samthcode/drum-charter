@@ -18,13 +18,14 @@ test('author gradual speed-up inside a section, view contour graph, and read in 
 
   await page.getByRole('button', { name: 'Edit Bridge type' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: /^Timing/ }).click();
-
-  await dialog.getByRole('button', { name: 'Add change' }).click();
+  await dialog.getByRole('button', { name: /^Bars & timing/ }).click();
+  await dialog.getByRole('button', { name: /^Bar 2,/ }).click();
+  await dialog.getByRole('button', { name: 'Tempo', exact: true }).click();
   await dialog.getByRole('button', { name: 'Gradual', exact: true }).click();
-  await dialog.getByLabel(/Target tempo reaching Bar 8/).fill('128');
+  await dialog.getByLabel('Ramp arrives at').selectOption('8');
+  await dialog.getByRole('spinbutton', { name: 'Target BPM' }).fill('128');
 
-  // Contour graph displays with start and end BPM labels marked directly on the graph.
+  // The overlay follows the new endpoints.
   const graph = dialog.getByRole('img', { name: /Tempo contour from 96 to 128 BPM/ });
   await expect(graph).toBeVisible();
   await expect(graph).toContainText('96');
@@ -60,7 +61,7 @@ test('author a Fermata section with +seconds and 1-bar count-in, verify Gig & Pl
     if (third) Object.assign(third, { role: 'chorus', bars: 4, barsAuto: false });
   });
 
-  await page.getByRole('button', { name: 'Edit Breakdown bars: 4' }).click();
+  await page.getByRole('button', { name: 'Edit Breakdown type' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Fermata', exact: true }).click();
   await dialog.getByRole('button', { name: /^Timing/ }).click();
@@ -204,7 +205,7 @@ test('Pick in waveform preserves unsaved section draft fields and saves both tim
   await expect(page.locator('[data-reference-stage]')).toBeVisible();
 
   // Open Breakdown, type an unsaved note, switch to Fermata, pick a timestamp in waveform, confirm, and save.
-  await page.getByRole('button', { name: 'Edit Breakdown bars: 4' }).click();
+  await page.getByRole('button', { name: 'Edit Breakdown type' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Section notes').fill('Crash ring-out then snare flam');
   await dialog.getByRole('button', { name: 'Fermata', exact: true }).click();

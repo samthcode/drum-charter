@@ -1,0 +1,56 @@
+import { expect, test } from 'vitest';
+import { sectionBarsLayout, setBarMeter, editBar } from './section-bars';
+import { buildSectionRuns, secondsInBars } from './section-tempo';
+import type { SectionChange } from './model-core';
+
+const start = { meter: '4/4', bpm: 96 };
+const ramp: SectionChange = { id: 'build', bar: 3, toBar: 7, bpm: 120, meter: '', note: 'Build' };
+
+test('each boundary is at its playback time, even across a ramp and an odd bar', () => {
+  const changes = setBarMeter(start, [ramp], 8, 5, '3/4', true);
+  const { bars, total } = sectionBarsLayout(start, changes, 8);
+  const { runs } = buildSectionRuns(start, changes, 8);
+  expect(bars.map((b) => b.bpm)).toEqual([96, 96, 96, 102, 108, 114, 120, 120]);
+  expect(bars[4].width).toBeLessThan(bars[5].width);
+  for (const [i, bar] of bars.entries()) expect(bar.left).toBeCloseTo(secondsInBars(runs, i));
+  expect(total).toBeCloseTo(secondsInBars(runs, 8));
+});
+
+test('one-bar metre restores the previous pulse without disturbing a note or the next ramp', () => {
+  const changes = setBarMeter(start, [ramp], 8, 2, '6/8', true, 'notes');
+  const { bars } = sectionBarsLayout(start, changes, 8);
+  expect(bars[1].seconds).toBeCloseTo(1.875);
+  expect(bars[2].seconds).toBeCloseTo(sectionBarsLayout(start, [ramp], 8).bars[2].seconds!);
+  expect(changes.find((c) => c.bar === 3)).toMatchObject({ ...ramp, meter: '4/4' });
+  const edited = editBar(changes, 3, { note: '' });
+  expect(edited.find((c) => c.bar === 3)).toMatchObject({ toBar: 7, bpm: 120 });
+  expect(ramp.note).toBe('Build');
+});
+
+test('an untimed strip uses beats throughout and From here stops at the next written metre', () => {
+  const before = { meter: '4/4', bpm: 0 };
+  const changes = setBarMeter(
+    before,
+    [{ ...ramp, bar: 4, toBar: undefined, meter: '2/4' }],
+    4,
+    2,
+    '3/4',
+    false,
+  );
+  const { bars, timed } = sectionBarsLayout(before, changes, 4);
+  expect(timed).toBe(false);
+  expect(bars.map((b) => b.width)).toEqual([4, 3, 3, 2]);
+  expect(bars[0].seconds).toBeNull();
+});
+
+test('holding the beat for one compound bar restores the written unit afterwards', () => {
+  const changes = setBarMeter({ meter: '6/8', bpm: 96 }, [], 4, 2, '4/4', true, 'beat');
+  const { bars } = sectionBarsLayout({ meter: '6/8', bpm: 96 }, changes, 4);
+  expect(bars[2].seconds).toEqual(bars[0].seconds);
+});
+
+test('reverting an odd bar clears its return marker and leaves the next note intact', () => {
+  const note = editBar([], 6, { note: 'Break' });
+  const odd = setBarMeter(start, note, 8, 5, '3/4', true);
+  expect(setBarMeter(start, odd, 8, 5, '4/4', false)).toEqual(note);
+});

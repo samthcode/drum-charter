@@ -1760,7 +1760,10 @@ export function SheetAttachments({
   onAutoCreatedCue,
   reuse,
   meters,
+  place,
 }: {
+  /** The bar inspector supplies an explicit placement and shows its own score controls. */
+  place?: DrumSheet['playsFrom'];
   draft: SheetsDraft;
   onChange: Dispatch<SetStateAction<SheetsDraft>>;
   meter: string;
@@ -1981,11 +1984,11 @@ export function SheetAttachments({
     reveal.current = sheet.id;
     setOpened(sheet.id);
     onChange((current) => {
-      const playsFrom = defaultPlace(sheet, current.sheets, meters);
+      const playsFrom = place ?? defaultPlace(sheet, current.sheets, meters);
       return {
         ...current,
         sheets: [...current.sheets, playsFrom ? { ...sheet, playsFrom } : sheet],
-        ...(playsFrom && { defaulted: [...(current.defaulted ?? []), sheet.id] }),
+        ...(!place && playsFrom && { defaulted: [...(current.defaulted ?? []), sheet.id] }),
       };
     });
   }
@@ -2016,7 +2019,8 @@ export function SheetAttachments({
     if (!session) {
       const placementId = editing?.sheet.id ?? next.id;
       const sourceId = uid();
-      const playsFrom = defaultPlace(next, latestSheetsRef.current, latestMetersRef.current);
+      const playsFrom =
+        place ?? defaultPlace(next, latestSheetsRef.current, latestMetersRef.current);
       const beforeChart = getLibrary().charts.find((c) => c.id === chartId);
       let placed: DrumSheet = playsFrom
         ? { ...linkedMusicCopy({ ...next, id: sourceId }, placementId), playsFrom }
@@ -2040,19 +2044,19 @@ export function SheetAttachments({
         lastWritten: next,
         placed,
         createdCue,
-        defaulted: Boolean(playsFrom),
+        defaulted: !place && Boolean(playsFrom),
         undoBefore: beforeChart,
       };
       onChange((current) => ({
         ...current,
         sheets: [...current.sheets, placed],
         original: [...current.original, placed],
-        ...(playsFrom && { defaulted: [...(current.defaulted ?? []), placementId] }),
+        ...(!place && playsFrom && { defaulted: [...(current.defaulted ?? []), placementId] }),
       }));
       return;
     }
     const otherSheets = latestSheetsRef.current.filter((s) => s.id !== session.placementId);
-    const nextPlaysFrom = defaultPlace(next, otherSheets, latestMetersRef.current);
+    const nextPlaysFrom = place ?? defaultPlace(next, otherSheets, latestMetersRef.current);
     const placeChanged = !samePlaysFrom(session.placed.playsFrom, nextPlaysFrom);
     if (sameScore(next, session.lastWritten) && !placeChanged) return;
     if (session.conflictCopyId) {
@@ -2085,7 +2089,7 @@ export function SheetAttachments({
     if (nextPlaysFrom) updatedPlaced.playsFrom = nextPlaysFrom;
     else delete updatedPlaced.playsFrom;
     session.placed = updatedPlaced;
-    session.defaulted = Boolean(nextPlaysFrom);
+    session.defaulted = !place && Boolean(nextPlaysFrom);
     onChange((current) => {
       const synced = updateLinkedDraft(current, session.sourceId, next);
       if (!placeChanged) return synced;
@@ -2447,7 +2451,7 @@ export function SheetAttachments({
           }}
         >
           <Plus size={15} />
-          Add sheet music
+          {place ? 'Write score' : 'Add sheet music'}
         </button>
         {saved.length > 0 && (
           <button type="button" className={styles.action} onClick={() => setPicking(true)}>
@@ -2539,7 +2543,7 @@ export function SheetAttachments({
           </div>
         )
       )}
-      {listed.map((sheet, index) => (
+      {(place ? [] : listed).map((sheet, index) => (
         <ScoreRow
           key={sheet.id}
           sheet={sheet}

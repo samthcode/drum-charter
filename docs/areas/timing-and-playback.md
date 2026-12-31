@@ -10,6 +10,7 @@ Automatic BPM lookup, AcousticBrainz beat-map review, bar-count estimation, gap 
 - `src/lib/section-tempo.ts` — resolves metre and BPM changes per bar for Cut, estimates, Play and print.
 - `src/lib/bpm-discovery.ts`, `src/components/use-auto-bpm.ts` — client BPM cache (`drumcharter:bpm-cache:v1`), retries and application.
 - `src/lib/timing-review.ts`, `src/components/use-timing-review.ts` — AcousticBrainz beat-map tempo analysis and Review timing proposals.
+- `src/lib/section-bars.ts`, `src/components/section-bars.tsx` — the bar inspector uses playback runs for elapsed time and score coverage. When any tempo is missing, scale the entire strip in beats. Keep the changes list available for sections with unknown lengths or changes outside the count.
 - `src/components/section-timing.tsx`, `src/components/tempo-controls.tsx`, `src/components/timing-inspector.tsx` — Timing page (tempo + vocal-entry Trim ruler) and opt-in Diagnostics Timing inspector.
 - `src/lib/play-follow.ts`, `src/components/use-play-follow.ts`, `src/components/use-play-click.ts`, `src/components/play-transport.tsx` — Play & follow clock, smooth scrolling, spine playhead and Click during Play.
 - `src/components/sheet-audio.tsx`, `src/components/audio.tsx`, `src/lib/tap-tempo.ts`, `src/lib/count-in.ts` — Audio ribbon, Preview & tempo sheet, tap tempo and standalone Click.

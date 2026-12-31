@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { linkedMusicCopy, newDrumSheet, type DrumSheet } from '../src/lib/drums';
 import { openChart } from './chart-fixture';
-import { sideways } from './pill-helpers';
+import { seeWhatIsThere, sideways } from './pill-helpers';
 
 test.use({ viewport: { width: 360, height: 780 } });
 
@@ -17,7 +17,7 @@ const map = (page: Page, name: string) =>
   dialog(page).getByRole('radiogroup', { name: `Bar where ${name} starts` });
 const bar = (page: Page, name: string, at: number) =>
   map(page, name).getByRole('radio', { name: new RegExp(`^Bar ${at}(,|$)`) });
-const openVerse = (page: Page) => page.getByRole('button', { name: /^Edit Verse 1 bars/ }).click();
+const openVerse = (page: Page) => page.getByRole('button', { name: /^Edit Verse 1 type/ }).click();
 /** The scores on the chart itself, in the order they are drawn. */
 const onChart = (page: Page) => page.getByRole('button', { name: /^Preview / });
 
@@ -275,8 +275,11 @@ test('a fill at the end follows its own section’s timing in the form, and back
   const count = page.getByLabel('Bar count or expression');
   /** Change the timing, and expect the fill on whatever bar the count now ends at. */
   const time = async (change: () => Promise<unknown>) => {
-    await button(page, /^Timing/).click();
+    await button(page, /^Bars & timing/).click();
+    await button(page, 'Section timing').click();
     await change();
+    await button(page, 'Done').click();
+    await seeWhatIsThere(page);
     await button(page, 'Done').click();
     const bars = await count.inputValue();
     await expect(row(page, 'Fill')).toContainText(`Bar ${bars} ·`);
@@ -363,8 +366,11 @@ test('a choice of other sections holds when the timing then moves the fill', asy
   await last.click();
   await expect(other).toHaveAttribute('aria-pressed', 'true');
   await other.click();
-  await button(page, /^Timing/).click();
+  await button(page, /^Bars & timing/).click();
+  await button(page, 'Section timing').click();
   await page.getByLabel('Section BPM').fill('60');
+  await button(page, 'Done').click();
+  await seeWhatIsThere(page);
   await button(page, 'Done').click();
   await expect(last).not.toContainText('Bar 8 ·');
   await last.click();
@@ -416,7 +422,7 @@ test('inserting a score defaults its position when length matches or divides the
   });
 
   // Exact match (4-bar score in 4-bar Intro) -> plays once from bar 1.
-  await page.getByRole('button', { name: /^Edit Intro bars/ }).click();
+  await page.getByRole('button', { name: /^Edit Intro type/ }).click();
   await pickFromLibrary('IntroPart');
   await expect(row(page, 'IntroPart')).toContainText('Bars 1–4');
   await expect(plays(page, 'Once')).toHaveAttribute('aria-pressed', 'true');
@@ -437,7 +443,7 @@ test('inserting a score defaults its position when length matches or divides the
   await expect(dialog(page)).toHaveCount(0);
 
   // Non-multiple (3-bar in 8-bar Verse 2) and incompatible metre (3/4 in 4/4) -> stay silent.
-  await page.getByRole('button', { name: /^Edit Verse 2 bars/ }).click();
+  await page.getByRole('button', { name: /^Edit Verse 2 type/ }).click();
   await pickFromLibrary('Odd');
   await expect(row(page, 'Odd')).toContainText('Silent');
   await pickFromLibrary('Waltz');
@@ -447,7 +453,7 @@ test('inserting a score defaults its position when length matches or divides the
   await expect(dialog(page)).toHaveCount(0);
 
   // Moving a defaulted score by hand clears its default flag so "Also use in" carries the chosen bar.
-  await page.getByRole('button', { name: /^Edit Verse 2 bars/ }).click();
+  await page.getByRole('button', { name: /^Edit Verse 2 type/ }).click();
   await pickFromLibrary('Groove');
   await expect(bar(page, 'Groove', 1)).toBeChecked();
   await bar(page, 'Groove', 5).click();

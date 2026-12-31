@@ -1,0 +1,406 @@
+.inspector,
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  font-variant-numeric: tabular-nums;
+}
+.header,
+.toolbar,
+.row,
+.choice,
+.overview,
+.property {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.header > div:first-child {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.header strong {
+  font-size: 18px;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+.header span,
+.toolbar small,
+.panel [role='status'] {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.header button {
+  min-width: 44px;
+}
+.overview {
+  height: 46px;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  margin-top: 10px;
+}
+.map {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.map i {
+  height: 9px;
+  background: var(--tone);
+  opacity: 0.67;
+  box-shadow: inset -1px 0 var(--canvas);
+}
+.map span {
+  position: absolute;
+  top: -6px;
+  height: 21px;
+  border: 1px solid var(--text);
+  border-radius: 5px;
+  background: #ffffff10;
+  pointer-events: none;
+  min-width: 2px;
+}
+.tape {
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  --fade-left: 0px;
+  --fade-right: 0px;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--fade-left),
+    black calc(100% - var(--fade-right)),
+    transparent
+  );
+}
+.tape[data-left] {
+  --fade-left: 14px;
+}
+.tape[data-right] {
+  --fade-right: 14px;
+}
+.bar > :not(.ticks) {
+  transform: translateX(var(--label-x));
+}
+.speed em {
+  font-size: 9px;
+  font-weight: 500;
+  font-style: normal;
+}
+.speed {
+  font-weight: 550;
+  letter-spacing: -0.02em;
+}
+.bar [data-change] {
+  background: var(--selection-fill);
+  border-radius: 5px;
+  padding: 0 5px;
+}
+.track .bar span:not(.ticks) {
+  line-height: 19px;
+}
+.track .bar small {
+  padding-inline: 2px;
+}
+.track .bar:focus-visible {
+  outline-offset: -2px;
+}
+.tape button {
+  touch-action: manipulation;
+}
+.tape:active {
+  cursor: grabbing;
+}
+.track {
+  height: 178px;
+  position: relative;
+  isolation: isolate;
+}
+.inspector :where(.tape, .toolbar, .choice, .row) button,
+.inspector :where(.property) {
+  font: inherit;
+  font-weight: 600;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--text);
+}
+.inspector :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.span {
+  position: absolute;
+  height: 44px;
+  top: 0;
+}
+.span button {
+  position: sticky;
+  left: 0;
+  display: block;
+  min-width: 44px;
+  max-width: 100%;
+  width: 100%;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--tone);
+  padding: 0 4px 0 2px;
+  font-size: 12px;
+}
+.span:not([data-empty]) button {
+  width: max-content;
+  max-width: min(100%, 240px);
+}
+.span[data-empty] button {
+  text-align: center;
+  color: var(--muted);
+  line-height: 0;
+}
+.track button {
+  cursor: inherit;
+}
+.track .bar {
+  position: absolute;
+  top: 44px;
+  bottom: 0;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  border-radius: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+.bar strong {
+  margin-top: 4px;
+  font-size: 16px;
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+.bar [data-change] {
+  color: var(--text);
+  font-weight: 650;
+}
+.bar small {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  padding: 0 3px;
+  color: var(--role-bridge);
+}
+.ticks {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  width: calc(100% - 2px);
+  height: 16px;
+  border-radius: 2px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border-control);
+}
+[data-filled] .ticks {
+  background: color-mix(in srgb, var(--tone) 75%, var(--canvas));
+  border-color: transparent;
+}
+.ticks i {
+  height: 5px;
+  width: 1px;
+  background: var(--muted);
+}
+[data-filled] .ticks i {
+  background: var(--canvas);
+  opacity: 0.65;
+}
+.bar[aria-pressed='true'] {
+  background: var(--selection-fill);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border-control);
+}
+.bar[aria-pressed='true'] .ticks {
+  background: var(--text);
+  outline: 1px solid var(--canvas);
+  width: calc(100% - 4px);
+  margin-top: 2px;
+  height: 14px;
+}
+.bar[aria-pressed='true'] .ticks i {
+  background: var(--canvas);
+}
+.track[data-tempo] .bar {
+  gap: 2px;
+}
+.track[data-tempo] strong {
+  font-size: 12px;
+}
+.curve {
+  pointer-events: none;
+  position: absolute;
+  top: 58px;
+  left: 0;
+  height: 120px;
+  width: 100%;
+  fill: none;
+  stroke: var(--role-chorus);
+  stroke-width: 2.5;
+  overflow: visible;
+}
+.track .handle {
+  position: absolute;
+  margin: -8px 0 0 -22px;
+  width: 44px;
+  height: 44px;
+  cursor: ns-resize;
+  touch-action: none;
+  border-radius: 50%;
+}
+.handle:before {
+  content: '';
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--role-chorus);
+  border: 2px solid var(--text);
+  box-shadow: 0 0 0 2px var(--canvas);
+}
+.toolbar {
+  min-height: 64px;
+}
+.toolbar button:first-child {
+  font-size: 16px;
+  letter-spacing: -0.03em;
+}
+.toolbar button:disabled {
+  opacity: 1;
+}
+.toolbar button:last-child,
+.choice button,
+.round.round,
+.row select,
+.row input[type='number'] {
+  border-radius: var(--selection-radius);
+  border: 1px solid var(--border-control);
+  padding: 0 12px;
+}
+.toolbar button[aria-pressed='true'],
+.choice button[aria-pressed='true'] {
+  background: var(--selection-fill);
+  border-color: var(--text);
+}
+.panel {
+  min-height: 154px;
+  align-content: start;
+  gap: 5px;
+}
+.panel .property {
+  border-top: 1px solid var(--border-subtle);
+  justify-content: space-between;
+  min-height: 48px;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.property span,
+.title {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.property span {
+  color: var(--muted);
+  margin-left: auto;
+}
+.property:first-child span,
+.row .action {
+  color: var(--role-chorus);
+}
+.property svg,
+.action {
+  flex: none;
+}
+.row {
+  min-height: 44px;
+  gap: 5px;
+}
+.row span {
+  margin-right: auto;
+}
+.row input[type='number'],
+.row select {
+  min-height: 44px;
+  background: var(--selection-fill);
+  width: 84px;
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+.row input[type='number'] {
+  width: 74px;
+  min-width: 0;
+  font-size: 16px;
+  appearance: textfield;
+}
+.row input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.row strong {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.round.round {
+  width: 44px;
+  flex: none;
+}
+.choice button {
+  flex: 1;
+  padding: 0 6px;
+}
+.inherit {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-size: 13px;
+  min-height: 44px;
+}
+.note {
+  display: grid;
+  gap: 10px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.note textarea {
+  font-size: 16px;
+  font-weight: 400;
+  resize: vertical;
+}
+@media (hover: hover) {
+  .bar:hover,
+  .property:hover,
+  .choice button:hover {
+    background-color: var(--surface-alt);
+  }
+}

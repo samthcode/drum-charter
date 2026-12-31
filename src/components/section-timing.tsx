@@ -557,13 +557,15 @@ export function SectionTiming({
               />
             )}
           </div>
-          <SectionChanges
-            changes={changes}
-            // As stored, not as shown: a change takes its unit from the number it follows.
-            start={nextTempo(before, tempo)}
-            bars={bars}
-            onChange={setChanges}
-          />
+          {(!bars || changes.some((c) => c.bar > bars)) && (
+            <SectionChanges
+              changes={changes}
+              // As stored, not as shown: a change takes its unit from the number it follows.
+              start={nextTempo(before, tempo)}
+              bars={bars}
+              onChange={setChanges}
+            />
+          )}
           {changes.some(changesTiming) && (
             <ScopeChoice
               label="Apply these changes to"

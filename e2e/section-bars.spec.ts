@@ -1,0 +1,108 @@
+import { expect, test, type Page } from '@playwright/test';
+import { newDrumSheet } from '../src/lib/drums';
+import { openChart } from './chart-fixture';
+import { seeWhatIsThere } from './pill-helpers';
+
+const button = (page: Page, name: string | RegExp) =>
+  page.getByRole('dialog').getByRole('button', { name, exact: typeof name === 'string' });
+const bar = (page: Page, n: number) => button(page, new RegExp('^Bar ' + n + ','));
+const shortcut = (page: Page) => page.getByRole('button', { name: /^Edit Intro bars/ }).click();
+
+async function open(page: Page) {
+  await openChart(page, false, (chart, _song, library) => {
+    chart.content.bpmAuto = false;
+    Object.assign(chart.content.sections[0], { bars: 32, barsAuto: false });
+    library!.sheetMusic = ['Pocket', 'Fill'].map((name) => ({ ...newDrumSheet('4/4'), name }));
+  });
+  await shortcut(page);
+}
+test('a phone keeps the inspector tool as bars change and restores the next metre @safari', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await open(page);
+  await bar(page, 3).click();
+  await button(page, /^Time signature/).click();
+  await button(page, '3/4').click();
+  await expect(bar(page, 3)).toHaveAccessibleName(/3\/4/);
+  await expect(bar(page, 4)).toHaveAccessibleName(/4\/4/);
+  await bar(page, 4).click();
+  await expect(button(page, 'This bar')).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Back to bar 4').click();
+  await button(page, /^Bar note/).click();
+  await page.getByLabel('Note at bar 4').fill('Drop out');
+  await bar(page, 5).click();
+  await page.getByLabel('Note at bar 5').fill('Come back');
+  await button(page, 'Section timing').click();
+  await button(page, 'Done').click();
+  await expect(page.getByLabel('Note at bar 5')).toHaveValue('Come back');
+  await seeWhatIsThere(page);
+  await button(page, 'Save').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('Saved on this device', { exact: false }).first()).toBeAttached();
+  await page.reload();
+  await shortcut(page);
+  await expect(bar(page, 4)).toHaveAccessibleName(/4\/4.*Drop out/);
+  await expect(bar(page, 5)).toHaveAccessibleName(/Come back/);
+});
+test('a placed loop resumes after a fill and can be taken off the strip', async ({ page }) => {
+  await open(page);
+  async function insert(name: string) {
+    await button(page, 'From Sheet Music').click();
+    await button(page, new RegExp('^Insert ' + name + '\\b')).click();
+  }
+  await button(page, 'Add score at bar 2').click();
+  await button(page, 'Loop').click();
+  await insert('Pocket');
+  await expect(bar(page, 5)).toHaveAccessibleName(/Pocket/);
+  await bar(page, 4).click();
+  await button(page, 'Add score').click();
+  await insert('Fill');
+  await expect(bar(page, 4)).toHaveAccessibleName(/Fill/);
+  await expect(bar(page, 5)).toHaveAccessibleName(/Pocket/);
+  await button(page, 'Save').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await shortcut(page);
+  await button(page, 'Fill at bar 4').click();
+  await button(page, 'Unplace Fill').click();
+  await expect(bar(page, 4)).toHaveAccessibleName(/Pocket/);
+});
+test('a long strip pans, follows keyboard selection and lets you drag a ramp under reduced motion', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  const tape = page.getByRole('group', { name: 'Section bars' });
+  await tape.hover();
+  await page.mouse.wheel(720, 0);
+  await expect.poll(() => tape.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  const bounds = (await tape.boundingBox())!;
+  const x = bounds.x + bounds.width / 2,
+    y = bounds.y + bounds.height / 2;
+  const before = await tape.evaluate((el) => el.scrollLeft);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 100, y, { steps: 10 });
+  await page.mouse.up();
+  await expect.poll(() => tape.evaluate((el) => el.scrollLeft)).toBeGreaterThan(before);
+  await bar(page, 1).press('End');
+  await expect(bar(page, 32)).toBeInViewport();
+  await bar(page, 32).press('ArrowLeft');
+  await expect(bar(page, 31)).toBeFocused();
+  await button(page, 'Tempo').click();
+  await button(page, 'Gradual').click();
+  const target = page.getByRole('slider', { name: 'Target BPM' });
+  await expect(target).toBeInViewport();
+  const handle = (await target.boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2, handle.y - 10, { steps: 6 });
+  await page.mouse.up();
+  const input = page.getByRole('spinbutton', { name: 'Target BPM' });
+  const bpm = Number(await input.inputValue());
+  expect(bpm).toBeGreaterThan(100);
+  await target.press('ArrowDown');
+  await expect(input).toHaveValue(String(bpm - 1));
+  await button(page, 'Remove').click();
+  await expect(target).toHaveCount(0);
+});

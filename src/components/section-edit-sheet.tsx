@@ -9,9 +9,19 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type SetStateAction,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { Check, ChevronLeft, ChevronRight, Copy, FileText, Minus, Plus } from 'lucide-react';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  FileText,
+  Minus,
+  Plus,
+  SlidersHorizontal,
+} from 'lucide-react';
 import type { LyricSource, Role, Section } from '@/lib/model';
 import {
   SHEET_ROLES,
@@ -46,12 +56,14 @@ import {
   type TimingPreview,
 } from './section-timing';
 import timingStyles from './tempo-controls.module.css';
-import { cueLabel, sheetsDraft } from '@/lib/drums';
+import { cueLabel, sheetsDraft, type SheetsDraft } from '@/lib/drums';
 import { playedTempo } from '@/lib/playback/chart-tempo';
 import { pendingReuse, type ReuseChoices } from '@/lib/score-reuse';
 import { HoldChart, SheetAttachments, useHoldChart, usePendingDiscard } from './sheet-music';
 import { DUR_MED, MOTION_EASE, prefersReducedMotion, SAVE_FLASH_MS } from '@/lib/motion';
 import { useDiscardGuard } from './discard-guard';
+import { SectionBars, type BarTool } from './section-bars';
+import { changesTiming } from './section-meter';
 import { SectionArrange, type HeadingMove } from './section-arrange';
 import type { Arrange, ArrangeAction } from './use-arrange';
 import { useWorkspaceActions } from './workspace';
@@ -204,7 +216,7 @@ export function SectionEditSheet({
   source?: LyricSource;
   initialField?: SectionEditField;
   /** Optional starting subpage (used when returning from picking a fermata timestamp in media). */
-  initialPage?: 'section' | 'timing';
+  initialPage?: 'section' | 'timing' | 'bars';
   /** Optional unsaved sheet draft carried across a media timestamp-pick hand-off. */
   initialDraft?: SectionSheetDraft;
   /** Active reference recording bridge for picking or capturing a fermata timestamp. */
@@ -223,8 +235,14 @@ export function SectionEditSheet({
 }) {
   // Hold the same draft across both the section fields and the Timing page.
   useHoldChart();
-  const [page, setPage] = useState<'section' | 'timing' | 'arrange'>(initialPage);
-  const pendingDiscard = usePendingDiscard(page !== 'section');
+  const [page, setPage] = useState<'section' | 'timing' | 'arrange' | 'bars'>(initialPage);
+  const shortcut = initialPage === 'bars';
+  const [timingParent, setTimingParent] = useState<'section' | 'bars'>('section');
+  const [selection, setSelection] = useState(1);
+  const [barTool, setBarTool] = useState<BarTool | null>(null);
+  const pendingDiscard = usePendingDiscard(
+    page !== 'section' && !(page === 'bars' && barTool === 'score'),
+  );
   const { prefs } = usePreferences();
   const formId = useId();
   const sheetRef = useRef<PillSheetHandle>(null);
@@ -237,8 +255,12 @@ export function SectionEditSheet({
   const [savedFlash, setSavedFlash] = useState(false);
   const timingLink = useRef<HTMLButtonElement>(null);
   const arrangeLink = useRef<HTMLButtonElement>(null);
-  function backToSection() {
-    const link = page === 'timing' ? timingLink : arrangeLink;
+  function backToSection(fermata = false) {
+    if (page === 'timing' && timingParent === 'bars' && !fermata) {
+      setPage('bars');
+      return;
+    }
+    const link = page === 'arrange' ? arrangeLink : timingLink;
     setPage('section');
     requestAnimationFrame(() => link.current?.focus({ preventScroll: true }));
   }
@@ -249,7 +271,11 @@ export function SectionEditSheet({
     initialDraft && initialDraft.id === section.id ? initialDraft : sectionDraft(section),
   );
   const draft = stored?.id === section.id ? stored : sectionDraft(section);
-  if (draft !== stored) setStored(draft);
+  if (draft !== stored) {
+    setStored(draft);
+    setSelection(1);
+    setBarTool(null);
+  }
   const patch = useCallback(
     (next: Partial<Draft>) => setStored((current) => current && { ...current, ...next }),
     [],
@@ -257,6 +283,21 @@ export function SectionEditSheet({
   const { timing, role, isCue, useCustomTitle, customTitle, notes, music, reuse, updates } = draft;
   const { restoreEstimate, barsConfirmed, barsTouched, manualBars } = draft;
   const activeTiming = timing ?? section;
+  function updateMusic(next: SetStateAction<SheetsDraft>) {
+    setStored(
+      (current) =>
+        current && { ...current, music: typeof next === 'function' ? next(current.music) : next },
+    );
+  }
+  function updateTiming(fields: Partial<SectionTimingDraft>) {
+    setStored(
+      (current) =>
+        current && {
+          ...current,
+          timing: { ...sectionTimingDraft(current.timing ?? section), ...fields },
+        },
+    );
+  }
   const isFermata = !isCue && Boolean(activeTiming.fermata);
   const reused = pendingReuse(sections, section.id, music.sheets, reuse, draft.carried.scores);
   // A linked score edited here is stored already, and only `original` has kept up with it.
@@ -271,7 +312,9 @@ export function SectionEditSheet({
   const song = { bpm: songBpm, meter, unit: tempoUnit };
   const before = sectionStart(
     sections.map((row) =>
-      row.id === section.id ? { ...row, bpm: null, meter: '', tempoUnit: undefined } : row,
+      row.id === section.id
+        ? { ...row, bpm: null, meter: '', tempoUnit: undefined, changes: [] }
+        : row,
     ),
     section.id,
     song,
@@ -699,12 +742,50 @@ export function SectionEditSheet({
     if (field instanceof HTMLInputElement && body.current?.contains(field)) field.select();
   }, [section.id]);
 
+  const barStepper = (
+    <div
+      className={styles.barsStepper}
+      data-disabled={isFermata ? 'true' : undefined}
+      role="group"
+      aria-label="Bars"
+    >
+      <button
+        type="button"
+        aria-label="One bar fewer"
+        disabled={isFermata || !count || count <= 1}
+        onClick={() => count && setBarsText(String(count - 1), true)}
+      >
+        <Minus size={17} aria-hidden="true" />
+      </button>
+      <input
+        id={`${formId}-bars-input`}
+        className={styles.barsCustomInput}
+        style={{ '--characters': isFermata ? 1 : barsText.length } as CSSProperties}
+        aria-label="Bar count or expression"
+        placeholder="—"
+        disabled={isFermata}
+        value={isFermata ? '' : barsText}
+        maxLength={400}
+        onChange={(event) => setBarsText(event.target.value)}
+      />
+      <button
+        type="button"
+        aria-label="One bar more"
+        disabled={isFermata || Boolean(trimmedBars && !count) || (count ?? 0) >= 999}
+        onClick={() => setBarsText(String((count ?? 0) + 1), true)}
+      >
+        <Plus size={17} aria-hidden="true" />
+      </button>
+    </div>
+  );
   const initialFocusSelector =
-    initialField === 'notes'
-      ? `#${formId}-notes`
-      : initialField === 'bars' && !section.cue
-        ? `#${formId}-bars-input`
-        : '[data-type-chip][aria-pressed="true"]';
+    initialPage === 'bars'
+      ? '.pill-sheet-dismiss'
+      : initialField === 'notes'
+        ? `#${formId}-notes`
+        : initialField === 'bars' && !section.cue
+          ? `#${formId}-bars-input`
+          : '[data-type-chip][aria-pressed="true"]';
 
   const doubt = sectionDoubt(section);
   const position =
@@ -717,26 +798,43 @@ export function SectionEditSheet({
         title={
           page === 'section'
             ? liveLabel
-            : `${liveLabel} · ${page === 'timing' ? 'Timing' : 'Arrange'}`
+            : `${liveLabel} · ${page === 'timing' ? 'Timing' : page === 'bars' ? 'Bars & timing' : 'Arrange'}`
         }
-        hideTitle={page === 'section'}
+        hideTitle={page === 'section' || page === 'bars'}
         pageKey={page}
         morphKey={`${page}-${section.id}-${typesExpanded}`}
         onBeforeDismiss={() => {
-          if (page === 'section') return discard.onBeforeDismiss();
+          if (page === 'section' || (page === 'bars' && shortcut)) return discard.onBeforeDismiss();
           backToSection();
           return false;
         }}
         onClose={onClose}
-        closeLabel="Cancel"
+        back={page === 'bars' && !shortcut}
+        closeLabel={page === 'bars' && !shortcut ? 'Back to section' : 'Cancel'}
         initialFocus={initialFocusSelector}
         actions={
-          page === 'timing' ? (
+          page === 'bars' ? (
+            <>
+              <button
+                type="button"
+                className={styles.sheetBarAction}
+                onClick={() => {
+                  setTimingParent('bars');
+                  setPage('timing');
+                }}
+              >
+                <SlidersHorizontal size={15} /> Section timing
+              </button>
+              <PillHeroButton type="submit" form={formId}>
+                {shortcut ? (savedFlash ? 'Saved' : 'Save') : 'Done'}
+              </PillHeroButton>
+            </>
+          ) : page === 'timing' ? (
             <PillHeroButton type="submit" form={formId}>
               Done
             </PillHeroButton>
           ) : page === 'arrange' ? (
-            <PillHeroButton onClick={backToSection}>Done</PillHeroButton>
+            <PillHeroButton onClick={() => backToSection()}>Done</PillHeroButton>
           ) : (
             <>
               {onCopy && !isCue && !walk.checking && (
@@ -810,7 +908,65 @@ export function SectionEditSheet({
         <p className={notice && page !== 'timing' ? styles.notice : 'sr-only'} role="status">
           {notice || announcement}
         </p>
-        {page === 'timing' ? (
+        {page === 'bars' ? (
+          <form
+            id={formId}
+            className={styles.form}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (shortcut) submitDraft();
+              else backToSection();
+            }}
+          >
+            <SectionBars
+              selection={selection}
+              setSelection={setSelection}
+              tool={barTool}
+              setTool={setBarTool}
+              label={liveLabel}
+              sectionId={section.id}
+              count={count}
+              stepper={barStepper}
+              start={start}
+              stated={!!activeTiming.bpm}
+              changes={activeTiming.changes}
+              onStart={(bpm) =>
+                updateTiming({
+                  bpm,
+                  bpmScope: bpm
+                    ? activeTiming.bpm
+                      ? activeTiming.bpmScope
+                      : 'section'
+                    : undefined,
+                })
+              }
+              onChange={(next) =>
+                updateTiming({
+                  changes: next,
+                  changeScope: next.some(changesTiming)
+                    ? activeTiming.changes.some(changesTiming)
+                      ? activeTiming.changeScope
+                      : 'section'
+                    : undefined,
+                })
+              }
+              music={music}
+              onMusic={updateMusic}
+              discard={pendingDiscard}
+            />
+            {showConfirmChip && (
+              <button
+                type="button"
+                className={styles.confirmBarsChip}
+                aria-label={`Confirm ${confirmCount}`}
+                onClick={() => patch({ barsConfirmed: true })}
+              >
+                Confirm {initialBars}
+              </button>
+            )}
+            {estimateRows()}
+          </form>
+        ) : page === 'timing' ? (
           <SectionTiming
             initial={timing ?? section}
             preview={preview}
@@ -849,7 +1005,7 @@ export function SectionEditSheet({
               } else if (options?.fromMedia) {
                 patch({ fermataOnRecording: true });
               }
-              backToSection();
+              backToSection(!!next?.fermata);
             }}
           />
         ) : page === 'arrange' ? (
@@ -1110,42 +1266,7 @@ export function SectionEditSheet({
                     )}
                   </div>
                   <div className={styles.barsRow}>
-                    <div
-                      className={styles.barsStepper}
-                      data-disabled={isFermata ? 'true' : undefined}
-                      role="group"
-                      aria-labelledby={`${formId}-bars`}
-                    >
-                      <button
-                        type="button"
-                        aria-label="One bar fewer"
-                        disabled={isFermata || !count || count <= 1}
-                        onClick={() => count && setBarsText(String(count - 1), true)}
-                      >
-                        <Minus size={17} aria-hidden="true" />
-                      </button>
-                      <input
-                        id={`${formId}-bars-input`}
-                        className={styles.barsCustomInput}
-                        style={{ '--characters': isFermata ? 1 : barsText.length } as CSSProperties}
-                        aria-label="Bar count or expression"
-                        placeholder="—"
-                        disabled={isFermata}
-                        value={isFermata ? '' : barsText}
-                        maxLength={400}
-                        onChange={(event) => setBarsText(event.target.value)}
-                      />
-                      <button
-                        type="button"
-                        aria-label="One bar more"
-                        disabled={
-                          isFermata || Boolean(trimmedBars && !count) || (count ?? 0) >= 999
-                        }
-                        onClick={() => setBarsText(String((count ?? 0) + 1), true)}
-                      >
-                        <Plus size={17} aria-hidden="true" />
-                      </button>
-                    </div>
+                    {barStepper}
                     <div
                       ref={barsRail}
                       className={styles.barsRail}
@@ -1190,7 +1311,9 @@ export function SectionEditSheet({
                   ref={timingLink}
                   className={timingStyles.link}
                   onClick={() => {
-                    setPage('timing');
+                    setBarTool(null);
+                    setTimingParent('section');
+                    setPage(count ? 'bars' : 'timing');
                     requestAnimationFrame(() =>
                       document
                         .getElementById(formId)
@@ -1199,7 +1322,7 @@ export function SectionEditSheet({
                     );
                   }}
                 >
-                  Timing
+                  {count ? 'Bars & timing' : 'Timing'}
                   <span>
                     {timingLabel(
                       timing ?? section,
@@ -1247,15 +1370,7 @@ export function SectionEditSheet({
               <SheetAttachments
                 key={section.id}
                 draft={music}
-                onChange={(next) =>
-                  setStored(
-                    (current) =>
-                      current && {
-                        ...current,
-                        music: typeof next === 'function' ? next(current.music) : next,
-                      },
-                  )
-                }
+                onChange={updateMusic}
                 meter={start.meter}
                 tempo={playedTempo(start)}
                 label={isCue ? cueLabel(notes) : liveLabel}
