@@ -1,9 +1,9 @@
 'use client';
 import { Minus, Plus, Undo2 } from 'lucide-react';
 import { useState } from 'react';
-import { barBpm, editBar, type SectionBar } from '@/lib/section-bars';
+import { barBpm, barTempoReading, editBar, type SectionBar } from '@/lib/section-bars';
 import type { SectionChange } from '@/lib/model-core';
-import { tempoUnitText, type Tempo } from '@/lib/tempo-unit';
+import { tempoText, tempoUnitText, type Tempo } from '@/lib/tempo-unit';
 import type { Handle } from './bar-strip';
 import styles from './section-bars.module.css';
 
@@ -15,6 +15,7 @@ type Props = {
   onChange: (changes: SectionChange[]) => void;
   onStart: (bpm: number | null) => void;
   onSelect: (bar: number) => void;
+  onRevealTarget: () => void;
   stated: boolean;
 };
 
@@ -27,6 +28,7 @@ export function barTempo({
   onChange,
   onStart,
   onSelect,
+  onRevealTarget,
   stated,
 }: Props) {
   const count = bars.length;
@@ -37,7 +39,14 @@ export function barTempo({
   const until = ramp?.toBar;
   const arrival = typeof until === 'number' ? Math.min(until, count + 1) : count + 1;
   const here = bars[from - 1];
-  const target = ramp?.bpm ?? barBpm(here.bpm);
+  // A carried pulse may be stored in a different unit from the one counted
+  // in this metre. Edit the displayed number without changing the stored pulse.
+  const reading = barTempoReading(here);
+  const { factor } = reading;
+  const rawTarget = ramp?.bpm ?? here.bpm;
+  const target = barTempoReading({ ...here, bpm: rawTarget }).bpm;
+  const max = barBpm(999 * factor);
+  const stored = (value: number) => Math.min(999, value / factor);
   const base = from === 1 && !ramp && !tempos.some((c) => c.bar === 1);
   const last = Math.min(count + 1, tempos.find((c) => c.bar > from)?.bar ?? Infinity);
   // A later BPM can interrupt a stored ramp. Edit its audible span without
@@ -56,13 +65,14 @@ export function barTempo({
       ...(!existing?.meter && { tempoUnit: undefined }),
     });
   function apply(value: number) {
-    if (base) onStart(value);
-    else if (!limit) onChange(editBar(changes, from, { bpm: value }));
+    if (base) onStart(stored(value));
+    else if (!limit) onChange(editBar(changes, from, { bpm: stored(value) }));
   }
   function gradual() {
     if (ramp || !canRamp) return;
     const end = Math.min(last, count + 1);
-    onChange(editBar(changes, from, { bpm: target, toBar: end > count ? 'end' : end }));
+    onRevealTarget();
+    onChange(editBar(changes, from, { bpm: rawTarget, toBar: end > count ? 'end' : end }));
   }
   function jump() {
     if (!ramp) return;
@@ -85,18 +95,20 @@ export function barTempo({
     handles.push({
       index: from - 1,
       label: 'Starting BPM',
-      value: here.bpm,
-      set: (n) => onStart(n),
+      value: reading.bpm,
+      max,
+      position: here.bpm,
+      sensitivity: factor,
+      set: (n) => onStart(stored(n)),
     });
   }
   if (target && !limit)
     handles.push({
       index: ramp ? stop - 1 : from - 1,
       target: !!ramp,
-      ...(interrupted && {
-        position: bars[stop - 2].endBpm,
-        sensitivity: (arrival - from) / (stop - from),
-      }),
+      max,
+      position: ramp ? bars[stop - 2].endBpm : here.bpm,
+      sensitivity: factor * (interrupted ? (arrival - from) / (stop - from) : 1),
       label: ramp ? 'Target BPM' : 'Tempo at bar ' + from,
       value: target,
       set: apply,
@@ -118,13 +130,14 @@ export function barTempo({
               ))}
             </select>
             <strong>
-              {barBpm(here.bpm)} → {target}
+              {reading.bpm} → {target}
             </strong>
             <select
               aria-label="Ramp arrives at"
               value={arrival}
               onChange={(e) => {
                 const end = Number(e.target.value);
+                onRevealTarget();
                 onChange(editBar(changes, from, { toBar: end > count ? 'end' : end }));
                 if (bar >= end) onSelect(from);
               }}
@@ -157,9 +170,10 @@ export function barTempo({
       <BpmInput
         key={from + '-' + String(!!ramp)}
         value={target}
+        max={max}
         onChange={apply}
         disabled={limit}
-        label={(ramp ? 'Target ' : '') + tempoUnitText(here.meter, here.unit)}
+        label={(ramp ? 'Target ' : '') + tempoUnitText(here.meter, reading.unit)}
       />
       <div className={styles.choice}>
         {ramp && (
@@ -174,6 +188,9 @@ export function barTempo({
           Gradual
         </button>
       </div>
+      {ramp && existing?.meter && incoming !== here.bpm && (
+        <span role="status">Ramp starts at {tempoText(reading)} to carry the incoming tempo.</span>
+      )}
     </>
   );
   return { handles, controls };
@@ -181,11 +198,13 @@ export function barTempo({
 
 function BpmInput({
   value,
+  max,
   onChange,
   label,
   disabled,
 }: {
   value: number;
+  max: number;
   onChange: (n: number) => void;
   label: string;
   disabled: boolean;
@@ -199,7 +218,7 @@ function BpmInput({
   }
   function step(delta: number) {
     setTyped(null);
-    onChange(Math.max(0.01, Math.min(999, barBpm((value || 120) + delta))));
+    onChange(Math.max(0.01, Math.min(max, barBpm((value || 120) + delta))));
   }
   return (
     <div className={styles.row}>
@@ -218,7 +237,7 @@ function BpmInput({
         inputMode="decimal"
         step="any"
         min={0.01}
-        max={999}
+        max={max}
         aria-label={label}
         placeholder="—"
         disabled={disabled}
@@ -237,7 +256,7 @@ function BpmInput({
         type="button"
         className={styles.round}
         aria-label="Increase BPM"
-        disabled={disabled || value >= 999}
+        disabled={disabled || value >= max}
         onClick={() => step(1)}
       >
         <Plus size={17} />

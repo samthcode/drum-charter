@@ -56,7 +56,8 @@ test('a placed loop resumes after a fill and can be taken off the strip', async 
   await insert('Pocket');
   await expect(bar(page, 5)).toHaveAccessibleName(/Pocket/);
   await bar(page, 4).click();
-  await button(page, 'Add score').click();
+  await button(page, 'Add score').press('Enter');
+  await expect(button(page, 'Back to bar 4')).toBeFocused();
   await insert('Fill');
   await expect(bar(page, 4)).toHaveAccessibleName(/Fill/);
   await expect(bar(page, 5)).toHaveAccessibleName(/Pocket/);
@@ -174,12 +175,48 @@ test('a long ramp reveals its target and converting to a jump keeps the followin
   await shortcut(page);
   await button(page, 'Tempo').click();
   const target = page.getByRole('slider', { name: 'Target BPM' });
+  const strip = page.getByRole('group', { name: 'Section bars' });
+  const scroll = () => strip.evaluate((el) => el.scrollLeft);
+  await expect(bar(page, 1)).toBeInViewport();
+  const before = await scroll();
+  await bar(page, 2).click();
+  await button(page, 'Increase BPM').click();
+  expect(await scroll()).toBe(before);
+  await button(page, 'Reduce BPM').click();
+  await bar(page, 1).click();
+  await button(page, 'Jump').click();
+  await button(page, 'Gradual').click();
   await expect(target).toBeInViewport();
   await page.getByLabel('Ramp arrives at').selectOption('8');
   await expect(target).toBeInViewport();
   await button(page, 'Jump').click();
+  await expect(bar(page, 1)).toBeInViewport();
   await button(page, 'Save').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: /^Edit Verse 1 bars/ }).click();
   await expect(bar(page, 1)).toHaveAccessibleName(/150 BPM/);
+});
+
+test('a compound bar edits the same pulse shown on the strip', async ({ page }) => {
+  await openChart(page, false, (chart) => {
+    chart.content.bpm = 96;
+    chart.content.bpmAuto = false;
+    Object.assign(chart.content.sections[0], { bars: 8, barsAuto: false });
+  });
+  await shortcut(page);
+  await bar(page, 2).click();
+  await button(page, /^Time signature/).click();
+  await button(page, '6/8').click();
+  await expect(bar(page, 2)).toHaveAccessibleName(/dotted crotchet = 64/);
+  await button(page, 'Tempo').click();
+  await expect(page.getByRole('spinbutton', { name: '♩.', exact: true })).toHaveValue('64');
+  await button(page, 'Increase BPM').click();
+  await expect(bar(page, 2)).toHaveAccessibleName(/dotted crotchet = 65/);
+  await button(page, 'Gradual').click();
+  const target = page.getByRole('slider', { name: 'Target BPM' });
+  await expect(target).toHaveAttribute('aria-valuenow', '65');
+  await target.press('ArrowUp');
+  await expect(page.getByRole('spinbutton', { name: 'Target ♩.' })).toHaveValue('66');
+  await button(page, 'Jump').click();
+  await expect(bar(page, 2)).toHaveAccessibleName(/dotted crotchet = 66/);
 });

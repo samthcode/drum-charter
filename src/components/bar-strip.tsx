@@ -4,8 +4,8 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEven
 import type { SectionChange } from '@/lib/model-core';
 import { Plus } from 'lucide-react';
 import { scoreName, type DrumSheet } from '@/lib/drums';
-import { barBpm, type SectionBar } from '@/lib/section-bars';
-import { shownTempo, tempoWords, tempoUnitText, tempoText } from '@/lib/tempo-unit';
+import { barTempoReading, type SectionBar } from '@/lib/section-bars';
+import { tempoWords, tempoUnitText, tempoText } from '@/lib/tempo-unit';
 import styles from './section-bars.module.css';
 
 const tones = [
@@ -18,8 +18,9 @@ export type Handle = {
   index: number;
   value: number;
   target?: boolean;
-  position?: number;
-  sensitivity?: number;
+  position: number;
+  sensitivity: number;
+  max: number;
   label: string;
   set: (bpm: number) => void;
 };
@@ -34,6 +35,7 @@ export function BarStrip({
   selected,
   onSelect,
   handles,
+  revealTarget,
   tool,
 }: {
   bars: SectionBar[];
@@ -45,6 +47,7 @@ export function BarStrip({
   selected: number;
   onSelect: (index: number, score?: boolean) => void;
   handles?: Handle[];
+  revealTarget: number;
   tool: string | null;
 }) {
   const tape = useRef<HTMLDivElement>(null);
@@ -94,19 +97,21 @@ export function BarStrip({
   }, []);
   const left = pos(selected) * scale;
   const right = pos(selected + 1) * scale;
-  const from = handles?.length === 2 ? pos(handles[0].index) * scale : undefined;
+  // Inset the curve endpoints to the centres of their 44px touch targets.
+  const curveX = (i: number) => Math.max(22, Math.min(width - 22, pos(i) * scale));
   const target = handles?.find((h) => h.target)?.index;
-  const to = target === undefined ? undefined : pos(target) * scale;
-  const previous = useRef<{ target?: number; selected: number }>({ selected });
+  const to = target === undefined ? undefined : curveX(target);
+  const previous = useRef({ revealTarget, selected: -1, tool, to });
   const dragLeft =
     drag && handles?.[drag.index] ? pos(handles[drag.index].index) * scale : undefined;
   useLayoutEffect(() => {
     const el = tape.current!;
-    // Opening an inspector tool should always reveal the bar it will edit.
-    const margin = tool === 'tempo' ? 24 : tool ? 14 : 0;
-    const revealTarget =
-      target !== previous.current.target || previous.current.selected === selected;
-    previous.current = { target, selected };
+    const reveal = previous.current.revealTarget !== revealTarget;
+    const navigate =
+      previous.current.selected !== selected ||
+      previous.current.tool !== tool ||
+      (previous.current.to !== undefined && to === undefined);
+    previous.current = { revealTarget, selected, tool, to };
     // A tempo edit changes every x position. Keep the grabbed point under the pointer.
     if (drag && dragLeft !== undefined) {
       el.scrollLeft = dragLeft - drag.x;
@@ -117,18 +122,19 @@ export function BarStrip({
       released.current = false;
       return;
     }
-    if (from !== undefined && to !== undefined && to - from + 44 <= el.clientWidth) {
-      if (from - 22 < el.scrollLeft || to + 22 > el.scrollLeft + el.clientWidth)
-        el.scrollLeft = (from + to - el.clientWidth) / 2;
-    } else if (to !== undefined && revealTarget) {
-      // A long ramp may have only one visible handle. Show the one just added
-      // or moved, rather than inviting a drag on the starting tempo.
-      if (to < el.scrollLeft + 24 || to > el.scrollLeft + el.clientWidth - 24)
-        el.scrollLeft = to - el.clientWidth + 36;
-    } else if (left < el.scrollLeft + margin || right > el.scrollLeft + el.clientWidth - margin)
-      el.scrollLeft = left - Math.max(margin, (el.clientWidth - (right - left)) / 2);
+    // Only a new or explicitly moved arrival takes precedence over the tapped bar.
+    // Changing a BPM or selecting a fully visible bar should leave the view alone.
+    if (reveal && to !== undefined) {
+      if (to < el.scrollLeft + 22) el.scrollLeft = to - 36;
+      else if (to > el.scrollLeft + el.clientWidth - 22) el.scrollLeft = to - el.clientWidth + 36;
+    } else if (
+      navigate &&
+      (left < el.scrollLeft - 0.5 || right > el.scrollLeft + el.clientWidth + 0.5)
+    ) {
+      el.scrollLeft = left - Math.max(24, (el.clientWidth - (right - left)) / 2);
+    }
     track();
-  }, [left, right, from, to, target, selected, drag, dragLeft, tool]);
+  }, [left, right, to, revealTarget, selected, drag, dragLeft, tool]);
   function scrub(event: PointerEvent<HTMLDivElement>) {
     const box = windowRef.current!.parentElement!.getBoundingClientRect();
     const el = tape.current!;
@@ -173,10 +179,13 @@ export function BarStrip({
     }
     cursor = end;
   }
-  // Inset the curve endpoints to the centres of their 44px touch targets.
-  const curveX = (i: number) => Math.max(22, Math.min(width - 22, pos(i) * scale));
-  const start = bars[0].bpm,
-    end = bars.at(-1)!.endBpm;
+  const last = bars.at(-1)!;
+  const start = barTempoReading(bars[0]);
+  const end = barTempoReading({ ...last, bpm: last.endBpm });
+  const contour =
+    tempoUnitText(start.meter, start.unit) === 'BPM' && tempoUnitText(end.meter, end.unit) === 'BPM'
+      ? start.bpm + ' to ' + end.bpm + ' BPM'
+      : tempoWords(start) + ' to ' + tempoWords(end);
   return (
     <>
       <div
@@ -253,8 +262,8 @@ export function BarStrip({
                 pos(i) * scale > view.left + view.width + 150)
             )
               return null;
-            const shown = shownTempo(b);
-            const speed = barBpm(shown.bpm);
+            const shown = barTempoReading(b);
+            const speed = shown.bpm;
             const unit = tempoUnitText(b.meter, shown.unit);
             const note = changes.find((c) => c.bar === i + 1)?.note;
             return (
@@ -273,7 +282,7 @@ export function BarStrip({
                 aria-label={[
                   'Bar ' + (i + 1),
                   b.meter,
-                  b.bpm ? tempoWords({ ...b, bpm: barBpm(b.bpm) }) : 'Tempo unset',
+                  b.bpm ? tempoWords(shown) : 'Tempo unset',
                   heard[i] ? scoreName(heard[i]!) : 'No score',
                   note,
                 ]
@@ -294,11 +303,7 @@ export function BarStrip({
                   <>
                     <span data-change={b.meter !== bars[i - 1]?.meter || undefined}>{b.meter}</span>
                     <span className={styles.speed}>
-                      {speed
-                        ? unit === 'BPM'
-                          ? speed
-                          : tempoText({ ...b, bpm: barBpm(b.bpm) })
-                        : '—'}
+                      {speed ? (unit === 'BPM' ? speed : tempoText(shown)) : '—'}
                     </span>
                     <small title={note}>{note}</small>
                   </>
@@ -310,14 +315,12 @@ export function BarStrip({
             <>
               <svg
                 role="img"
-                aria-label={`Tempo contour from ${barBpm(start)} to ${barBpm(end)} BPM`}
+                aria-label={'Tempo contour from ' + contour}
                 className={styles.curve}
                 viewBox={`0 0 ${width} 120`}
                 preserveAspectRatio="none"
               >
-                <title>
-                  {barBpm(start)} to {barBpm(end)} BPM
-                </title>
+                <title>{contour}</title>
                 <path
                   d={bars
                     .map((b, i) =>
@@ -336,12 +339,12 @@ export function BarStrip({
                   role="slider"
                   aria-label={handle.label}
                   aria-valuemin={0.01}
-                  aria-valuemax={999}
+                  aria-valuemax={handle.max}
                   aria-valuenow={handle.value}
                   aria-orientation="vertical"
                   style={{
                     left: curveX(handle.index),
-                    top: 44 + y(handle.position ?? handle.value),
+                    top: 44 + y(handle.position),
                   }}
                   onPointerDown={(e) => {
                     e.stopPropagation();
@@ -359,10 +362,10 @@ export function BarStrip({
                   onPointerMove={(e) => {
                     if (drag?.index === i && e.currentTarget.hasPointerCapture(e.pointerId)) {
                       const next = Math.round(
-                        drag.start +
-                          ((drag.y - e.clientY) * drag.range * (handle.sensitivity ?? 1)) / 71,
+                        drag.start + ((drag.y - e.clientY) * drag.range * handle.sensitivity) / 71,
                       );
-                      if (next !== handle.value) handle.set(Math.max(0.01, Math.min(999, next)));
+                      if (next !== handle.value)
+                        handle.set(Math.max(0.01, Math.min(handle.max, next)));
                     }
                   }}
                   onPointerUp={() => setDrag(null)}
@@ -371,7 +374,7 @@ export function BarStrip({
                   onKeyDown={(e) => {
                     if (e.key === 'Home' || e.key === 'End') {
                       e.preventDefault();
-                      handle.set(e.key === 'Home' ? 0.01 : 999);
+                      handle.set(e.key === 'Home' ? 0.01 : handle.max);
                       return;
                     }
                     const delta = (
@@ -383,7 +386,7 @@ export function BarStrip({
                     if (!delta) return;
                     e.preventDefault();
                     e.stopPropagation();
-                    handle.set(Math.max(0.01, Math.min(999, handle.value + delta)));
+                    handle.set(Math.max(0.01, Math.min(handle.max, handle.value + delta)));
                   }}
                 />
               ))}

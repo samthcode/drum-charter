@@ -1,11 +1,20 @@
 import { uid, type SectionChange } from './model-core';
 import { buildSectionRuns, displayBpm, pieceTimeAtBar, tempoPieces } from './section-tempo';
 import { stateTempo, type MeterRelation } from './section-meter';
-import { nextTempo, tempoBeats, writtenUnit, type Tempo } from './tempo-unit';
+import { nextTempo, shownTempo, tempoBeats, writtenUnit, type Tempo } from './tempo-unit';
 
 /** Home on the BPM slider reaches 0.01. Do not round a real tempo down to "unset". */
 export function barBpm(value: number) {
   return value > 0 && value < 1 ? Math.max(0.01, Math.round(value * 100) / 100) : displayBpm(value);
+}
+
+/** Use the same pulse on the strip, the handles and the numeric editor. */
+export function barTempoReading(tempo: Tempo) {
+  const { meter, unit } = tempo;
+  const shown = shownTempo(tempo);
+  const factor = tempoBeats(meter, shown.unit) / tempoBeats(meter, unit);
+  const bpm = barBpm(shown.bpm || tempo.bpm * factor);
+  return { meter, unit: shown.unit, bpm, factor };
 }
 
 export type SectionBar = Tempo & {
@@ -92,7 +101,12 @@ export function setBarMeter(
     nextTempo(old, following).unit === edited.unit
   )
     return editBar(next, bar + 1, { meter: '', tempoUnit: undefined });
-  if (!only || bar >= count || (meter === old.meter && edited.unit === old.unit)) return next;
+  if (
+    (!only && !following?.meter) ||
+    bar >= count ||
+    (meter === old.meter && edited.unit === old.unit)
+  )
+    return next;
 
   let result = following?.meter ? next : editBar(next, bar + 1, { meter: old.meter });
   // An explicit pulse can be necessary for the odd bar (e.g. quavers held

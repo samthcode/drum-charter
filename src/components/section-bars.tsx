@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Fragment,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -13,7 +14,7 @@ import { ChartSpline, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import { scoreName, type SheetsDraft } from '@/lib/drums';
 import { playedTempo } from '@/lib/playback/chart-tempo';
 import { scoresByBar, placeNote } from '@/lib/score-placement';
-import { barBpm, editBar, sectionBarsLayout, setBarMeter } from '@/lib/section-bars';
+import { barTempoReading, editBar, sectionBarsLayout, setBarMeter } from '@/lib/section-bars';
 import { buildSectionRuns } from '@/lib/section-tempo';
 import { meterRelation } from '@/lib/section-meter';
 import { tempoText, type Tempo } from '@/lib/tempo-unit';
@@ -76,6 +77,7 @@ export function SectionBars({
     const frame = requestAnimationFrame(restore);
     return () => cancelAnimationFrame(frame);
   });
+  const [revealTarget, setRevealTarget] = useState(0);
   const [only, setOnly] = useState(true);
   const [loop, setLoop] = useState(false);
   const [placing, setPlacing] = useState(false);
@@ -182,6 +184,7 @@ export function SectionBars({
           onChange: update,
           onStart,
           onSelect: setSelection,
+          onRevealTarget: () => setRevealTarget((n) => n + 1),
           stated,
         })
       : null;
@@ -194,10 +197,15 @@ export function SectionBars({
   );
   // Playback carries the notes or the beat into a ramp according to both
   // metres. A 4/4 ↔ 12/8 boundary can change that reading even for one bar.
-  const rampNext = only && bar < count && changes.some((c) => c.bar === bar + 1 && c.toBar);
+  const rampNext = bar < count && changes.some((c) => c.bar === bar + 1 && c.toBar);
   const priorRampStart =
     rampNext && meterBase ? sectionBarsLayout(start, meterBase, count).bars[bar] : undefined;
   const relation = meterRelation(before, current.meter, change?.tempoUnit);
+  const chooseMeter = (meter: string, picked = meter === current.meter ? relation : undefined) => {
+    const original = meterBase ?? changes;
+    setMeterBase(original);
+    update(setBarMeter(start, original, count, bar, meter, only, picked));
+  };
   const choices = (
     a: string,
     b: string,
@@ -226,6 +234,7 @@ export function SectionBars({
         selected={bar - 1}
         onSelect={(index, score) => select(index + 1, score)}
         handles={tempo?.handles}
+        revealTarget={revealTarget}
         changes={changes}
       />
       <div className={styles.toolbar}>
@@ -239,7 +248,7 @@ export function SectionBars({
           {tool && <ChevronLeft size={17} />}Bar {bar}
           {current.seconds !== null && (
             <small>
-              {current.seconds.toFixed(2)} s · {tempoText({ ...current, bpm: barBpm(current.bpm) })}
+              {current.seconds.toFixed(2)} s · {tempoText(barTempoReading(current))}
             </small>
           )}
         </button>
@@ -267,21 +276,7 @@ export function SectionBars({
               key={bar}
               label={'Time signature at bar ' + bar}
               value={current.meter}
-              onChange={(meter) => {
-                const original = meterBase ?? changes;
-                setMeterBase(original);
-                update(
-                  setBarMeter(
-                    start,
-                    original,
-                    count,
-                    bar,
-                    meter,
-                    only,
-                    meter === current.meter ? relation : undefined,
-                  ),
-                );
-              }}
+              onChange={chooseMeter}
             />
             {choices(
               'This bar',
@@ -297,10 +292,7 @@ export function SectionBars({
                   type="button"
                   aria-label={'Inherit · ' + before.meter}
                   title={'Inherit · ' + before.meter}
-                  onClick={() => {
-                    setMeterBase(undefined);
-                    update(setBarMeter(start, changes, count, bar, before.meter, false));
-                  }}
+                  onClick={() => chooseMeter(before.meter)}
                 >
                   Inherit
                 </button>
@@ -312,16 +304,12 @@ export function SectionBars({
                 {tempoText(priorRampStart)}).
               </span>
             )}
-            {!change?.bpm && !rampNext && (
+            {!change?.bpm && !(only && rampNext) && (
               <RelationChoice
                 before={before}
                 meter={current.meter}
                 value={relation}
-                onChange={(relation) => {
-                  const original = meterBase ?? changes;
-                  setMeterBase(original);
-                  update(setBarMeter(start, original, count, bar, current.meter, only, relation));
-                }}
+                onChange={(picked) => chooseMeter(current.meter, picked)}
               />
             )}
           </>
@@ -344,7 +332,7 @@ export function SectionBars({
         {tool === 'score' && (
           <>
             {score && !adding ? (
-              <>
+              <Fragment key="placed">
                 <div className={styles.row}>
                   <strong className={styles.title}>{scoreName(score)}</strong>
                   <button type="button" className={styles.action} onClick={() => setPlacing(true)}>
@@ -366,9 +354,9 @@ export function SectionBars({
                   place(score.id, score.playsFrom!.bar, repeat),
                 )}
                 {note && <span role="status">{note.text}</span>}
-              </>
+              </Fragment>
             ) : (
-              <>
+              <Fragment key="adding">
                 {choices('Once', 'Loop', loop, setLoop)}
                 {sheets.some((s) => !s.playsFrom) && (
                   <select
@@ -388,7 +376,7 @@ export function SectionBars({
                       ))}
                   </select>
                 )}
-              </>
+              </Fragment>
             )}
             <SheetAttachments
               showTools={adding}
