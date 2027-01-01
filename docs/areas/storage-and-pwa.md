@@ -36,3 +36,4 @@ Client-side persistence, schema v1 compatibility, backup export/import, soft del
 
 - **Testing Vercel chunk layout locally:** Development mode does not register a service worker. See the production and `supportsImmutableAssets` offline commands in [docs/development.md](../development.md#offline-checks) whenever touching `next.config.ts`, `scripts/service-worker.js` or `src/instrumentation-client.ts`.
 - **Provider backend:** `/api/music` is the only server route; see [docs/providers.md](../providers.md) for environment variables, rate limiting, timeouts and provider terms.
+- **Fuzz persistence & reconciliation changes before review:** Use `dice(seed)` (`src/lib/test-dice.ts`) across open-form edits, linked-score updates, cross-tab races, undo/cancel, frozen versions and `parseBackup` round-trips; see [docs/development.md](../development.md#fuzzing-tempo-maths-and-data-safety).

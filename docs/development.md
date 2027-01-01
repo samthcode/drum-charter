@@ -102,7 +102,9 @@ The live test fetches real metadata, lyrics and preview URLs but never plays or 
 
 ## Checking layout and motion
 
-`e2e/ui-audit.ts` finds clipped text, covered or tiny controls, sideways scroll and one-frame jumps, without knowing anything about the design. `e2e/messy-library.ts` seeds a realistic messy library (long titles, 12/8 compound metre, polyrhythms, linked inline scores, an empty song and an empty folder) via `importMessyLibrary(page)`. Run the audit on each screen you change before asking for a review, in a throwaway spec you do not commit:
+`e2e/ui-audit.ts` finds clipped text, covered or tiny controls, sideways scroll and one-frame jumps, without knowing anything about the design. `e2e/messy-library.ts` seeds a realistic messy library (long titles, 12/8 compound metre, polyrhythms, linked inline scores, an empty song and an empty folder) via `importMessyLibrary(page)`.
+
+**Run this while implementing, not just in review.** Before declaring UI work done or opening a review loop, run the audit on each changed screen against `messyLibrary` in a throwaway spec (never committed) and inspect the six viewport screenshots yourself — clipping, overlap, tiny controls and one-frame jumps should be fixed locally before a review round ever starts:
 
 ```ts
 test('audit', async ({ page }) => {
@@ -117,6 +119,13 @@ test('audit', async ({ page }) => {
 `auditMotion` starts from the current screen, so set a phone viewport first if that is what you are checking. Findings are places to look, not failures: small targets in dense notation can be deliberate.
 
 New browser tests wait for a state, never a fixed time, and should pass `--repeat-each=3` (or `--repeat-each=5` for touch or animation specs) before you push.
+
+## Fuzzing tempo maths and data safety
+
+Tempo/timing maths and lost-data/reconciliation bugs account for the largest share of high-severity code blockers. When changing either area, do not stop at two or three happy-path unit tests — run a fast randomized property/fuzz check with `dice(seed)` from `src/lib/test-dice.ts` before starting review (keep a fast deterministic seeded Vitest test when it guards a real regression class, or run a throwaway script during development and delete it afterwards):
+
+- **Tempo & timing maths** (`bar-detection.ts`, `section-tempo.ts`, `tempo-unit.ts`, `play-follow.ts`, `reference-media/anchor.ts`): fuzz mixed and compound metres (`5/8`, `7/8`, `12/8`), mid-section tempo/metre switches, pickups and vocal delays, and `bpmScope`/`meterScope` boundaries — asserting monotonic clocks/beats, no `NaN`/negative/out-of-range outputs, and raw-vs-shown tempo round-trips.
+- **Persistence, linked data & undo** (`storage.ts`, `backup.ts`, `drums.ts`, `reconcileSheets`, `cut.ts`, `workspace.tsx`): fuzz adversarial state sequences — open form → partial unlink/remove → sibling linked update → save, concurrent cross-tab edits, Cut-page copy → source edit → paste, cancel/undo/redo, frozen `ChartVersion` immutability, and `parseBackup` round-trip equality.
 
 ## Checking sheet music
 
