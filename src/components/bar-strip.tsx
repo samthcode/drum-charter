@@ -4,9 +4,8 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEven
 import type { SectionChange } from '@/lib/model-core';
 import { Plus } from 'lucide-react';
 import { scoreName, type DrumSheet } from '@/lib/drums';
-import { displayBpm } from '@/lib/section-tempo';
-import type { SectionBar } from '@/lib/section-bars';
-import { shownTempo, tempoWords, tempoUnitText } from '@/lib/tempo-unit';
+import { barBpm, type SectionBar } from '@/lib/section-bars';
+import { shownTempo, tempoWords, tempoUnitText, tempoText } from '@/lib/tempo-unit';
 import styles from './section-bars.module.css';
 
 const tones = [
@@ -18,6 +17,7 @@ const tones = [
 export type Handle = {
   index: number;
   value: number;
+  target?: boolean;
   position?: number;
   sensitivity?: number;
   label: string;
@@ -95,13 +95,18 @@ export function BarStrip({
   const left = pos(selected) * scale;
   const right = pos(selected + 1) * scale;
   const from = handles?.length === 2 ? pos(handles[0].index) * scale : undefined;
-  const to = handles?.length === 2 ? pos(handles[1].index) * scale : undefined;
+  const target = handles?.find((h) => h.target)?.index;
+  const to = target === undefined ? undefined : pos(target) * scale;
+  const previous = useRef<{ target?: number; selected: number }>({ selected });
   const dragLeft =
     drag && handles?.[drag.index] ? pos(handles[drag.index].index) * scale : undefined;
   useLayoutEffect(() => {
     const el = tape.current!;
     // Opening an inspector tool should always reveal the bar it will edit.
-    const margin = tool ? 14 : 0;
+    const margin = tool === 'tempo' ? 24 : tool ? 14 : 0;
+    const revealTarget =
+      target !== previous.current.target || previous.current.selected === selected;
+    previous.current = { target, selected };
     // A tempo edit changes every x position. Keep the grabbed point under the pointer.
     if (drag && dragLeft !== undefined) {
       el.scrollLeft = dragLeft - drag.x;
@@ -115,15 +120,26 @@ export function BarStrip({
     if (from !== undefined && to !== undefined && to - from + 44 <= el.clientWidth) {
       if (from - 22 < el.scrollLeft || to + 22 > el.scrollLeft + el.clientWidth)
         el.scrollLeft = (from + to - el.clientWidth) / 2;
+    } else if (to !== undefined && revealTarget) {
+      // A long ramp may have only one visible handle. Show the one just added
+      // or moved, rather than inviting a drag on the starting tempo.
+      if (to < el.scrollLeft + 24 || to > el.scrollLeft + el.clientWidth - 24)
+        el.scrollLeft = to - el.clientWidth + 36;
     } else if (left < el.scrollLeft + margin || right > el.scrollLeft + el.clientWidth - margin)
-      el.scrollLeft = left - Math.max(0, (el.clientWidth - (right - left)) / 2);
+      el.scrollLeft = left - Math.max(margin, (el.clientWidth - (right - left)) / 2);
     track();
-  }, [left, right, from, to, drag, dragLeft, tool]);
+  }, [left, right, from, to, target, selected, drag, dragLeft, tool]);
   function scrub(event: PointerEvent<HTMLDivElement>) {
     const box = windowRef.current!.parentElement!.getBoundingClientRect();
     const el = tape.current!;
     el.scrollLeft = ((event.clientX - box.left) / box.width) * width - el.clientWidth / 2;
     track();
+  }
+  // Keep both the readout and the add button visible in bars wider than the viewport.
+  function labelOffset(b: SectionBar) {
+    const overflow = Math.max(0, (b.width * scale - view.width) / 2);
+    const offset = view.left + view.width / 2 - (b.left + b.width / 2) * scale;
+    return Math.min(overflow, Math.max(-overflow, offset)) + 'px';
   }
   const labels = [];
   for (let cursor = 0; cursor < bars.length;) {
@@ -146,7 +162,11 @@ export function BarStrip({
             aria-label={name + ' at bar ' + (i + 1)}
             onClick={() => onSelect(i, true)}
           >
-            {sheet ? name : <Plus size={16} />}
+            {sheet ? (
+              name
+            ) : (
+              <Plus size={16} style={{ transform: `translateX(${labelOffset(bars[i])})` }} />
+            )}
           </button>
         </div>,
       );
@@ -234,11 +254,9 @@ export function BarStrip({
             )
               return null;
             const shown = shownTempo(b);
-            const speed = displayBpm(shown.bpm);
+            const speed = barBpm(shown.bpm);
             const unit = tempoUnitText(b.meter, shown.unit);
             const note = changes.find((c) => c.bar === i + 1)?.note;
-            const overflow = Math.max(0, (b.width * scale - view.width) / 2);
-            const offset = view.left + view.width / 2 - (b.left + b.width / 2) * scale;
             return (
               <button
                 key={i}
@@ -249,14 +267,13 @@ export function BarStrip({
                     ...colour(i),
                     left: percent(b.left),
                     width: percent(b.width),
-                    // Keep the readout visible when a very slow bar spans several screens.
-                    '--label-x': Math.min(overflow, Math.max(-overflow, offset)) + 'px',
+                    '--label-x': labelOffset(b),
                   } as CSSProperties
                 }
                 aria-label={[
                   'Bar ' + (i + 1),
                   b.meter,
-                  b.bpm ? tempoWords({ ...b, bpm: displayBpm(b.bpm) }) : 'Tempo unset',
+                  b.bpm ? tempoWords({ ...b, bpm: barBpm(b.bpm) }) : 'Tempo unset',
                   heard[i] ? scoreName(heard[i]!) : 'No score',
                   note,
                 ]
@@ -277,7 +294,11 @@ export function BarStrip({
                   <>
                     <span data-change={b.meter !== bars[i - 1]?.meter || undefined}>{b.meter}</span>
                     <span className={styles.speed}>
-                      {speed ? (unit === 'BPM' ? speed : unit + ' ' + speed) : '—'}
+                      {speed
+                        ? unit === 'BPM'
+                          ? speed
+                          : tempoText({ ...b, bpm: barBpm(b.bpm) })
+                        : '—'}
                     </span>
                     <small title={note}>{note}</small>
                   </>
@@ -289,13 +310,13 @@ export function BarStrip({
             <>
               <svg
                 role="img"
-                aria-label={`Tempo contour from ${displayBpm(start)} to ${displayBpm(end)} BPM`}
+                aria-label={`Tempo contour from ${barBpm(start)} to ${barBpm(end)} BPM`}
                 className={styles.curve}
                 viewBox={`0 0 ${width} 120`}
                 preserveAspectRatio="none"
               >
                 <title>
-                  {displayBpm(start)} to {displayBpm(end)} BPM
+                  {barBpm(start)} to {barBpm(end)} BPM
                 </title>
                 <path
                   d={bars
@@ -314,7 +335,7 @@ export function BarStrip({
                   className={styles.handle}
                   role="slider"
                   aria-label={handle.label}
-                  aria-valuemin={1}
+                  aria-valuemin={0.01}
                   aria-valuemax={999}
                   aria-valuenow={handle.value}
                   aria-orientation="vertical"
@@ -341,13 +362,18 @@ export function BarStrip({
                         drag.start +
                           ((drag.y - e.clientY) * drag.range * (handle.sensitivity ?? 1)) / 71,
                       );
-                      if (next !== handle.value) handle.set(Math.max(1, Math.min(999, next)));
+                      if (next !== handle.value) handle.set(Math.max(0.01, Math.min(999, next)));
                     }
                   }}
                   onPointerUp={() => setDrag(null)}
                   onPointerCancel={() => setDrag(null)}
                   onLostPointerCapture={() => setDrag(null)}
                   onKeyDown={(e) => {
+                    if (e.key === 'Home' || e.key === 'End') {
+                      e.preventDefault();
+                      handle.set(e.key === 'Home' ? 0.01 : 999);
+                      return;
+                    }
                     const delta = (
                       { ArrowUp: 1, ArrowDown: -1, ArrowRight: 1, ArrowLeft: -1 } as Record<
                         string,
@@ -357,7 +383,7 @@ export function BarStrip({
                     if (!delta) return;
                     e.preventDefault();
                     e.stopPropagation();
-                    handle.set(Math.max(1, Math.min(999, handle.value + delta)));
+                    handle.set(Math.max(0.01, Math.min(999, handle.value + delta)));
                   }}
                 />
               ))}

@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -12,10 +13,10 @@ import { ChartSpline, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import { scoreName, type SheetsDraft } from '@/lib/drums';
 import { playedTempo } from '@/lib/playback/chart-tempo';
 import { scoresByBar, placeNote } from '@/lib/score-placement';
-import { editBar, sectionBarsLayout, setBarMeter } from '@/lib/section-bars';
-import { buildSectionRuns, displayBpm } from '@/lib/section-tempo';
+import { barBpm, editBar, sectionBarsLayout, setBarMeter } from '@/lib/section-bars';
+import { buildSectionRuns } from '@/lib/section-tempo';
 import { meterRelation } from '@/lib/section-meter';
-import { shownTempo, tempoText, tempoUnitText, type Tempo } from '@/lib/tempo-unit';
+import { tempoText, type Tempo } from '@/lib/tempo-unit';
 import type { SectionChange } from '@/lib/model-core';
 import { BarStrip } from './bar-strip';
 import { barTempo } from './bar-tempo';
@@ -61,6 +62,20 @@ export function SectionBars({
   discard: PendingDiscardController;
 }) {
   const inspector = useRef<HTMLDivElement>(null);
+  // After a one-shot action removes the focused button, retain a keyboard
+  // anchor inside the active inspector. Leave every surviving control alone.
+  useLayoutEffect(() => {
+    if (!tool || !inspector.current?.closest('dialog[open]')) return;
+    const restore = () => {
+      if (document.activeElement === document.body)
+        inspector.current
+          ?.querySelector<HTMLElement>('[data-back]')
+          ?.focus({ preventScroll: true });
+    };
+    restore();
+    const frame = requestAnimationFrame(restore);
+    return () => cancelAnimationFrame(frame);
+  });
   const [only, setOnly] = useState(true);
   const [loop, setLoop] = useState(false);
   const [placing, setPlacing] = useState(false);
@@ -106,7 +121,7 @@ export function SectionBars({
         <div className={styles.empty}>Enter a bar count to show the strip.</div>
       </div>
     );
-  const shown = shownTempo(current);
+
   const change = changes.find((c) => c.bar === bar);
   const sheet = heard[bar - 1];
   const score =
@@ -224,8 +239,7 @@ export function SectionBars({
           {tool && <ChevronLeft size={17} />}Bar {bar}
           {current.seconds !== null && (
             <small>
-              {current.seconds.toFixed(2)} s · {displayBpm(shown.bpm)}{' '}
-              {tempoUnitText(current.meter, shown.unit)}
+              {current.seconds.toFixed(2)} s · {tempoText({ ...current, bpm: barBpm(current.bpm) })}
             </small>
           )}
         </button>
@@ -303,19 +317,11 @@ export function SectionBars({
                 before={before}
                 meter={current.meter}
                 value={relation}
-                onChange={(relation) =>
-                  update(
-                    setBarMeter(
-                      start,
-                      meterBase ?? changes,
-                      count,
-                      bar,
-                      current.meter,
-                      only,
-                      relation,
-                    ),
-                  )
-                }
+                onChange={(relation) => {
+                  const original = meterBase ?? changes;
+                  setMeterBase(original);
+                  update(setBarMeter(start, original, count, bar, current.meter, only, relation));
+                }}
               />
             )}
           </>

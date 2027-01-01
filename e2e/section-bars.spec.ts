@@ -157,3 +157,29 @@ test('repeated tempo taps stay on the stepper when the edit changes a neighbouri
   await button(page, 'Section timing').click();
   await expect(page.getByRole('switch', { name: /Also update/ }).first()).toBeVisible();
 });
+
+test('a long ramp reveals its target and converting to a jump keeps the following tempo', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await openChart(page, false, (chart) => {
+    chart.content.bpmAuto = false;
+    Object.assign(chart.content.sections[0], {
+      bars: 16,
+      barsAuto: false,
+      changes: [{ id: 'rise', bar: 1, bpm: 150, meter: '', note: '', toBar: 'end' }],
+    });
+    Object.assign(chart.content.sections[1], { bars: 8, barsAuto: false });
+  });
+  await shortcut(page);
+  await button(page, 'Tempo').click();
+  const target = page.getByRole('slider', { name: 'Target BPM' });
+  await expect(target).toBeInViewport();
+  await page.getByLabel('Ramp arrives at').selectOption('8');
+  await expect(target).toBeInViewport();
+  await button(page, 'Jump').click();
+  await button(page, 'Save').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Edit Verse 1 bars/ }).click();
+  await expect(bar(page, 1)).toHaveAccessibleName(/150 BPM/);
+});

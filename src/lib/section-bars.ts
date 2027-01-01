@@ -1,7 +1,12 @@
 import { uid, type SectionChange } from './model-core';
-import { buildSectionRuns, pieceTimeAtBar, tempoPieces } from './section-tempo';
+import { buildSectionRuns, displayBpm, pieceTimeAtBar, tempoPieces } from './section-tempo';
 import { stateTempo, type MeterRelation } from './section-meter';
 import { nextTempo, tempoBeats, writtenUnit, type Tempo } from './tempo-unit';
+
+/** Home on the BPM slider reaches 0.01. Do not round a real tempo down to "unset". */
+export function barBpm(value: number) {
+  return value > 0 && value < 1 ? Math.max(0.01, Math.round(value * 100) / 100) : displayBpm(value);
+}
 
 export type SectionBar = Tempo & {
   endBpm: number;
@@ -76,6 +81,7 @@ export function setBarMeter(
     meter: meter === before.meter ? '' : meter,
     tempoUnit: current?.bpm ? (current.tempoUnit ?? stated) : stated,
   });
+  let edited = nextTempo(before, next.find((c) => c.bar === bar) ?? {});
   // Reverting an odd bar also clears its redundant return. Keep any independent
   // note, pulse change or ramp on that boundary.
   if (
@@ -83,16 +89,15 @@ export function setBarMeter(
     old.meter !== meter &&
     following?.meter === meter &&
     !following.bpm &&
-    (following.tempoUnit ?? writtenUnit(meter)) === (before.unit ?? writtenUnit(meter))
+    nextTempo(old, following).unit === edited.unit
   )
     return editBar(next, bar + 1, { meter: '', tempoUnit: undefined });
-  if (!only || bar >= count || meter === old.meter) return next;
+  if (!only || bar >= count || (meter === old.meter && edited.unit === old.unit)) return next;
 
   let result = following?.meter ? next : editBar(next, bar + 1, { meter: old.meter });
   // An explicit pulse can be necessary for the odd bar (e.g. quavers held
   // into 6/8). Preserve the original pulse until the two histories converge.
   let original = old;
-  let edited = nextTempo(before, next.find((c) => c.bar === bar) ?? {});
   for (const change of result.filter((c) => c.bar > bar).sort((a, b) => a.bar - b.bar)) {
     original = nextTempo(original, changes.find((c) => c.bar === change.bar) ?? {});
     edited = nextTempo(edited, change);

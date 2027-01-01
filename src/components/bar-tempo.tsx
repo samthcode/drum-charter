@@ -1,8 +1,7 @@
 'use client';
 import { Minus, Plus, Undo2 } from 'lucide-react';
 import { useState } from 'react';
-import { editBar, type SectionBar } from '@/lib/section-bars';
-import { displayBpm } from '@/lib/section-tempo';
+import { barBpm, editBar, type SectionBar } from '@/lib/section-bars';
 import type { SectionChange } from '@/lib/model-core';
 import { tempoUnitText, type Tempo } from '@/lib/tempo-unit';
 import type { Handle } from './bar-strip';
@@ -38,7 +37,7 @@ export function barTempo({
   const until = ramp?.toBar;
   const arrival = typeof until === 'number' ? Math.min(until, count + 1) : count + 1;
   const here = bars[from - 1];
-  const target = ramp?.bpm ?? displayBpm(here.bpm);
+  const target = ramp?.bpm ?? barBpm(here.bpm);
   const base = from === 1 && !ramp && !tempos.some((c) => c.bar === 1);
   const last = Math.min(count + 1, tempos.find((c) => c.bar > from)?.bar ?? Infinity);
   // A later BPM can interrupt a stored ramp. Edit its audible span without
@@ -67,10 +66,8 @@ export function barTempo({
   }
   function jump() {
     if (!ramp) return;
-    if (from === 1) {
-      onChange(clear(changes));
-      onStart(target);
-    } else onChange(editBar(changes, from, { toBar: undefined }));
+    // Keep the same change and its scope, including a ramp starting on bar 1.
+    onChange(editBar(changes, from, { toBar: undefined }));
   }
   function move(next: number) {
     if (!ramp || next === from || next <= (previous?.bar ?? 0) || next >= stop) return;
@@ -95,6 +92,7 @@ export function barTempo({
   if (target && !limit)
     handles.push({
       index: ramp ? stop - 1 : from - 1,
+      target: !!ramp,
       ...(interrupted && {
         position: bars[stop - 2].endBpm,
         sensitivity: (arrival - from) / (stop - from),
@@ -120,7 +118,7 @@ export function barTempo({
               ))}
             </select>
             <strong>
-              {displayBpm(here.bpm)} → {target}
+              {barBpm(here.bpm)} → {target}
             </strong>
             <select
               aria-label="Ramp arrives at"
@@ -194,9 +192,14 @@ function BpmInput({
 }) {
   // Applying each digit can shrink an automatic count past the bar being edited.
   const [typed, setTyped] = useState<string | null>(null);
+  function commit(input: HTMLInputElement) {
+    if (typed !== null && input.validity.valid && input.valueAsNumber > 0)
+      onChange(input.valueAsNumber);
+    setTyped(null);
+  }
   function step(delta: number) {
     setTyped(null);
-    onChange(Math.max(1, Math.min(999, displayBpm((value || 120) + delta))));
+    onChange(Math.max(0.01, Math.min(999, barBpm((value || 120) + delta))));
   }
   return (
     <div className={styles.row}>
@@ -205,7 +208,7 @@ function BpmInput({
         type="button"
         className={styles.round}
         aria-label="Reduce BPM"
-        disabled={disabled || value === 1}
+        disabled={disabled || value === 0.01}
         onClick={() => step(-1)}
       >
         <Minus size={17} />
@@ -225,15 +228,10 @@ function BpmInput({
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
-            e.currentTarget.blur();
+            commit(e.currentTarget);
           }
         }}
-        onBlur={(e) => {
-          const input = e.currentTarget;
-          if (typed !== null && input.validity.valid && input.valueAsNumber > 0)
-            onChange(input.valueAsNumber);
-          setTyped(null);
-        }}
+        onBlur={(e) => commit(e.currentTarget)}
       />
       <button
         type="button"

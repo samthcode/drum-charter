@@ -69,3 +69,23 @@ test('one odd bar preserves the written beats of legacy changes with no pulse ma
     ).toEqual(expected);
   }
 });
+
+test('reverting to an implicit metre keeps the pulse carried by its return marker', () => {
+  const changes = editBar(editBar([], 2, { meter: '4/4', tempoUnit: 'quarter' }), 3, {
+    meter: '6/8',
+  });
+  const initial = { meter: '6/8', bpm: 120 };
+  const result = setBarMeter(initial, changes, 5, 2, '6/8', true);
+  expect(sectionBarsLayout(initial, result, 5).bars.map((b) => b.seconds)).toEqual([
+    3, 3, 1.5, 1.5, 1.5,
+  ]);
+});
+
+test('This bar restores the pulse even if only the relation changed', () => {
+  const changes = editBar([], 2, { meter: '6/8', tempoUnit: 'quarter' });
+  const initial = { meter: '4/4', bpm: 120 };
+  const result = setBarMeter(initial, changes, 5, 2, '6/8', true, 'beat');
+  expect(sectionBarsLayout(initial, result, 5).bars.map((b) => b.seconds)).toEqual([
+    2, 1, 1.5, 1.5, 1.5,
+  ]);
+});

@@ -76,8 +76,9 @@
   --fade-left: 0px;
   --fade-right: 0px;
   /* Leave sticky score names fully legible above the fading bar edges. */
-  mask-image:
-    linear-gradient(black 44px, transparent 44px),
+  mask:
+    linear-gradient(to right, black calc(100% - var(--fade-right)), transparent) top / 100% 44px
+      no-repeat,
     linear-gradient(
       to right,
       transparent,
@@ -90,7 +91,7 @@
   --fade-left: 14px;
 }
 .tape[data-right] {
-  --fade-right: 14px;
+  --fade-right: 22px;
 }
 .bar > :not(.ticks) {
   transform: translateX(var(--label-x));
