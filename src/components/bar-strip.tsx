@@ -112,6 +112,14 @@ export function BarStrip({
   const right = pos(selected + 1) * scale;
   // Inset the curve endpoints to the centres of their 44px touch targets.
   const curveX = (i: number) => Math.max(22, Math.min(width - 22, pos(i) * scale));
+  // Ease the fade away as a selected edge crosses the viewport. Keep the full
+  // dot visible even when the other end of a ramp is several bars away.
+  function fadeLimit(edge: number, boundary: number) {
+    let limit = Math.abs(boundary - edge);
+    for (const handle of handles ?? [])
+      limit = Math.min(limit, Math.abs(curveX(handle.index) - edge) - 12);
+    return Math.max(0, limit) + 'px';
+  }
   const target = handles?.find((h) => h.target)?.index;
   const to = target === undefined ? undefined : curveX(target);
   const previous = useRef({ revealTarget, selected: -1, tool, to });
@@ -184,7 +192,10 @@ export function BarStrip({
           >
             {sheet
               ? name
-              : centre >= 8 && <Plus size={16} style={{ transform: `translateX(${offset}px)` }} />}
+              : centre >= 8 &&
+                centre <= view.width - 8 && (
+                  <Plus size={16} style={{ transform: `translateX(${offset}px)` }} />
+                )}
           </button>
         </div>,
       );
@@ -227,14 +238,10 @@ export function BarStrip({
         data-bar-strip=""
         className={styles.tape}
         style={
-          // Shorten the edge fade around a fully visible selection instead of
-          // moving the bar under the finger.
-          left >= view.left && right <= view.left + view.width + 0.5
-            ? ({
-                '--selected-left': left - view.left + 'px',
-                '--selected-right': Math.max(0, view.left + view.width - right) + 'px',
-              } as CSSProperties)
-            : undefined
+          {
+            '--selected-left': fadeLimit(view.left, left),
+            '--selected-right': fadeLimit(view.left + view.width, right),
+          } as CSSProperties
         }
         role="group"
         aria-label="Section bars"

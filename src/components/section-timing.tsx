@@ -20,16 +20,10 @@ import {
 } from '@/lib/sheet';
 import { pluralize } from '@/lib/format';
 import { parseSyncTime, preciseTime } from '@/lib/reference-media/sync';
+import { changesTiming } from '@/lib/section-tempo';
 import { meterRelation, stateTempo } from '@/lib/section-meter';
 import { nextTempo, tempoText, tempoUnitText, type Tempo } from '@/lib/tempo-unit';
-import {
-  MeterPicker,
-  RelationChoice,
-  changesTiming,
-  saysSomething,
-  ScopeChoice,
-  SectionChanges,
-} from './section-meter';
+import { MeterPicker, RelationChoice, ScopeChoice, SectionChanges } from './section-meter';
 import { useTapTempo } from './tap-tempo';
 import { TempoControls } from './tempo-controls';
 import { Switch, numeric } from './ui';
@@ -206,7 +200,7 @@ export function SectionTiming({
       val === initial.bpm && meter === initial.meter && relation === undefined
         ? initial.tempoUnit
         : stateTempo(before, { meter, bpm: val, relation }).tempoUnit,
-    changes: changes.filter(saysSomething),
+    changes: changes.filter((change) => changesTiming(change) || change.note.trim()),
     changeScope:
       changeScope === 'section' && changes.some(changesTiming) ? ('section' as const) : undefined,
     fermata: fermata ? true : undefined,

@@ -59,12 +59,8 @@ export function barTempo({
   const incoming = joinedStart?.bpm ?? (from === 1 ? start.bpm : bars[from - 2].endBpm);
   const canRamp = incoming > 0 && (!!existing || changes.length < 100);
   const limit = changes.length >= 100 && !existing && !base;
-  const clear = (list: SectionChange[]) =>
-    editBar(list, from, {
-      bpm: null,
-      toBar: undefined,
-      ...(!existing?.meter && { tempoUnit: undefined }),
-    });
+  // The pulse can be independent of the BPM, particularly at a merged boundary.
+  const clear = () => editBar(changes, from, { bpm: null });
   function apply(value: number) {
     if (base) onStart(stored(value));
     else if (!limit) onChange(editBar(changes, from, { bpm: stored(value) }));
@@ -83,7 +79,7 @@ export function barTempo({
   function move(next: number) {
     if (!ramp || next === from || next <= (previous?.bar ?? 0) || next >= stop) return;
     onChange(
-      editBar(clear(changes), next, {
+      editBar(clear(), next, {
         bpm: ramp.bpm,
         toBar: until,
         ...(!ramp.meter && ramp.tempoUnit && { tempoUnit: ramp.tempoUnit }),
@@ -167,7 +163,7 @@ export function barTempo({
               <button
                 type="button"
                 className={styles.action}
-                onClick={() => (base ? onStart(null) : onChange(clear(changes)))}
+                onClick={() => (base ? onStart(null) : onChange(clear()))}
               >
                 <Undo2 size={15} /> Inherit
               </button>
@@ -185,7 +181,7 @@ export function barTempo({
       />
       <div className={styles.choice}>
         {ramp && (
-          <button type="button" onClick={() => onChange(clear(changes))}>
+          <button type="button" onClick={() => onChange(clear())}>
             Remove
           </button>
         )}

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { mergeWithNext } from '../src/lib/arrange';
 import { newDrumSheet } from '../src/lib/drums';
 import { openChart } from './chart-fixture';
 import { seeWhatIsThere } from './pill-helpers';
@@ -219,4 +220,44 @@ test('a compound bar edits the same pulse shown on the strip', async ({ page }) 
   await expect(page.getByRole('spinbutton', { name: 'Target ♩.' })).toHaveValue('66');
   await button(page, 'Jump').click();
   await expect(bar(page, 2)).toHaveAccessibleName(/dotted crotchet = 66/);
+});
+
+test('a merged pulse survives note, tempo and section timing edits without carrying on', async ({
+  page,
+}) => {
+  await openChart(page, false, (chart) => {
+    Object.assign(chart.content, { meter: '6/8', bpm: 120, bpmAuto: false, tempoUnit: 'eighth' });
+    const [first, second] = chart.content.sections;
+    for (const section of chart.content.sections)
+      Object.assign(section, { bars: 4, barsAuto: false });
+    Object.assign(second, { bpm: 120, bpmScope: 'section', tempoUnit: 'dotted-quarter' });
+    expect(mergeWithNext(chart, first.id)).toBe(true);
+  });
+  await shortcut(page);
+  await bar(page, 2).click();
+  await button(page, /^Bar note/).click();
+  await page.getByLabel('Note at bar 2').fill('Break');
+  await bar(page, 5).click();
+  await button(page, 'Tempo').click();
+  await button(page, 'Increase BPM').click();
+  await button(page, 'Inherit').click();
+  await expect(bar(page, 5)).toHaveAccessibleName(/dotted crotchet = 120/);
+  await button(page, 'Section timing').click();
+  const scope = page.getByRole('group', { name: 'Apply these changes to' });
+  await expect(scope.getByRole('button', { name: 'This section' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await button(page, 'Move the vocal one beat later').click();
+  await button(page, 'Done').click();
+  await seeWhatIsThere(page);
+  await button(page, 'Save').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('Saved on this device', { exact: false }).first()).toBeAttached();
+  await page.reload();
+  await shortcut(page);
+  await expect(bar(page, 5)).toHaveAccessibleName(/dotted crotchet = 120/);
+  await button(page, 'Save').click();
+  await page.getByRole('button', { name: /^Edit Verse 1 bars/ }).click();
+  await expect(bar(page, 1)).toHaveAccessibleName(/quaver = 120/);
 });

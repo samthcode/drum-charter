@@ -161,13 +161,6 @@ export function ScopeChoice({
   );
 }
 
-/** Whether a change says anything: one with nothing set is dropped on Done. */
-export const saysSomething = ({ meter, bpm, note }: SectionChange) =>
-  Boolean(meter || bpm || note.trim());
-
-/** Whether a change alters what is counted, and so could carry on into the next section. */
-export const changesTiming = ({ meter, bpm }: SectionChange) => Boolean(meter || bpm);
-
 function changeTitle(change: SectionChange) {
   if (change.toBar === undefined) return `Bar ${change.bar}`;
   return `Bar ${change.bar} → ${change.toBar === 'end' ? 'End' : `Bar ${change.toBar}`}`;
@@ -176,11 +169,12 @@ function changeTitle(change: SectionChange) {
 function changeSummary(change: SectionChange, before: Tempo) {
   const { meter, bpm, note, tempoUnit } = change;
   const tempo = nextTempo(before, { meter, bpm, tempoUnit });
-  const bpmPart = bpm
-    ? change.toBar !== undefined
-      ? `→ ${tempoText(tempo)}`
-      : tempoText(tempo)
-    : '';
+  const bpmPart =
+    bpm || (tempoUnit && !meter)
+      ? change.toBar !== undefined
+        ? `→ ${tempoText(tempo)}`
+        : tempoText(tempo)
+      : '';
   return [meter, bpmPart, note.trim()].filter(Boolean).join(' · ');
 }
 

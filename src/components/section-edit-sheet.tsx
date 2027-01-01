@@ -44,7 +44,7 @@ import {
 } from '@/lib/sheet';
 import { pluralize } from '@/lib/format';
 import { canAutoUpdateBars, computeSectionBarSuggestions, timingWindow } from '@/lib/bar-detection';
-import { barMeters, sectionStart } from '@/lib/section-tempo';
+import { barMeters, changesTiming, sectionStart } from '@/lib/section-tempo';
 import { fermataContext } from '@/lib/play-follow';
 import { parseBarCount, sectionBars } from '@/lib/bar-count';
 import { carryDraft, type Carried } from '@/lib/score-moves';
@@ -63,7 +63,6 @@ import { HoldChart, SheetAttachments, useHoldChart, usePendingDiscard } from './
 import { DUR_MED, MOTION_EASE, prefersReducedMotion, SAVE_FLASH_MS } from '@/lib/motion';
 import { useDiscardGuard } from './discard-guard';
 import { SectionBars, type BarTool } from './section-bars';
-import { changesTiming } from './section-meter';
 import { SectionArrange, type HeadingMove } from './section-arrange';
 import type { Arrange, ArrangeAction } from './use-arrange';
 import { useWorkspaceActions } from './workspace';
