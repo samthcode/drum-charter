@@ -74,7 +74,7 @@ test('a section groove keeps its counts, independent visibility and read-only gi
   await row.locator('[data-field="notes"]').tap();
   const section = page.getByRole('dialog').filter({ has: page.getByLabel('Section notes') });
   await section.getByLabel('Section notes').fill('Keep it tight');
-  await button(section, 'Add sheet music').tap();
+  await section.getByRole('button', { name: /^Score .*Add score/ }).tap();
   const editor = await nameScore(page, 'Pocket');
   await expect(button(editor, 'Insert + Save to Sheet Music')).toBeDisabled();
   await button(editor, '1/16').tap();
@@ -194,7 +194,7 @@ test('a reusable score and its edited chart copy are both kept in Sheet Music', 
 
   await page.goto(`/charts/${id}/edit`);
   await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
-  await button(page, 'From Sheet Music').tap();
+  await page.getByRole('button', { name: /^Score .*Add score/ }).tap();
   await button(page, 'Make a copy').tap();
   await button(page, 'Insert Half time 5/8 · 2 bars').tap();
   await button(page, 'Save').tap();
@@ -224,7 +224,7 @@ test('a saved fill survives an incompatible subdivision and can be removed from 
   await openSong(page);
   const row = page.locator('.timeline-row').first();
   await row.locator('[data-field="notes"]').tap();
-  await button(page, 'Add sheet music').tap();
+  await page.getByRole('button', { name: /^Score .*Add score/ }).tap();
   const editor = await nameScore(page, 'Loose triplet');
   await button(editor, 'Triplets').tap();
   await editor.getByRole('button', { name: /^Beat 1 step 2/ }).tap();
@@ -244,7 +244,7 @@ test('a saved fill survives an incompatible subdivision and can be removed from 
     0,
   );
   await row.locator('[data-field="notes"]').tap();
-  await button(page, 'From Sheet Music').tap();
+  await page.getByRole('button', { name: /^Score .*Add score/ }).tap();
   const recovered = button(page, 'Insert Loose triplet 4/4 · 1 bar');
   await expect(recovered.getByRole('img', { name: /2 of 3 Snare/ })).toBeVisible();
 });
@@ -298,7 +298,7 @@ test('direct stave entry survives cancelling a reset and undoing a confirmed res
 }) => {
   await openSong(page);
   await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
-  await button(page, 'Add sheet music').tap();
+  await page.getByRole('button', { name: /^Score .*Add score/ }).tap();
   const editor = await nameScore(page, 'Stave test');
   await button(editor, 'Triplets').tap();
   const snare = (await editor.getByText('SN', { exact: true }).boundingBox())!;
@@ -429,7 +429,7 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
 }) => {
   const id = await openSong(page);
   await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
-  await button(page, 'Add sheet music').tap();
+  await page.getByRole('button', { name: /^Score .*Add score/ }).tap();
   const editor = await nameScore(page, 'Backbeat');
   const fill = button(editor, 'Fill bar · Hi-hat');
   await button(editor, 'Hi-hat').tap();
@@ -608,7 +608,7 @@ test('a chart in an unsupported metre asks for a local time signature', async ({
     chart.content.sections[0].meter = '';
   });
   await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
-  await button(page, 'Add sheet music').tap();
+  await page.getByRole('button', { name: /^Score .*Add score/ }).tap();
   const choose = page.getByRole('dialog', { name: 'Choose a time signature' });
   await expect(choose).toContainText('13/8');
   await button(choose, '7/8').tap();
@@ -634,7 +634,7 @@ test('adding a score keeps newer section fields and a later remote edit clears l
     await saved(other);
   };
   await notes(page).tap();
-  await button(page, 'Add sheet music').tap();
+  await page.getByRole('button', { name: /^Score .*Add score/ }).tap();
   const editor = await nameScore(page, 'Attached from phone');
   await button(editor, 'Snare').tap();
   await expect(
@@ -786,7 +786,7 @@ test('a full score opens at a tapped bar, prints and lends only a chosen range t
   await expect(page.getByRole('group', { name: /^Page 1 of/ })).toContainText('Long take');
   await page.goto(`/charts/${chart.id}/edit`);
   await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
-  await button(page, 'From Sheet Music').tap();
+  await page.getByRole('button', { name: /^Score .*Add score/ }).tap();
   await page.getByRole('button', { name: /Choose bars from Long take/ }).tap();
   await button(page, 'Select bar 17').tap();
   await button(page, 'Select bar 19').tap();

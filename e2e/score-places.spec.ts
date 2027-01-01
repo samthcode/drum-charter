@@ -275,19 +275,17 @@ test('a fill at the end follows its own section’s timing in the form, and back
   const count = page.getByLabel('Bar count or expression');
   /** Change the timing, and expect the fill on whatever bar the count now ends at. */
   const time = async (change: () => Promise<unknown>) => {
-    await button(page, 'Section timing').click();
     await change();
-    await button(page, 'Done').click();
     await seeWhatIsThere(page);
     const bars = await count.inputValue();
     await expect(row(page, 'Fill')).toContainText(`Bar ${bars} ·`);
-    await row(page, 'Fill').click();
     await expect(bar(page, 'Fill', Number(bars))).toBeChecked();
     return Number(bars);
   };
   const tempo = (bpm: string) => time(() => page.getByLabel('Section BPM').fill(bpm));
 
   await openVerse(page);
+  await row(page, 'Fill').click();
   expect(await tempo('60')).toBeLessThan(8);
   expect(await tempo('200')).toBeGreaterThan(8);
   expect(await tempo('100')).toBe(8);
@@ -302,6 +300,7 @@ test('a fill at the end follows its own section’s timing in the form, and back
   await expect(fill).toHaveAccessibleName(/plays bar 8/);
 
   await openVerse(page);
+  await row(page, 'Fill').click();
   const slow = await tempo('60');
   await button(page, 'Save').click();
   await expect(dialog(page)).toHaveCount(0);
@@ -364,12 +363,9 @@ test('a choice of other sections holds when the timing then moves the fill', asy
   await last.click();
   await expect(other).toHaveAttribute('aria-pressed', 'true');
   await other.click();
-  await button(page, 'Section timing').click();
   await page.getByLabel('Section BPM').fill('60');
-  await button(page, 'Done').click();
   await seeWhatIsThere(page);
   await expect(last).not.toContainText('Bar 8 ·');
-  await last.click();
   await expect(other).toHaveAttribute('aria-pressed', 'false');
   await button(page, 'Save').click();
   await expect(dialog(page)).toHaveCount(0);
@@ -393,12 +389,12 @@ const scoreOf = (
   };
 };
 
-test('inserting a score defaults its position when length matches or divides the section', async ({
-  page,
-}) => {
-  const pickFromLibrary = async (name: string) => {
-    await button(page, 'From Sheet Music').click();
-    const picker = page.getByRole('dialog', { name: 'From Sheet Music', exact: true });
+test('the timeline picker places scores explicitly even when lengths differ', async ({ page }) => {
+  const pickFromLibrary = async (name: string, loop = false) => {
+    await button(page, /^Score /).click();
+    if (await button(page, 'Add score').isVisible()) await button(page, 'Add score').click();
+    const picker = page.getByRole('dialog', { name: /Add score at bar/ });
+    if (loop) await picker.getByRole('button', { name: 'Loop', exact: true }).click();
     await picker.getByRole('button', { name: new RegExp(`^Insert ${name}\\b`) }).click();
     await expect(picker).toHaveCount(0);
   };
@@ -426,31 +422,27 @@ test('inserting a score defaults its position when length matches or divides the
   await button(page, 'Save').click();
   await expect(dialog(page)).toHaveCount(0);
 
-  // Multiple (2-bar Groove in 8-bar Verse 1) -> loops from bar 1; second score stays silent.
   await openVerse(page);
-  await pickFromLibrary('Groove');
+  await pickFromLibrary('Groove', true);
   await expect(row(page, 'Groove')).toContainText('From bar 1');
   await expect(plays(page, 'Loop')).toHaveAttribute('aria-pressed', 'true');
-  await expect(bar(page, 'Groove', 1)).toBeChecked();
+  await button(page, /^Bar 4,/).click();
   await pickFromLibrary('Fill');
-  await expect(row(page, 'Fill')).toContainText('Silent');
-  await expect(plays(page, 'Silent')).toHaveAttribute('aria-pressed', 'true');
+  await expect(row(page, 'Fill')).toContainText('Bar 4');
   await button(page, 'Save').click();
   await expect(dialog(page)).toHaveCount(0);
 
-  // Non-multiple (3-bar in 8-bar Verse 2) and incompatible metre (3/4 in 4/4) -> stay silent.
   await page.getByRole('button', { name: /^Edit Verse 2 type/ }).click();
   await pickFromLibrary('Odd');
-  await expect(row(page, 'Odd')).toContainText('Silent');
+  await expect(row(page, 'Odd')).toContainText('Bars 1–3');
   await pickFromLibrary('Waltz');
-  await expect(row(page, 'Waltz')).toContainText('Silent');
+  await expect(row(page, 'Waltz')).toContainText('not heard');
   await button(page, 'Cancel').click();
   await button(page, 'Discard').click();
   await expect(dialog(page)).toHaveCount(0);
 
-  // Moving a defaulted score by hand clears its default flag so "Also use in" carries the chosen bar.
   await page.getByRole('button', { name: /^Edit Verse 2 type/ }).click();
-  await pickFromLibrary('Groove');
+  await pickFromLibrary('Groove', true);
   await expect(bar(page, 'Groove', 1)).toBeChecked();
   await bar(page, 'Groove', 5).click();
   await expect(row(page, 'Groove')).toContainText('From bar 5');

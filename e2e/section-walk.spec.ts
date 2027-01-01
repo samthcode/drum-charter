@@ -181,13 +181,11 @@ test('a section can change time signature, and again part-way through', async ({
     Object.assign(chart.content, { bpm: 78, meter: '6/8' });
   });
   await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
-  await button(page, 'Section timing').click();
   const metre = dialog(page).getByRole('group', { name: 'Time signature', exact: true });
   await metre.getByRole('button', { name: '4/4', exact: true }).click();
-  await button(page, 'Done').click();
   await button(page, /^Bar 2,/).click();
   await button(page, /^Time signature/).click();
-  await button(page, 'From here').click();
+  await dialog(page).getByRole('button', { name: 'From here', exact: true }).first().click();
   const inside = dialog(page).getByLabel('Other time signature at bar 2');
   await inside.fill('7/8');
   await expect(button(page, /^Bar 2,/)).toHaveAccessibleName(/7\/8/);
@@ -245,10 +243,8 @@ test('a change inside a section ends with it, unless it is told to carry on', as
   await openChart(page, false, written);
   const openTiming = async (name: string) => {
     await page.getByRole('button', { name: `Edit ${name} type` }).click();
-    await button(page, 'Section timing').click();
   };
   const save = async () => {
-    await button(page, 'Done').click();
     await seeWhatIsThere(page);
     await button(page, 'Save').click();
     await expect(dialog(page)).toHaveCount(0);
@@ -256,12 +252,10 @@ test('a change inside a section ends with it, unless it is told to carry on', as
   const scope = dialog(page).getByRole('group', { name: 'Apply these changes to' });
   await openTiming('Verse 1');
   await expect(scope).toHaveCount(0);
-  await button(page, 'Done').click();
   await button(page, /^Bar 2,/).click();
   await button(page, /^Time signature/).click();
   await button(page, 'From here').click();
   await dialog(page).getByLabel('Other time signature at bar 2').fill('2/4');
-  await button(page, 'Section timing').click();
   await expect(scope.getByRole('button', { name: 'This section' })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -450,7 +444,7 @@ test('a score started in a 6/8 section takes its metre and its speed', async ({ 
     });
   });
   await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
-  await button(page, 'Add sheet music').click();
+  await page.getByRole('button', { name: /^Score .*Add score/ }).click();
   const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
   await editor.getByLabel('Sheet name').fill('Jig');
   await editor.getByRole('button', { name: 'Snare', exact: true }).click();
@@ -471,7 +465,7 @@ test('Back still asks about a section after a score opened over it has closed', 
   await expect(page).toHaveURL(/\/cut$/);
   await page.getByRole('button', { name: 'Edit Verse 1 bars: 8' }).click();
   await page.getByLabel('Section notes').fill('Cross-stick');
-  await button(page, 'Add sheet music').click();
+  await page.getByRole('button', { name: /^Score .*Add score/ }).click();
   const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
   await editor.getByRole('button', { name: 'Snare', exact: true }).click();
   const keep = page.getByRole('dialog', { name: 'Keep this score?' });

@@ -2348,7 +2348,7 @@ test('changing the beat still suggests its time when bar 1 falls before the reco
 
 async function writeScore(page: Page) {
   await page.locator('.timeline-row [data-field="notes"]').first().click();
-  await page.getByRole('button', { name: 'Add sheet music', exact: true }).click();
+  await page.getByRole('button', { name: /^Score .*Add score/ }).click();
   const editor = page.getByRole('dialog', { name: 'Write sheet music' });
   await expect(editor.getByRole('group', { name: 'Reference playback' })).toBeVisible();
   await pillAtRest(page);
@@ -2514,7 +2514,7 @@ test('a closed video waits for a tap in the score editor', async ({ page }) => {
   await importLibrary(page, library);
   await page.goto(`/charts/${chart.id}/edit`);
   await page.locator('.timeline-row [data-field="notes"]').first().click();
-  await page.getByRole('button', { name: 'Add sheet music', exact: true }).click();
+  await page.getByRole('button', { name: /^Score .*Add score/ }).click();
   const editor = page.getByRole('dialog', { name: 'Write sheet music' });
   await expect(editor.getByLabel('Sheet name')).toBeVisible();
   await expect(page.locator('iframe')).toHaveCount(0);
@@ -2727,7 +2727,7 @@ test.describe('video in the phone score editor', () => {
             });
           }),
       ),
-      page.getByRole('button', { name: 'Add sheet music', exact: true }).click(),
+      page.getByRole('button', { name: /^Score .*Add score/ }).click(),
     ]);
     const editor = page.getByRole('dialog', { name: 'Write sheet music' });
     await expect
@@ -2765,7 +2765,7 @@ test.describe('video in the phone score editor', () => {
         distance * 0.75,
       );
     };
-    const add = page.getByRole('button', { name: 'Add sheet music', exact: true });
+    const add = page.getByRole('button', { name: /^Score .*Add score/ });
     await swap(add);
     const editor = page.getByRole('dialog', { name: 'Write sheet music' });
     await editor.getByRole('button', { name: 'Kick', exact: true }).click();

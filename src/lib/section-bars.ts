@@ -144,3 +144,46 @@ export function setBarMeter(
   }
   return result;
 }
+
+/** Split a ramp at the downbeat without moving the original arrival. The two
+ * targets are stored in the pulse at the start of their respective segments. */
+export function addTempoPoint(
+  start: Tempo,
+  changes: SectionChange[],
+  bars: SectionBar[],
+  bar: number,
+) {
+  const active = changes
+    .filter((c) => c.bpm && c.bar <= bar)
+    .sort((a, b) => a.bar - b.bar)
+    .at(-1);
+  const point = bars[bar - 1];
+  if (!point?.bpm || active?.bar === bar || bar === 1) return null;
+  const until = active?.toBar;
+  const end = until === 'end' ? bars.length + 1 : Math.min(until ?? 0, bars.length + 1);
+  if (end === bar) return null;
+  let next: SectionChange[];
+  let selected = bar;
+  if (active?.bpm && until && bar < end) {
+    const initial = bars[active.bar - 1].bpm;
+    const mid = initial + ((active.bpm - initial) * (bar - active.bar)) / (end - active.bar);
+    const target = (point.bpm * active.bpm) / mid;
+    if (target > 999.000001 || mid > 999) return null;
+    next = editBar(changes, active.bar, { bpm: mid, toBar: bar }, active);
+    next = editBar(next, bar, { bpm: Math.min(999, target), toBar: until });
+    selected = bar - 1;
+  } else {
+    if (point.bpm > 999) return null;
+    next = editBar(changes, bar, { bpm: point.bpm });
+  }
+  // Compound metre or merged pulse changes at a join can have independent
+  // readings. Never accept a split that would retime the existing performance.
+  const result = sectionBarsLayout(start, next, bars.length);
+  if (
+    result.bars.some(
+      (b, i) => Math.abs(b.bpm - bars[i].bpm) > 1e-6 || Math.abs(b.endBpm - bars[i].endBpm) > 1e-6,
+    )
+  )
+    return null;
+  return { changes: next, selected };
+}

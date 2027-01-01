@@ -122,6 +122,28 @@ export function barTempo({
       value: target,
       set: apply,
     });
+  // Keep earlier joins reachable after selecting a different segment.
+  for (const change of tempos) {
+    if (!change.toBar || !change.bpm || change.bar > count) continue;
+    const index = change.toBar === 'end' ? count : Math.min(change.toBar - 1, count);
+    if (
+      index < change.bar ||
+      handles.some((h) => h.index === index) ||
+      tempos.some((c) => c.bar > change.bar && c.bar <= index)
+    )
+      continue;
+    const { factor: unit } = barTempoReading(bars[change.bar - 1]);
+    handles.push({
+      index,
+      label: 'BPM at ' + (index === count ? 'section end' : 'bar ' + (index + 1)),
+      max: barBpm(999 * unit),
+      value: barBpm(change.bpm * unit),
+      position: bars[index - 1].endBpm,
+      sensitivity: unit,
+      set: (value) =>
+        onChange(editBar(changes, change.bar, { bpm: Math.min(999, value / unit) }, change)),
+    });
+  }
   const controls = (
     <>
       <div className={styles.row}>

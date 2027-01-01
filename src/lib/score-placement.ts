@@ -19,9 +19,9 @@ type Place = PlaysFrom & {
 };
 const placeOf = (sheet: DrumSheet): Place | null => {
   if (!sheet.playsFrom) return null;
-  const { bar, loop } = sheet.playsFrom;
+  const { bar, loop, span } = sheet.playsFrom;
   const length = scoreLength(sheet);
-  return { sheet, bar, loop, length, end: loop ? Infinity : bar + length };
+  return { sheet, bar, loop, length, end: bar + (loop ? (span ?? Infinity) : length) };
 };
 const placesOf = (sheets: readonly DrumSheet[]) => sheets.flatMap((sheet) => placeOf(sheet) ?? []);
 
@@ -140,7 +140,7 @@ export function playsText(sheet: DrumSheet, bars?: number | null): string | unde
   const place = placeOf(sheet);
   if (!place) return undefined;
   const { bar, loop, end } = place;
-  if (loop) return `From bar ${bar}`;
+  if (loop && !Number.isFinite(end)) return `From bar ${bar}`;
   const last = bars && bar <= bars ? Math.min(end - 1, bars) : end - 1;
   return last > bar ? `Bars ${bar}–${last}` : `Bar ${bar}`;
 }
@@ -151,7 +151,7 @@ export function chartPlaysText(
   bars?: number | null,
 ) {
   const { playsFrom } = sheet;
-  const whole = playsFrom?.loop && playsFrom.bar === 1;
+  const whole = playsFrom?.loop && !playsFrom.span && playsFrom.bar === 1;
   if (whole && sheets.every((s) => s === sheet || !s.playsFrom)) return undefined;
   return playsText(sheet, bars);
 }

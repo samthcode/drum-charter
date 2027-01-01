@@ -13,6 +13,7 @@ import { AudioLines, Crosshair, Minus, Plus } from 'lucide-react';
 import type { TimingSpan, TimingWindow } from '@/lib/bar-detection';
 import { beatsPerBar } from '@/lib/count-in';
 import {
+  sectionTimingDraft,
   vocalEntryLabel,
   vocalOffset,
   withVocalOffset,
@@ -93,11 +94,157 @@ export function parseFermataTime(
   return { kind: 'ok', displayTime: parsed };
 }
 
-export function SectionTiming({
+/** The section and its bar inspector share one timing draft. Only incomplete input stays local. */
+export function SectionTempo({
   initial,
   before,
   bars,
   barsAt,
+  onChange,
+}: {
+  initial: SectionTimingDraft;
+  before: Tempo;
+  bars: number | null;
+  barsAt?: (timing: SectionTimingDraft) => number | undefined;
+  onChange: (fields: Partial<SectionTimingDraft>) => void;
+}) {
+  const { bpm, meter, changes, tempoUnit } = initial;
+  const [input, setInput] = useState(String(bpm ?? ''));
+  const [seen, setSeen] = useState(bpm);
+  if (seen !== bpm) {
+    setSeen(bpm);
+    setInput(String(bpm ?? ''));
+  }
+  const [relation, setRelation] = useState(() =>
+    bpm ? undefined : meterRelation(before, meter, tempoUnit),
+  );
+  const { inherited } = stateTempo(before, { meter, bpm, relation });
+  const counting = tempoUnitText(inherited.meter, inherited.unit, true);
+  const stated = (value: number | null) => ({
+    bpm: value,
+    bpmScope: value ? (bpm ? initial.bpmScope : ('section' as const)) : undefined,
+    tempoUnit:
+      value === bpm ? tempoUnit : stateTempo(before, { meter, bpm: value, relation }).tempoUnit,
+  });
+  function edit(value: string) {
+    setInput(value);
+    const next = numeric(value);
+    if (!next && value.trim()) return;
+    setSeen(next);
+    onChange(stated(next));
+  }
+  const tap = useTapTempo((next) => edit(String(next)));
+  function changeMeter(next: string, choice = relation) {
+    onChange({
+      meter: next,
+      meterScope: next ? (meter ? initial.meterScope : 'section') : undefined,
+      tempoUnit: stateTempo(before, { meter: next, bpm, relation: choice }).tempoUnit,
+    });
+  }
+  const timed = changes.some(changesTiming);
+  return (
+    <div className={styles.inline}>
+      {(!bars || changes.some((c) => c.bar > bars)) && (
+        <SectionChanges
+          changes={changes}
+          start={nextTempo(before, initial)}
+          bars={bars}
+          onChange={(next) =>
+            onChange({
+              changes: next,
+              changeScope: next.some(changesTiming)
+                ? timed
+                  ? initial.changeScope
+                  : 'section'
+                : undefined,
+            })
+          }
+        />
+      )}
+      {timed && (
+        <div className={styles.block}>
+          <span>Bar changes</span>
+          <ScopeChoice
+            label="Apply these changes to"
+            value={initial.changeScope ?? 'following'}
+            onChange={(scope) => onChange({ changeScope: scope === 'section' ? scope : undefined })}
+          />
+        </div>
+      )}
+      <div className={styles.block}>
+        <div className={styles.line}>
+          <span>Section BPM{counting !== 'BPM' && ' · ' + counting}</span>
+          <button
+            type="button"
+            disabled={!input}
+            onClick={() => {
+              tap.reset();
+              edit('');
+            }}
+          >
+            {inherited.bpm ? `Inherit · ${inherited.bpm}` : 'Clear tempo'}
+          </button>
+        </div>
+        <TempoControls
+          label="Section BPM"
+          value={input}
+          onChange={edit}
+          placeholder={inherited.bpm || null}
+          tap={tap}
+          barsAt={
+            barsAt &&
+            ((val) => {
+              const count = barsAt({ ...sectionTimingDraft(initial), ...stated(val) });
+              return count ? pluralize(count, 'bar') : null;
+            })
+          }
+        />
+        {bpm !== null && (
+          <ScopeChoice
+            label="Apply tempo to"
+            value={initial.bpmScope ?? 'following'}
+            onChange={(scope) => onChange({ bpmScope: scope })}
+          />
+        )}
+      </div>
+      <div className={styles.block}>
+        <div className={styles.line}>
+          <span>Section time signature</span>
+          <button type="button" disabled={!meter} onClick={() => changeMeter('')}>
+            {`Inherit · ${before.meter}`}
+          </button>
+        </div>
+        <MeterPicker
+          value={meter}
+          inherited={before.meter}
+          onChange={(next) => changeMeter(next === before.meter ? '' : next)}
+        />
+        {meter && !bpm && (
+          <RelationChoice
+            before={before}
+            meter={meter}
+            value={relation}
+            onChange={(next) => {
+              setRelation(next);
+              changeMeter(meter, next);
+            }}
+          />
+        )}
+        {meter && (
+          <ScopeChoice
+            label="Apply time signature to"
+            value={initial.meterScope ?? 'following'}
+            onChange={(scope) => onChange({ meterScope: scope === 'section' ? scope : undefined })}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function SectionTiming({
+  initial,
+  before,
   preview,
   aside,
   fermataInfo,
@@ -108,10 +255,6 @@ export function SectionTiming({
   initial: SectionTimingDraft;
   /** The tempo and metre in force just before this section. */
   before: Tempo;
-  /** This section's bar count, where a change can fall. */
-  bars: number | null;
-  /** Its automatic count with this timing, for ½× and 2×. */
-  barsAt?: (timing: SectionTimingDraft) => number | undefined;
   /** Where the section would sit with this timing, or null without a tempo or timed lyrics. */
   preview: (timing: SectionTimingDraft) => TimingPreview | null;
   /** Shown above the controls, such as estimates this timing would change. Like `onDone`, it is
@@ -167,61 +310,27 @@ export function SectionTiming({
     );
   }
 
-  const [value, setValue] = useState(String(initial.bpm ?? ''));
-  const [scope, setScope] = useState(initial.bpmScope ?? (initial.bpm ? 'following' : 'section'));
-  const [meter, setMeter] = useState(initial.meter);
-  const [meterScope, setMeterScope] = useState<'section' | 'following'>(
-    initial.meter && !initial.meterScope ? 'following' : 'section',
-  );
-  // A typed BPM stores its own unit, so the choice is kept here for when it is cleared.
-  const [relation, setRelation] = useState(() =>
-    initial.bpm ? undefined : meterRelation(before, initial.meter, initial.tempoUnit),
-  );
-  const [changes, setChanges] = useState(initial.changes);
-  // Changes saved before there was a choice carry on, so they are shown doing so.
-  const [changeScope, setChangeScope] = useState<'section' | 'following'>(
-    initial.changeScope ?? (initial.changes.some(changesTiming) ? 'following' : 'section'),
-  );
   const [offset, setOffset] = useState(vocalOffset(initial));
   // While the vocal entry is held, the estimates listed below wait for the release, so
   // the sheet never changes height under the finger.
   const [held, setHeld] = useState<{ changed?: SectionTimingDraft } | null>(null);
-  const tap = useTapTempo((next) => setValue(String(next)));
-  const bpm = numeric(value);
-  const { inherited } = stateTempo(before, { meter, bpm, relation });
-  const start = { ...inherited, bpm: bpm ?? inherited.bpm };
-  const statedTempo = (val: number | null) => ({
-    bpm: val,
-    bpmScope: val ? scope : undefined,
-    meter,
-    meterScope: meter && meterScope === 'section' ? ('section' as const) : undefined,
-    tempoUnit:
-      // Timing from before units were stored keeps what it counted until its tempo or metre changes.
-      val === initial.bpm && meter === initial.meter && relation === undefined
-        ? initial.tempoUnit
-        : stateTempo(before, { meter, bpm: val, relation }).tempoUnit,
-    changes: changes.filter((change) => changesTiming(change) || change.note.trim()),
-    changeScope:
-      changeScope === 'section' && changes.some(changesTiming) ? ('section' as const) : undefined,
+  const start = nextTempo(before, initial);
+  const timing: SectionTimingDraft = {
+    ...sectionTimingDraft(initial),
+    ...withVocalOffset(offset),
     fermata: fermata ? true : undefined,
     fermataUntil: fermata ? fermataUntil : undefined,
     fermataCountIn: fermata && fermataCountIn ? true : undefined,
-  });
-  const tempo = statedTempo(bpm);
-  const timing: SectionTimingDraft = {
-    ...tempo,
-    ...withVocalOffset(offset),
   };
   const [opened] = useState(() => JSON.stringify(timing));
   const changed = JSON.stringify(timing) === opened ? undefined : timing;
   const shown = fermata ? null : preview(timing);
   const auto =
-    fermata || offset === undefined ? shown : preview({ ...tempo, ...withVocalOffset(undefined) });
+    fermata || offset === undefined ? shown : preview({ ...timing, ...withVocalOffset(undefined) });
   // Automatic timing places the downbeat itself: read back where it landed.
   const autoOffset = auto ? Math.round((auto.lyric.time - auto.current.start) / auto.beat) : 0;
   const effective = offset ?? autoOffset;
   const step = (beats: number) => setOffset(clamp(effective + beats));
-  const counting = tempoUnitText(start.meter, start.unit, true);
   const entry = keepOne(vocalEntryLabel(effective, start.meter, start.unit));
 
   const parsedUntil = parseFermataTime(untilText, prevEndDisplay);
@@ -289,7 +398,7 @@ export function SectionTiming({
       onSubmit={(event) => {
         event.preventDefault();
         setTypingUntil(false);
-        if (untilInvalid || (value.trim() && !bpm)) {
+        if (untilInvalid) {
           event.currentTarget.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
           return;
         }
@@ -300,19 +409,21 @@ export function SectionTiming({
           the steppers and ruler below it stay under the finger. */}
       {aside?.(held ? held.changed : changed)}
 
-      <div
-        ref={firstControl}
-        className={styles.modeChoice}
-        role="group"
-        aria-label="Section timing mode"
-      >
-        <button type="button" aria-pressed={!fermata} onClick={() => setFermata(false)}>
-          Counted bars
-        </button>
-        <button type="button" aria-pressed={fermata} onClick={() => setFermata(true)}>
-          Fermata (no bars)
-        </button>
-      </div>
+      {initial.fermata && (
+        <div
+          ref={firstControl}
+          className={styles.modeChoice}
+          role="group"
+          aria-label="Section timing mode"
+        >
+          <button type="button" aria-pressed={!fermata} onClick={() => setFermata(false)}>
+            Counted bars
+          </button>
+          <button type="button" aria-pressed={fermata} onClick={() => setFermata(true)}>
+            Fermata (no bars)
+          </button>
+        </div>
+      )}
 
       {fermata ? (
         <div className={styles.fermataBlock}>
@@ -493,124 +604,49 @@ export function SectionTiming({
           </div>
         </div>
       ) : (
-        <>
-          <div className={styles.line}>
-            <span>Tempo · {counting}</span>
+        <div ref={initial.fermata ? undefined : firstControl} className={styles.vocal}>
+          {shown && (
+            <TimingRuler
+              preview={shown}
+              meter={start.meter}
+              entry={entry}
+              value={effective}
+              onOffset={setOffset}
+              onHold={(down) => setHeld(down ? { changed } : null)}
+            />
+          )}
+          <div className={styles.readout}>
             <button
               type="button"
-              disabled={!value}
-              onClick={() => {
-                tap.reset();
-                setValue('');
-              }}
+              aria-label="Move the vocal one beat earlier"
+              disabled={effective <= MIN_OFFSET_BEATS}
+              onClick={() => step(-1)}
             >
-              {inherited.bpm ? `Inherit · ${inherited.bpm}` : 'Clear tempo'}
+              <Minus size={19} aria-hidden="true" />
+            </button>
+            <p aria-live="polite">
+              <strong>{entry}</strong>
+              {offset === undefined ? (
+                <span>Auto</span>
+              ) : (
+                <span>
+                  Set by you ·
+                  <button type="button" onClick={() => setOffset(undefined)}>
+                    Use auto
+                  </button>
+                </span>
+              )}
+            </p>
+            <button
+              type="button"
+              aria-label="Move the vocal one beat later"
+              disabled={effective >= MAX_OFFSET_BEATS}
+              onClick={() => step(1)}
+            >
+              <Plus size={19} aria-hidden="true" />
             </button>
           </div>
-          <TempoControls
-            label="Section BPM"
-            value={value}
-            onChange={setValue}
-            placeholder={inherited.bpm || null}
-            tap={tap}
-            barsAt={
-              barsAt &&
-              ((val) => {
-                const count = barsAt({ ...statedTempo(val), ...withVocalOffset(offset) });
-                return count ? pluralize(count, 'bar') : null;
-              })
-            }
-            counting={counting === 'BPM' ? undefined : counting}
-          />
-          <ScopeChoice label="Apply tempo to" value={scope} onChange={setScope} />
-          <div className={styles.block}>
-            <div className={styles.line}>
-              <span>Time signature</span>
-              <button type="button" disabled={!meter} onClick={() => setMeter('')}>
-                {`Inherit · ${before.meter}`}
-              </button>
-            </div>
-            <MeterPicker
-              value={meter}
-              inherited={before.meter}
-              onChange={(next) => setMeter(next === before.meter ? '' : next)}
-            />
-            {meter && !bpm && (
-              <RelationChoice
-                before={before}
-                meter={meter}
-                value={relation}
-                onChange={setRelation}
-              />
-            )}
-            {meter && (
-              <ScopeChoice
-                label="Apply time signature to"
-                value={meterScope}
-                onChange={setMeterScope}
-              />
-            )}
-          </div>
-          {(!bars || changes.some((c) => c.bar > bars)) && (
-            <SectionChanges
-              changes={changes}
-              // As stored, not as shown: a change takes its unit from the number it follows.
-              start={nextTempo(before, tempo)}
-              bars={bars}
-              onChange={setChanges}
-            />
-          )}
-          {changes.some(changesTiming) && (
-            <ScopeChoice
-              label="Apply these changes to"
-              value={changeScope}
-              onChange={setChangeScope}
-            />
-          )}
-          <div className={styles.vocal}>
-            {shown && (
-              <TimingRuler
-                preview={shown}
-                meter={start.meter}
-                entry={entry}
-                value={effective}
-                onOffset={setOffset}
-                onHold={(down) => setHeld(down ? { changed } : null)}
-              />
-            )}
-            <div className={styles.readout}>
-              <button
-                type="button"
-                aria-label="Move the vocal one beat earlier"
-                disabled={effective <= MIN_OFFSET_BEATS}
-                onClick={() => step(-1)}
-              >
-                <Minus size={19} aria-hidden="true" />
-              </button>
-              <p aria-live="polite">
-                <strong>{entry}</strong>
-                {offset === undefined ? (
-                  <span>Auto</span>
-                ) : (
-                  <span>
-                    Set by you ·
-                    <button type="button" onClick={() => setOffset(undefined)}>
-                      Use auto
-                    </button>
-                  </span>
-                )}
-              </p>
-              <button
-                type="button"
-                aria-label="Move the vocal one beat later"
-                disabled={effective >= MAX_OFFSET_BEATS}
-                onClick={() => step(1)}
-              >
-                <Plus size={19} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-        </>
+        </div>
       )}
     </form>
   );

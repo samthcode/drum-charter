@@ -185,6 +185,50 @@
     transform: translateY(4px);
   }
 }
+.track .clipBody {
+  display: block;
+  width: 100%;
+  height: 100%;
+  text-align: left;
+  color: inherit;
+  touch-action: pan-y;
+  cursor: grab;
+}
+.track .grip {
+  position: absolute;
+  width: 20px;
+  top: 22px;
+  bottom: 0;
+  color: var(--tone);
+  touch-action: none;
+  cursor: ew-resize;
+}
+.grip[data-edge='start'] {
+  left: 0;
+  justify-content: flex-start;
+}
+.grip[data-edge='end'] {
+  right: 0;
+  justify-content: flex-end;
+}
+.grip::after {
+  content: '';
+  width: 4px;
+  margin: 0 3px;
+  height: 23px;
+  border-radius: 4px;
+  background: currentColor;
+  box-shadow: 0 0 0 2px var(--canvas);
+}
+.track .clip:is(:focus-within, [data-dragging]) {
+  z-index: 1;
+  outline: 2px solid var(--tone);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--tone) 23%, var(--canvas));
+}
+.track .clip[data-dragging] .clipBody {
+  cursor: grabbing;
+}
 .clipName {
   display: block;
   position: sticky;
@@ -476,4 +520,10 @@
   .choice button:hover {
     background-color: var(--surface-alt);
   }
+}
+.track .addPoint {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  cursor: crosshair;
 }

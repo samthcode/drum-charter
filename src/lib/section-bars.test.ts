@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { sectionBarsLayout, setBarMeter, editBar } from './section-bars';
+import { addTempoPoint, sectionBarsLayout, setBarMeter, editBar } from './section-bars';
 import { buildSectionRuns, secondsInBars } from './section-tempo';
 import { newChart, newSection, type SectionChange } from './model-core';
 import { mergeWithNext } from './arrange';
@@ -110,4 +110,18 @@ test('This bar restores the pulse even if only the relation changed', () => {
   expect(sectionBarsLayout(initial, result, 5).bars.map((b) => b.seconds)).toEqual([
     2, 1, 1.5, 1.5, 1.5,
   ]);
+});
+
+test('inserting a point preserves both sides of a ramp, notes and arrival', () => {
+  const changes = editBar([ramp], 5, { note: 'Accent' });
+  const { bars } = sectionBarsLayout(start, changes, 8);
+  const added = addTempoPoint(start, changes, bars, 5)!;
+  expect(added.changes).toMatchObject([
+    { bar: 3, toBar: 5, bpm: 108, note: 'Build' },
+    { bar: 5, toBar: 7, bpm: 120, note: 'Accent' },
+  ]);
+  sectionBarsLayout(start, added.changes, 8).bars.forEach((b, i) => {
+    expect(b.bpm).toBeCloseTo(bars[i].bpm);
+    expect(b.seconds).toBeCloseTo(bars[i].seconds!);
+  });
 });

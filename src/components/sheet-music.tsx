@@ -1804,7 +1804,7 @@ type AttachmentTarget =
   | { kind: 'cue'; line: number; placement: LyricCue['placement']; cueText?: string };
 
 const samePlaysFrom = (a?: DrumSheet['playsFrom'], b?: DrumSheet['playsFrom']) =>
-  a?.bar === b?.bar && Boolean(a?.loop) === Boolean(b?.loop);
+  a?.bar === b?.bar && Boolean(a?.loop) === Boolean(b?.loop) && a?.span === b?.span;
 
 type PlacementRequest = {
   bar: number;
@@ -1887,7 +1887,12 @@ export function SheetAttachments({
   useEffect(() => {
     if (!discard.pending && discardHadFocusRef.current) {
       discardHadFocusRef.current = false;
-      addBtnRef.current?.focus({ preventScroll: true });
+      const add =
+        addBtnRef.current ??
+        container.current
+          ?.closest('form')
+          ?.querySelector<HTMLElement>('[data-tool="score"],[data-add-score]');
+      add?.focus({ preventScroll: true });
     }
   }, [discard.pending]);
   const linkedTargets = useLinkedTargets();
@@ -2062,10 +2067,8 @@ export function SheetAttachments({
   function insert(sheet: DrumSheet) {
     setPicking(false);
     if (at) at.onPlaced(sheet.id);
-    else {
-      reveal.current = sheet.id;
-      setOpened(sheet.id);
-    }
+    else reveal.current = sheet.id;
+    setOpened(sheet.id);
     onChange((current) => {
       const playsFrom = place ?? defaultPlace(sheet, current.sheets, meters);
       return {
@@ -2200,10 +2203,8 @@ export function SheetAttachments({
     autosaveNew(next);
     const id = newSessionRef.current?.placementId ?? editing?.sheet.id;
     if (id && at) at.onPlaced(id);
-    else if (id) {
-      reveal.current = id;
-      setOpened(id);
-    }
+    else if (id) reveal.current = id;
+    if (id) setOpened(id);
     newSessionRef.current = null;
   }
   function discardNew(emptyOnly: boolean) {
@@ -2523,24 +2524,32 @@ export function SheetAttachments({
     });
   }
   return (
-    <div className={styles.attachments} ref={container}>
-      <div className={styles.tools}>
-        <button
-          ref={addBtnRef}
-          type="button"
-          className={styles.action}
-          onClick={() => write(meter)}
-        >
-          <Plus size={15} />
-          Add sheet music
-        </button>
-        {saved.length > 0 && (
-          <button type="button" className={styles.action} onClick={() => setPicking(true)}>
-            <LibraryIcon size={14} />
-            From Sheet Music
+    <div
+      className={styles.attachments}
+      ref={container}
+      hidden={
+        !!addAt && !!meters?.length && !listed.length && !discard.pending && !discard.restoredNotice
+      }
+    >
+      {(!addAt || !meters?.length) && (
+        <div className={styles.tools}>
+          <button
+            ref={addBtnRef}
+            type="button"
+            className={styles.action}
+            onClick={() => write(meter)}
+          >
+            <Plus size={15} />
+            Add sheet music
           </button>
-        )}
-      </div>
+          {saved.length > 0 && (
+            <button type="button" className={styles.action} onClick={() => setPicking(true)}>
+              <LibraryIcon size={14} />
+              From Sheet Music
+            </button>
+          )}
+        </div>
+      )}
       {discard.pending ? (
         <div
           ref={discardNoticeRef}

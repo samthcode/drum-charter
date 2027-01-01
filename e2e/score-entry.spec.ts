@@ -611,7 +611,7 @@ test('a score written for one verse goes to the others and says where it is used
   await page.goto(`/charts/${chart.id}/edit`);
   const open = () => page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
   await open();
-  await button(page, 'Add sheet music').click();
+  await page.getByRole('button', { name: /^Score .*Add score/ }).click();
   const editor = editorOf(page);
   await editor.getByLabel('Sheet name').fill('Verse groove');
   await button(editor, 'Snare').click();

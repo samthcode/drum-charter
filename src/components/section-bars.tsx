@@ -10,11 +10,12 @@ import {
   type SetStateAction,
 } from 'react';
 import { ChartSpline, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
-import { scoreName, type SheetsDraft } from '@/lib/drums';
+import { scoreName, type PlaysFrom, type SheetsDraft } from '@/lib/drums';
 import { prefersReducedMotion } from '@/lib/motion';
 import { playedTempo } from '@/lib/playback/chart-tempo';
-import { scoresByBar, placeNote } from '@/lib/score-placement';
+import { scoresByBar, placeNote, playsText } from '@/lib/score-placement';
 import {
+  addTempoPoint,
   barChange,
   barTempoReading,
   editBar,
@@ -158,15 +159,13 @@ export function SectionBars({
       },
     });
   }
-  function place(id: string, from?: number, repeat = false) {
+  function place(id: string, playsFrom?: PlaysFrom) {
     onMusic((draft) => ({
       ...draft,
-      sheets: draft.sheets.map((s) =>
-        s.id === id ? { ...s, playsFrom: from ? { bar: from, loop: repeat } : undefined } : s,
-      ),
+      sheets: draft.sheets.map((s) => (s.id === id ? { ...s, playsFrom } : s)),
       defaulted: draft.defaulted?.filter((key) => key !== id),
     }));
-    if (!from) setPicked(undefined);
+    if (!playsFrom) setPicked(undefined);
   }
   const tempo =
     tool === 'tempo'
@@ -256,6 +255,13 @@ export function SectionBars({
         meters={meters}
         sheets={sheets}
         selected={bar - 1}
+        onPlace={(id, placement, index) => {
+          place(id, placement);
+          setPicked(id);
+          setSelection(index + 1);
+          setTool('score');
+          setError('');
+        }}
         onSelect={(index, id) => {
           setSelection(index + 1);
           setError('');
@@ -263,6 +269,15 @@ export function SectionBars({
           setPicked(id);
         }}
         handles={tempo?.handles}
+        onPoint={(at) => {
+          const added = addTempoPoint(start, changes, bars, at);
+          if (!added) {
+            setSelection(at);
+            return;
+          }
+          update(added.changes);
+          if (added.changes.length <= 100) setSelection(added.selected);
+        }}
         revealTarget={revealTarget}
         changes={changes}
       />
@@ -339,7 +354,7 @@ export function SectionBars({
               <>
                 <div className={styles.row}>
                   <strong className={styles.title}>{scoreName(score)}</strong>
-                  <button type="button" className={styles.action} onClick={add}>
+                  <button type="button" data-add-score="" className={styles.action} onClick={add}>
                     <Plus size={15} />
                     Add score
                   </button>
@@ -348,19 +363,22 @@ export function SectionBars({
                     className={styles.round}
                     aria-label={'Unplace ' + scoreName(score)}
                     title="Leave attached without playing"
-                    onClick={() => place(score.id)}
+                    onClick={() => {
+                      place(score.id);
+                      if (!sheets.some((s) => s.id !== score.id && s.playsFrom)) open(null);
+                    }}
                   >
                     <X size={16} />
                   </button>
                 </div>
-                <span className="muted">From bar {score.playsFrom!.bar}</span>
+                <span className="muted">{playsText(score, count)}</span>
                 {choices('Once', 'Loop', !!score.playsFrom?.loop, (repeat) =>
-                  place(score.id, score.playsFrom!.bar, repeat),
+                  place(score.id, { bar: score.playsFrom!.bar, loop: repeat }),
                 )}
                 {note && <span role="status">{note.text}</span>}
               </>
             ) : (
-              <button type="button" className={styles.action} onClick={add}>
+              <button type="button" data-add-score="" className={styles.action} onClick={add}>
                 <Plus size={15} /> Add score
               </button>
             )}

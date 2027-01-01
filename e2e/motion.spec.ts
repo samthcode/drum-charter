@@ -144,7 +144,7 @@ for (const scenario of ['Section notes', 'Phrase text']) {
     await expect
       .poll(() => dialog.evaluate((d) => d.getBoundingClientRect().bottom))
       .toBeLessThanOrEqual(keyboardTop);
-    const button = dialog.getByRole('button', { name: section ? /^Timing/ : /^Tempo$/ });
+    const button = dialog.getByRole('button', { name: section ? /^Vocal entry/ : /^Tempo$/ });
     const path = await button.evaluate(async (tab: HTMLButtonElement) => {
       const sheet = tab.closest('dialog')!;
       const top = () => sheet.getBoundingClientRect().top;
@@ -167,24 +167,34 @@ for (const scenario of ['Section notes', 'Phrase text']) {
 
 for (const action of ['Cancel timing', 'Expand all types', 'Expand while closing']) {
   test(`${action} releases the sheet anchor during keyboard dismissal`, async ({ page }) => {
-    await page.setViewportSize({ width: 430, height: 932 });
+    // Leave room for the inline controls to grow when the type rail expands.
+    const timing = action === 'Cancel timing';
+    await page.setViewportSize({ width: 430, height: timing ? 932 : 1280 });
     // Focus queues viewport frames. Install the clock before any can escape to real time.
     await page.clock.install();
     await keyboardFixture(page);
     await openChart(page, false, (chart) => {
-      chart.content.sections[0].sheets = [{ ...newDrumSheet('4/4'), name: 'Groove' }];
+      chart.content.sections[0].sheets = (
+        timing
+          ? ['Groove', 'Fill', 'Break', 'Build', 'Drop', 'Drive', 'Stop', 'Ending']
+          : ['Groove']
+      ).map((name) => ({
+        ...newDrumSheet('4/4'),
+        name,
+      }));
     });
     await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
     const sheet = page.getByRole('dialog');
     await expect(sheet).not.toHaveAttribute('data-morphing');
-    const timing = action === 'Cancel timing';
     if (timing) {
-      await sheet.getByRole('button', { name: /^Timing/ }).tap();
+      await sheet.getByRole('button', { name: 'Fermata', exact: true }).tap();
+      await sheet.getByRole('button', { name: /^Hold timing/ }).tap();
       await expect.poll(() => sheet.evaluate((d) => !d.style.height)).toBe(true);
     } else await sheet.getByLabel('Section notes').evaluate((el) => el.blur());
-    await sheet.getByLabel(timing ? 'Section BPM' : 'Section notes').tap();
+    if (timing) await sheet.getByLabel(/Timestamp when/).tap();
+    else await sheet.getByLabel('Section notes').tap();
     await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000));
-    const keyboardTop = 560;
+    const keyboardTop = timing ? 560 : 900;
     await showKeyboard(page, keyboardTop);
     await page.clock.runFor(400);
     const bottomOf = () => sheet.evaluate((d) => d.getBoundingClientRect().bottom);
@@ -266,12 +276,11 @@ async function expectRowSpring(button: Locator) {
 
 for (const action of ['Change metre', 'Clear tempo']) {
   test(`${action} springs to fit the new rows without changing pages`, async ({ page }) => {
-    await page.setViewportSize({ width: 430, height: 932 });
+    await page.setViewportSize({ width: 430, height: action === 'Change metre' ? 1280 : 932 });
     await openChart(page, false);
     const sheet = page.getByRole('dialog');
     if (action === 'Change metre') {
       await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
-      await sheet.getByRole('button', { name: /^Timing/ }).tap();
     } else {
       await page.getByRole('button', { name: /^Audio/ }).tap();
       await page.getByRole('button', { name: /^Preview and tempo details/ }).tap();

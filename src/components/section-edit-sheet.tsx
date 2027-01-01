@@ -30,6 +30,9 @@ import {
   type Highlight,
   type SectionDoubt,
   timingLabel,
+  timingKey,
+  vocalEntryLabel,
+  vocalOffset,
   type SectionTimingDraft,
   type SectionEditDraft,
 } from '@/lib/sheet';
@@ -39,8 +42,9 @@ import { barMeters, changesTiming, sectionStart } from '@/lib/section-tempo';
 import { fermataContext } from '@/lib/play-follow';
 import { parseBarCount, sectionBars } from '@/lib/bar-count';
 import { carryDraft, type Carried } from '@/lib/score-moves';
-import { nextTempo, tempoText, type TempoUnit } from '@/lib/tempo-unit';
+import { nextTempo, type TempoUnit } from '@/lib/tempo-unit';
 import {
+  SectionTempo,
   SectionTiming,
   type MediaTimePick,
   type TimingLabel,
@@ -262,6 +266,7 @@ export function SectionEditSheet({
     });
   }
   function visit(next: 'timing' | 'arrange') {
+    if (invalidTempo()) return;
     barsScroll.current = {
       top: body.current?.closest('.pill-sheet-body')?.scrollTop ?? 0,
       left: body.current?.querySelector('[data-bar-strip]')?.scrollLeft ?? 0,
@@ -294,6 +299,7 @@ export function SectionEditSheet({
   const { timing, role, isCue, useCustomTitle, customTitle, notes, music, reuse, updates } = draft;
   const { restoreEstimate, barsConfirmed, barsTouched, manualBars } = draft;
   const activeTiming = timing ?? section;
+  if (barTool === 'score' && !music.sheets.length) setBarTool(null);
   function updateMusic(next: SetStateAction<SheetsDraft>) {
     setStored(
       (current) =>
@@ -301,13 +307,11 @@ export function SectionEditSheet({
     );
   }
   function updateTiming(fields: Partial<SectionTimingDraft>) {
-    setStored(
-      (current) =>
-        current && {
-          ...current,
-          timing: { ...sectionTimingDraft(current.timing ?? section), ...fields },
-        },
-    );
+    setStored((current) => {
+      if (!current) return current;
+      const next = { ...sectionTimingDraft(current.timing ?? section), ...fields };
+      return { ...current, timing: timingKey(next) === timingKey(section) ? undefined : next };
+    });
   }
   const isFermata = !isCue && Boolean(activeTiming.fermata);
   const reused = pendingReuse(sections, section.id, music.sheets, reuse, draft.carried.scores);
@@ -330,7 +334,8 @@ export function SectionEditSheet({
     section.id,
     song,
   );
-  const start = nextTempo(before, timing ?? section);
+  const start = nextTempo(before, activeTiming);
+  const offset = vocalOffset(activeTiming);
   const ownEstimate = useCallback(
     (nextTiming?: SectionTimingDraft) => {
       if (!source) return;
@@ -637,7 +642,10 @@ export function SectionEditSheet({
   }, [typesExpanded, section.id, page]);
 
   const saved = (confirmed = false): SectionEditDraft => ({
-    timing,
+    timing: timing && {
+      ...timing,
+      changes: timing.changes.filter((change) => changesTiming(change) || change.note.trim()),
+    },
     role,
     roleTouched: draft.roleTouched,
     isCue,
@@ -686,10 +694,17 @@ export function SectionEditSheet({
     setPage('section');
     slide(direction);
   }
+  function invalidTempo() {
+    const invalid = document
+      .getElementById(formId)
+      ?.querySelector<HTMLInputElement>('input[aria-label="Section BPM"][aria-invalid="true"]');
+    invalid?.focus();
+    return !!invalid;
+  }
   /** Save, then show the section before or after this one. */
   function step(direction: 1 | -1, confirmed = false) {
     const id = walk.ids[at + direction];
-    if (!id || savedFlash) return;
+    if (!id || savedFlash || invalidTempo()) return;
     setNotice('');
     // Nothing entered means nothing to save, and no empty step in Undo.
     if (dirty || confirmed) {
@@ -701,7 +716,7 @@ export function SectionEditSheet({
     go(id, direction);
   }
   function submitDraft() {
-    if (savedFlash) return;
+    if (savedFlash || invalidTempo()) return;
     if (walk.checking && !isCue && !isFermata && !trimmedBars && !barsConfirmed) {
       // Leaving the count out is a choice of its own (Unset), not something to tap past.
       setNeedsBars(true);
@@ -809,7 +824,7 @@ export function SectionEditSheet({
         title={
           page === 'section'
             ? liveLabel
-            : `${liveLabel} · ${page === 'timing' ? 'Timing' : 'Arrange'}`
+            : `${liveLabel} · ${page === 'timing' ? (isFermata ? 'Fermata' : 'Vocal entry') : 'Arrange'}`
         }
         hideTitle={page === 'section'}
         pageKey={page}
@@ -908,8 +923,6 @@ export function SectionEditSheet({
             preview={preview}
             aside={(next = timing) => estimateRows(next ?? sectionTimingDraft(section), !!next)}
             before={before}
-            bars={count}
-            barsAt={followsEstimates || automatic ? ownEstimate : undefined}
             fermataInfo={fermataInfo}
             mediaPick={
               mediaPick && {
@@ -1277,22 +1290,35 @@ export function SectionEditSheet({
                   onAdd={(request) => addScore.current?.(request)}
                 />
               )}
+              {!isCue && !isFermata && (
+                <SectionTempo
+                  key={'tempo-' + section.id}
+                  initial={activeTiming}
+                  before={before}
+                  bars={count}
+                  barsAt={followsEstimates || automatic ? ownEstimate : undefined}
+                  onChange={updateTiming}
+                />
+              )}
               {!isCue && (
                 <button
                   type="button"
                   ref={timingLink}
                   className={timingStyles.link}
-                  aria-label={count ? 'Section timing' : undefined}
                   onClick={() => visit('timing')}
                 >
-                  {count ? 'Section timing' : 'Timing'}
+                  {isFermata ? 'Hold timing' : 'Vocal entry'}
                   <span>
-                    {timingLabel(
-                      timing ?? section,
-                      start,
-                      fermataInfo?.prevEnd,
-                      mediaPick?.offset ?? 0,
-                    ) || (before.bpm ? `Inherit · ${tempoText(before)}` : 'Set tempo')}{' '}
+                    {isFermata
+                      ? timingLabel(
+                          activeTiming,
+                          start,
+                          fermataInfo?.prevEnd,
+                          mediaPick?.offset ?? 0,
+                        )
+                      : offset === undefined
+                        ? 'Auto'
+                        : vocalEntryLabel(offset, start.meter, start.unit)}
                     <ChevronRight size={15} aria-hidden="true" />
                   </span>
                 </button>
@@ -1356,7 +1382,7 @@ export function SectionEditSheet({
                     ),
                 }}
               />
-              {estimateRows()}
+              {estimateRows(timing)}
               {arrange && !walk.checking && (
                 <button
                   type="button"

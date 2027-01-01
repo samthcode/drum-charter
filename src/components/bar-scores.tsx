@@ -1,5 +1,14 @@
-import { memo, useMemo, type CSSProperties } from 'react';
-import { barMeter, scoreName, type DrumSheet } from '@/lib/drums';
+import {
+  memo,
+  useEffect,
+  useRef,
+  useState,
+  useMemo,
+  type KeyboardEvent,
+  type PointerEvent,
+  type CSSProperties,
+} from 'react';
+import { barMeter, scoreName, type PlaysFrom, type DrumSheet } from '@/lib/drums';
 import { playOrder } from '@/lib/drum-form';
 import { scoresByBar } from '@/lib/score-placement';
 import { DrumSystem } from './drum-stave';
@@ -18,17 +27,19 @@ export function scoreLanes(sheets: DrumSheet[], count: number) {
       const place = sheet.playsFrom;
       if (!place || place.bar > count) return [];
       const first = place.bar - 1;
-      const order = playOrder(sheet).slice(0, count - first);
-      const end = place.loop ? count : Math.min(count, first + order.length);
+      const order = playOrder(sheet).slice(0, count);
+      const end = Math.min(count, first + (place.loop ? (place.span ?? count) : order.length));
       return [{ sheet, colour, first, end, order }];
     })
     .sort((a, b) => a.first - b.first || b.end - a.end);
-  return clips.map((clip) => {
-    const free = ends.findIndex((end) => end <= clip.first);
-    const lane = free < 0 ? ends.length : free;
-    ends[lane] = clip.end;
-    return { ...clip, lane };
-  });
+  return clips
+    .map((clip) => {
+      const free = ends.findIndex((end) => end <= clip.first);
+      const lane = free < 0 ? ends.length : free;
+      ends[lane] = clip.end;
+      return { ...clip, lane };
+    })
+    .sort((a, b) => a.colour - b.colour);
 }
 
 // Use the player's single-bar previews (including jumps and partial rests).
@@ -84,6 +95,21 @@ const Music = memo(function Music({
   );
 });
 
+// The clip owns capture for the whole gesture. Preview in its original lane
+// until release, so neighbours, inspector focus and the sheet stay put.
+type Action = 'move' | 'start' | 'end';
+type Bounds = { first: number; end: number };
+function adjust(bounds: Bounds, action: Action, delta: number, count: number, open: boolean) {
+  const { first, end } = bounds;
+  if (action === 'start') return { first: Math.max(0, Math.min(first + delta, end - 1)), end };
+  if (action === 'end') return { first, end: Math.max(first + 1, Math.min(count, end + delta)) };
+  const next = Math.max(
+    0,
+    Math.min(first + delta, open ? count - 1 : Math.max(first, count - (end - first))),
+  );
+  return { first: next, end: open ? count : Math.min(count, next + end - first) };
+}
+
 export function ScoreClip({
   clip,
   meters,
@@ -91,6 +117,7 @@ export function ScoreClip({
   x,
   view,
   tone,
+  onPlace,
   onSelect,
 }: {
   clip: ReturnType<typeof scoreLanes>[number];
@@ -99,15 +126,152 @@ export function ScoreClip({
   x: (i: number) => number;
   view: { left: number; width: number };
   tone: string;
+  onPlace: (id: string, place: PlaysFrom, index: number) => void;
   onSelect: (index: number, id: string) => void;
 }) {
-  const { sheet, first, end, lane, order } = clip;
-  const places = useMemo(() => scoresByBar([sheet], meters), [sheet, meters]);
-  const preview = useMemo(() => previewBars(sheet, order), [sheet, order]);
+  const { sheet, lane, order } = clip;
+  const count = meters.length;
+  const open = !!sheet.playsFrom?.loop && !sheet.playsFrom.span;
+  // A score cut short by the section end regains its full length as it moves left.
+  const bounds = {
+    first: clip.first,
+    end: open ? count : clip.first + (sheet.playsFrom?.span ?? order.length),
+  };
+  const [previewBounds, setPreview] = useState<Bounds>();
+  const gesture = useRef<{
+    cancel: () => void;
+    move: (x: number) => void;
+    finish: () => void;
+  } | null>(null);
+  const suppress = useRef(false);
+  useEffect(() => () => gesture.current?.cancel(), []);
+  const { first, end } = previewBounds ?? clip;
+  const indexAt = (point: number) => {
+    let i = 0;
+    while (i + 1 < count && x(i + 1) <= point) i++;
+    return i;
+  };
+  function commit(action: Action, next: Bounds, grab = 0) {
+    if (next.first === clip.first && next.end === clip.end) return;
+    const place =
+      action === 'move'
+        ? { ...sheet.playsFrom!, bar: next.first + 1 }
+        : { bar: next.first + 1, loop: true, span: next.end - next.first };
+    onPlace(
+      sheet.id,
+      place,
+      action === 'end' ? next.end - 1 : Math.min(next.first + grab, next.end - 1),
+    );
+  }
+  function start(e: PointerEvent<HTMLButtonElement>, action: Action) {
+    if (e.button !== 0 || !e.isPrimary || gesture.current) return;
+    e.stopPropagation();
+    const button = e.currentTarget;
+    const tape = button.closest<HTMLElement>('[data-bar-strip]')!;
+    const box = tape.getBoundingClientRect();
+    const origin = e.clientX;
+    const scroll = tape.scrollLeft;
+    const initial = origin - box.left + scroll;
+    const grabbed = indexAt(initial);
+    button.focus({ preventScroll: true });
+    button.setPointerCapture(e.pointerId);
+    suppress.current = false;
+    let frame = 0,
+      pointer = origin,
+      last: Bounds = clip;
+    function update() {
+      const position = pointer - box.left + tape.scrollLeft;
+      const edge = action === 'start' ? clip.first : clip.end;
+      const boundary = x(edge) + position - initial;
+      const at = indexAt(boundary);
+      const nearest = boundary > (x(at) + x(at + 1)) / 2 ? at + 1 : at;
+      const delta = action === 'move' ? indexAt(position) - grabbed : nearest - edge;
+      const next = adjust(action === 'move' ? bounds : clip, action, delta, count, open);
+      if (next.first !== last.first || next.end !== last.end) {
+        last = next;
+        setPreview(next);
+      }
+    }
+    function tick() {
+      const dx =
+        pointer < box.left + 28 ? pointer - box.left - 28 : Math.max(0, pointer - box.right + 28);
+      if (dx) {
+        tape.scrollLeft += Math.max(-14, Math.min(14, dx / 3));
+        update();
+      }
+      frame = requestAnimationFrame(tick);
+    }
+    function stop() {
+      cancelAnimationFrame(frame);
+      gesture.current = null;
+      setPreview(undefined);
+    }
+    gesture.current = {
+      cancel() {
+        stop();
+        tape.scrollLeft = scroll;
+      },
+      move(clientX) {
+        pointer = clientX;
+        if (!frame && Math.abs(pointer - origin) < 5) return;
+        if (!frame) {
+          suppress.current = true;
+          setPreview(clip);
+          frame = requestAnimationFrame(tick);
+        }
+        update();
+      },
+      finish() {
+        stop();
+        if (suppress.current) commit(action, last, grabbed - clip.first);
+      },
+    };
+  }
+  const actionFor = (button: HTMLButtonElement): Action => {
+    const edge = button.dataset.edge;
+    return edge === 'start' || edge === 'end' ? edge : 'move';
+  };
+  const events = {
+    onPointerDown: (e: PointerEvent<HTMLButtonElement>) => start(e, actionFor(e.currentTarget)),
+    onPointerMove: (e: PointerEvent<HTMLButtonElement>) => {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) gesture.current?.move(e.clientX);
+    },
+    onPointerUp: () => gesture.current?.finish(),
+    onLostPointerCapture: () => gesture.current?.cancel(),
+    onPointerCancel: () => gesture.current?.cancel(),
+    onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => {
+      if (e.key === 'Escape' && gesture.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        gesture.current.cancel();
+        return;
+      }
+      const action = actionFor(e.currentTarget);
+      const delta = (
+        { ArrowLeft: -1, ArrowRight: 1, Home: -count, End: count } as Record<string, number>
+      )[e.key];
+      if (delta === undefined) return;
+      e.preventDefault();
+      e.stopPropagation();
+      commit(action, adjust(action === 'move' ? bounds : clip, action, delta, count, open));
+    },
+  };
+
+  // Retain the buttons for capture and keyboard focus. Only lay out music near the viewport.
+  const visible = x(end) >= view.left - 100 && x(first) <= view.left + view.width + 100;
+  const places = useMemo(
+    () => (visible ? scoresByBar([sheet], meters) : []),
+    [visible, sheet, meters],
+  );
+  const preview = useMemo(
+    () => (visible ? previewBars(sheet, order) : null),
+    [visible, sheet, order],
+  );
   const left = x(first);
   const music = [];
-  const written = (i: number) => order[places[i]?.index ?? (i - first) % order.length].bar;
-  for (let i = first; i < end; i++) {
+  const written = (i: number) =>
+    order[(!previewBounds ? places[i]?.index : undefined) ?? (i - first) % order.length].bar;
+  for (let i = first; preview && i < end; i++) {
     if (x(i + 1) < view.left - 100 || x(i) > view.left + view.width + 100) continue;
     const bar = written(i);
     const { layout, meter } = preview.drawings.get(bar)!;
@@ -116,7 +280,7 @@ export function ScoreClip({
       <span
         key={i}
         className={styles.music}
-        data-muted={heard[i] !== sheet || undefined}
+        data-muted={(!previewBounds && heard[i] !== sheet) || undefined}
         style={{
           left: x(i) - left,
           width,
@@ -135,9 +299,9 @@ export function ScoreClip({
   }
   const name = scoreName(sheet);
   return (
-    <button
-      type="button"
+    <div
       className={styles.clip}
+      data-dragging={!!previewBounds || undefined}
       style={
         {
           left,
@@ -146,17 +310,44 @@ export function ScoreClip({
           '--tone': tone,
         } as CSSProperties
       }
-      title={name}
-      aria-label={'Inspect ' + name + ' at bar ' + (first + 1)}
-      onClick={(e) => {
-        const point = e.clientX - e.currentTarget.getBoundingClientRect().left + left;
-        let i = first;
-        if (e.detail) while (i + 1 < end && x(i + 1) <= point) i++;
-        onSelect(i, sheet.id);
-      }}
     >
-      <span className={styles.clipName}>{name}</span>
-      {music}
-    </button>
+      <button
+        type="button"
+        className={styles.clipBody}
+        title={name}
+        aria-label={'Inspect ' + name + ' at bar ' + (first + 1)}
+        {...events}
+        onClick={(e) => {
+          if (e.detail && suppress.current) return;
+          onSelect(
+            e.detail
+              ? indexAt(e.clientX - e.currentTarget.getBoundingClientRect().left + left)
+              : first,
+            sheet.id,
+          );
+        }}
+      >
+        <span className={styles.clipName}>{previewBounds ? first + 1 + '–' + end : name}</span>
+        {music}
+      </button>
+      {(['start', 'end'] as const).map((edge) => (
+        <button
+          type="button"
+          key={edge}
+          className={styles.grip}
+          data-edge={edge}
+          role="slider"
+          aria-label={(edge === 'start' ? 'First' : 'Last') + ' bar of ' + name}
+          aria-valuemin={edge === 'start' ? 1 : first + 1}
+          aria-valuemax={edge === 'start' ? end : count}
+          aria-valuenow={edge === 'start' ? first + 1 : end}
+          {...events}
+          onClick={(e) => {
+            if (!e.detail || !suppress.current)
+              onSelect(edge === 'start' ? first : end - 1, sheet.id);
+          }}
+        />
+      ))}
+    </div>
   );
 }

@@ -24,7 +24,10 @@ test('a phone keeps the inspector tool as bars change and restores the next metr
   await open(page);
   await bar(page, 3).click();
   await button(page, /^Time signature/).click();
-  await button(page, '3/4').click();
+  await page
+    .getByRole('group', { name: /^Time signature at bar/ })
+    .getByRole('button', { name: '3/4', exact: true })
+    .click();
   await expect(bar(page, 3)).toHaveAccessibleName(/3\/4/);
   await expect(bar(page, 4)).toHaveAccessibleName(/4\/4/);
   await bar(page, 4).click();
@@ -34,7 +37,7 @@ test('a phone keeps the inspector tool as bars change and restores the next metr
   await page.getByLabel('Note at bar 4').fill('Drop out');
   await bar(page, 5).click();
   await page.getByLabel('Note at bar 5').fill('Come back');
-  await button(page, 'Section timing').click();
+  await button(page, /^Vocal entry/).click();
   await button(page, 'Done').click();
   await expect(page.getByLabel('Note at bar 5')).toHaveValue('Come back');
   await seeWhatIsThere(page);
@@ -93,7 +96,10 @@ test('a long strip pans, follows keyboard selection and lets you drag a ramp und
   await bar(page, 32).press('ArrowLeft');
   await expect(bar(page, 31)).toBeFocused();
   await button(page, /^Time signature/).click();
-  await button(page, '2/4').click();
+  await page
+    .getByRole('group', { name: /^Time signature at bar/ })
+    .getByRole('button', { name: '2/4', exact: true })
+    .click();
   await expect(bar(page, 31)).toBeInViewport({ ratio: 0.99 });
   await button(page, 'Tempo').click();
   await button(page, 'Gradual').click();
@@ -160,7 +166,6 @@ test('repeated tempo taps stay on the stepper when the edit changes a neighbouri
     await seeWhatIsThere(page);
   }
   await expect(page.getByRole('spinbutton', { name: 'Target BPM' })).toHaveValue('127');
-  await button(page, 'Section timing').click();
   await expect(page.getByRole('switch', { name: /Also update/ }).first()).toBeVisible();
 });
 
@@ -213,7 +218,10 @@ test('a compound bar edits the same pulse shown on the strip', async ({ page }) 
   await shortcut(page);
   await bar(page, 2).click();
   await button(page, /^Time signature/).click();
-  await button(page, '6/8').click();
+  await page
+    .getByRole('group', { name: /^Time signature at bar/ })
+    .getByRole('button', { name: '6/8', exact: true })
+    .click();
   await expect(bar(page, 2)).toHaveAccessibleName(/dotted crotchet = 64/);
   await button(page, 'Tempo').click();
   await expect(page.getByRole('spinbutton', { name: '♩.', exact: true })).toHaveValue('64');
@@ -256,12 +264,12 @@ test('a merged pulse survives note, tempo and section timing edits without carry
   );
   await button(page, 'Remove').click();
   await expect(bar(page, 3)).toHaveAccessibleName(/quaver = 120/);
-  await button(page, 'Section timing').click();
   const scope = page.getByRole('group', { name: 'Apply these changes to' });
   await expect(scope.getByRole('button', { name: 'This section' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
+  await button(page, /^Vocal entry/).click();
   await button(page, 'Move the vocal one beat later').click();
   await button(page, 'Done').click();
   await seeWhatIsThere(page);
@@ -354,4 +362,121 @@ test('overlaps stack, consecutive fills share a lane and a slow ramp fits withou
   await expect(dot).toBeInViewport({ ratio: 0.99 });
   await seeWhatIsThere(page);
   expect(await strip.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+});
+
+test('dragging stays focused, loop handles bound playback and the last lane collapses', async ({
+  page,
+}) => {
+  await openChart(page, false, (chart, _song, library) => {
+    chart.content.bpmAuto = false;
+    Object.assign(chart.content.sections[0], { bars: 6, barsAuto: false });
+    library!.sheetMusic = [{ ...newDrumSheet('4/4'), name: 'Drive' }];
+  });
+  await shortcut(page);
+  const strip = page.getByRole('group', { name: 'Section bars' });
+  await expect(button(page, 'Add sheet music')).toHaveCount(0);
+  const height = () => strip.evaluate((el) => el.clientHeight);
+  const empty = await height();
+  await button(page, /^Score /).click();
+  await button(page, /^Insert Drive/).click();
+  const clip = button(page, /^Inspect Drive/);
+  const last = strip.getByRole('slider', { name: 'Last bar of Drive' });
+  const first = strip.getByRole('slider', { name: 'First bar of Drive' });
+  await expect(clip).toBeVisible();
+  await seeWhatIsThere(page);
+  const width = (await bar(page, 1).boundingBox())!.width;
+  for (const [control, steps] of [
+    [clip, 2],
+    [last, 2],
+    [first, -1],
+  ] as const) {
+    const box = (await control.boundingBox())!;
+    const x = box.x + box.width / 2,
+      y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + steps * width, y, { steps: 8 });
+    await expect(control).toBeFocused();
+    await page.mouse.up();
+    await expect(control).toBeFocused();
+  }
+  await expect(first).toHaveAttribute('aria-valuenow', '2');
+  await expect(last).toHaveAttribute('aria-valuenow', '5');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await shortcut(page);
+  await expect(bar(page, 1)).toHaveAccessibleName(/No score/);
+  await expect(bar(page, 5)).toHaveAccessibleName(/Drive/);
+  await expect(bar(page, 6)).toHaveAccessibleName(/No score/);
+  await last.press('ArrowLeft');
+  await expect(bar(page, 5)).toHaveAccessibleName(/No score/);
+  await button(page, 'Unplace Drive').click();
+  await expect.poll(height).toBe(empty);
+  await expect(button(page, /^Score .*Add score/)).toBeVisible();
+});
+
+test('a point on the ramp begins at the existing speed and edits only that join', async ({
+  page,
+}) => {
+  await openChart(page, false, (chart) => {
+    chart.content.bpmAuto = false;
+    Object.assign(chart.content.sections[0], {
+      bars: 8,
+      barsAuto: false,
+      changes: [{ id: 'build', bar: 1, bpm: 180, toBar: 'end', meter: '', note: '' }],
+    });
+  });
+  await shortcut(page);
+  await button(page, 'Tempo').click();
+  await seeWhatIsThere(page);
+  const curve = button(page, /^Add tempo point/);
+  const start = (await bar(page, 4).boundingBox())!.x;
+  const box = (await curve.boundingBox())!;
+  await page.mouse.click(start, box.y + box.height / 2);
+  const point = page.getByRole('slider', { name: 'Target BPM' });
+  await expect(point).toHaveAttribute('aria-valuenow', '130');
+  await point.press('ArrowUp');
+  await expect(bar(page, 4)).toHaveAccessibleName(/131 BPM/);
+  await expect(page.getByRole('slider', { name: 'BPM at section end' })).toHaveAttribute(
+    'aria-valuenow',
+    '180',
+  );
+  await button(page, 'Save').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await shortcut(page);
+  await expect(bar(page, 4)).toHaveAccessibleName(/131 BPM/);
+});
+
+test('dragging beyond the visible bars scrolls with the clip and Escape restores it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await openChart(page, false, (chart) => {
+    Object.assign(chart.content.sections[0], {
+      bars: 32,
+      barsAuto: false,
+      sheets: [{ ...newDrumSheet('4/4'), name: 'Drift', playsFrom: { bar: 1 } }],
+    });
+  });
+  await shortcut(page);
+  await expect(bar(page, 1)).toBeFocused();
+  const strip = page.getByRole('group', { name: 'Section bars' });
+  const clip = button(page, /^Inspect Drift/);
+  await clip.hover({ trial: true });
+  const bounds = (await strip.boundingBox())!;
+  const box = (await clip.boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width - 2, y, { steps: 6 });
+  await expect.poll(() => strip.evaluate((el) => el.scrollLeft > el.clientWidth)).toBe(true);
+  await expect(clip).toBeFocused();
+  await expect(clip).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(clip).toHaveAccessibleName('Inspect Drift at bar 1');
+  await expect(clip).toBeFocused();
+  await expect(clip).toBeInViewport();
+  await clip.press('ArrowRight');
+  await expect(clip).toHaveAccessibleName('Inspect Drift at bar 2');
 });

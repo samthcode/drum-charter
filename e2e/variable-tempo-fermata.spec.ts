@@ -63,7 +63,7 @@ test('author a Fermata section with +seconds and 1-bar count-in, verify Gig & Pl
   await page.getByRole('button', { name: 'Edit Breakdown type' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Fermata', exact: true }).click();
-  await dialog.getByRole('button', { name: /^Timing/ }).click();
+  await dialog.getByRole('button', { name: /^Hold timing/ }).click();
 
   await expect(dialog.getByRole('button', { name: 'Fermata (no bars)' })).toHaveAttribute(
     'aria-pressed',
@@ -148,7 +148,7 @@ test('fermata warns cleanly on overlap when an earlier section grows past the pi
 
   await holdRow.getByRole('button', { name: 'Edit Breakdown fermata' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: /^Timing/ }).click();
+  await dialog.getByRole('button', { name: /^Hold timing/ }).click();
   await pillAtRest(page);
   await expect(dialog.getByRole('alert')).toContainText('ends at 0:16.0');
 
@@ -208,7 +208,7 @@ test('Pick in waveform preserves unsaved section draft fields and saves both tim
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Section notes').fill('Crash ring-out then snare flam');
   await dialog.getByRole('button', { name: 'Fermata', exact: true }).click();
-  await dialog.getByRole('button', { name: /^Timing/ }).click();
+  await dialog.getByRole('button', { name: /^Hold timing/ }).click();
 
   await dialog.getByRole('button', { name: 'Pick in waveform' }).click();
   const setHere = page.getByRole('button', { name: 'Set here' });

@@ -119,7 +119,7 @@ test('adding a new score to a chart autosaves into the chart on tab close, and c
   const row = page.locator('.timeline-row').first();
   await row.locator('[data-field="notes"]').click();
   const section = page.getByRole('dialog').filter({ has: page.getByLabel('Section notes') });
-  await button(section, 'Add sheet music').click();
+  await section.getByRole('button', { name: /^Score .*Add score/ }).click();
   await editorOf(page).getByLabel('Sheet name').fill('Backbeat');
   await button(editorOf(page), 'Snare').click();
 
@@ -151,7 +151,7 @@ test('closing a new chart score without pressing Insert asks Keep or Discard, wi
   const section = page.getByRole('dialog').filter({ has: page.getByLabel('Section notes') });
 
   // 1) Close without Insert -> Discard -> Undo restores it inside the open section form.
-  await button(section, 'Add sheet music').click();
+  await section.getByRole('button', { name: /^Score .*Add score/ }).click();
   await editorOf(page).getByLabel('Sheet name').fill('First take');
   await button(editorOf(page), 'Snare').click();
   await button(editorOf(page), 'Close sheet music').click();
@@ -174,7 +174,9 @@ test('closing a new chart score without pressing Insert asks Keep or Discard, wi
     });
 
   // 2) Discard a second score and end the undo period -> permanently deleted (not in Recently deleted).
-  await button(section, 'Add sheet music').click();
+  await section.getByRole('button', { name: /^Bar 2,/ }).click();
+  await section.getByRole('button', { name: /^Score .*Add score/ }).click();
+  await button(page, 'Write score').click();
   await editorOf(page).getByLabel('Sheet name').fill('Second take');
   await button(editorOf(page), 'Kick').click();
   await button(editorOf(page), 'Close sheet music').click();
@@ -194,7 +196,9 @@ test('closing a new chart score without pressing Insert asks Keep or Discard, wi
     });
 
   // 3) Close without Insert -> Keep keeps it in the chart and Sheet Music.
-  await button(section, 'Add sheet music').click();
+  await section.getByRole('button', { name: /^Bar 3,/ }).click();
+  await section.getByRole('button', { name: /^Score .*Add score/ }).click();
+  await button(page, 'Write score').click();
   await editorOf(page).getByLabel('Sheet name').fill('Third take');
   await button(editorOf(page), 'Hi-hat').click();
   await button(editorOf(page), 'Close sheet music').click();
@@ -343,28 +347,30 @@ test('reverting a backgrounded linked edit cleans up the shadow copy and preserv
     .toBe(true);
 });
 
-test('adding a score to a new lyric cue keeps a later caption and recalculates default placement as a score grows', async ({
+test('adding a score to a new lyric cue keeps a later caption and preserves explicit placement as a score grows', async ({
   page,
 }) => {
   const id = await importLibrary(page, { withLinked: false });
   await page.goto(`/charts/${id}/edit`);
 
-  // Growing a new score from 1 bar to 3 bars in an 8-bar section clears the default loop to silent.
+  // Growing the score keeps the placement chosen on the strip.
   await page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
   const section = page.getByRole('dialog').filter({ has: page.getByLabel('Section notes') });
-  await button(section, 'Add sheet music').click();
+  await section.getByRole('button', { name: /^Score .*Add score/ }).click();
   await editorOf(page).getByLabel('Sheet name').fill('Odd phrase');
   await button(editorOf(page), 'Snare').click();
   await expect
     .poll(async () => (await chartPlacementsOnDisk(page))[0]?.playsFrom)
     .toEqual({
       bar: 1,
-      loop: true,
+      loop: false,
     });
   await button(editorOf(page), 'Duplicate bar').click();
   await button(editorOf(page), 'Duplicate bar').click();
   await button(editorOf(page), 'Insert + Save to Sheet Music').click();
-  await expect.poll(async () => (await chartPlacementsOnDisk(page))[0]?.playsFrom).toBeUndefined();
+  await expect
+    .poll(async () => (await chartPlacementsOnDisk(page))[0]?.playsFrom)
+    .toEqual({ bar: 1, loop: false });
   await button(section, 'Cancel').click();
 
   // New lyric cue: insert a score first, then type a caption and save.
@@ -529,16 +535,17 @@ test('undoing an unlinked edit never overwrites another tab and discard Undo pau
   // UI-9: Discard Undo timer stays paused while viewing Timing in the section sheet.
   await button(section, 'Cancel').click();
   await page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
-  await button(section, 'Add sheet music').click();
+  await section.getByRole('button', { name: /^Score .*Add score/ }).click();
+  await button(page, 'Write score').click();
   await editorOf(page).getByLabel('Sheet name').fill('Paused discard');
   await button(editorOf(page), 'Snare').click();
   await button(editorOf(page), 'Close sheet music').click();
   await button(sheet(page, 'Keep this score?'), 'Discard').click();
   await expect(section.getByRole('status').filter({ hasText: 'Score discarded' })).toBeVisible();
-  await section.getByRole('button', { name: /^Section timing/ }).click();
-  await expect(sheet(page, 'Verse 1 · Timing')).toBeVisible();
+  await section.getByRole('button', { name: /^Vocal entry/ }).click();
+  await expect(sheet(page, 'Verse 1 · Vocal entry')).toBeVisible();
   await page.waitForTimeout(8500);
-  await button(sheet(page, 'Verse 1 · Timing'), 'Done').click();
+  await button(sheet(page, 'Verse 1 · Vocal entry'), 'Done').click();
   await expect(section.getByRole('status').filter({ hasText: 'Score discarded' })).toBeVisible();
   await button(section, 'Undo').click();
   await expect(section.getByRole('button', { name: /^Edit Paused discard/ })).toBeVisible();
@@ -553,7 +560,7 @@ test('deleting a section keeps its own Undo toast and landscape Discard scrolls 
   await page.goto(`/charts/${id}/edit`);
   await page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
   const section = page.getByRole('dialog').filter({ has: page.getByLabel('Section notes') });
-  const addBtn = button(section, 'Add sheet music');
+  const addBtn = section.getByRole('button', { name: /^Score .*Add score/ });
   await addBtn.evaluate((el) => {
     const body = el.closest<HTMLElement>('.pill-sheet-body');
     if (body && el instanceof HTMLElement)

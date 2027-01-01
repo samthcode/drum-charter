@@ -2367,7 +2367,9 @@ export function PillSheet({
         from,
         to: target,
         velocity: motion?.velocity,
-        config: B2_SPRINGS.open,
+        // A shorter page can land while the keyboard is still sliding away.
+        // Dampen the landing so its heading doesn't dip past its resting place.
+        config: d.dataset.keyboard === 'true' && natural < from ? B2_SPRINGS.pill : B2_SPRINGS.open,
         precision: 0.1,
         onUpdate: (value, v) => {
           if (heightSpringRef.current) heightSpringRef.current.velocity = v;

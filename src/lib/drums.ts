@@ -150,9 +150,13 @@ export const POLYRHYTHM_STEPS = [2, 16] as const;
 export const POLYRHYTHM_BARS_MAX = 4;
 /** Polyrhythms that may sound over one beat, on top of the beat's own hits. */
 export const POLYRHYTHM_LAYERS = 2;
-/** Where a score plays in its section: from the start of `bar`, counted from 1, and round and
- * round until the section ends if it loops. */
-export type PlaysFrom = { bar: number; loop?: boolean };
+/** Where a score plays in its section, counted from bar 1. */
+export type PlaysFrom = {
+  bar: number;
+  loop?: boolean;
+  /** Length of a loop with an explicit end. Without a span the loop runs to the section end. */
+  span?: number;
+};
 export type DrumSheet = {
   revision: 1;
   id: string;
@@ -619,7 +623,7 @@ function withPlacementMeta(sheet: DrumSheet, meta: PlacementMeta): DrumSheet {
 }
 
 const samePlace = ({ playsFrom: a }: DrumSheet, { playsFrom: b }: DrumSheet) =>
-  a?.bar === b?.bar && !!a?.loop === !!b?.loop;
+  a?.bar === b?.bar && !!a?.loop === !!b?.loop && a?.span === b?.span;
 
 /** The placements in an open section or cue form, and as they were before its own changes.
  * A linked edit made in the form reaches the stored chart at once, so it moves `original` on

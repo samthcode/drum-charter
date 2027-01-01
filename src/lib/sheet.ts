@@ -339,7 +339,7 @@ export function sectionTimingDraft(section: SectionTimingDraft): SectionTimingDr
   };
 }
 
-function timingKey(s: SectionTimingDraft) {
+export function timingKey(s: SectionTimingDraft) {
   const fermata = Boolean(s.fermata);
   return JSON.stringify([
     s.bpm,

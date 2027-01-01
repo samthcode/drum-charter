@@ -366,3 +366,15 @@ describe('cutting and joining sections', () => {
     ]);
   });
 });
+
+it('resumes the underlying score after a bounded loop, including through a section split', () => {
+  const loop = { ...score('Pocket', 2), playsFrom: { bar: 2, loop: true, span: 4 } };
+  const chart = chartOf({ bars: 8, sheets: [at(score('Base'), 1, true), loop] });
+  expect(whole(chart)).toBe('B1 P1 P2 P1 P2 B1 B1 B1');
+  expect(playsText(loop)).toBe('Bars 2–5');
+  const [section] = chart.content.sections;
+  splitSection(chart, section.id, 3);
+  expect(whole(chart)).toBe('B1 P1 P2 P1 P2 B1 B1 B1');
+  mergeWithNext(chart, section.id);
+  expect(whole(chart)).toBe('B1 P1 P2 P1 P2 B1 B1 B1');
+});

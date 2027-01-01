@@ -11,7 +11,7 @@ import {
 } from 'react';
 import type { SectionChange } from '@/lib/model-core';
 import { MIN_BAR_WIDTH, scoreLanes, ScoreClip } from './bar-scores';
-import { scoreName, type DrumSheet } from '@/lib/drums';
+import { scoreName, type DrumSheet, type PlaysFrom } from '@/lib/drums';
 import { barChange, barTempoReading, type SectionBar } from '@/lib/section-bars';
 import { tempoWords, tempoUnitText, tempoText } from '@/lib/tempo-unit';
 import styles from './section-bars.module.css';
@@ -42,6 +42,8 @@ export function BarStrip({
   sheets,
   changes,
   selected,
+  onPoint,
+  onPlace,
   onSelect,
   handles,
   revealTarget,
@@ -55,6 +57,8 @@ export function BarStrip({
   meters: string[];
   changes: SectionChange[];
   selected: number;
+  onPoint: (bar: number) => void;
+  onPlace: (id: string, place: PlaysFrom, index: number) => void;
   onSelect: (index: number, id?: string) => void;
   handles?: Handle[];
   revealTarget: number;
@@ -355,24 +359,43 @@ export function BarStrip({
           <div className={styles.plot}>
             {handles && bpms.length > 0 && (
               <>
-                <svg
-                  role="img"
-                  aria-label={'Tempo contour from ' + contour}
-                  className={styles.curve}
-                  viewBox={`0 0 ${width} 128`}
-                  preserveAspectRatio="none"
-                >
-                  <title>{contour}</title>
-                  <path
-                    d={bars
-                      .map((b, i) =>
-                        !b.bpm
-                          ? ''
-                          : `${bars[i - 1]?.bpm ? 'L' : 'M'}${curveX(i)} ${y(b.bpm)} L${curveX(i + 1)} ${y(b.endBpm)}`,
+                <button
+                  type="button"
+                  className={styles.addPoint}
+                  aria-label="Add tempo point at a bar boundary"
+                  onClick={(e) => {
+                    const at = e.clientX - e.currentTarget.getBoundingClientRect().left;
+                    let index = selected;
+                    if (e.detail) {
+                      index = 0;
+                      while (
+                        index < bars.length - 1 &&
+                        at > (curveX(index) + curveX(index + 1)) / 2
                       )
-                      .join(' ')}
-                  />
-                </svg>
+                        index++;
+                    }
+                    onPoint(index + 1);
+                  }}
+                >
+                  <svg
+                    role="img"
+                    aria-label={'Tempo contour from ' + contour}
+                    className={styles.curve}
+                    viewBox={`0 0 ${width} 128`}
+                    preserveAspectRatio="none"
+                  >
+                    <title>{contour}</title>
+                    <path
+                      d={bars
+                        .map((b, i) =>
+                          !b.bpm
+                            ? ''
+                            : `${bars[i - 1]?.bpm ? 'L' : 'M'}${curveX(i)} ${y(b.bpm)} L${curveX(i + 1)} ${y(b.endBpm)}`,
+                        )
+                        .join(' ')}
+                    />
+                  </svg>
+                </button>
                 {handles.map((handle, i) => (
                   <button
                     type="button"
@@ -442,22 +465,19 @@ export function BarStrip({
             {properties}
           </div>
           <div className={styles.lanes}>
-            {clips.map(
-              (clip) =>
-                x(clip.end) >= view.left - 100 &&
-                x(clip.first) <= view.left + view.width + 100 && (
-                  <ScoreClip
-                    key={clip.sheet.id}
-                    clip={clip}
-                    x={x}
-                    view={view}
-                    heard={heard}
-                    meters={meters}
-                    tone={tones[clip.colour % tones.length]}
-                    onSelect={onSelect}
-                  />
-                ),
-            )}
+            {clips.map((clip) => (
+              <ScoreClip
+                key={clip.sheet.id}
+                clip={clip}
+                x={x}
+                view={view}
+                heard={heard}
+                meters={meters}
+                tone={tones[clip.colour % tones.length]}
+                onPlace={onPlace}
+                onSelect={onSelect}
+              />
+            ))}
           </div>
         </div>
       </div>
