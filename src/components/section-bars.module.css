@@ -99,6 +99,9 @@
 .speed {
   font-weight: 550;
   letter-spacing: -0.02em;
+  word-spacing: -0.14em;
+  white-space: nowrap;
+  font-size: 11px;
 }
 .bar [data-change] {
   background: var(--selection-fill);
@@ -414,10 +417,32 @@
     min-height: 48px;
   }
 }
+@media (max-width: 420px) {
+  .toolbar button:first-child {
+    flex-direction: column;
+    gap: 1px;
+    align-items: flex-start;
+    position: relative;
+  }
+  .toolbar button:first-child:enabled {
+    padding-left: 26px;
+  }
+  .toolbar button:first-child svg {
+    position: absolute;
+    left: 4px;
+  }
+  .toolbar small {
+    max-width: 100%;
+  }
+}
 @media (max-width: 350px) {
+  .header {
+    gap: 4px;
+  }
   .header span {
     font-size: 11px;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.03em;
+    word-spacing: -0.05em;
   }
 }
 @media (hover: hover) {

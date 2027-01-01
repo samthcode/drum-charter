@@ -91,6 +91,9 @@ test('a long strip pans, follows keyboard selection and lets you drag a ramp und
   await expect(bar(page, 32)).toBeInViewport();
   await bar(page, 32).press('ArrowLeft');
   await expect(bar(page, 31)).toBeFocused();
+  await button(page, /^Time signature/).click();
+  await button(page, '2/4').click();
+  await expect(bar(page, 31)).toBeInViewport({ ratio: 0.99 });
   await button(page, 'Tempo').click();
   await button(page, 'Gradual').click();
   const target = page.getByRole('slider', { name: 'Target BPM' });

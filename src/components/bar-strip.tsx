@@ -125,18 +125,27 @@ export function BarStrip({
   // Guard the dot outside the selected bar as well as the bar itself.
   const visibleLeft = handles?.some((h) => h.index === selected) ? curveX(selected) - 12 : left;
   const visibleRight = target === selected + 1 ? curveX(target) + 12 : right;
-  const previous = useRef({ revealTarget, selected: -1, tool, to, viewport: view.width });
+  const previous = useRef({
+    revealTarget,
+    selected: -1,
+    tool,
+    to,
+    viewport: view.width,
+    left,
+    right,
+  });
   const dragLeft =
     drag && handles?.[drag.index] ? pos(handles[drag.index].index) * scale : undefined;
   useLayoutEffect(() => {
     const el = tape.current!;
-    const reveal = previous.current.revealTarget !== revealTarget;
+    const prior = previous.current;
+    const reveal = prior.revealTarget !== revealTarget;
     const navigate =
-      previous.current.viewport !== view.width ||
-      previous.current.selected !== selected ||
-      previous.current.tool !== tool ||
-      (previous.current.to !== undefined && to === undefined);
-    previous.current = { revealTarget, selected, tool, to, viewport: el.clientWidth };
+      prior.viewport !== view.width ||
+      prior.selected !== selected ||
+      prior.tool !== tool ||
+      (prior.to !== undefined && to === undefined);
+    previous.current = { revealTarget, selected, tool, to, viewport: el.clientWidth, left, right };
     // A tempo edit changes every x position. Keep the grabbed point under the pointer.
     if (drag && dragLeft !== undefined) {
       el.scrollLeft = dragLeft - drag.x;
@@ -147,12 +156,19 @@ export function BarStrip({
       released.current = false;
       return;
     }
-    // Only a new or explicitly moved arrival takes precedence over the tapped bar.
-    // Changing a BPM or selecting a fully visible bar should leave the view alone.
+    // A shorter bar can rescale the entire strip. Keep a visible selection
+    // anchored through that edit without pulling a distant ramp target back.
+    const rescaled =
+      !navigate &&
+      (left !== prior.left || right !== prior.right) &&
+      prior.left < view.left + view.width &&
+      prior.right > view.left &&
+      (tool === 'meter' || right < el.scrollLeft || left > el.scrollLeft + el.clientWidth);
     if (reveal && to !== undefined) {
       if (to < el.scrollLeft + 22) el.scrollLeft = to - 36;
       else if (to > el.scrollLeft + el.clientWidth - 22) el.scrollLeft = to - el.clientWidth + 36;
-    } else if (navigate) {
+    } else if (navigate || rescaled) {
+      if (rescaled) el.scrollLeft = view.left + left - prior.left;
       if (visibleLeft < el.scrollLeft - 0.5 || right - left > el.clientWidth)
         el.scrollLeft = left - 14;
       else if (visibleRight > el.scrollLeft + el.clientWidth + 0.5)
@@ -164,6 +180,7 @@ export function BarStrip({
     right,
     visibleLeft,
     visibleRight,
+    view.left,
     view.width,
     to,
     revealTarget,
