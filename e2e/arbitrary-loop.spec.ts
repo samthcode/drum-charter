@@ -293,14 +293,16 @@ test('unsectioned songs support arbitrary time loops and keyboard shortcuts (L, 
   await openWithYouTube(page, { sectioned: false });
   const stage = stageOf(page);
 
-  // Play briefly so YouTube reports its duration (150s), then pause at ~30s.
+  // Play briefly so YouTube reports its duration (150s), pause, then jump to exact 0:10.
   await stage.getByRole('button', { name: 'Play the recording' }).click();
   await expect.poll(async () => (await youTubeCalls(page)).includes('play')).toBe(true);
   await stage.getByRole('button', { name: 'Pause the recording' }).click();
+  await expect(stage.getByRole('button', { name: 'Play the recording' })).toBeVisible();
   await railOf(page).focus();
-  await railOf(page).press('ArrowRight'); // 5s
-  await railOf(page).press('ArrowRight'); // 10s
-  await expect.poll(() => placeOf(page)).toBeGreaterThanOrEqual(9);
+  await railOf(page).press('Home'); // exact 0s regardless of play->pause latency
+  await railOf(page).press('ArrowRight'); // exact 5s
+  await railOf(page).press('ArrowRight'); // exact 10s
+  await expect.poll(() => placeOf(page)).toBe(10);
 
   // Loop button is enabled even without chart sections!
   const loopBtn = stage.getByRole('button', { name: 'Loop section' });
