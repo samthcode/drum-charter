@@ -408,7 +408,16 @@ test('dragging stays focused, loop handles bound playback and the last lane coll
   await expect(bar(page, 1)).toHaveAccessibleName(/No score/);
   await expect(bar(page, 5)).toHaveAccessibleName(/Drive/);
   await expect(bar(page, 6)).toHaveAccessibleName(/No score/);
-  await last.press('ArrowLeft');
+  await clip.press('Enter');
+  await button(page, 'Loop').first().click();
+  await expect(last).toHaveAttribute('aria-valuenow', '5');
+  await page
+    .getByRole('group', { name: 'Play with the chart' })
+    .getByRole('button', { name: 'Loop' })
+    .click();
+  await expect(last).toHaveAttribute('aria-valuenow', '5');
+  await expect(bar(page, 6)).toHaveAccessibleName(/No score/);
+  await last.press('ArrowDown');
   await expect(bar(page, 5)).toHaveAccessibleName(/No score/);
   await button(page, 'Unplace Drive').click();
   await expect.poll(height).toBe(empty);
@@ -432,8 +441,11 @@ test('a point on the ramp begins at the existing speed and edits only that join'
   const curve = button(page, /^Add tempo point/);
   const start = (await bar(page, 4).boundingBox())!.x;
   const box = (await curve.boundingBox())!;
-  await page.mouse.click(start, box.y + box.height / 2);
   const point = page.getByRole('slider', { name: 'Target BPM' });
+  await page.mouse.click(start + 2, box.y + box.height - 8);
+  await expect(bar(page, 4)).toHaveAttribute('aria-pressed', 'true');
+  await expect(point).toHaveAttribute('aria-valuenow', '180');
+  await page.mouse.click(start, box.y + box.height / 2);
   await expect(point).toHaveAttribute('aria-valuenow', '130');
   await point.press('ArrowUp');
   await expect(bar(page, 4)).toHaveAccessibleName(/131 BPM/);
@@ -479,4 +491,58 @@ test('dragging beyond the visible bars scrolls with the clip and Escape restores
   await expect(clip).toBeInViewport();
   await clip.press('ArrowRight');
   await expect(clip).toHaveAccessibleName('Inspect Drift at bar 2');
+});
+
+test('a custom section time signature stays in the open draft on Enter', async ({ page }) => {
+  await open(page);
+  const meter = page.getByLabel('Other time signature', { exact: true });
+  await meter.fill('7/8');
+  await meter.press('Enter');
+  await expect(bar(page, 1)).toHaveAccessibleName(/7\/8/);
+  await expect(meter).not.toBeFocused();
+});
+
+test.describe('score lanes on touch screens', () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 780 } });
+  test('swipe to scroll, tap a score to drag it', async ({ page }) => {
+    await openChart(page, false, (chart) => {
+      Object.assign(chart.content.sections[0], {
+        bars: 16,
+        barsAuto: false,
+        sheets: [{ ...newDrumSheet('4/4'), name: 'Drive', playsFrom: { bar: 1, loop: true } }],
+      });
+    });
+    await shortcut(page);
+    await expect(bar(page, 1)).toBeFocused();
+    const strip = page.getByRole('group', { name: 'Section bars' });
+    const clip = button(page, /^Inspect Drive/);
+    const session = await page.context().newCDPSession(page);
+    const swipe = async (direction: number) => {
+      const box = (await clip.boundingBox())!;
+      const tape = (await strip.boundingBox())!;
+      const y = box.y + box.height / 2;
+      const x = tape.x + tape.width * (direction > 0 ? 0.25 : 0.75);
+      await session.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x, y }],
+      });
+      for (let i = 1; i <= 8; i++)
+        await session.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: x + (direction * tape.width * i) / 16, y }],
+        });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    await swipe(-1);
+    await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+    await strip.evaluate((el) => (el.scrollLeft = 0));
+    await swipe(1);
+    await expect(clip).toHaveAccessibleName('Inspect Drive at bar 1');
+    await clip.tap({ position: { x: 35, y: 15 } });
+    await expect(clip).toHaveAttribute('aria-pressed', 'true');
+    await seeWhatIsThere(page);
+    await swipe(1);
+    await expect(clip).not.toHaveAccessibleName('Inspect Drive at bar 1');
+    await expect(clip).toBeFocused();
+  });
 });

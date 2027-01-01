@@ -112,6 +112,7 @@ function adjust(bounds: Bounds, action: Action, delta: number, count: number, op
 
 export function ScoreClip({
   clip,
+  selected,
   meters,
   heard,
   x,
@@ -121,6 +122,7 @@ export function ScoreClip({
   onSelect,
 }: {
   clip: ReturnType<typeof scoreLanes>[number];
+  selected: boolean;
   meters: string[];
   heard: (DrumSheet | null)[];
   x: (i: number) => number;
@@ -156,7 +158,11 @@ export function ScoreClip({
     const place =
       action === 'move'
         ? { ...sheet.playsFrom!, bar: next.first + 1 }
-        : { bar: next.first + 1, loop: true, span: next.end - next.first };
+        : {
+            bar: next.first + 1,
+            loop: true,
+            ...(next.end !== count && { span: next.end - next.first }),
+          };
     onPlace(
       sheet.id,
       place,
@@ -165,6 +171,9 @@ export function ScoreClip({
   }
   function start(e: PointerEvent<HTMLButtonElement>, action: Action) {
     if (e.button !== 0 || !e.isPrimary || gesture.current) return;
+    suppress.current = false;
+    // The first touch can pan across a lane. Tapping selects the clip for dragging.
+    if (e.pointerType === 'touch' && !selected) return;
     e.stopPropagation();
     const button = e.currentTarget;
     const tape = button.closest<HTMLElement>('[data-bar-strip]')!;
@@ -175,7 +184,6 @@ export function ScoreClip({
     const grabbed = indexAt(initial);
     button.focus({ preventScroll: true });
     button.setPointerCapture(e.pointerId);
-    suppress.current = false;
     let frame = 0,
       pointer = origin,
       last: Bounds = clip;
@@ -188,6 +196,7 @@ export function ScoreClip({
       const delta = action === 'move' ? indexAt(position) - grabbed : nearest - edge;
       const next = adjust(action === 'move' ? bounds : clip, action, delta, count, open);
       if (next.first !== last.first || next.end !== last.end) {
+        suppress.current = true;
         last = next;
         setPreview(next);
       }
@@ -214,11 +223,7 @@ export function ScoreClip({
       move(clientX) {
         pointer = clientX;
         if (!frame && Math.abs(pointer - origin) < 5) return;
-        if (!frame) {
-          suppress.current = true;
-          setPreview(clip);
-          frame = requestAnimationFrame(tick);
-        }
+        if (!frame) frame = requestAnimationFrame(tick);
         update();
       },
       finish() {
@@ -243,12 +248,20 @@ export function ScoreClip({
       if (e.key === 'Escape' && gesture.current) {
         e.preventDefault();
         e.stopPropagation();
+        suppress.current = true;
         gesture.current.cancel();
         return;
       }
       const action = actionFor(e.currentTarget);
       const delta = (
-        { ArrowLeft: -1, ArrowRight: 1, Home: -count, End: count } as Record<string, number>
+        {
+          ArrowLeft: -1,
+          ArrowRight: 1,
+          ArrowUp: 1,
+          ArrowDown: -1,
+          Home: -count,
+          End: count,
+        } as Record<string, number>
       )[e.key];
       if (delta === undefined) return;
       e.preventDefault();
@@ -269,9 +282,8 @@ export function ScoreClip({
   );
   const left = x(first);
   const music = [];
-  const written = (i: number) =>
-    order[(!previewBounds ? places[i]?.index : undefined) ?? (i - first) % order.length].bar;
-  for (let i = first; preview && i < end; i++) {
+  const written = (i: number) => order[places[i]?.index ?? (i - first) % order.length].bar;
+  for (let i = first; preview && !previewBounds && i < end; i++) {
     if (x(i + 1) < view.left - 100 || x(i) > view.left + view.width + 100) continue;
     const bar = written(i);
     const { layout, meter } = preview.drawings.get(bar)!;
@@ -280,7 +292,7 @@ export function ScoreClip({
       <span
         key={i}
         className={styles.music}
-        data-muted={(!previewBounds && heard[i] !== sheet) || undefined}
+        data-muted={heard[i] !== sheet || undefined}
         style={{
           left: x(i) - left,
           width,
@@ -301,6 +313,7 @@ export function ScoreClip({
   return (
     <div
       className={styles.clip}
+      data-selected={selected || undefined}
       data-dragging={!!previewBounds || undefined}
       style={
         {
@@ -315,6 +328,7 @@ export function ScoreClip({
         type="button"
         className={styles.clipBody}
         title={name}
+        aria-pressed={selected}
         aria-label={'Inspect ' + name + ' at bar ' + (first + 1)}
         {...events}
         onClick={(e) => {
@@ -327,7 +341,13 @@ export function ScoreClip({
           );
         }}
       >
-        <span className={styles.clipName}>{previewBounds ? first + 1 + '–' + end : name}</span>
+        <span className={styles.clipName}>
+          {!previewBounds
+            ? name
+            : end === first + 1
+              ? 'Bar ' + end
+              : first + 1 + '–' + end + ' · ' + name}
+        </span>
         {music}
       </button>
       {(['start', 'end'] as const).map((edge) => (

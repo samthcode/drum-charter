@@ -42,6 +42,7 @@ export function BarStrip({
   sheets,
   changes,
   selected,
+  selectedScore,
   onPoint,
   onPlace,
   onSelect,
@@ -57,6 +58,7 @@ export function BarStrip({
   meters: string[];
   changes: SectionChange[];
   selected: number;
+  selectedScore?: string;
   onPoint: (bar: number) => void;
   onPlace: (id: string, place: PlaysFrom, index: number) => void;
   onSelect: (index: number, id?: string) => void;
@@ -359,43 +361,47 @@ export function BarStrip({
           <div className={styles.plot}>
             {handles && bpms.length > 0 && (
               <>
+                <svg
+                  role="img"
+                  aria-label={'Tempo contour from ' + contour}
+                  className={styles.curve}
+                  viewBox={`0 0 ${width} 128`}
+                  preserveAspectRatio="none"
+                >
+                  <title>{contour}</title>
+                  <path
+                    d={bars
+                      .map((b, i) =>
+                        !b.bpm
+                          ? ''
+                          : `${bars[i - 1]?.bpm ? 'L' : 'M'}${curveX(i)} ${y(b.bpm)} L${curveX(i + 1)} ${y(b.endBpm)}`,
+                      )
+                      .join(' ')}
+                  />
+                </svg>
                 <button
                   type="button"
                   className={styles.addPoint}
                   aria-label="Add tempo point at a bar boundary"
-                  onClick={(e) => {
-                    const at = e.clientX - e.currentTarget.getBoundingClientRect().left;
-                    let index = selected;
-                    if (e.detail) {
-                      index = 0;
-                      while (
-                        index < bars.length - 1 &&
-                        at > (curveX(index) + curveX(index + 1)) / 2
-                      )
-                        index++;
+                  onClick={(event) => {
+                    if (!event.detail) return onPoint(selected + 1);
+                    const box = event.currentTarget.getBoundingClientRect();
+                    const at = event.clientX - box.left;
+                    let i = 0;
+                    while (i < bars.length - 1 && at > curveX(i + 1)) i++;
+                    const fraction = Math.max(
+                      0,
+                      Math.min(1, (at - curveX(i)) / (curveX(i + 1) - curveX(i))),
+                    );
+                    const bar = bars[i];
+                    const line = y(bar.bpm) + fraction * (y(bar.endBpm) - y(bar.bpm));
+                    if (!bar.bpm || Math.abs(event.clientY - box.top - line) > 18) {
+                      onSelect(i);
+                      return;
                     }
-                    onPoint(index + 1);
+                    onPoint(Math.min(bars.length, i + 1 + Math.round(fraction)));
                   }}
-                >
-                  <svg
-                    role="img"
-                    aria-label={'Tempo contour from ' + contour}
-                    className={styles.curve}
-                    viewBox={`0 0 ${width} 128`}
-                    preserveAspectRatio="none"
-                  >
-                    <title>{contour}</title>
-                    <path
-                      d={bars
-                        .map((b, i) =>
-                          !b.bpm
-                            ? ''
-                            : `${bars[i - 1]?.bpm ? 'L' : 'M'}${curveX(i)} ${y(b.bpm)} L${curveX(i + 1)} ${y(b.endBpm)}`,
-                        )
-                        .join(' ')}
-                    />
-                  </svg>
-                </button>
+                />
                 {handles.map((handle, i) => (
                   <button
                     type="button"
@@ -469,6 +475,7 @@ export function BarStrip({
               <ScoreClip
                 key={clip.sheet.id}
                 clip={clip}
+                selected={clip.sheet.id === selectedScore}
                 x={x}
                 view={view}
                 heard={heard}

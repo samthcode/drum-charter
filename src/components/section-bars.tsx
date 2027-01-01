@@ -255,6 +255,7 @@ export function SectionBars({
         meters={meters}
         sheets={sheets}
         selected={bar - 1}
+        selectedScore={tool === 'score' ? score?.id : undefined}
         onPlace={(id, placement, index) => {
           place(id, placement);
           setPicked(id);
@@ -372,9 +373,10 @@ export function SectionBars({
                   </button>
                 </div>
                 <span className="muted">{playsText(score, count)}</span>
-                {choices('Once', 'Loop', !!score.playsFrom?.loop, (repeat) =>
-                  place(score.id, { bar: score.playsFrom!.bar, loop: repeat }),
-                )}
+                {choices('Once', 'Loop', !!score.playsFrom?.loop, (repeat) => {
+                  if (repeat !== !!score.playsFrom?.loop)
+                    place(score.id, { bar: score.playsFrom!.bar, loop: repeat });
+                })}
                 {note && <span role="status">{note.text}</span>}
               </>
             ) : (

@@ -161,21 +161,20 @@ export function addTempoPoint(
   if (!point?.bpm || active?.bar === bar || bar === 1) return null;
   const until = active?.toBar;
   const end = until === 'end' ? bars.length + 1 : Math.min(until ?? 0, bars.length + 1);
-  if (end === bar) return null;
-  let next: SectionChange[];
-  let selected = bar;
-  if (active?.bpm && until && bar < end) {
-    const initial = bars[active.bar - 1].bpm;
-    const mid = initial + ((active.bpm - initial) * (bar - active.bar)) / (end - active.bar);
-    const target = (point.bpm * active.bpm) / mid;
-    if (target > 999.000001 || mid > 999) return null;
-    next = editBar(changes, active.bar, { bpm: mid, toBar: bar }, active);
-    next = editBar(next, bar, { bpm: Math.min(999, target), toBar: until });
-    selected = bar - 1;
-  } else {
-    if (point.bpm > 999) return null;
-    next = editBar(changes, bar, { bpm: point.bpm });
-  }
+  if (!active?.bpm || !until || bar >= end) return null;
+  const initial = bars[active.bar - 1].bpm;
+  const mid = initial + ((active.bpm - initial) * (bar - active.bar)) / (end - active.bar);
+  const target = (point.bpm * active.bpm) / mid;
+  if (target > 999.000001 || mid > 999) return null;
+  const left = editBar(changes, active.bar, { bpm: mid, toBar: bar }, active);
+  const right = { bpm: Math.min(999, target), toBar: until };
+  // Resolve a new metre or pulse before starting the second ramp. Combining
+  // them would re-interpret a held beat as a change in note length.
+  const join = barChange(left, bar, 'bpm');
+  const next =
+    join?.meter || join?.tempoUnit
+      ? [...left, ...editBar([], bar, right)]
+      : editBar(left, bar, right);
   // Compound metre or merged pulse changes at a join can have independent
   // readings. Never accept a split that would retime the existing performance.
   const result = sectionBarsLayout(start, next, bars.length);
@@ -185,5 +184,5 @@ export function addTempoPoint(
     )
   )
     return null;
-  return { changes: next, selected };
+  return { changes: next, selected: bar - 1 };
 }

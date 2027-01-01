@@ -108,9 +108,11 @@ export function PlaysWith({
   const { playsFrom } = sheet;
   const mapped = !!meters && meters.length <= MAP_BARS;
   const note = placeNote(sheet, sheets, meters);
-  function setMode(mode: 'silent' | 'once' | 'loop') {
-    const loop = mode === 'loop';
-    if (mode === 'silent') onChange(undefined);
+  const mode = !playsFrom ? 'silent' : playsFrom.loop ? 'loop' : 'once';
+  function setMode(next: 'silent' | 'once' | 'loop') {
+    if (next === mode) return;
+    const loop = next === 'loop';
+    if (next === 'silent') onChange(undefined);
     else if (playsFrom) onChange({ bar: playsFrom.bar, ...(loop && { loop }) });
     else
       onChange(
@@ -131,7 +133,7 @@ export function PlaysWith({
         </span>
         <Segmented
           labelledBy={`plays-${sheet.id}`}
-          value={!playsFrom ? 'silent' : playsFrom.loop ? 'loop' : 'once'}
+          value={mode}
           options={[
             { value: 'silent', label: 'Silent' },
             { value: 'once', label: 'Once' },

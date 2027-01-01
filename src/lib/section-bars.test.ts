@@ -125,3 +125,33 @@ test('inserting a point preserves both sides of a ramp, notes and arrival', () =
     expect(b.seconds).toBeCloseTo(bars[i].seconds!);
   });
 });
+
+test.each(['beat', 'notes'] as const)(
+  'splitting at a compound metre keeps the same %s',
+  (relation) => {
+    const changes = setBarMeter(
+      start,
+      editBar([], 1, { bpm: 144, toBar: 'end' }),
+      8,
+      4,
+      '6/8',
+      false,
+      relation,
+    );
+    const { bars } = sectionBarsLayout(start, changes, 8);
+    const split = addTempoPoint(start, changes, bars, 4)!;
+    expect(split.changes).toContainEqual(changes[1]);
+    expect(split.changes).toContainEqual(
+      expect.objectContaining({ bar: 4, toBar: 'end', meter: '' }),
+    );
+    sectionBarsLayout(start, split.changes, 8).bars.forEach((bar, i) => {
+      expect(bar.seconds).toBeCloseTo(bars[i].seconds!);
+      expect(bar.endBpm).toBeCloseTo(bars[i].endBpm);
+    });
+  },
+);
+
+test('a flat stretch outside a ramp cannot acquire an accidental tempo change', () => {
+  const { bars } = sectionBarsLayout(start, [ramp], 8);
+  for (const at of [1, 2, 3, 7, 8]) expect(addTempoPoint(start, [ramp], bars, at)).toBeNull();
+});

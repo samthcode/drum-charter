@@ -85,6 +85,11 @@ export function MeterPicker({
         maxLength={5}
         value={draft}
         aria-invalid={invalid}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.currentTarget.blur();
+        }}
         onChange={(event) => {
           const next = event.target.value;
           setDraft(next);

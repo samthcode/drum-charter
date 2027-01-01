@@ -191,16 +191,20 @@
   height: 100%;
   text-align: left;
   color: inherit;
-  touch-action: pan-y;
   cursor: grab;
+}
+.clip[data-selected] .clipBody {
+  touch-action: pan-y;
+}
+.clip[data-selected] .grip {
+  touch-action: none;
 }
 .track .grip {
   position: absolute;
-  width: 20px;
-  top: 22px;
-  bottom: 0;
+  width: clamp(24px, 50% - 11px, 44px);
+  top: 30px;
+  bottom: 2px;
   color: var(--tone);
-  touch-action: none;
   cursor: ew-resize;
 }
 .grip[data-edge='start'] {
@@ -220,11 +224,33 @@
   background: currentColor;
   box-shadow: 0 0 0 2px var(--canvas);
 }
-.track .clip:is(:focus-within, [data-dragging]) {
+.track .clip:is([data-selected], :focus-within, [data-dragging]) {
   z-index: 1;
   outline: 2px solid var(--tone);
   outline-offset: -2px;
   background: color-mix(in srgb, var(--tone) 23%, var(--canvas));
+}
+.track .clip[data-dragging] {
+  background: color-mix(in srgb, var(--tone) 20%, transparent);
+  box-shadow: 0 3px 12px #0008;
+}
+/* Leave the name of a clip underneath readable as the range passes over it. */
+.clip[data-dragging] .clipName {
+  transform: translateY(24px);
+  margin-inline: 4px;
+  max-width: calc(100% - 8px);
+  border-radius: 5px;
+  color: var(--canvas);
+  background: var(--tone);
+}
+.inspector .track .grip:focus-visible {
+  outline: none;
+}
+.grip:focus-visible::after {
+  background: var(--text);
+  box-shadow:
+    0 0 0 2px var(--canvas),
+    0 0 0 4px currentColor;
 }
 .track .clip[data-dragging] .clipBody {
   cursor: grabbing;

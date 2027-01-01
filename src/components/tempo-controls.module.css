@@ -910,6 +910,13 @@
   min-width: 0;
   gap: 2px;
 }
+.inline .block:first-child {
+  border-top-color: var(--border-control);
+  padding-top: 4px;
+}
+.inline .stepper input[inputmode]:focus-visible {
+  outline-offset: -2px;
+}
 .inline .stepper input[inputmode] {
   min-width: 0;
   font-size: clamp(18px, 5vw, 24px);
