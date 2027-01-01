@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Fragment,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -28,7 +27,7 @@ import type { SectionChange } from '@/lib/model-core';
 import { BarStrip } from './bar-strip';
 import { barTempo } from './bar-tempo';
 import { MeterPicker, RelationChoice } from './section-meter';
-import { SheetAttachments, type PendingDiscardController } from './sheet-music';
+import type { AddScoreAt } from './sheet-music';
 import styles from './section-bars.module.css';
 
 export type BarTool = 'score' | 'meter' | 'note' | 'tempo';
@@ -38,10 +37,7 @@ export function SectionBars({
   setSelection,
   tool,
   setTool,
-  label,
-  sectionId,
   count,
-  stepper,
   start,
   changes,
   stated,
@@ -49,16 +45,13 @@ export function SectionBars({
   onChange,
   music,
   onMusic,
-  discard,
+  onAdd,
 }: {
   selection: number;
   setSelection: (bar: number) => void;
   tool: BarTool | null;
   setTool: (next: BarTool | null) => void;
-  label: string;
-  sectionId: string;
-  count: number | null;
-  stepper: ReactNode;
+  count: number;
   start: Tempo;
   stated: boolean;
   changes: SectionChange[];
@@ -66,7 +59,7 @@ export function SectionBars({
   onChange: (next: SectionChange[]) => void;
   music: SheetsDraft;
   onMusic: Dispatch<SetStateAction<SheetsDraft>>;
-  discard: PendingDiscardController;
+  onAdd: AddScoreAt;
 }) {
   const inspector = useRef<HTMLDivElement>(null);
   // After a one-shot action removes the focused button, retain a keyboard
@@ -85,60 +78,34 @@ export function SectionBars({
   });
   const [revealTarget, setRevealTarget] = useState(0);
   const [only, setOnly] = useState(true);
-  const [loop, setLoop] = useState(false);
-  const [placing, setPlacing] = useState(false);
+  const [picked, setPicked] = useState<string>();
   const [meterBase, setMeterBase] = useState<SectionChange[]>();
 
   const [error, setError] = useState('');
-  const layout = useMemo(
-    () => sectionBarsLayout(start, changes, count ?? 0),
-    [start, changes, count],
-  );
-  const { bars, total, timed } = layout;
+  const layout = useMemo(() => sectionBarsLayout(start, changes, count), [start, changes, count]);
+  const { bars } = layout;
   const meters = useMemo(() => bars.map((b) => b.meter), [bars]);
   const { sheets } = music;
   const heard = useMemo(
     () => scoresByBar(sheets, meters).map((h) => h?.sheet ?? null),
     [sheets, meters],
   );
-  const bar = Math.min(selection, count ?? 1);
+  const bar = Math.min(selection, count);
   const [editingBar, setEditingBar] = useState(bar);
   if (bar !== editingBar) {
     setEditingBar(bar);
     setMeterBase(undefined);
     setOnly(true);
-    setPlacing(false);
-    setLoop(false);
   }
   const current = bars[bar - 1];
-  const header = (
-    <div className={styles.header}>
-      <div>
-        <strong>{label}</strong>
-        <span>
-          Bars &amp; timing
-          {count ? (timed ? ' · ' + total.toFixed(1) + '\u00a0s' : ' · No\u00a0BPM') : ''}
-        </span>
-      </div>
-      {stepper}
-    </div>
-  );
-  if (!count)
-    return (
-      <div className={styles.inspector}>
-        {header}
-        <div className={styles.empty}>Enter a bar count to show the strip.</div>
-      </div>
-    );
-
   const change = barChange(changes, bar, 'meter');
   const barNote = barChange(changes, bar, 'note')?.note;
   const sheet = heard[bar - 1];
   const score =
-    sheet?.playsFrom?.bar === bar
+    sheets.find((s) => s.id === picked && s.playsFrom) ??
+    (sheet?.playsFrom?.bar === bar
       ? sheet
-      : (sheets.findLast((s) => s.playsFrom?.bar === bar) ?? sheet);
-  const adding = placing || !score;
+      : (sheets.findLast((s) => s.playsFrom?.bar === bar) ?? sheet));
   const note = tool === 'score' && score && placeNote(score, sheets, meters);
   const limit = changes.length >= 100 && !change;
   const before = buildSectionRuns(
@@ -162,15 +129,12 @@ export function SectionBars({
     );
     setOnly(true);
     setMeterBase(undefined);
-    setPlacing(false);
-    setLoop(false);
+    setPicked(undefined);
     setError('');
   }
-  function select(next: number, score = false) {
-    if (next === selection && !score) return;
-    setSelection(next);
-    setError('');
-    if (score) open('score');
+  function add() {
+    setPicked(undefined);
+    onAdd(bar, current.meter, playedTempo(current));
   }
   function place(id: string, from?: number, repeat = false) {
     onMusic((draft) => ({
@@ -180,7 +144,7 @@ export function SectionBars({
       ),
       defaulted: draft.defaulted?.filter((key) => key !== id),
     }));
-    setPlacing(false);
+    if (!from) setPicked(undefined);
   }
   const tempo =
     tool === 'tempo'
@@ -197,7 +161,12 @@ export function SectionBars({
         })
       : null;
   const row = (key: BarTool, title: string, value: string) => (
-    <button type="button" data-tool={key} className={styles.property} onClick={() => open(key)}>
+    <button
+      type="button"
+      data-tool={key}
+      className={styles.property}
+      onClick={() => (key === 'score' && !score ? add() : open(key))}
+    >
       {title}
       <span>{value}</span>
       <ChevronRight size={15} />
@@ -233,18 +202,6 @@ export function SectionBars({
   );
   return (
     <div ref={inspector} className={styles.inspector}>
-      {header}
-      <BarStrip
-        {...layout}
-        tool={tool}
-        heard={heard}
-        sheets={sheets}
-        selected={bar - 1}
-        onSelect={(index, score) => select(index + 1, score)}
-        handles={tempo?.handles}
-        revealTarget={revealTarget}
-        changes={changes}
-      />
       <div className={styles.toolbar}>
         <button
           type="button"
@@ -270,6 +227,23 @@ export function SectionBars({
           Tempo
         </button>
       </div>
+      <BarStrip
+        {...layout}
+        tool={tool}
+        heard={heard}
+        meters={meters}
+        sheets={sheets}
+        selected={bar - 1}
+        onSelect={(index, id) => {
+          setSelection(index + 1);
+          setError('');
+          if (id) open('score');
+          setPicked(id);
+        }}
+        handles={tempo?.handles}
+        revealTarget={revealTarget}
+        changes={changes}
+      />
       <div className={styles.panel}>
         {!tool && (
           <>
@@ -339,11 +313,11 @@ export function SectionBars({
         {tempo?.controls}
         {tool === 'score' && (
           <>
-            {score && !adding ? (
-              <Fragment key="placed">
+            {score ? (
+              <>
                 <div className={styles.row}>
                   <strong className={styles.title}>{scoreName(score)}</strong>
-                  <button type="button" className={styles.action} onClick={() => setPlacing(true)}>
+                  <button type="button" className={styles.action} onClick={add}>
                     <Plus size={15} />
                     Add score
                   </button>
@@ -362,45 +336,12 @@ export function SectionBars({
                   place(score.id, score.playsFrom!.bar, repeat),
                 )}
                 {note && <span role="status">{note.text}</span>}
-              </Fragment>
+              </>
             ) : (
-              <Fragment key="adding">
-                {choices('Once', 'Loop', loop, setLoop)}
-                {sheets.some((s) => !s.playsFrom) && (
-                  <select
-                    aria-label="Place attached score"
-                    value=""
-                    onChange={(e) => place(e.target.value, bar, loop)}
-                  >
-                    <option value="" disabled>
-                      Place attached score
-                    </option>
-                    {sheets
-                      .filter((s) => !s.playsFrom)
-                      .map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {scoreName(s)}
-                        </option>
-                      ))}
-                  </select>
-                )}
-              </Fragment>
+              <button type="button" className={styles.action} onClick={add}>
+                <Plus size={15} /> Add score
+              </button>
             )}
-            <SheetAttachments
-              showTools={adding}
-              draft={music}
-              onChange={(fn) => {
-                onMusic(fn);
-                setPlacing(false);
-              }}
-              label={label}
-              target={{ kind: 'section', sectionId }}
-              meter={current.meter}
-              tempo={playedTempo(current)}
-              meters={meters}
-              place={{ bar, loop }}
-              discard={discard}
-            />
           </>
         )}
         {(error || (limit && tool && tool !== 'score')) && (

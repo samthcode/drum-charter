@@ -535,10 +535,10 @@ test('undoing an unlinked edit never overwrites another tab and discard Undo pau
   await button(editorOf(page), 'Close sheet music').click();
   await button(sheet(page, 'Keep this score?'), 'Discard').click();
   await expect(section.getByRole('status').filter({ hasText: 'Score discarded' })).toBeVisible();
-  await section.getByRole('button', { name: /^Bars & timing/ }).click();
-  await expect(sheet(page, 'Verse 1 · Bars & timing')).toBeVisible();
+  await section.getByRole('button', { name: /^Section timing/ }).click();
+  await expect(sheet(page, 'Verse 1 · Timing')).toBeVisible();
   await page.waitForTimeout(8500);
-  await button(sheet(page, 'Verse 1 · Bars & timing'), 'Done').click();
+  await button(sheet(page, 'Verse 1 · Timing'), 'Done').click();
   await expect(section.getByRole('status').filter({ hasText: 'Score discarded' })).toBeVisible();
   await button(section, 'Undo').click();
   await expect(section.getByRole('button', { name: /^Edit Paused discard/ })).toBeVisible();

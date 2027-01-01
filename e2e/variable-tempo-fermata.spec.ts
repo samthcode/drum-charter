@@ -18,7 +18,6 @@ test('author gradual speed-up inside a section, view contour graph, and read in 
 
   await page.getByRole('button', { name: 'Edit Bridge type' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: /^Bars & timing/ }).click();
   await dialog.getByRole('button', { name: /^Bar 2,/ }).click();
   await dialog.getByRole('button', { name: 'Tempo', exact: true }).click();
   await dialog.getByRole('button', { name: 'Gradual', exact: true }).click();
@@ -35,8 +34,6 @@ test('author gradual speed-up inside a section, view contour graph, and read in 
 
   await expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
-  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
-  await seeWhatIsThere(page);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
 
   // Editable chart shows directional ramp and carries 128 BPM cleanly.

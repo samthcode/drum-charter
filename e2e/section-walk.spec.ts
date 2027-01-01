@@ -174,7 +174,6 @@ test('a section can change time signature, and again part-way through', async ({
     Object.assign(chart.content, { bpm: 78, meter: '6/8' });
   });
   await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
-  await button(page, /^Bars & timing/).click();
   await button(page, 'Section timing').click();
   const metre = dialog(page).getByRole('group', { name: 'Time signature', exact: true });
   await metre.getByRole('button', { name: '4/4', exact: true }).click();
@@ -184,8 +183,7 @@ test('a section can change time signature, and again part-way through', async ({
   await button(page, 'From here').click();
   const inside = dialog(page).getByLabel('Other time signature at bar 2');
   await inside.fill('7/8');
-  await expect(button(page, /^Bar 2,/)).toContainText('7/8');
-  await button(page, 'Done').click();
+  await expect(button(page, /^Bar 2,/)).toHaveAccessibleName(/7\/8/);
   await seeWhatIsThere(page);
   await button(page, 'Save').click();
   await expect(dialog(page)).toHaveCount(0);
@@ -240,12 +238,9 @@ test('a change inside a section ends with it, unless it is told to carry on', as
   await openChart(page, false, written);
   const openTiming = async (name: string) => {
     await page.getByRole('button', { name: `Edit ${name} type` }).click();
-    await button(page, /^Bars & timing/).click();
     await button(page, 'Section timing').click();
   };
   const save = async () => {
-    await button(page, 'Done').click();
-    await seeWhatIsThere(page);
     await button(page, 'Done').click();
     await seeWhatIsThere(page);
     await button(page, 'Save').click();

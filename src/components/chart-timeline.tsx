@@ -561,10 +561,7 @@ export function ChartTimeline({
             source={source}
             meter={meter}
             initialField={activeEdit.field}
-            initialPage={
-              activeEdit.page ??
-              (activeEdit.field === 'bars' && sectionBars(activeEdit.section) ? 'bars' : 'section')
-            }
+            initialPage={activeEdit.page}
             initialDraft={activeEdit.draft}
             mediaPick={sheetMediaPick}
             subtitle={

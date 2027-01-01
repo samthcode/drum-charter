@@ -150,9 +150,9 @@ for (const { name, width, height, reducedMotion } of [
 
       // Save is where Done was, and × closes the form where it had closed the page.
       for (const [opener, press] of [
-        [/^Bars & timing/, () => form.locator('.pill-sheet-dismiss')],
+        [/^Section timing/, () => form.locator('.pill-sheet-dismiss')],
         [/^Arrange/, () => form.locator('.pill-sheet-dismiss')],
-        [/^Bars & timing/, () => button(form, 'Done')],
+        [/^Section timing/, () => button(form, 'Done')],
         [/^Arrange/, () => button(form, 'Done')],
       ] as const) {
         await form.getByRole('button', { name: opener }).click();
@@ -210,7 +210,7 @@ for (const { name, width, height, reducedMotion } of [
           // As the app sends for a tap on a sheet that moved. It is one, so it waits its turn.
           [1, undefined, true],
         ] as const) {
-          await section.getByRole('button', { name: /^Bars & timing/ }).click();
+          await section.getByRole('button', { name: /^Section timing/ }).click();
           await atRest(form);
           await button(form, 'Done').click();
           await expect(section).toBeVisible();

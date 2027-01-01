@@ -275,12 +275,10 @@ test('a fill at the end follows its own section’s timing in the form, and back
   const count = page.getByLabel('Bar count or expression');
   /** Change the timing, and expect the fill on whatever bar the count now ends at. */
   const time = async (change: () => Promise<unknown>) => {
-    await button(page, /^Bars & timing/).click();
     await button(page, 'Section timing').click();
     await change();
     await button(page, 'Done').click();
     await seeWhatIsThere(page);
-    await button(page, 'Done').click();
     const bars = await count.inputValue();
     await expect(row(page, 'Fill')).toContainText(`Bar ${bars} ·`);
     await row(page, 'Fill').click();
@@ -366,12 +364,10 @@ test('a choice of other sections holds when the timing then moves the fill', asy
   await last.click();
   await expect(other).toHaveAttribute('aria-pressed', 'true');
   await other.click();
-  await button(page, /^Bars & timing/).click();
   await button(page, 'Section timing').click();
   await page.getByLabel('Section BPM').fill('60');
   await button(page, 'Done').click();
   await seeWhatIsThere(page);
-  await button(page, 'Done').click();
   await expect(last).not.toContainText('Bar 8 ·');
   await last.click();
   await expect(other).toHaveAttribute('aria-pressed', 'false');

@@ -572,6 +572,16 @@
   }
 }
 
+@media (max-width: 350px) {
+  .sheetBarAction:global(.pill-vdiv) {
+    justify-content: center;
+    width: 44px;
+  }
+  .sheetBarAction:global(.pill-vdiv) span {
+    display: none;
+  }
+}
+
 .estimateUpdates {
   display: grid;
   border-top: 1px solid var(--border-subtle);

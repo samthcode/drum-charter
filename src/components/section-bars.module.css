@@ -4,7 +4,6 @@
   grid-template-columns: minmax(0, 1fr);
   font-variant-numeric: tabular-nums;
 }
-.header,
 .toolbar,
 .row,
 .choice,
@@ -15,25 +14,11 @@
   justify-content: space-between;
   gap: 8px;
 }
-.header > div:first-child {
-  display: grid;
-  min-width: 0;
-  gap: 3px;
-}
-.header strong {
-  font-size: 18px;
-  letter-spacing: -0.035em;
-  overflow-wrap: anywhere;
-}
-.header span,
 .toolbar small,
 .panel [role='status'] {
   color: var(--muted);
   font-size: 12px;
   font-weight: 400;
-}
-.header button {
-  min-width: 44px;
 }
 .overview {
   height: 46px;
@@ -42,7 +27,7 @@
   cursor: ew-resize;
   touch-action: none;
   user-select: none;
-  margin-top: 10px;
+  margin-top: 0;
 }
 .map {
   position: relative;
@@ -68,6 +53,7 @@
 }
 .tape {
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
   overscroll-behavior-x: contain;
   user-select: none;
@@ -75,17 +61,13 @@
   cursor: grab;
   --fade-left: 0px;
   --fade-right: 0px;
-  /* Leave sticky score names fully legible above the fading bar edges. */
-  mask:
-    linear-gradient(to right, black calc(100% - var(--fade-right)), transparent) top / 100% 44px
-      no-repeat,
-    linear-gradient(
-      to right,
-      transparent,
-      black var(--fade-left),
-      black calc(100% - var(--fade-right)),
-      transparent
-    );
+  mask: linear-gradient(
+    to right,
+    transparent,
+    black var(--fade-left),
+    black calc(100% - var(--fade-right)),
+    transparent
+  );
 }
 .tape[data-left] {
   --fade-left: min(14px, var(--selected-left, 14px));
@@ -93,7 +75,8 @@
 .tape[data-right] {
   --fade-right: min(22px, var(--selected-right, 22px));
 }
-.bar > :not(.ticks) {
+.values > *,
+.bar strong {
   transform: translateX(var(--label-x));
 }
 .speed {
@@ -103,15 +86,15 @@
   white-space: nowrap;
   font-size: 11px;
 }
-.bar [data-change] {
+.values [data-change] {
   background: var(--selection-fill);
   border-radius: 5px;
   padding: 0 5px;
 }
-.track .bar span:not(.ticks) {
+.values span {
   line-height: 19px;
 }
-.track .bar small {
+.track .values small {
   padding-inline: 2px;
 }
 .track .bar:focus-visible {
@@ -124,7 +107,7 @@
   cursor: grabbing;
 }
 .track {
-  height: 178px;
+  padding-top: 46px;
   position: relative;
   isolation: isolate;
 }
@@ -146,42 +129,94 @@
   outline: 2px solid var(--text);
   outline-offset: -2px;
 }
-.span {
-  position: absolute;
-  height: 44px;
-  top: 0;
+.plot,
+.properties,
+.lanes {
+  position: relative;
+  overflow: clip;
+  transition: height var(--dur-med) var(--ease-out);
 }
-.span button {
+.plot {
+  height: 0;
+}
+.track[data-tempo] .plot {
+  height: 128px;
+}
+.properties {
+  height: 44px;
+  pointer-events: none;
+}
+.properties[data-notes] {
+  height: 62px;
+}
+.values {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted);
+}
+.lanes {
+  --lane: 80px;
+  margin-bottom: 6px;
+}
+.track .clip {
+  display: block;
+  position: absolute;
+  height: calc(var(--lane) - 4px);
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 11%, var(--canvas));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 36%, transparent);
+  border-radius: 7px;
+  overflow: clip;
+  text-align: left;
+  transition: top var(--dur-med) var(--ease-out);
+  animation: clipIn var(--dur-med) var(--ease-out);
+}
+@keyframes clipIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.clipName {
+  display: block;
   position: sticky;
   left: 0;
-  display: block;
-  min-width: 44px;
-  max-width: 100%;
-  width: 100%;
-  text-align: left;
-  white-space: nowrap;
+  height: 20px;
+  margin-bottom: 50px;
+  padding: 2px 6px 0;
+  width: max-content;
+  max-width: min(100%, 220px);
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--tone);
-  padding: 0 4px 0 2px;
   font-size: 12px;
 }
-.span:not([data-empty]) button {
-  width: max-content;
-  max-width: min(100%, 240px);
+.music {
+  position: absolute;
+  top: 22px;
+  bottom: 3px;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  pointer-events: none;
 }
-.span[data-empty] button {
-  text-align: center;
-  color: var(--muted);
-  line-height: 0;
+.music svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
 }
 .track button {
   cursor: inherit;
 }
 .track .bar {
   position: absolute;
-  top: 44px;
-  bottom: 0;
+  top: 0;
+  height: 46px;
   flex-direction: column;
   justify-content: flex-start;
   gap: 5px;
@@ -193,16 +228,15 @@
   overflow: hidden;
 }
 .bar strong {
-  margin-top: 4px;
-  font-size: 16px;
+  font-size: 14px;
   letter-spacing: -0.03em;
   color: var(--text);
 }
-.bar [data-change] {
+.values [data-change] {
   color: var(--text);
   font-weight: 650;
 }
-.bar small {
+.values small {
   display: block;
   max-width: 100%;
   overflow: hidden;
@@ -250,18 +284,12 @@
 .bar[aria-pressed='true'] .ticks i {
   background: var(--canvas);
 }
-.track[data-tempo] .bar {
-  gap: 2px;
-}
-.track[data-tempo] strong {
-  font-size: 12px;
-}
 .curve {
   pointer-events: none;
   position: absolute;
-  top: 58px;
+  top: 0;
   left: 0;
-  height: 120px;
+  height: 128px;
   width: 100%;
   fill: none;
   stroke: var(--role-chorus);
@@ -270,12 +298,22 @@
 }
 .track .handle {
   position: absolute;
-  margin: -8px 0 0 -22px;
+  margin: -22px 0 0 -22px;
   width: 44px;
   height: 44px;
   cursor: ns-resize;
   touch-action: none;
   border-radius: 50%;
+}
+.handle span {
+  position: absolute;
+  bottom: calc(50% + 11px);
+  font-size: 11px;
+  line-height: 16px;
+  padding-inline: 2px;
+  border-radius: 3px;
+  color: var(--role-chorus);
+  background: var(--canvas);
 }
 .handle:before {
   content: '';
@@ -287,7 +325,7 @@
   box-shadow: 0 0 0 2px var(--canvas);
 }
 .toolbar {
-  min-height: 64px;
+  min-height: 48px;
 }
 .toolbar button:first-child {
   margin-inline-start: -6px;
@@ -319,7 +357,7 @@
   border-color: var(--text);
 }
 .panel {
-  min-height: 164px;
+  min-height: 150px;
   align-content: start;
   gap: 5px;
 }
@@ -390,13 +428,6 @@
   font-size: 14px;
   padding: 0 6px;
 }
-.empty {
-  min-height: calc(56px + 178px + 64px + 164px);
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-  font-size: 14px;
-}
 .note {
   display: grid;
   gap: 10px;
@@ -407,15 +438,6 @@
   font-size: 16px;
   font-weight: 400;
   resize: vertical;
-}
-@media (max-height: 600px) {
-  .overview {
-    margin-top: 0;
-    height: 44px;
-  }
-  .toolbar {
-    min-height: 48px;
-  }
 }
 @media (max-width: 420px) {
   .toolbar button:first-child {
@@ -435,14 +457,15 @@
     max-width: 100%;
   }
 }
-@media (max-width: 350px) {
-  .header {
-    gap: 4px;
+@media (prefers-reduced-motion: reduce) {
+  .plot,
+  .properties,
+  .lanes {
+    transition: none;
   }
-  .header span {
-    font-size: 11px;
-    letter-spacing: -0.03em;
-    word-spacing: -0.05em;
+  .track .clip {
+    transition: none;
+    animation: none;
   }
 }
 @media (hover: hover) {

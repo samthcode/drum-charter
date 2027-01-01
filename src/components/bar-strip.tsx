@@ -1,8 +1,16 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type PointerEvent,
+} from 'react';
 import type { SectionChange } from '@/lib/model-core';
-import { Plus } from 'lucide-react';
+import { scoreLanes, ScoreClip } from './bar-scores';
 import { scoreName, type DrumSheet } from '@/lib/drums';
 import { barChange, barTempoReading, type SectionBar } from '@/lib/section-bars';
 import { tempoWords, tempoUnitText, tempoText } from '@/lib/tempo-unit';
@@ -30,6 +38,7 @@ export function BarStrip({
   total,
   shortest,
   heard,
+  meters,
   sheets,
   changes,
   selected,
@@ -43,9 +52,10 @@ export function BarStrip({
   shortest: number;
   heard: (DrumSheet | null)[];
   sheets: DrumSheet[];
+  meters: string[];
   changes: SectionChange[];
   selected: number;
-  onSelect: (index: number, score?: boolean) => void;
+  onSelect: (index: number, id?: string) => void;
   handles?: Handle[];
   revealTarget: number;
   tool: string | null;
@@ -54,9 +64,12 @@ export function BarStrip({
   const windowRef = useRef<HTMLSpanElement>(null);
   const pan = useRef<{ x: number; left: number } | null>(null);
   const [view, setView] = useState({ left: 0, width: 300 });
-  // Give the shortest bar a whole touch target, preserving one scale across every bar.
-  const scale = Math.max(view.width / total, 45 / shortest, (58 * bars.length) / total);
+  // At an outer edge, leave half a target for the inset plus one whole target for the next dot.
+  const scale = Math.max(view.width / total, 66 / shortest, (70 * bars.length) / total);
   const width = total * scale;
+  const clips = useMemo(() => scoreLanes(sheets, bars.length), [sheets, bars.length]);
+  const lanes = clips.reduce((n, c) => Math.max(n, c.lane + 1), 0);
+  const x = (i: number) => pos(i) * scale;
   const percent = (n: number) => (n / total) * 100 + '%';
   const pos = (i: number) => bars[i]?.left ?? total;
   const colour = (i: number) =>
@@ -117,14 +130,14 @@ export function BarStrip({
   function fadeLimit(edge: number, boundary: number) {
     let limit = Math.min(Math.abs(boundary - edge), edge, width - edge);
     for (const handle of handles ?? [])
-      limit = Math.min(limit, Math.abs(curveX(handle.index) - edge) - 12);
+      limit = Math.min(limit, Math.abs(curveX(handle.index) - edge) - 22);
     return Math.max(0, limit) + 'px';
   }
   const target = handles?.find((h) => h.target)?.index;
   const to = target === undefined ? undefined : curveX(target);
   // Guard the dot outside the selected bar as well as the bar itself.
-  const visibleLeft = handles?.some((h) => h.index === selected) ? curveX(selected) - 12 : left;
-  const visibleRight = target === selected + 1 ? curveX(target) + 12 : right;
+  const visibleLeft = handles?.some((h) => h.index === selected) ? curveX(selected) - 22 : left;
+  const visibleRight = target === selected + 1 ? curveX(target) + 22 : right;
   const previous = useRef({
     revealTarget,
     selected: -1,
@@ -170,7 +183,7 @@ export function BarStrip({
     } else if (navigate || rescaled) {
       if (rescaled) el.scrollLeft = view.left + left - prior.left;
       if (visibleLeft < el.scrollLeft - 0.5 || right - left > el.clientWidth)
-        el.scrollLeft = left - 14;
+        el.scrollLeft = left - 22;
       else if (visibleRight > el.scrollLeft + el.clientWidth + 0.5)
         el.scrollLeft = Math.min(left, right - el.clientWidth + 22);
     }
@@ -195,47 +208,14 @@ export function BarStrip({
     el.scrollLeft = ((event.clientX - box.left) / box.width) * width - el.clientWidth / 2;
     track();
   }
-  // Keep both the readout and the add button visible in bars wider than the viewport.
+  // Keep the bar number and properties visible in bars wider than the viewport.
   function labelOffset(b: SectionBar) {
     const overflow = Math.max(0, (b.width * scale - view.width) / 2);
     const offset = view.left + view.width / 2 - (b.left + b.width / 2) * scale;
     return Math.min(overflow, Math.max(-overflow, offset));
   }
-  const labels = [];
-  for (let cursor = 0; cursor < bars.length;) {
-    const i = cursor;
-    const sheet = heard[i];
-    let end = i + 1;
-    while (sheet && end < bars.length && heard[end] === sheet) end++;
-    if (pos(end) * scale >= view.left - 100 && pos(i) * scale <= view.left + view.width + 100) {
-      const name = sheet ? scoreName(sheet) : 'Add score';
-      const offset = labelOffset(bars[i]);
-      const centre = (pos(i) + bars[i].width / 2) * scale + offset - view.left;
-      labels.push(
-        <div
-          className={styles.span}
-          key={i}
-          style={{ ...colour(i), left: percent(pos(i)), width: percent(pos(end) - pos(i)) }}
-          data-empty={!sheet || undefined}
-        >
-          <button
-            type="button"
-            title={name}
-            aria-label={name + ' at bar ' + (i + 1)}
-            onClick={() => onSelect(i, true)}
-          >
-            {sheet
-              ? name
-              : centre >= 8 &&
-                centre <= view.width - 8 && (
-                  <Plus size={16} style={{ transform: `translateX(${offset}px)` }} />
-                )}
-          </button>
-        </div>,
-      );
-    }
-    cursor = end;
-  }
+  const properties: ReactNode[] = [];
+  const hasNotes = changes.some((c) => c.note && c.bar <= bars.length);
   const last = bars.at(-1)!;
   const start = barTempoReading(bars[0]);
   const end = barTempoReading({ ...last, bpm: last.endBpm });
@@ -317,9 +297,9 @@ export function BarStrip({
         }}
       >
         <div className={styles.track} style={{ width }} data-tempo={!!handles || undefined}>
-          {labels}
           {bars.map((b, i) => {
             if (
+              bars.length > 32 &&
               i !== selected &&
               (pos(i + 1) * scale < view.left - 150 ||
                 pos(i) * scale > view.left + view.width + 150)
@@ -329,19 +309,26 @@ export function BarStrip({
             const speed = shown.bpm;
             const unit = tempoUnitText(b.meter, shown.unit);
             const note = barChange(changes, i + 1, 'note')?.note;
+            const cell = {
+              left: percent(b.left),
+              width: percent(b.width),
+              '--label-x': labelOffset(b) + 'px',
+            } as CSSProperties;
+            properties.push(
+              <div key={i} className={styles.values} style={cell} aria-hidden="true">
+                <span data-change={b.meter !== bars[i - 1]?.meter || undefined}>{b.meter}</span>
+                <span className={styles.speed}>
+                  {speed ? (unit === 'BPM' ? speed : tempoText(shown)) : '—'}
+                </span>
+                {note && <small title={note}>{note}</small>}
+              </div>,
+            );
             return (
               <button
                 key={i}
                 type="button"
                 className={styles.bar}
-                style={
-                  {
-                    ...colour(i),
-                    left: percent(b.left),
-                    width: percent(b.width),
-                    '--label-x': labelOffset(b) + 'px',
-                  } as CSSProperties
-                }
+                style={{ ...cell, ...colour(i) }}
                 aria-label={[
                   'Bar ' + (i + 1),
                   b.meter,
@@ -362,99 +349,116 @@ export function BarStrip({
                   ))}
                 </span>
                 <strong>{i + 1}</strong>
-                {!handles && (
-                  <>
-                    <span data-change={b.meter !== bars[i - 1]?.meter || undefined}>{b.meter}</span>
-                    <span className={styles.speed}>
-                      {speed ? (unit === 'BPM' ? speed : tempoText(shown)) : '—'}
-                    </span>
-                    <small title={note}>{note}</small>
-                  </>
-                )}
               </button>
             );
           })}
-          {handles && bpms.length > 0 && (
-            <>
-              <svg
-                role="img"
-                aria-label={'Tempo contour from ' + contour}
-                className={styles.curve}
-                viewBox={`0 0 ${width} 120`}
-                preserveAspectRatio="none"
-              >
-                <title>{contour}</title>
-                <path
-                  d={bars
-                    .map((b, i) =>
-                      !b.bpm
-                        ? ''
-                        : `${bars[i - 1]?.bpm ? 'L' : 'M'}${curveX(i)} ${y(b.bpm)} L${curveX(i + 1)} ${y(b.endBpm)}`,
-                    )
-                    .join(' ')}
-                />
-              </svg>
-              {handles.map((handle, i) => (
-                <button
-                  type="button"
-                  key={i}
-                  className={styles.handle}
-                  role="slider"
-                  aria-label={handle.label}
-                  aria-valuemin={0.01}
-                  aria-valuemax={handle.max}
-                  aria-valuenow={handle.value}
-                  aria-orientation="vertical"
-                  style={{
-                    left: curveX(handle.index),
-                    top: 44 + y(handle.position),
-                  }}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    if (e.button !== 0) return;
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    setAxis(bounds);
-                    setDrag({
-                      x: pos(handle.index) * scale - tape.current!.scrollLeft,
-                      y: e.clientY,
-                      start: handle.value,
-                      range,
-                      index: i,
-                    });
-                  }}
-                  onPointerMove={(e) => {
-                    if (drag?.index === i && e.currentTarget.hasPointerCapture(e.pointerId)) {
-                      const next = Math.round(
-                        drag.start + ((drag.y - e.clientY) * drag.range * handle.sensitivity) / 71,
-                      );
-                      if (next !== handle.value)
-                        handle.set(Math.max(0.01, Math.min(handle.max, next)));
-                    }
-                  }}
-                  onPointerUp={() => setDrag(null)}
-                  onPointerCancel={() => setDrag(null)}
-                  onLostPointerCapture={() => setDrag(null)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Home' || e.key === 'End') {
+          <div className={styles.plot}>
+            {handles && bpms.length > 0 && (
+              <>
+                <svg
+                  role="img"
+                  aria-label={'Tempo contour from ' + contour}
+                  className={styles.curve}
+                  viewBox={`0 0 ${width} 128`}
+                  preserveAspectRatio="none"
+                >
+                  <title>{contour}</title>
+                  <path
+                    d={bars
+                      .map((b, i) =>
+                        !b.bpm
+                          ? ''
+                          : `${bars[i - 1]?.bpm ? 'L' : 'M'}${curveX(i)} ${y(b.bpm)} L${curveX(i + 1)} ${y(b.endBpm)}`,
+                      )
+                      .join(' ')}
+                  />
+                </svg>
+                {handles.map((handle, i) => (
+                  <button
+                    type="button"
+                    key={i}
+                    className={styles.handle}
+                    role="slider"
+                    aria-label={handle.label}
+                    aria-valuemin={0.01}
+                    aria-valuemax={handle.max}
+                    aria-valuenow={handle.value}
+                    aria-orientation="vertical"
+                    style={{
+                      left: curveX(handle.index),
+                      top: y(handle.position),
+                    }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      if (e.button !== 0) return;
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      setAxis(bounds);
+                      setDrag({
+                        x: pos(handle.index) * scale - tape.current!.scrollLeft,
+                        y: e.clientY,
+                        start: handle.value,
+                        range,
+                        index: i,
+                      });
+                    }}
+                    onPointerMove={(e) => {
+                      if (drag?.index === i && e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        const next = Math.round(
+                          drag.start +
+                            ((drag.y - e.clientY) * drag.range * handle.sensitivity) / 71,
+                        );
+                        if (next !== handle.value)
+                          handle.set(Math.max(0.01, Math.min(handle.max, next)));
+                      }
+                    }}
+                    onPointerUp={() => setDrag(null)}
+                    onPointerCancel={() => setDrag(null)}
+                    onLostPointerCapture={() => setDrag(null)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Home' || e.key === 'End') {
+                        e.preventDefault();
+                        handle.set(e.key === 'Home' ? 0.01 : handle.max);
+                        return;
+                      }
+                      const delta = (
+                        { ArrowUp: 1, ArrowDown: -1, ArrowRight: 1, ArrowLeft: -1 } as Record<
+                          string,
+                          number
+                        >
+                      )[e.key];
+                      if (!delta) return;
                       e.preventDefault();
-                      handle.set(e.key === 'Home' ? 0.01 : handle.max);
-                      return;
-                    }
-                    const delta = (
-                      { ArrowUp: 1, ArrowDown: -1, ArrowRight: 1, ArrowLeft: -1 } as Record<
-                        string,
-                        number
-                      >
-                    )[e.key];
-                    if (!delta) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    handle.set(Math.max(0.01, Math.min(handle.max, handle.value + delta)));
-                  }}
-                />
-              ))}
-            </>
-          )}
+                      e.stopPropagation();
+                      handle.set(Math.max(0.01, Math.min(handle.max, handle.value + delta)));
+                    }}
+                  >
+                    <span aria-hidden="true">{handle.value}</span>
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
+          <div className={styles.properties} data-notes={hasNotes || undefined}>
+            {properties}
+          </div>
+          <div className={styles.lanes} style={{ height: 'calc(var(--lane) * ' + lanes + ')' }}>
+            {clips.map(
+              (clip) =>
+                x(clip.end) >= view.left - 100 &&
+                x(clip.first) <= view.left + view.width + 100 && (
+                  <ScoreClip
+                    key={clip.sheet.id}
+                    clip={clip}
+                    x={x}
+                    view={view}
+                    heard={heard}
+                    meters={meters}
+                    tone={tones[clip.colour % tones.length]}
+                    onSelect={onSelect}
+                  />
+                ),
+            )}
+          </div>
         </div>
       </div>
     </>

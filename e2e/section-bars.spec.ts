@@ -49,23 +49,24 @@ test('a phone keeps the inspector tool as bars change and restores the next metr
 test('a placed loop resumes after a fill and can be taken off the strip', async ({ page }) => {
   await open(page);
   async function insert(name: string) {
-    await button(page, 'From Sheet Music').click();
     await button(page, new RegExp('^Insert ' + name + '\\b')).click();
   }
-  await button(page, 'Add score at bar 2').click();
+  await bar(page, 2).click();
+  await button(page, /^Score /).click();
   await button(page, 'Loop').click();
   await insert('Pocket');
   await expect(bar(page, 5)).toHaveAccessibleName(/Pocket/);
   await bar(page, 4).click();
-  await button(page, 'Add score').press('Enter');
+  await button(page, /^Score /).press('Enter');
   await expect(button(page, 'Back to bar 4')).toBeFocused();
+  await button(page, 'Add score').click();
   await insert('Fill');
   await expect(bar(page, 4)).toHaveAccessibleName(/Fill/);
   await expect(bar(page, 5)).toHaveAccessibleName(/Pocket/);
   await button(page, 'Save').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await shortcut(page);
-  await button(page, 'Fill at bar 4').click();
+  await button(page, 'Inspect Fill at bar 4').click();
   await button(page, 'Unplace Fill').click();
   await expect(bar(page, 4)).toHaveAccessibleName(/Pocket/);
 });
@@ -271,4 +272,63 @@ test('a merged pulse survives note, tempo and section timing edits without carry
   await button(page, 'Save').click();
   await page.getByRole('button', { name: /^Edit Verse 1 bars/ }).click();
   await expect(bar(page, 1)).toHaveAccessibleName(/quaver = 120/);
+});
+
+test('the section form opens a new score directly when there is nothing to pick', async ({
+  page,
+}) => {
+  await openChart(page, false, (chart, _song, library) => {
+    chart.content.bpmAuto = false;
+    Object.assign(chart.content.sections[0], { bars: 8, barsAuto: false });
+    library!.sheetMusic = [];
+  });
+  await page.getByRole('button', { name: 'Edit Intro type' }).click();
+  await bar(page, 2).click();
+  await button(page, /^Score /).click();
+  const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
+  await editor.getByLabel('Sheet name').fill('Opening');
+  await editor.getByRole('button', { name: 'Snare', exact: true }).click();
+  await editor.getByRole('button', { name: 'Insert + Save to Sheet Music' }).click();
+  await expect(button(page, 'Inspect Opening at bar 2')).toBeVisible();
+  await expect(bar(page, 2)).toHaveAccessibleName(/Opening/);
+  await expect(bar(page, 3)).toHaveAccessibleName(/No score/);
+});
+
+test('overlaps stack, consecutive fills share a lane and a slow ramp fits without vertical scrolling', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await openChart(page, false, (chart) => {
+    chart.content.bpmAuto = false;
+    chart.content.bpm = 8;
+    Object.assign(chart.content.sections[0], {
+      bars: 8,
+      barsAuto: false,
+      sheets: ['Groove', 'Fill', 'Break'].map((name, i) => ({
+        ...newDrumSheet('4/4'),
+        name,
+        playsFrom: { bar: i + 1, loop: i === 0 },
+      })),
+      changes: [{ id: 'slow', bar: 1, bpm: 4, meter: '', note: '', toBar: 4 }],
+    });
+  });
+  await shortcut(page);
+  const strip = page.getByRole('group', { name: 'Section bars' });
+  await expect(button(page, 'Inspect Break at bar 3')).toBeVisible();
+  await seeWhatIsThere(page);
+  const second = (await strip.getByText('4/4', { exact: true }).nth(1).boundingBox())!;
+  await page.mouse.click(second.x + second.width / 2, second.y + second.height / 2);
+  await expect(bar(page, 1)).toHaveAttribute('aria-pressed', 'true');
+  const [groove, fill, brk] = await strip
+    .getByRole('button', { name: /^Inspect / })
+    .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()));
+  expect(fill.top).toBeGreaterThanOrEqual(groove.bottom);
+  expect(fill.top).toBe(brk.top);
+  expect(fill.right).toBeLessThanOrEqual(brk.left);
+  await button(page, 'Tempo').click();
+  const dot = page.getByRole('slider', { name: 'Target BPM' });
+  await expect(dot).toHaveText('4');
+  await expect(dot).toBeInViewport({ ratio: 0.99 });
+  await seeWhatIsThere(page);
+  expect(await strip.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
 });
