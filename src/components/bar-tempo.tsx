@@ -3,7 +3,7 @@ import { Minus, Plus, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { barChange, barBpm, barTempoReading, editBar, type SectionBar } from '@/lib/section-bars';
 import type { SectionChange } from '@/lib/model-core';
-import { tempoText, tempoUnitText, type Tempo } from '@/lib/tempo-unit';
+import { tempoBeats, tempoText, tempoUnitText, type Tempo } from '@/lib/tempo-unit';
 import type { Handle } from './bar-strip';
 import styles from './section-bars.module.css';
 
@@ -76,15 +76,24 @@ export function barTempo({
     // Keep the same change and its scope, including a ramp starting on bar 1.
     onChange(editBar(changes, from, { toBar: undefined }));
   }
+  // Moving the ramp leaves pulse declarations on their own bars. Playback
+  // converts the target at each pulse-only boundary, so undo that conversion
+  // when extending the ramp backwards and apply it when shortening it.
+  const pulses = changes.filter((c) => c.tempoUnit && !c.meter && (!c.bpm || c === ramp));
+  function targetAt(next: number) {
+    let bpm = rawTarget;
+    for (const { bar: at } of pulses) {
+      if (at <= Math.min(from, next) || at > Math.max(from, next)) continue;
+      const before = bars[at - 2];
+      const after = bars[at - 1];
+      const ratio = tempoBeats(after.meter, after.unit) / tempoBeats(before.meter, before.unit);
+      bpm *= next < from ? 1 / ratio : ratio;
+    }
+    return bpm;
+  }
   function move(next: number) {
     if (!ramp || next === from || next <= (previous?.bar ?? 0) || next >= stop) return;
-    onChange(
-      editBar(clear(), next, {
-        bpm: ramp.bpm,
-        toBar: until,
-        ...(!ramp.meter && ramp.tempoUnit && { tempoUnit: ramp.tempoUnit }),
-      }),
-    );
+    onChange(editBar(clear(), next, { bpm: targetAt(next), toBar: until }));
     onSelect(next);
   }
   const handles: Handle[] = [];
@@ -127,7 +136,9 @@ export function barTempo({
                 <option
                   key={i}
                   value={i + 1}
-                  disabled={i + 1 !== from && i + 1 <= (previous?.bar ?? 0)}
+                  disabled={
+                    i + 1 !== from && (i + 1 <= (previous?.bar ?? 0) || targetAt(i + 1) > 999)
+                  }
                 >
                   Bar {i + 1}
                 </option>

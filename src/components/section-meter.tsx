@@ -46,12 +46,19 @@ export function MeterPicker({
   useLayoutEffect(() => {
     const active = rail.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
     if (!rail.current || !active) return;
-    const { scrollLeft, clientWidth } = rail.current;
-    if (
-      active.offsetLeft < scrollLeft ||
-      active.offsetLeft + active.offsetWidth > scrollLeft + clientWidth - 24
-    )
-      rail.current.scrollLeft = active.offsetLeft - (clientWidth - active.offsetWidth) / 2;
+    const strip = rail.current;
+    const reveal = () => {
+      const { scrollLeft, clientWidth } = strip;
+      if (
+        active.offsetLeft < scrollLeft ||
+        active.offsetLeft + active.offsetWidth > scrollLeft + clientWidth - 24
+      )
+        strip.scrollLeft = active.offsetLeft - (clientWidth - active.offsetWidth) / 2;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(strip);
+    return () => observer.disconnect();
   }, [current]);
   return (
     <div className={styles.meter}>

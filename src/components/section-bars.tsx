@@ -116,7 +116,8 @@ export function SectionBars({
       <div>
         <strong>{label}</strong>
         <span>
-          Bars &amp; timing{count ? (timed ? ' · ' + total.toFixed(1) + ' s' : ' · BPM unset') : ''}
+          Bars &amp; timing
+          {count ? (timed ? ' · ' + total.toFixed(1) + '\u00a0s' : ' · BPM unset') : ''}
         </span>
       </div>
       {stepper}

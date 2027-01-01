@@ -115,24 +115,28 @@ export function BarStrip({
   // Ease the fade away as a selected edge crosses the viewport. Keep the full
   // dot visible even when the other end of a ramp is several bars away.
   function fadeLimit(edge: number, boundary: number) {
-    let limit = Math.abs(boundary - edge);
+    let limit = Math.min(Math.abs(boundary - edge), edge, width - edge);
     for (const handle of handles ?? [])
       limit = Math.min(limit, Math.abs(curveX(handle.index) - edge) - 12);
     return Math.max(0, limit) + 'px';
   }
   const target = handles?.find((h) => h.target)?.index;
   const to = target === undefined ? undefined : curveX(target);
-  const previous = useRef({ revealTarget, selected: -1, tool, to });
+  // Guard the dot outside the selected bar as well as the bar itself.
+  const visibleLeft = handles?.some((h) => h.index === selected) ? curveX(selected) - 12 : left;
+  const visibleRight = target === selected + 1 ? curveX(target) + 12 : right;
+  const previous = useRef({ revealTarget, selected: -1, tool, to, viewport: view.width });
   const dragLeft =
     drag && handles?.[drag.index] ? pos(handles[drag.index].index) * scale : undefined;
   useLayoutEffect(() => {
     const el = tape.current!;
     const reveal = previous.current.revealTarget !== revealTarget;
     const navigate =
+      previous.current.viewport !== view.width ||
       previous.current.selected !== selected ||
       previous.current.tool !== tool ||
       (previous.current.to !== undefined && to === undefined);
-    previous.current = { revealTarget, selected, tool, to };
+    previous.current = { revealTarget, selected, tool, to, viewport: el.clientWidth };
     // A tempo edit changes every x position. Keep the grabbed point under the pointer.
     if (drag && dragLeft !== undefined) {
       el.scrollLeft = dragLeft - drag.x;
@@ -149,12 +153,25 @@ export function BarStrip({
       if (to < el.scrollLeft + 22) el.scrollLeft = to - 36;
       else if (to > el.scrollLeft + el.clientWidth - 22) el.scrollLeft = to - el.clientWidth + 36;
     } else if (navigate) {
-      if (left < el.scrollLeft - 0.5 || right - left > el.clientWidth) el.scrollLeft = left - 14;
-      else if (right > el.scrollLeft + el.clientWidth + 0.5)
+      if (visibleLeft < el.scrollLeft - 0.5 || right - left > el.clientWidth)
+        el.scrollLeft = left - 14;
+      else if (visibleRight > el.scrollLeft + el.clientWidth + 0.5)
         el.scrollLeft = Math.min(left, right - el.clientWidth + 22);
     }
     track();
-  }, [left, right, to, revealTarget, selected, drag, dragLeft, tool]);
+  }, [
+    left,
+    right,
+    visibleLeft,
+    visibleRight,
+    view.width,
+    to,
+    revealTarget,
+    selected,
+    drag,
+    dragLeft,
+    tool,
+  ]);
   function scrub(event: PointerEvent<HTMLDivElement>) {
     const box = windowRef.current!.parentElement!.getBoundingClientRect();
     const el = tape.current!;

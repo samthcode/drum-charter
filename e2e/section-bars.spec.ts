@@ -242,6 +242,14 @@ test('a merged pulse survives note, tempo and section timing edits without carry
   await button(page, 'Increase BPM').click();
   await button(page, 'Inherit').click();
   await expect(bar(page, 5)).toHaveAccessibleName(/dotted crotchet = 120/);
+  await button(page, 'Gradual').click();
+  await page.getByLabel('Ramp starts at').selectOption('3');
+  await expect(page.getByRole('slider', { name: 'Target BPM' })).toHaveAttribute(
+    'aria-valuenow',
+    '360',
+  );
+  await button(page, 'Remove').click();
+  await expect(bar(page, 3)).toHaveAccessibleName(/quaver = 120/);
   await button(page, 'Section timing').click();
   const scope = page.getByRole('group', { name: 'Apply these changes to' });
   await expect(scope.getByRole('button', { name: 'This section' })).toHaveAttribute(

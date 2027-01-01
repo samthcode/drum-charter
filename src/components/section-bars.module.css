@@ -405,6 +405,21 @@
   font-weight: 400;
   resize: vertical;
 }
+@media (max-height: 600px) {
+  .overview {
+    margin-top: 0;
+    height: 44px;
+  }
+  .toolbar {
+    min-height: 48px;
+  }
+}
+@media (max-width: 350px) {
+  .header span {
+    font-size: 11px;
+    letter-spacing: -0.02em;
+  }
+}
 @media (hover: hover) {
   .bar:hover,
   .property:hover,
