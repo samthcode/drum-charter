@@ -1,5 +1,6 @@
 import type { BufferPlayback } from './buffer-playback';
 import { createSmoothClock, SEEK_WAIT } from './clock';
+import type { LoopBounds } from './loop';
 import { clamp, loopIsOver, RATES, startPoint, toMedia, type Range } from './sync';
 
 // A section boundary can come back a fraction of a millisecond short of the end.
@@ -67,8 +68,13 @@ export type PlayerState = {
   levelFixed: boolean;
 };
 
-/** The looped section, in song time, so it moves with the offset. */
-export type LoopRange = Range & { id: string; label: string };
+/** The looped span, in song time, so it moves with the offset. */
+export type LoopRange = Range & {
+  id: string;
+  label: string;
+  /** Optional musical or time anchors so chart edits keep custom bar/multi-section loops aligned. */
+  bounds?: LoopBounds;
+};
 
 /**
  * `start` and `stop` are the recording starting and stopping, whoever asked; `seek` is it being
@@ -97,6 +103,8 @@ export type MediaClock = {
   rate: () => number;
   /** Unwrapped song seconds for scheduling clicks on the recording’s audio context. */
   progress: () => ReturnType<BufferPlayback['progress']> | null;
+  /** Active loop range in song seconds, if any, for subtle timeline feedback. */
+  loop?: () => Range | null;
   play: () => void;
   pause: () => void;
   restart: () => void;
@@ -467,8 +475,39 @@ export function createReferencePlayer({
       level = next;
       engine?.setLevel(next);
     },
-    setLoop(loop: LoopRange | null) {
+    setLoop(loop: LoopRange | null, options?: { seekIfOutside?: boolean }) {
       const moved = state.loop !== null && state.loop.id === loop?.id;
+      if (loop && options?.seekIfOutside) {
+        const range = toMedia(loop, state.offset, state.duration);
+        if (!range) {
+          state = { ...state, loop: null };
+          engine?.setLoop?.(null);
+          newRun();
+          emit('change');
+          return;
+        }
+        const at = time(now());
+        const outside = at < range.start - 0.05 || at >= range.end - 0.05;
+        if (outside) {
+          const fromEnd = !wanted && (state.status === 'ended' || engine?.hasEnded?.());
+          if (source === 'youtube' && fromEnd) {
+            videoSeek = { until: now() + SEEK_WAIT, fromEnd: true };
+          }
+          // Clear any previous loop before seeking so audio-engine doesn't wrap against the old range.
+          engine?.setLoop?.(null);
+          const to = position(range.start);
+          state = {
+            ...state,
+            loop,
+            ...(state.status === 'ended' && { status: 'paused' }),
+          };
+          syncLoop(false);
+          if (source === 'youtube' && fromEnd && !wanted) engine?.pause();
+          newRun(to);
+          emit('move');
+          return;
+        }
+      }
       state = { ...state, loop };
       syncLoop(moved);
       newRun();
@@ -550,6 +589,7 @@ export function createReferencePlayer({
         };
       },
       rate: () => (state.status === 'playing' && !scrub ? state.rate : 0),
+      loop: () => state.loop,
       play,
       pause,
       restart() {

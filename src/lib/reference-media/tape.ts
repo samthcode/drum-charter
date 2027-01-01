@@ -19,6 +19,12 @@ export type DragSeamPreview = {
   label: string;
 };
 
+export type DragLoopEdgePreview = {
+  edge: 'start' | 'end';
+  time: number;
+  label: string;
+};
+
 export type CutFlash = {
   time: number;
   /** 0 (just cut) to 1 (faded out). */
@@ -57,6 +63,8 @@ export type TapeView = {
   splitTargetTime?: number | null;
   /** Live seam drag preview in Split mode. */
   dragSeam?: DragSeamPreview | null;
+  /** Live loop-edge drag preview when dragging A/B handles directly on the waveform. */
+  dragLoopEdge?: DragLoopEdgePreview | null;
   /** Brief cut confirmation pulse (omitted under reduced motion). */
   cutFlash?: CutFlash | null;
   /** Horizontal CSS-pixel band covered by the inline Set-start pill (avoid drawing section labels under it). */
@@ -255,6 +263,68 @@ export function drawTape(ctx: CanvasRenderingContext2D, view: TapeView) {
     const end = x(view.loop.end);
     if (start > 0) ctx.fillRect(0, 0, Math.min(width, start), height);
     if (end < width) ctx.fillRect(Math.max(0, end), 0, width, height);
+
+    // Crisp A/B loop boundary lines and bottom grips on the waveform when not in Split/Align mode.
+    if (!view.splitMode && !view.placing) {
+      for (const [edge, ex, tag] of [
+        ['start', start, 'A'],
+        ['end', end, 'B'],
+      ] as const) {
+        if (ex < -16 || ex > width + 16) continue;
+        const dragging = view.dragLoopEdge?.edge === edge;
+        const lineCol = dragging ? (colours.accent ?? colours.ink) : colours.ink;
+        ctx.globalAlpha = dragging ? 1 : 0.82;
+        ctx.fillStyle = lineCol;
+        ctx.fillRect(Math.round(ex) - 0.75, 0, dragging ? 2 : 1.5, height);
+        // Compact bottom-edge grip tab clear of top .time / .here overlays.
+        const pillW = view.roomy ? 16 : 6;
+        const pillH = view.roomy ? 15 : 10;
+        const pillX = view.roomy ? (edge === 'start' ? ex + 2 : ex - pillW - 2) : ex - pillW / 2;
+        const pillY = height - pillH - 2;
+        ctx.globalAlpha = dragging ? 1 : 0.9;
+        ctx.beginPath();
+        ctx.roundRect(pillX, pillY, pillW, pillH, 3.5);
+        ctx.fill();
+        if (view.roomy) {
+          ctx.fillStyle = colours.ground;
+          ctx.font = '700 9.5px Inter, ui-sans-serif, system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(tag, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+        }
+        if (dragging && view.dragLoopEdge) {
+          ctx.font = '600 10px Inter, ui-sans-serif, system-ui, sans-serif';
+          const label = view.dragLoopEdge.label;
+          const pad = 5;
+          const tw = ctx.measureText(label).width;
+          const boxW = tw + pad * 2;
+          const edgeGuard = Math.min(56, width * 0.25);
+          const minX = edgeGuard;
+          const maxX = Math.max(minX, width - edgeGuard - boxW);
+          const rightX = ex + 8;
+          const leftX = ex - 8 - boxW;
+          const crossesRight = rightX < centre + 2 && rightX + boxW > centre - 2;
+          const fitsRight = rightX <= maxX && rightX >= minX;
+          const fitsLeft = leftX >= minX && leftX <= maxX;
+          const bx =
+            fitsRight && !crossesRight
+              ? rightX
+              : fitsLeft
+                ? leftX
+                : Math.min(maxX, Math.max(minX, rightX));
+          const by = Math.max(20, Math.round(height / 2 - 8));
+          ctx.globalAlpha = 0.92;
+          ctx.fillStyle = colours.ground;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, boxW, 16, 4);
+          ctx.fill();
+          ctx.fillStyle = colours.ink;
+          ctx.fillText(label, bx + pad, by + 3);
+        }
+      }
+    }
   }
 
   // It thins out towards the edges, where the controls are.

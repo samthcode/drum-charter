@@ -25,6 +25,7 @@ import {
   type FollowTimeline,
   type Tempo,
 } from '@/lib/play-follow';
+import { spineLoopSpan } from '@/lib/reference-media/loop';
 import type { MediaClock } from '@/lib/reference-media/player';
 import type { ChartPlayheadController } from './score-stage';
 
@@ -732,7 +733,30 @@ export function usePlayFollow({
         // The spine draws the trail above the dot (a pseudo-element of the spine itself, so it
         // shares the spine's exact position and sits under the markers just as the spine does).
         const spine = layer.previousElementSibling;
-        if (spine instanceof HTMLElement) spine.dataset.follow = status;
+        if (spine instanceof HTMLElement) {
+          spine.dataset.follow = status;
+          const activeLoop = media?.loop?.() ?? null;
+          const bodyRect = layer.parentElement?.getBoundingClientRect();
+          const span =
+            activeLoop && bodyRect
+              ? spineLoopSpan(line, activeLoop, (seg) => {
+                  const r = rowOf(seg)?.getBoundingClientRect();
+                  return r ? { top: r.top - bodyRect.top, bottom: r.bottom - bodyRect.top } : null;
+                })
+              : null;
+          if (span) {
+            spine.dataset.loop = 'true';
+            spine.style.setProperty('--loop-top', `${Math.max(0, span.top).toFixed(1)}px`);
+            spine.style.setProperty(
+              '--loop-height',
+              `${Math.max(2, span.bottom - span.top).toFixed(1)}px`,
+            );
+          } else {
+            delete spine.dataset.loop;
+            spine.style.removeProperty('--loop-top');
+            spine.style.removeProperty('--loop-height');
+          }
+        }
         // Back at the start the playhead fades out where it is rather than jumping up first.
         if (playheadY !== null && status !== 'idle') {
           if (spine instanceof HTMLElement)

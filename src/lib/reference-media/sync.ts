@@ -49,7 +49,7 @@ export const loopIsOver = (loop: Range, before: number, now: number) =>
  * plays, and how much later than in the song it is heard.
  */
 export function laps(from: number, to: number, loop?: Range | null) {
-  if (!loop || to <= loop.end) return [{ from, to, shift: 0 }];
+  if (!loop || loop.end <= loop.start || to <= loop.end) return [{ from, to, shift: 0 }];
   const { start, end } = loop;
   const length = end - start;
   const pieces = [{ from, to: end, shift: 0 }];

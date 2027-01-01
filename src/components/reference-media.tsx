@@ -46,6 +46,21 @@ import { prefersReducedMotion } from '@/lib/motion';
 import { formatElapsed, type FollowTimeline, type Tempo } from '@/lib/play-follow';
 import { sectionTimings } from '@/lib/section-tempo';
 import type { Analysis } from '@/lib/reference-media/analysis';
+import {
+  buildLoopGrid,
+  defaultLoopAt,
+  effectiveSnap,
+  formatPointLabel,
+  makeLoop,
+  MIN_LOOP_SECONDS,
+  resolveLoop,
+  sectionLoop,
+  setLoopEdgeAtTime,
+  snapLoopPoint,
+  type LoopGrid,
+  type LoopSnap,
+  type LoopSpec,
+} from '@/lib/reference-media/loop';
 import { peakPyramid } from '@/lib/reference-media/peaks';
 import type { ReferencePlayer } from '@/lib/reference-media/player';
 import {
@@ -85,11 +100,18 @@ import {
   PIXELS_PER_SECOND,
   tapeMiddle,
   ZOOMS,
+  type DragLoopEdgePreview,
   type DragSeamPreview,
   type TapeColours,
 } from '@/lib/reference-media/tape';
 import { youTubeWatchUrl } from '@/lib/reference-media/youtube';
 import { createYouTubeEngine } from '@/lib/reference-media/youtube-engine';
+import {
+  LoopPrecisionPanel,
+  LoopRailOverlay,
+  LoopStrip,
+  type LoopDragPreview,
+} from './reference-loop';
 import { ReferenceTimeSheet } from './reference-time-sheet';
 import { usePlayerState, type ReferenceMedia, type ReferenceSession } from './use-reference-media';
 import { usePreferences } from './preferences';
@@ -354,7 +376,13 @@ function Rail({
   length,
   sections,
   timeline,
-  loopId,
+  loop,
+  loopPreview,
+  loopGrid,
+  loopSnap = 'bars',
+  loopEditable = false,
+  onLoopPreview,
+  onLoopCommit,
   tape,
   waveform,
   stopOnDrag = false,
@@ -365,7 +393,13 @@ function Rail({
   length: number;
   sections: (MediaSection & { role: Role })[];
   timeline: FollowTimeline | null;
-  loopId: string | undefined;
+  loop: LoopSpec | null;
+  loopPreview?: LoopDragPreview | null;
+  loopGrid?: LoopGrid;
+  loopSnap?: LoopSnap;
+  loopEditable?: boolean;
+  onLoopPreview?: (next: LoopDragPreview | null) => void;
+  onLoopCommit?: (next: LoopSpec) => void;
   /** Over the tape, which can lend it some height to press. */
   tape: boolean;
   waveform?: ReactNode;
@@ -378,6 +412,7 @@ function Rail({
   const played = useRef<HTMLSpanElement>(null);
   const width = useRef(0);
   const { offset, lockedTime } = usePlayerState(player);
+  const activeLoop = loopPreview?.loop ?? loop;
   useEffect(() => {
     const element = rail.current!;
     const observer = new ResizeObserver(() => {
@@ -442,6 +477,7 @@ function Rail({
       ref={rail}
       className={styles.rail}
       data-over-tape={tape || undefined}
+      data-has-loop={activeLoop ? 'true' : undefined}
       role="slider"
       tabIndex={0}
       aria-label="Place in the recording"
@@ -459,7 +495,6 @@ function Rail({
               className={`${styles.block} ${styles.tone}`}
               data-role={section.role}
               data-section={section.id}
-              data-dim={(loopId !== undefined && loopId !== section.id) || undefined}
               title={section.label}
               style={{
                 left: `${(section.start / length) * 100}%`,
@@ -468,7 +503,37 @@ function Rail({
             />
           ))}
         {!sections.length && <span ref={played} className={styles.played} />}
+        {!fine && activeLoop && loopGrid && (
+          <LoopRailOverlay
+            railRef={rail}
+            length={length}
+            offset={offset}
+            loop={loop}
+            preview={loopPreview ?? null}
+            grid={loopGrid}
+            snap={loopSnap}
+            editable={false}
+            part="track"
+            onPreview={() => {}}
+            onCommit={() => {}}
+          />
+        )}
       </span>
+      {!fine && loopEditable && activeLoop && loopGrid && onLoopPreview && onLoopCommit && (
+        <LoopRailOverlay
+          railRef={rail}
+          length={length}
+          offset={offset}
+          loop={loop}
+          preview={loopPreview ?? null}
+          grid={loopGrid}
+          snap={loopSnap}
+          editable
+          part="handles"
+          onPreview={onLoopPreview}
+          onCommit={onLoopCommit}
+        />
+      )}
       <span ref={needle} className={styles.needle} />
       {lockedTime !== null && length > 0 && (
         <span
@@ -514,6 +579,11 @@ function Tape({
   cutFlash,
   startPromptLeft,
   onAdjustBoundary,
+  loopPreview,
+  loopGrid,
+  loopSnap = 'bars',
+  onLoopPreview,
+  onLoopCommit,
 }: {
   player: ReferencePlayer;
   frames: Frames;
@@ -530,12 +600,17 @@ function Tape({
   cutFlash: { time: number; at: number } | null;
   startPromptLeft?: string | null;
   onAdjustBoundary?: (leftSectionId: string, deltaBars: number) => void;
+  loopPreview?: LoopDragPreview | null;
+  loopGrid?: LoopGrid;
+  loopSnap?: LoopSnap;
+  onLoopPreview?: (next: LoopDragPreview | null) => void;
+  onLoopCommit?: (next: LoopSpec) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const size = useRef({ width: 0, height: 0, ratio: 1 });
   const scale = useRef(PIXELS_PER_SECOND * zoom);
   const middle = useRef(0);
-  const [hoveringSeam, setHoveringSeam] = useState(false);
+  const [hoveringEdge, setHoveringEdge] = useState(false);
   const dragSeam = useRef<{
     pointerId: number;
     seam: WaveformSeam;
@@ -544,7 +619,16 @@ function Tape({
     deltaBars: number;
     previewTime: number;
   } | null>(null);
+  const dragLoop = useRef<{
+    pointerId: number;
+    edge: 'start' | 'end';
+    baseLoop: LoopSpec;
+    latestLoop: LoopSpec;
+    previewTime: number;
+    callout: string;
+  } | null>(null);
   const { offset, loop } = usePlayerState(player);
+  const shownLoop = loopPreview?.loop ?? loop;
   const analysis = media.audio?.analysis ?? null;
 
   const { bpm, meter, unit } = tempo;
@@ -574,9 +658,12 @@ function Tape({
     [bpm, chartSections, meter, unit],
   );
   const splitRef = useRef(split);
+  const loopPreviewRef = useRef(loopPreview);
   useLayoutEffect(() => {
     splitRef.current = split;
-  });
+    loopPreviewRef.current = loopPreview;
+    frames.schedule();
+  }, [frames, loopPreview, split]);
   const seamsRef = useRef(seams);
   useLayoutEffect(() => {
     seamsRef.current = seams;
@@ -598,6 +685,12 @@ function Tape({
       frames.schedule();
     }
   }, [frames, splitMode]);
+  useEffect(() => {
+    if ((splitMode || aligning || !loop) && dragLoop.current) {
+      dragLoop.current = null;
+      frames.schedule();
+    }
+  }, [aligning, frames, loop, splitMode]);
 
   useLayoutEffect(() => {
     const element = canvas.current!;
@@ -668,6 +761,15 @@ function Tape({
           }
         : null;
 
+      const activeLoopDrag = dragLoop.current;
+      const dragLoopEdge: DragLoopEdgePreview | null = activeLoopDrag
+        ? {
+            edge: activeLoopDrag.edge,
+            time: activeLoopDrag.previewTime,
+            label: activeLoopDrag.callout,
+          }
+        : null;
+
       const latestFlash = cutFlashRef.current;
       let flash: { time: number; progress: number } | null = null;
       let flashing = false;
@@ -694,6 +796,8 @@ function Tape({
           ? { left: promptCenter - 68, right: promptCenter + 68 }
           : null;
 
+      const currentLoop = activeLoopDrag?.latestLoop ?? loopPreviewRef.current?.loop ?? loop;
+
       drawTape(ctx, {
         width,
         height,
@@ -715,9 +819,10 @@ function Tape({
         splitMode,
         splitTargetTime,
         dragSeam: dragPreview,
+        dragLoopEdge,
         cutFlash: flash,
         promptBand,
-        loop: loop && toMedia(loop, offset, length),
+        loop: currentLoop && toMedia(currentLoop, offset, length),
         colours,
         roomy: height >= 80,
       });
@@ -779,6 +884,20 @@ function Tape({
     return findNearestSeam(seams, pointerTime, SEAM_HIT_PX / scale.current);
   }
 
+  function loopEdgeUnderPointer(event: PointerEvent<HTMLElement>): 'start' | 'end' | null {
+    if (splitMode || aligning || !shownLoop || !loopGrid || !onLoopCommit) return null;
+    const mediaLoop = toMedia(shownLoop, offset, length);
+    if (!mediaLoop) return null;
+    const box = event.currentTarget.getBoundingClientRect();
+    const pointerTime = middle.current + (event.clientX - box.left - box.width / 2) / scale.current;
+    const tol = SEAM_HIT_PX / scale.current;
+    const distStart = Math.abs(pointerTime - mediaLoop.start);
+    const distEnd = Math.abs(pointerTime - mediaLoop.end);
+    if (distStart <= tol && distStart <= distEnd) return 'start';
+    if (distEnd <= tol) return 'end';
+    return null;
+  }
+
   function finishSeamDrag(event: PointerEvent<HTMLElement>, commit: boolean) {
     const held = dragSeam.current;
     if (!held || held.pointerId !== event.pointerId) return false;
@@ -789,15 +908,25 @@ function Tape({
     return true;
   }
 
+  function finishLoopDrag(event: PointerEvent<HTMLElement>, commit: boolean) {
+    const held = dragLoop.current;
+    if (!held || held.pointerId !== event.pointerId) return false;
+    dragLoop.current = null;
+    onLoopPreview?.(null);
+    frames.schedule();
+    if (commit && !splitMode && !aligning) onLoopCommit?.(held.latestLoop);
+    return true;
+  }
+
   return (
     <div
       className={styles.tape}
       data-reference-tape
       data-split-mode={splitMode || undefined}
-      data-seam-hover={(splitMode && hoveringSeam) || undefined}
+      data-seam-hover={hoveringEdge || undefined}
       onMouseDown={scrub.onMouseDown}
       onPointerDown={(event) => {
-        if (event.button === 0 && !dragSeam.current) {
+        if (event.button === 0 && !dragSeam.current && !dragLoop.current) {
           const seam = seamUnderPointer(event);
           if (seam && split) {
             const left = split.chart.content.sections.find((s) => s.id === seam.leftId);
@@ -812,6 +941,24 @@ function Tape({
                 rightBars,
                 deltaBars: 0,
                 previewTime: seam.time,
+              };
+              event.currentTarget.setPointerCapture(event.pointerId);
+              frames.schedule();
+              return;
+            }
+          }
+          const edge = loopEdgeUnderPointer(event);
+          if (edge && loop && loopGrid) {
+            const mediaLoop = toMedia(loop, offset, length);
+            if (mediaLoop) {
+              const t = edge === 'start' ? mediaLoop.start : mediaLoop.end;
+              dragLoop.current = {
+                pointerId: event.pointerId,
+                edge,
+                baseLoop: loop,
+                latestLoop: loop,
+                previewTime: t,
+                callout: formatPointLabel(t, loopGrid, edge),
               };
               event.currentTarget.setPointerCapture(event.pointerId);
               frames.schedule();
@@ -835,19 +982,69 @@ function Tape({
           }
           return;
         }
-        if (splitMode && event.pointerType === 'mouse' && event.buttons === 0) {
-          setHoveringSeam(seamUnderPointer(event) !== null);
+        const heldLoop = dragLoop.current;
+        if (heldLoop && heldLoop.pointerId === event.pointerId && loopGrid) {
+          const box = event.currentTarget.getBoundingClientRect();
+          const pointerTime =
+            middle.current + (event.clientX - box.left - box.width / 2) / scale.current;
+          const baseMedia = toMedia(heldLoop.baseLoop, offset, length);
+          if (baseMedia) {
+            const minMedia =
+              heldLoop.edge === 'end' ? Math.min(length, baseMedia.start + MIN_LOOP_SECONDS) : 0;
+            const maxMedia =
+              heldLoop.edge === 'start'
+                ? Math.max(0, baseMedia.end - MIN_LOOP_SECONDS)
+                : length || pointerTime;
+            const snapMode = effectiveSnap(loopSnap, loopGrid);
+            const snapped = snapLoopPoint(loopGrid, pointerTime, snapMode, {
+              edge: heldLoop.edge,
+              minMedia,
+              maxMedia,
+            });
+            const next =
+              heldLoop.edge === 'start'
+                ? makeLoop(loopGrid, snapped.mediaTime, baseMedia.end, {
+                    from: snapped.anchor,
+                    to: heldLoop.baseLoop.bounds?.to,
+                  })
+                : makeLoop(loopGrid, baseMedia.start, snapped.mediaTime, {
+                    from: heldLoop.baseLoop.bounds?.from,
+                    to: snapped.anchor,
+                  });
+            if (next) {
+              heldLoop.latestLoop = next;
+              heldLoop.previewTime = snapped.mediaTime;
+              heldLoop.callout = formatPointLabel(snapped.mediaTime, loopGrid, heldLoop.edge);
+              onLoopPreview?.({
+                edge: heldLoop.edge,
+                loop: next,
+                zoomed: false,
+                anchorX: clamp(event.clientX - box.left, 16, Math.max(16, box.width - 16)),
+                anchorTime: snapped.mediaTime,
+                pxPerSecond: scale.current,
+                callout: heldLoop.callout,
+              });
+              frames.schedule();
+            }
+          }
+          return;
+        }
+        if (event.pointerType === 'mouse' && event.buttons === 0) {
+          const over =
+            (splitMode && seamUnderPointer(event) !== null) || loopEdgeUnderPointer(event) !== null;
+          if (over !== hoveringEdge) setHoveringEdge(over);
         }
         scrub.onPointerMove(event);
       }}
       onPointerUp={(event) => {
-        if (!finishSeamDrag(event, true)) scrub.onPointerUp(event);
+        if (!finishSeamDrag(event, true) && !finishLoopDrag(event, true)) scrub.onPointerUp(event);
       }}
       onPointerCancel={(event) => {
-        if (!finishSeamDrag(event, false)) scrub.onPointerCancel(event);
+        if (!finishSeamDrag(event, false) && !finishLoopDrag(event, false))
+          scrub.onPointerCancel(event);
       }}
       onPointerLeave={() => {
-        if (hoveringSeam) setHoveringSeam(false);
+        if (hoveringEdge) setHoveringEdge(false);
       }}
     >
       <canvas ref={canvas} className={styles.canvas} aria-hidden="true" />
@@ -1037,13 +1234,17 @@ function ScoreTransport({
   length,
   sections,
   timeline,
-  loopId,
+  loop,
+  loopGrid,
   here,
   buttons,
   transport,
   waveform,
   video,
-}: Omit<React.ComponentProps<typeof Rail>, 'tape' | 'stopOnDrag'> & {
+}: Omit<
+  React.ComponentProps<typeof Rail>,
+  'tape' | 'stopOnDrag' | 'loopPreview' | 'loopEditable' | 'onLoopPreview' | 'onLoopCommit'
+> & {
   here: MediaSection | null;
   buttons: ReactNode;
   transport: HTMLDivElement | null;
@@ -1098,7 +1299,8 @@ function ScoreTransport({
             frames={frames}
             sections={sections}
             timeline={timeline}
-            loopId={loopId}
+            loop={loop}
+            loopGrid={loopGrid}
             length={length}
             tape={false}
             key={String(showTape)}
@@ -1356,11 +1558,43 @@ export function ReferenceStage({
     label: string;
     left: string;
   } | null>(null);
+  const [loopSnap, setLoopSnap] = useState<LoopSnap>('bars');
+  const [loopPreview, setLoopPreview] = useState<LoopDragPreview | null>(null);
+  const [precisionOpen, setPrecisionOpen] = useState(false);
   const windowRef = useRef<HTMLDivElement>(null);
   const chipRowRef = useRef<HTMLDivElement>(null);
   const splitHereRef = useRef<HTMLButtonElement>(null);
   const splitToggleRef = useRef<HTMLButtonElement>(null);
+  const refineButtonRef = useRef<HTMLButtonElement>(null);
   const returnChipFocusRef = useRef<'enter' | 'exit' | null>(null);
+
+  const stageAudioGrid = useMemo<BeatGrid | null>(() => {
+    const beats = media.audio?.analysis?.tempo?.beats;
+    if (!beats?.length) return null;
+    const meterName = media.audio?.analysis?.tempo?.meter?.meter;
+    const perBar = meterName === '3/4' ? 3 : meterName === '6/8' ? 2 : 4;
+    const downbeat = media.audio?.analysis?.tempo?.downbeatIndex ?? 0;
+    return {
+      times: Float64Array.from(beats),
+      accents: Uint8Array.from(beats, (_, i) =>
+        i >= downbeat && (i - downbeat) % perBar === 0 ? 1 : 0,
+      ),
+    };
+  }, [media.audio?.analysis]);
+  const loopGrid = useMemo(
+    () =>
+      buildLoopGrid({
+        timeline,
+        sections,
+        roles,
+        offset,
+        duration: length,
+        audioGrid: timeline ? null : stageAudioGrid,
+      }),
+    [length, offset, roles, sections, stageAudioGrid, timeline],
+  );
+  if ((!loop || alignment || media.splitMode) && precisionOpen) setPrecisionOpen(false);
+  if ((alignment || media.splitMode) && loopPreview) setLoopPreview(null);
   // Entering Split mode (or gaining room once the mounted stage un-sticks the header on landscape
   // phones) lifts a compact tape so Split and normal chips share the same expanded height.
   if (media.splitMode !== prevSplitMode || most !== prevMost) {
@@ -1452,6 +1686,83 @@ export function ReferenceStage({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [alignment, isTape, media, session.leaving, split, splitActive]);
+
+  const commitLoop = useCallback(
+    (next: LoopSpec) => {
+      player.setLoop(next, { seekIfOutside: true });
+    },
+    [player],
+  );
+
+  const toggleLoop = useCallback(() => {
+    if (player.get().loop) {
+      player.setLoop(null);
+      return;
+    }
+    const at = player.time(performance.now());
+    const inside = sectionAt(sections, at);
+    if (inside) {
+      player.setLoop(sectionLoop(inside, offset));
+      return;
+    }
+    const fallback = defaultLoopAt(loopGrid, at);
+    if (fallback) player.setLoop(fallback, { seekIfOutside: true });
+  }, [loopGrid, offset, player, sections]);
+
+  const onLoopShortcut = useEffectEvent((key: 'toggle' | 'start' | 'end' | 'close') => {
+    if (key === 'close') {
+      setPrecisionOpen(false);
+      requestAnimationFrame(() => refineButtonRef.current?.focus({ preventScroll: true }));
+      return;
+    }
+    if (status === 'error' || length <= MIN_LOOP_SECONDS) return;
+    if (key === 'toggle') {
+      toggleLoop();
+      return;
+    }
+    const next = setLoopEdgeAtTime(
+      player.get().loop,
+      key,
+      player.time(performance.now()),
+      loopGrid,
+      effectiveSnap(loopSnap, loopGrid),
+    );
+    if (next) commitLoop(next);
+  });
+
+  // DAW-familiar loop shortcuts: L toggles loop, [ sets start A, ] sets end B, Escape closes precision ruler.
+  useEffect(() => {
+    if (alignment || media.splitMode || session.leaving || standby) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+      if (media.sheetOpen || document.querySelector('dialog[open]')) return;
+      const el = event.target as HTMLElement | null;
+      if (
+        el &&
+        (el.tagName === 'INPUT' ||
+          el.tagName === 'TEXTAREA' ||
+          el.tagName === 'SELECT' ||
+          el.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.key === 'Escape' && precisionOpen) {
+        event.preventDefault();
+        onLoopShortcut('close');
+      } else if (event.key === 'l' || event.key === 'L') {
+        event.preventDefault();
+        onLoopShortcut('toggle');
+      } else if (event.key === '[') {
+        event.preventDefault();
+        onLoopShortcut('start');
+      } else if (event.key === ']') {
+        event.preventDefault();
+        onLoopShortcut('end');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [alignment, media.sheetOpen, media.splitMode, precisionOpen, session.leaving, standby]);
 
   function keep(patch: Partial<StageLook>) {
     const next = { ...look, ...patch };
@@ -1676,28 +1987,26 @@ export function ReferenceStage({
   }, []);
   useLayoutEffect(() => {
     measureStage();
-  }, [height, source, alignment]);
+  }, [height, source, alignment, loop, precisionOpen, loopPreview?.zoomed]);
 
-  // A loop follows its section when the chart around it is edited, and goes when it does.
-  const loopId = loop?.id;
+  // A loop follows its section or bar anchors when the chart around it is edited, and clears if deleted.
+  const loopKey = loop ? `${loop.id}:${loop.bounds ? JSON.stringify(loop.bounds) : ''}` : null;
   useEffect(() => {
-    if (!loopId || !timeline) return;
-    const segment = timeline.segments.find((item) => item.id === loopId);
+    if (!loopKey) return;
     const now = player.get().loop;
-    if (!segment) player.setLoop(null);
-    else if (
-      now &&
-      (now.start !== segment.start ||
-        now.end !== segment.start + segment.duration ||
-        now.label !== segment.label)
-    )
-      player.setLoop({
-        id: segment.id,
-        label: segment.label,
-        start: segment.start,
-        end: segment.start + segment.duration,
-      });
-  }, [loopId, player, timeline]);
+    if (!now) return;
+    const resolved = resolveLoop(now, timeline, loopGrid);
+    if (!resolved) {
+      player.setLoop(null);
+    } else if (
+      Math.abs(now.start - resolved.start) > 1e-4 ||
+      Math.abs(now.end - resolved.end) > 1e-4 ||
+      now.label !== resolved.label ||
+      now.id !== resolved.id
+    ) {
+      player.setLoop(resolved);
+    }
+  }, [loopGrid, loopKey, player, timeline]);
 
   const grab = useRef<{ id: number; y: number; from: number; to: number; moved: boolean }>(null);
   /** Straight onto the page, for a drag. */
@@ -1772,8 +2081,9 @@ export function ReferenceStage({
     });
   }, [analysis, frames, length, look.zoom, offset, player, promptEligible, seams]);
   const looped = loop ?? here;
+  const canLoop = Boolean(looped) || (status !== 'error' && length > MIN_LOOP_SECONDS);
   // The section's name is on the stage already, and here would push the other controls about.
-  const loopLabel = looped ? `Loop ${looped.label}` : 'Loop';
+  const loopLabel = looped ? `Loop ${looped.label}` : 'Loop section';
   const play = (editor = false) => (
     <button
       ref={editor ? undefined : playButton}
@@ -1936,21 +2246,10 @@ export function ReferenceStage({
         type="button"
         className={styles.chip}
         aria-label={loopLabel}
-        title={loopLabel}
+        title={`${loopLabel} (L)`}
         aria-pressed={loop !== null}
-        disabled={!looped}
-        onClick={() =>
-          player.setLoop(
-            loop || !here
-              ? null
-              : {
-                  id: here.id,
-                  label: here.label,
-                  start: here.start - offset,
-                  end: here.end - offset,
-                },
-          )
-        }
+        disabled={!canLoop}
+        onClick={toggleLoop}
       >
         <Repeat size={13} aria-hidden="true" />
         <span className={styles.loopLabel}>Loop</span>
@@ -2074,6 +2373,7 @@ export function ReferenceStage({
       }
       data-sticky-lock
       data-source={source}
+      data-loop-picker={(precisionOpen && !loopPreview?.zoomed) || undefined}
       data-standby={standby || undefined}
       data-leaving={leaving || undefined}
       data-settling={settling || undefined}
@@ -2087,7 +2387,8 @@ export function ReferenceStage({
             length={length}
             sections={sections}
             timeline={timeline}
-            loopId={loopId}
+            loop={loop}
+            loopGrid={loopGrid}
             here={here}
             buttons={
               <>
@@ -2154,11 +2455,32 @@ export function ReferenceStage({
           length={length}
           sections={sections}
           timeline={timeline}
-          loopId={loopId}
+          loop={loop}
+          loopPreview={loopPreview}
+          loopGrid={loopGrid}
+          loopSnap={loopSnap}
+          loopEditable={!alignment && !splitActive}
+          onLoopPreview={setLoopPreview}
+          onLoopCommit={commitLoop}
           tape={isTape}
           stopOnDrag={splitActive}
           aligning={!!alignment}
         />
+        {!alignment && !splitActive && loopPreview?.zoomed && (
+          <LoopPrecisionPanel
+            player={player}
+            frames={frames}
+            loop={loop}
+            preview={loopPreview}
+            grid={loopGrid}
+            snap={loopSnap}
+            pinned={false}
+            onSnapChange={setLoopSnap}
+            onPreview={setLoopPreview}
+            onCommit={commitLoop}
+            onClose={() => setPrecisionOpen(false)}
+          />
+        )}
         <div ref={pane} className={styles.pane} style={paneStyle(height) as CSSProperties}>
           {isTape ? (
             <>
@@ -2179,6 +2501,11 @@ export function ReferenceStage({
                   cutFlash={cutFlash}
                   startPromptLeft={promptEligible && startPrompt ? startPrompt.left : null}
                   onAdjustBoundary={performAdjustBoundary}
+                  loopPreview={loopPreview}
+                  loopGrid={loopGrid}
+                  loopSnap={loopSnap}
+                  onLoopPreview={setLoopPreview}
+                  onLoopCommit={commitLoop}
                 />
                 {!alignment && (
                   <>
@@ -2227,6 +2554,41 @@ export function ReferenceStage({
                   </div>
                 </div>
               )}
+              {!alignment && !splitActive && loop && height >= HEIGHTS.audio.chips && (
+                <>
+                  <LoopStrip
+                    player={player}
+                    loop={loop}
+                    preview={loopPreview}
+                    grid={loopGrid}
+                    snap={loopSnap}
+                    precisionOpen={precisionOpen}
+                    onTogglePrecision={() => setPrecisionOpen((open) => !open)}
+                    onCommit={commitLoop}
+                    refineButtonRef={refineButtonRef}
+                  />
+                  {precisionOpen && !loopPreview?.zoomed && (
+                    <LoopPrecisionPanel
+                      player={player}
+                      frames={frames}
+                      loop={loop}
+                      preview={loopPreview}
+                      grid={loopGrid}
+                      snap={loopSnap}
+                      pinned
+                      onSnapChange={setLoopSnap}
+                      onPreview={setLoopPreview}
+                      onCommit={commitLoop}
+                      onClose={() => {
+                        setPrecisionOpen(false);
+                        requestAnimationFrame(() =>
+                          refineButtonRef.current?.focus({ preventScroll: true }),
+                        );
+                      }}
+                    />
+                  )}
+                </>
+              )}
             </>
           ) : (
             <>
@@ -2240,6 +2602,41 @@ export function ReferenceStage({
                   {chips}
                   {close}
                 </div>
+              )}
+              {!alignment && loop && (
+                <>
+                  <LoopStrip
+                    player={player}
+                    loop={loop}
+                    preview={loopPreview}
+                    grid={loopGrid}
+                    snap={loopSnap}
+                    precisionOpen={precisionOpen}
+                    onTogglePrecision={() => setPrecisionOpen((open) => !open)}
+                    onCommit={commitLoop}
+                    refineButtonRef={refineButtonRef}
+                  />
+                  {precisionOpen && !loopPreview?.zoomed && (
+                    <LoopPrecisionPanel
+                      player={player}
+                      frames={frames}
+                      loop={loop}
+                      preview={loopPreview}
+                      grid={loopGrid}
+                      snap={loopSnap}
+                      pinned
+                      onSnapChange={setLoopSnap}
+                      onPreview={setLoopPreview}
+                      onCommit={commitLoop}
+                      onClose={() => {
+                        setPrecisionOpen(false);
+                        requestAnimationFrame(() =>
+                          refineButtonRef.current?.focus({ preventScroll: true }),
+                        );
+                      }}
+                    />
+                  )}
+                </>
               )}
               {!alignment && blocked && (
                 <p className={styles.blocked} role="status">
