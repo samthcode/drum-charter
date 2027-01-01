@@ -100,6 +100,24 @@ DRUMCHARTER_LIVE_TESTS=1 npm run test:e2e -- --grep 'live provider'
 
 The live test fetches real metadata, lyrics and preview URLs but never plays or downloads audio. All other provider tests use deterministic fixtures, and preview playback uses a local silent WAV.
 
+## Checking layout and motion
+
+`e2e/ui-audit.ts` finds clipped text, covered or tiny controls, sideways scroll and one-frame jumps, without knowing anything about the design. `e2e/messy-library.ts` seeds a realistic messy library (long titles, 12/8 compound metre, polyrhythms, linked inline scores, an empty song and an empty folder) via `importMessyLibrary(page)`. Run the audit on each screen you change before asking for a review, in a throwaway spec you do not commit:
+
+```ts
+test('audit', async ({ page }) => {
+  const { longChart } = await importMessyLibrary(page);
+  await page.goto(`/charts/${longChart.id}/edit`);
+  const menu = page.getByRole('button', { name: 'More chart actions', exact: true });
+  console.log(await auditMotion(page, () => menu.click()));
+  console.log(await auditSurface(page, 'chart-menu', '/tmp/my-audit'));
+});
+```
+
+`auditMotion` starts from the current screen, so set a phone viewport first if that is what you are checking. Findings are places to look, not failures: small targets in dense notation can be deliberate.
+
+New browser tests wait for a state, never a fixed time, and should pass `--repeat-each=3` (or `--repeat-each=5` for touch or animation specs) before you push.
+
 ## Checking sheet music
 
 See [docs/areas/sheet-music.md](areas/sheet-music.md#verification-checklist) for the sheet-music unit, Playwright, offline and visual spacing checklist (comparing against [score-spacing.png](score-spacing.png)).
