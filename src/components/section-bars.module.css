@@ -61,13 +61,16 @@
   cursor: grab;
   --fade-left: 0px;
   --fade-right: 0px;
-  mask: linear-gradient(
-    to right,
-    transparent,
-    black var(--fade-left),
-    black calc(100% - var(--fade-right)),
-    transparent
-  );
+  --lane: 80px;
+  mask:
+    linear-gradient(black 0 0) bottom / 100% calc(var(--lanes) * var(--lane) + 6px) no-repeat,
+    linear-gradient(
+      to right,
+      transparent,
+      black var(--fade-left),
+      black calc(100% - var(--fade-right)),
+      transparent
+    );
 }
 .tape[data-left] {
   --fade-left: min(14px, var(--selected-left, 14px));
@@ -160,7 +163,7 @@
   color: var(--muted);
 }
 .lanes {
-  --lane: 80px;
+  height: calc(var(--lanes) * var(--lane));
   margin-bottom: 6px;
 }
 .track .clip {
@@ -198,12 +201,11 @@
 }
 .music {
   position: absolute;
-  top: 22px;
-  bottom: 3px;
-  display: grid;
-  place-items: center;
   color: var(--text);
   pointer-events: none;
+}
+.music[data-muted] {
+  opacity: 0.36;
 }
 .music svg {
   position: absolute;

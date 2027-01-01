@@ -10,7 +10,7 @@ import {
   type PointerEvent,
 } from 'react';
 import type { SectionChange } from '@/lib/model-core';
-import { scoreLanes, ScoreClip } from './bar-scores';
+import { MIN_BAR_WIDTH, scoreLanes, ScoreClip } from './bar-scores';
 import { scoreName, type DrumSheet } from '@/lib/drums';
 import { barChange, barTempoReading, type SectionBar } from '@/lib/section-bars';
 import { tempoWords, tempoUnitText, tempoText } from '@/lib/tempo-unit';
@@ -64,8 +64,7 @@ export function BarStrip({
   const windowRef = useRef<HTMLSpanElement>(null);
   const pan = useRef<{ x: number; left: number } | null>(null);
   const [view, setView] = useState({ left: 0, width: 300 });
-  // At an outer edge, leave half a target for the inset plus one whole target for the next dot.
-  const scale = Math.max(view.width / total, 66 / shortest, (70 * bars.length) / total);
+  const scale = Math.max(view.width / total, MIN_BAR_WIDTH / shortest, (70 * bars.length) / total);
   const width = total * scale;
   const clips = useMemo(() => scoreLanes(sheets, bars.length), [sheets, bars.length]);
   const lanes = clips.reduce((n, c) => Math.max(n, c.lane + 1), 0);
@@ -254,6 +253,7 @@ export function BarStrip({
         style={
           {
             '--selected-left': fadeLimit(view.left, left),
+            '--lanes': lanes,
             '--selected-right': fadeLimit(view.left + view.width, right),
           } as CSSProperties
         }
@@ -438,10 +438,10 @@ export function BarStrip({
               </>
             )}
           </div>
-          <div className={styles.properties} data-notes={hasNotes || undefined}>
+          <div className={styles.properties} data-notes={hasNotes || tool === 'note' || undefined}>
             {properties}
           </div>
-          <div className={styles.lanes} style={{ height: 'calc(var(--lane) * ' + lanes + ')' }}>
+          <div className={styles.lanes}>
             {clips.map(
               (clip) =>
                 x(clip.end) >= view.left - 100 &&

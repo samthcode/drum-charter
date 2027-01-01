@@ -37,9 +37,14 @@ test('Next and Previous save each section without closing the sheet', async ({ p
   await page.getByRole('button', { name: 'Edit Intro type' }).click();
   await button(page, 'One bar more').click();
   await expect(bars(page)).toHaveValue('9');
+  await button(page, /^Bar 2,/).click();
+  await button(page, /^Bar note/).click();
+  await page.getByLabel('Note at bar 2').fill('Intro only');
   await expect(button(page, 'Save and previous section')).toBeDisabled();
   await button(page, 'Save and next section').click();
   await title(page, 'Verse 1');
+  await expect(dialog(page).getByRole('group', { name: 'Section bars' })).toHaveCount(1);
+  await expect(button(page, /^Bar 2,/)).not.toHaveAccessibleName(/Intro only/);
   await expect(page.locator('[data-section-id]').first()).toContainText('9');
   await bars(page).fill('16');
   await button(page, 'Save and next section').click();
@@ -55,6 +60,8 @@ test('Next and Previous save each section without closing the sheet', async ({ p
   await button(page, 'Save').click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.locator('.timeline-reading')).toContainText(['9', 'Cross-stick', '8']);
+  await page.getByRole('button', { name: /^Edit Verse 1 bars/ }).click();
+  await expect(button(page, /^Bar 2,/)).not.toHaveAccessibleName(/Intro only/);
 });
 
 test(

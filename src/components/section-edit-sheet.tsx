@@ -1247,7 +1247,7 @@ export function SectionEditSheet({
                   setSelection={setSelection}
                   tool={barTool}
                   setTool={setBarTool}
-                  key={section.id}
+                  key={'bars-' + section.id}
                   count={count}
                   start={start}
                   stated={!!activeTiming.bpm}
@@ -1274,7 +1274,7 @@ export function SectionEditSheet({
                   }
                   music={music}
                   onMusic={updateMusic}
-                  onAdd={(bar, meter, tempo) => addScore.current?.(bar, meter, tempo)}
+                  onAdd={(request) => addScore.current?.(request)}
                 />
               )}
               {!isCue && (

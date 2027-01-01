@@ -182,6 +182,8 @@ test('a long ramp reveals its target and converting to a jump keeps the followin
   const target = page.getByRole('slider', { name: 'Target BPM' });
   const strip = page.getByRole('group', { name: 'Section bars' });
   const scroll = () => strip.evaluate((el) => el.scrollLeft);
+  // Let the sheet reveal the tool before recording the horizontal anchor.
+  await seeWhatIsThere(page);
   await expect(bar(page, 1)).toBeInViewport();
   const before = await scroll();
   await bar(page, 2).click();
@@ -298,14 +300,16 @@ test('overlaps stack, consecutive fills share a lane and a slow ramp fits withou
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 780 });
-  await openChart(page, false, (chart) => {
+  await openChart(page, false, (chart, _song, library) => {
     chart.content.bpmAuto = false;
     chart.content.bpm = 8;
+    library!.sheetMusic = [{ ...newDrumSheet('4/4'), name: 'Alternate' }];
     Object.assign(chart.content.sections[0], {
       bars: 8,
       barsAuto: false,
       sheets: ['Groove', 'Fill', 'Break'].map((name, i) => ({
         ...newDrumSheet('4/4'),
+        ...(i === 0 && { bars: Array.from({ length: 4 }, () => newDrumSheet('4/4').bars[0]) }),
         name,
         playsFrom: { bar: i + 1, loop: i === 0 },
       })),
@@ -325,6 +329,25 @@ test('overlaps stack, consecutive fills share a lane and a slow ramp fits withou
   expect(fill.top).toBeGreaterThanOrEqual(groove.bottom);
   expect(fill.top).toBe(brk.top);
   expect(fill.right).toBeLessThanOrEqual(brk.left);
+  // A change of tempo must not shift the underlying score into the fill.
+  const loop = button(page, 'Inspect Groove at bar 1');
+  const previews = await loop
+    .locator('svg')
+    .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()));
+  expect(
+    previews.some(
+      (part) => Math.abs(part.left - fill.left) < 1 && Math.abs(part.right - fill.right) < 1,
+    ),
+  ).toBe(true);
+  await page.mouse.click(fill.left + fill.width / 2, groove.top + groove.height / 2);
+  await expect(button(page, 'Unplace Groove')).toBeVisible();
+  await button(page, 'Add score').click();
+  const picker = page.getByRole('dialog', { name: /Add score at bar 2/ });
+  await expect(picker).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
+  await expect(button(page, 'Unplace Groove')).toBeVisible();
+  await bar(page, 1).click();
   await button(page, 'Tempo').click();
   const dot = page.getByRole('slider', { name: 'Target BPM' });
   await expect(dot).toHaveText('4');

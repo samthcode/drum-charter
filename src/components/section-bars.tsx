@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { ChartSpline, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import { scoreName, type SheetsDraft } from '@/lib/drums';
+import { prefersReducedMotion } from '@/lib/motion';
 import { playedTempo } from '@/lib/playback/chart-tempo';
 import { scoresByBar, placeNote } from '@/lib/score-placement';
 import {
@@ -121,7 +122,21 @@ export function SectionBars({
     setError('');
     onChange(next);
   }
+  // Move only the sheet, and only when entering a tool or placing a score.
+  // Leave the strip and the user's reading position alone while editing.
+  function revealTool() {
+    requestAnimationFrame(() => {
+      const node = inspector.current;
+      const body = node?.closest<HTMLElement>('.pill-sheet-body');
+      if (!node || !body) return;
+      body.scrollBy({
+        top: node.getBoundingClientRect().top - body.getBoundingClientRect().top - 6,
+        behavior: prefersReducedMotion() ? 'instant' : 'smooth',
+      });
+    });
+  }
   function open(next: BarTool | null) {
+    if (next) revealTool();
     setTool(next);
     const focus = next ? '[data-back]' : '[data-tool="' + tool + '"]';
     requestAnimationFrame(() =>
@@ -133,8 +148,15 @@ export function SectionBars({
     setError('');
   }
   function add() {
-    setPicked(undefined);
-    onAdd(bar, current.meter, playedTempo(current));
+    onAdd({
+      bar,
+      meter: current.meter,
+      tempo: playedTempo(current),
+      onPlaced(id) {
+        setPicked(id);
+        revealTool();
+      },
+    });
   }
   function place(id: string, from?: number, repeat = false) {
     onMusic((draft) => ({

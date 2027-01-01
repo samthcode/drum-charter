@@ -1806,7 +1806,13 @@ type AttachmentTarget =
 const samePlaysFrom = (a?: DrumSheet['playsFrom'], b?: DrumSheet['playsFrom']) =>
   a?.bar === b?.bar && Boolean(a?.loop) === Boolean(b?.loop);
 
-export type AddScoreAt = (bar: number, meter: string, tempo?: number) => void;
+type PlacementRequest = {
+  bar: number;
+  meter: string;
+  tempo?: number;
+  onPlaced: (id: string) => void;
+};
+export type AddScoreAt = (request: PlacementRequest) => void;
 
 /** Embedded in the parent form. New and edited scores autosave directly to the chart and Sheet Music. */
 export function SheetAttachments({
@@ -1949,7 +1955,7 @@ export function SheetAttachments({
   } | null>(null);
   const saved = library.sheetMusic ?? [];
   // The same picker and autosave session serve both the section and the bar inspector.
-  const [at, setAt] = useState<{ bar: number; loop: boolean; meter: string; tempo?: number }>();
+  const [at, setAt] = useState<PlacementRequest & { loop: boolean }>();
   const place = at && { bar: at.bar, loop: at.loop };
   const available = sheets.filter((s) => !s.playsFrom);
   const write = (signature: string) => {
@@ -1957,10 +1963,10 @@ export function SheetAttachments({
     if (signature && !supportedMeter(signature)) setChoosingMeter(true);
     else startNew(signature);
   };
-  useImperativeHandle(addAt, () => (bar, signature, speed) => {
-    setAt({ bar, meter: signature, tempo: speed, loop: false });
+  useImperativeHandle(addAt, () => (request) => {
+    setAt({ ...request, loop: false });
     if (saved.length || available.length) setPicking(true);
-    else write(signature);
+    else write(request.meter);
   });
   if (at && !coveredBySheet) setAt(undefined);
   const songId = library.charts.find((c) => c.id === chartId)?.songId ?? '';
@@ -2055,7 +2061,8 @@ export function SheetAttachments({
   }
   function insert(sheet: DrumSheet) {
     setPicking(false);
-    if (!place) {
+    if (at) at.onPlaced(sheet.id);
+    else {
       reveal.current = sheet.id;
       setOpened(sheet.id);
     }
@@ -2192,7 +2199,8 @@ export function SheetAttachments({
   function finishNew(next: DrumSheet) {
     autosaveNew(next);
     const id = newSessionRef.current?.placementId ?? editing?.sheet.id;
-    if (id && !place) {
+    if (id && at) at.onPlaced(id);
+    else if (id) {
       reveal.current = id;
       setOpened(id);
     }
@@ -2749,6 +2757,7 @@ export function SheetAttachments({
                     write: () => write(at.meter),
                     attached: available,
                     place: (id) => {
+                      at.onPlaced(id);
                       setPicking(false);
                       onChange((current) => ({
                         ...current,
