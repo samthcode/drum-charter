@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Minus, Plus, X } from 'lucide-react';
 import { prefersReducedMotion } from '@/lib/motion';
 import { uid, validMeter, type SectionChange } from '@/lib/model-core';
@@ -43,12 +43,16 @@ export function MeterPicker({
     if (!value) setDraft('');
   }
   const invalid = !!draft.trim() && !validMeter(draft.trim());
-  useEffect(() => {
+  useLayoutEffect(() => {
     const active = rail.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
     if (!rail.current || !active) return;
-    rail.current.scrollLeft =
-      active.offsetLeft - (rail.current.clientWidth - active.offsetWidth) / 2;
-  }, []);
+    const { scrollLeft, clientWidth } = rail.current;
+    if (
+      active.offsetLeft < scrollLeft ||
+      active.offsetLeft + active.offsetWidth > scrollLeft + clientWidth - 24
+    )
+      rail.current.scrollLeft = active.offsetLeft - (clientWidth - active.offsetWidth) / 2;
+  }, [current]);
   return (
     <div className={styles.meter}>
       <div ref={rail} className={styles.rail} role="group" aria-label={label}>

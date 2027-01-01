@@ -88,10 +88,10 @@
     );
 }
 .tape[data-left] {
-  --fade-left: 14px;
+  --fade-left: min(14px, var(--selected-left, 14px));
 }
 .tape[data-right] {
-  --fade-right: 22px;
+  --fade-right: min(22px, var(--selected-right, 22px));
 }
 .bar > :not(.ticks) {
   transform: translateX(var(--label-x));
@@ -287,9 +287,16 @@
   min-height: 64px;
 }
 .toolbar button:first-child {
+  margin-inline-start: -6px;
   padding-inline: 6px;
+  min-width: 0;
+  white-space: nowrap;
   font-size: 16px;
   letter-spacing: -0.03em;
+}
+.toolbar small {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .toolbar button:disabled {
   opacity: 1;

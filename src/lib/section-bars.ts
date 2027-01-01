@@ -48,8 +48,24 @@ export function sectionBarsLayout(start: Tempo, changes: SectionChange[], count:
   return { bars, total, shortest, timed };
 }
 
-export function editBar(changes: SectionChange[], bar: number, patch: Partial<SectionChange>) {
-  const existing = changes.find((c) => c.bar === bar);
+/** A merge can put a starting tempo and a separate first-bar change at the
+ * same boundary. Match playback order for each field, keeping both records. */
+export function barChange(changes: SectionChange[], bar: number, field: 'meter' | 'bpm' | 'note') {
+  return (
+    changes.findLast((c) => c.bar === bar && c[field]) ?? changes.findLast((c) => c.bar === bar)
+  );
+}
+
+export function editBar(
+  changes: SectionChange[],
+  bar: number,
+  patch: Partial<SectionChange>,
+  existing = barChange(
+    changes,
+    bar,
+    'note' in patch ? 'note' : 'bpm' in patch || 'toBar' in patch ? 'bpm' : 'meter',
+  ),
+) {
   const next: SectionChange = {
     ...(existing ?? { id: uid(), bar, meter: '', bpm: null, note: '' }),
     ...patch,
@@ -76,9 +92,11 @@ export function setBarMeter(
     changes.filter((c) => c.bar < bar),
     count,
   ).end;
-  const current = changes.find((c) => c.bar === bar);
-  const old = nextTempo(before, current ?? {});
-  const following = changes.find((c) => c.bar === bar + 1);
+  const current = barChange(changes, bar, 'meter');
+  const atBar = (list: SectionChange[]) =>
+    list.filter((c) => c.bar === bar).reduce(nextTempo, before);
+  const old = atBar(changes);
+  const following = barChange(changes, bar + 1, 'meter');
   const unit = stateTempo(before, { meter, bpm: null, relation }).tempoUnit;
   // Old charts with no stored unit count the written beat at *each* metre.
   // Avoid turning that into an explicit unit that carries across later changes.
@@ -86,11 +104,17 @@ export function setBarMeter(
     before.unit || unit !== writtenUnit(before.meter) || unit !== writtenUnit(meter)
       ? unit
       : undefined;
-  const next = editBar(changes, bar, {
+  // A merged section may also restate its first metre at the join. Inheriting
+  // must clear both declarations, leaving independent tempo and note data.
+  let next = editBar(changes, bar, {
     meter: meter === before.meter ? '' : meter,
     tempoUnit: current?.bpm ? (current.tempoUnit ?? stated) : stated,
   });
-  let edited = nextTempo(before, next.find((c) => c.bar === bar) ?? {});
+  if (meter === before.meter) {
+    for (const c of next.filter((c) => c.bar === bar && c.meter))
+      next = editBar(next, bar, { meter: '', ...(!c.bpm && { tempoUnit: undefined }) }, c);
+  }
+  let edited = atBar(next);
   // Reverting an odd bar also clears its redundant return. Keep any independent
   // note, pulse change or ramp on that boundary.
   if (
@@ -101,25 +125,20 @@ export function setBarMeter(
     nextTempo(old, following).unit === edited.unit
   )
     return editBar(next, bar + 1, { meter: '', tempoUnit: undefined });
-  if (
-    (!only && !following?.meter) ||
-    bar >= count ||
-    (meter === old.meter && edited.unit === old.unit)
-  )
-    return next;
+  if (bar >= count || (meter === old.meter && edited.unit === old.unit)) return next;
 
-  let result = following?.meter ? next : editBar(next, bar + 1, { meter: old.meter });
+  let result = !only || following?.meter ? next : editBar(next, bar + 1, { meter: old.meter });
   // An explicit pulse can be necessary for the odd bar (e.g. quavers held
   // into 6/8). Preserve the original pulse until the two histories converge.
   let original = old;
   for (const change of result.filter((c) => c.bar > bar).sort((a, b) => a.bar - b.bar)) {
-    original = nextTempo(original, changes.find((c) => c.bar === change.bar) ?? {});
+    original = nextTempo(original, changes.find((c) => c.id === change.id) ?? {});
     edited = nextTempo(edited, change);
-    if (edited.unit === original.unit) break;
+    if (edited.meter === original.meter && edited.unit === original.unit) break;
     if (!change.meter) continue;
     const expected = original.unit ?? writtenUnit(original.meter);
     if (expected && expected !== (edited.unit ?? writtenUnit(edited.meter))) {
-      result = editBar(result, change.bar, { tempoUnit: expected });
+      result = editBar(result, change.bar, { tempoUnit: expected }, change);
       edited = { ...edited, unit: expected };
     }
   }

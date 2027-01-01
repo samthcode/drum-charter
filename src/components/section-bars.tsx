@@ -14,7 +14,13 @@ import { ChartSpline, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import { scoreName, type SheetsDraft } from '@/lib/drums';
 import { playedTempo } from '@/lib/playback/chart-tempo';
 import { scoresByBar, placeNote } from '@/lib/score-placement';
-import { barTempoReading, editBar, sectionBarsLayout, setBarMeter } from '@/lib/section-bars';
+import {
+  barChange,
+  barTempoReading,
+  editBar,
+  sectionBarsLayout,
+  setBarMeter,
+} from '@/lib/section-bars';
 import { buildSectionRuns } from '@/lib/section-tempo';
 import { meterRelation } from '@/lib/section-meter';
 import { tempoText, type Tempo } from '@/lib/tempo-unit';
@@ -124,7 +130,8 @@ export function SectionBars({
       </div>
     );
 
-  const change = changes.find((c) => c.bar === bar);
+  const change = barChange(changes, bar, 'meter');
+  const barNote = barChange(changes, bar, 'note')?.note;
   const sheet = heard[bar - 1];
   const score =
     sheet?.playsFrom?.bar === bar
@@ -267,7 +274,7 @@ export function SectionBars({
           <>
             {row('score', 'Score', sheet ? scoreName(sheet) : score ? 'Not heard' : '＋ Add score')}
             {row('meter', 'Time signature', current.meter)}
-            {row('note', 'Bar note', change?.note || 'Add note')}
+            {row('note', 'Bar note', barNote || 'Add note')}
           </>
         )}
         {tool === 'meter' && (
@@ -323,7 +330,7 @@ export function SectionBars({
               maxLength={1000}
               placeholder="e.g. Half-time feel"
               disabled={limit}
-              value={change?.note ?? ''}
+              value={barNote ?? ''}
               onChange={(e) => update(editBar(changes, bar, { note: e.target.value }))}
             />
           </label>

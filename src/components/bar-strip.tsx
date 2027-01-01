@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEven
 import type { SectionChange } from '@/lib/model-core';
 import { Plus } from 'lucide-react';
 import { scoreName, type DrumSheet } from '@/lib/drums';
-import { barTempoReading, type SectionBar } from '@/lib/section-bars';
+import { barChange, barTempoReading, type SectionBar } from '@/lib/section-bars';
 import { tempoWords, tempoUnitText, tempoText } from '@/lib/tempo-unit';
 import styles from './section-bars.module.css';
 
@@ -68,14 +68,27 @@ export function BarStrip({
     y: number;
     start: number;
     range: number;
-    low: number;
     index: number;
   } | null>(null);
   const released = useRef(false);
   const bpms = bars.flatMap((b) => [b.bpm, b.endBpm]).filter(Boolean);
-  const low = drag?.low ?? Math.min(...bpms) - 10;
-  const range = drag?.range ?? Math.max(...bpms) + 10 - low;
-  const y = (n: number) => Math.max(33, Math.min(104, 104 - ((n - low) * 71) / range));
+  // Keep the same scale through a drag and release. Leave room above and below
+  // the curve, expanding only the edge approached by the moving handle.
+  const min = Math.min(...bpms);
+  const max = Math.max(...bpms);
+  const [axis, setAxis] = useState<{ min: number; max: number } | null>(null);
+  if (!handles && axis) setAxis(null);
+  const bounds = axis ?? { min, max };
+  const pad = Math.max(24, bounds.max - bounds.min);
+  // Ease out towards the edge instead of stopping the dot at a hard limit.
+  function extend(distance: number) {
+    const beyond = Math.max(0, distance - pad / 2);
+    return (beyond * beyond) / (beyond + pad / 2);
+  }
+  const low = bounds.min - pad - extend(bounds.min - min);
+  const high = bounds.max + pad + extend(max - bounds.max);
+  const range = high - low;
+  const y = (n: number) => 104 - ((n - low) * 71) / range;
 
   function track() {
     const el = tape.current!;
@@ -127,11 +140,10 @@ export function BarStrip({
     if (reveal && to !== undefined) {
       if (to < el.scrollLeft + 22) el.scrollLeft = to - 36;
       else if (to > el.scrollLeft + el.clientWidth - 22) el.scrollLeft = to - el.clientWidth + 36;
-    } else if (
-      navigate &&
-      (left < el.scrollLeft - 0.5 || right > el.scrollLeft + el.clientWidth + 0.5)
-    ) {
-      el.scrollLeft = left - Math.max(24, (el.clientWidth - (right - left)) / 2);
+    } else if (navigate) {
+      if (left < el.scrollLeft - 0.5 || right - left > el.clientWidth) el.scrollLeft = left - 14;
+      else if (right > el.scrollLeft + el.clientWidth + 0.5)
+        el.scrollLeft = Math.min(left, right - el.clientWidth + 22);
     }
     track();
   }, [left, right, to, revealTarget, selected, drag, dragLeft, tool]);
@@ -145,7 +157,7 @@ export function BarStrip({
   function labelOffset(b: SectionBar) {
     const overflow = Math.max(0, (b.width * scale - view.width) / 2);
     const offset = view.left + view.width / 2 - (b.left + b.width / 2) * scale;
-    return Math.min(overflow, Math.max(-overflow, offset)) + 'px';
+    return Math.min(overflow, Math.max(-overflow, offset));
   }
   const labels = [];
   for (let cursor = 0; cursor < bars.length;) {
@@ -155,6 +167,8 @@ export function BarStrip({
     while (sheet && end < bars.length && heard[end] === sheet) end++;
     if (pos(end) * scale >= view.left - 100 && pos(i) * scale <= view.left + view.width + 100) {
       const name = sheet ? scoreName(sheet) : 'Add score';
+      const offset = labelOffset(bars[i]);
+      const centre = (pos(i) + bars[i].width / 2) * scale + offset - view.left;
       labels.push(
         <div
           className={styles.span}
@@ -168,11 +182,9 @@ export function BarStrip({
             aria-label={name + ' at bar ' + (i + 1)}
             onClick={() => onSelect(i, true)}
           >
-            {sheet ? (
-              name
-            ) : (
-              <Plus size={16} style={{ transform: `translateX(${labelOffset(bars[i])})` }} />
-            )}
+            {sheet
+              ? name
+              : centre >= 8 && <Plus size={16} style={{ transform: `translateX(${offset}px)` }} />}
           </button>
         </div>,
       );
@@ -214,6 +226,16 @@ export function BarStrip({
       <div
         data-bar-strip=""
         className={styles.tape}
+        style={
+          // Shorten the edge fade around a fully visible selection instead of
+          // moving the bar under the finger.
+          left >= view.left && right <= view.left + view.width + 0.5
+            ? ({
+                '--selected-left': left - view.left + 'px',
+                '--selected-right': Math.max(0, view.left + view.width - right) + 'px',
+              } as CSSProperties)
+            : undefined
+        }
         role="group"
         aria-label="Section bars"
         ref={tape}
@@ -265,7 +287,7 @@ export function BarStrip({
             const shown = barTempoReading(b);
             const speed = shown.bpm;
             const unit = tempoUnitText(b.meter, shown.unit);
-            const note = changes.find((c) => c.bar === i + 1)?.note;
+            const note = barChange(changes, i + 1, 'note')?.note;
             return (
               <button
                 key={i}
@@ -276,7 +298,7 @@ export function BarStrip({
                     ...colour(i),
                     left: percent(b.left),
                     width: percent(b.width),
-                    '--label-x': labelOffset(b),
+                    '--label-x': labelOffset(b) + 'px',
                   } as CSSProperties
                 }
                 aria-label={[
@@ -350,12 +372,12 @@ export function BarStrip({
                     e.stopPropagation();
                     if (e.button !== 0) return;
                     e.currentTarget.setPointerCapture(e.pointerId);
+                    setAxis(bounds);
                     setDrag({
                       x: pos(handle.index) * scale - tape.current!.scrollLeft,
                       y: e.clientY,
                       start: handle.value,
                       range,
-                      low,
                       index: i,
                     });
                   }}

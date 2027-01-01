@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import { sectionBarsLayout, setBarMeter, editBar } from './section-bars';
 import { buildSectionRuns, secondsInBars } from './section-tempo';
-import type { SectionChange } from './model-core';
+import { newChart, newSection, type SectionChange } from './model-core';
+import { mergeWithNext } from './arrange';
 
 const start = { meter: '4/4', bpm: 96 };
 const ramp: SectionChange = { id: 'build', bar: 3, toBar: 7, bpm: 120, meter: '', note: 'Build' };
@@ -70,15 +71,36 @@ test('one odd bar preserves the written beats of legacy changes with no pulse ma
   }
 });
 
-test('reverting to an implicit metre keeps the pulse carried by its return marker', () => {
-  const changes = editBar(editBar([], 2, { meter: '4/4', tempoUnit: 'quarter' }), 3, {
+test.each([true, false])('Inherit keeps the next written pulse (this bar only: %s)', (only) => {
+  const changes = editBar(editBar([], 2, { meter: '4/4', tempoUnit: 'quarter' }), only ? 3 : 4, {
     meter: '6/8',
   });
   const initial = { meter: '6/8', bpm: 120 };
-  const result = setBarMeter(initial, changes, 5, 2, '6/8', true);
+  const result = setBarMeter(initial, changes, 5, 2, '6/8', only);
   expect(sectionBarsLayout(initial, result, 5).bars.map((b) => b.seconds)).toEqual([
-    3, 3, 1.5, 1.5, 1.5,
+    3,
+    3,
+    only ? 1.5 : 3,
+    1.5,
+    1.5,
   ]);
+});
+
+test('editing and removing a merged ramp keeps the starting tempo and note at the join', () => {
+  const chart = newChart('song');
+  const first = { ...newSection('A', 'verse'), bars: 4, barsAuto: false };
+  const second = { ...newSection('B', 'verse'), bars: 4, barsAuto: false, bpm: 100 };
+  chart.content.bpm = start.bpm;
+  chart.content.sections = [first, second];
+  second.changes = editBar([], 1, { bpm: 150, toBar: 'end', note: 'Build' });
+  expect(mergeWithNext(chart, first.id)).toBe(true);
+  const edited = editBar(first.changes, 5, { bpm: 160 });
+  const { bars } = sectionBarsLayout(start, edited, 8);
+  expect(bars[4].bpm).toBe(100);
+  expect(bars[7].endBpm).toBe(160);
+  const removed = editBar(edited, 5, { bpm: null });
+  expect(sectionBarsLayout(start, removed, 8).bars[7].endBpm).toBe(100);
+  expect(removed).toContainEqual(expect.objectContaining({ bar: 5, note: 'Build' }));
 });
 
 test('This bar restores the pulse even if only the relation changed', () => {

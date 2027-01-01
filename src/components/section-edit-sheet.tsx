@@ -829,7 +829,11 @@ export function SectionEditSheet({
                 type="button"
                 className={styles.sheetBarAction}
                 ref={sectionTimingLink}
-                title={changes.length ? 'Review changes to neighbouring bar counts' : undefined}
+                title={
+                  changes.length
+                    ? `${changes.length} neighbouring bar ${changes.length === 1 ? 'count' : 'counts'} to review`
+                    : undefined
+                }
                 onClick={(event) => {
                   const dialog = event.currentTarget.closest('dialog');
                   barsScroll.current = {

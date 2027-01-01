@@ -1,7 +1,7 @@
 'use client';
 import { Minus, Plus, Undo2 } from 'lucide-react';
 import { useState } from 'react';
-import { barBpm, barTempoReading, editBar, type SectionBar } from '@/lib/section-bars';
+import { barChange, barBpm, barTempoReading, editBar, type SectionBar } from '@/lib/section-bars';
 import type { SectionChange } from '@/lib/model-core';
 import { tempoText, tempoUnitText, type Tempo } from '@/lib/tempo-unit';
 import type { Handle } from './bar-strip';
@@ -53,9 +53,10 @@ export function barTempo({
   // moving or replacing the interruption, or silently extending the ramp.
   const stop = Math.min(last, arrival);
   const interrupted = !!ramp && stop < arrival;
-  const previous = tempos.findLast((c) => c.bar < from);
-  const existing = changes.find((c) => c.bar === from);
-  const incoming = from === 1 ? start.bpm : bars[from - 2].endBpm;
+  const existing = barChange(changes, from, 'bpm');
+  const previous = tempos.findLast((c) => c.bar <= from && c !== existing);
+  const joinedStart = previous?.bar === from && !previous.toBar ? previous : undefined;
+  const incoming = joinedStart?.bpm ?? (from === 1 ? start.bpm : bars[from - 2].endBpm);
   const canRamp = incoming > 0 && (!!existing || changes.length < 100);
   const limit = changes.length >= 100 && !existing && !base;
   const clear = (list: SectionChange[]) =>
@@ -91,7 +92,7 @@ export function barTempo({
     onSelect(next);
   }
   const handles: Handle[] = [];
-  if (ramp && !previous && incoming && incoming === here.bpm) {
+  if (ramp && (!previous || joinedStart) && incoming && incoming === here.bpm) {
     handles.push({
       index: from - 1,
       label: 'Starting BPM',
@@ -99,7 +100,10 @@ export function barTempo({
       max,
       position: here.bpm,
       sensitivity: factor,
-      set: (n) => onStart(stored(n)),
+      set: (n) => {
+        if (joinedStart) onChange(editBar(changes, from, { bpm: stored(n) }, joinedStart));
+        else onStart(stored(n));
+      },
     });
   }
   if (target && !limit)
@@ -124,7 +128,11 @@ export function barTempo({
               onChange={(e) => move(Number(e.target.value))}
             >
               {bars.slice(0, stop - 1).map((_, i) => (
-                <option key={i} value={i + 1} disabled={i + 1 <= (previous?.bar ?? 0)}>
+                <option
+                  key={i}
+                  value={i + 1}
+                  disabled={i + 1 !== from && i + 1 <= (previous?.bar ?? 0)}
+                >
                   Bar {i + 1}
                 </option>
               ))}
