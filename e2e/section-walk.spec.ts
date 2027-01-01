@@ -467,7 +467,7 @@ test('Back still asks about a section after a score opened over it has closed', 
   await openChart(page, false, written);
   await page.getByRole('button', { name: 'Cut sections', exact: true }).click();
   await expect(page).toHaveURL(/\/cut$/);
-  await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
+  await page.getByRole('button', { name: 'Edit Verse 1 bars: 8' }).click();
   await page.getByLabel('Section notes').fill('Cross-stick');
   await button(page, 'Add sheet music').click();
   const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
