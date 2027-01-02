@@ -6368,6 +6368,7 @@ html[data-scroll-locked='true'] .sheet-head {
   /* Per-frame JS springs drive opacity on morphing buttons and exit ghosts directly, so CSS
      opacity transitions must not lag behind or smooth away their per-frame writes. */
   .pill-hero[data-width-morphing='true'],
+  .pill-hero[data-swap-morph='true'],
   .pill-hero-exit-ghost {
     transition-property: background-color, color;
   }
@@ -6510,6 +6511,7 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .pill-hero-exit-ghost {
     pointer-events: none;
+    font-weight: inherit;
   }
   /* Dynamic space-driven icon & squeeze tiers controlled by PillActionGroup[data-fit] */
   .pill-action-group[data-fit='squeezed'] .pill-hero[data-squeeze='true'],

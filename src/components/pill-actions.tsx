@@ -503,7 +503,7 @@ export function PillActionGroup({
   const groupRef = useRef<HTMLDivElement>(null);
   const measuringRef = useRef(false);
   const prevSnapshotsRef = useRef<
-    { sig: string; width: number; html: string; className: string }[]
+    { sig: string; width: number; settledWidth: number; html: string; className: string }[]
   >([]);
   const activeSpringsRef = useRef<{ cancel: () => void }[]>([]);
   const ghostsRef = useRef<HTMLElement[]>([]);
@@ -676,12 +676,16 @@ export function PillActionGroup({
       const addedCount = currentButtons.length - prev.length;
       const nextLastWidth = nextLast.getBoundingClientRect().width;
 
-      const nextSnaps = currentButtons.map((btn) => ({
-        sig: sigOf(btn),
-        width: btn.getBoundingClientRect().width,
-        html: btn.innerHTML,
-        className: btn.className,
-      }));
+      const nextSnaps = currentButtons.map((btn) => {
+        const w = btn.getBoundingClientRect().width;
+        return {
+          sig: sigOf(btn),
+          width: w,
+          settledWidth: w,
+          html: btn.innerHTML,
+          className: btn.className,
+        };
+      });
       prevSnapshotsRef.current = nextSnaps;
 
       if (prevLast && sigOf(nextLast) === prevLast.sig && !nextLast.dataset.widthMorphing) {
@@ -755,12 +759,16 @@ export function PillActionGroup({
       clearAnimations();
 
       const settledLastWidth = nextLast.getBoundingClientRect().width;
-      prevSnapshotsRef.current = currentButtons.map((btn) => ({
-        sig: sigOf(btn),
-        width: btn.getBoundingClientRect().width,
-        html: btn.innerHTML,
-        className: btn.className,
-      }));
+      prevSnapshotsRef.current = currentButtons.map((btn) => {
+        const w = btn.getBoundingClientRect().width;
+        return {
+          sig: sigOf(btn),
+          width: w,
+          settledWidth: w,
+          html: btn.innerHTML,
+          className: btn.className,
+        };
+      });
       if (
         prevLast &&
         sigOf(nextLast) === prevLast.sig &&
@@ -774,6 +782,8 @@ export function PillActionGroup({
       const removed = prev.slice(0, prev.length - currentButtons.length);
       for (const item of removed) {
         if (item.width <= 8) continue;
+        const fullWidth = Math.max(1, item.settledWidth || item.width);
+        const startRatio = Math.max(0, Math.min(1, item.width / fullWidth));
         const ghost = document.createElement('span');
         ghost.className = `${item.className} pill-hero-exit-ghost`;
         ghost.dataset.exitGhost = 'true';
@@ -789,6 +799,20 @@ export function PillActionGroup({
         const padR = parseFloat(ghostStyle.paddingRight) || 0;
         const ghostBody = ghost.querySelector<HTMLElement>(':scope > .pill-hero-body');
 
+        const applyGhostFrame = (w: number) => {
+          const ratio = Math.max(0, Math.min(1, w / fullWidth));
+          ghost.style.width = `${w.toFixed(2)}px`;
+          ghost.style.paddingLeft = `${(padL * ratio).toFixed(2)}px`;
+          ghost.style.paddingRight = `${(padR * ratio).toFixed(2)}px`;
+          ghost.style.opacity = `${Math.min(1, ratio * 1.15).toFixed(3)}`;
+          if (ghostBody) {
+            // Fade the label out cleanly before the capsule gets too narrow for its text.
+            ghostBody.style.opacity = Math.max(0, (ratio - 0.55) / 0.45).toFixed(3);
+          }
+        };
+        // Initialise frame 0 from the live fraction so an interrupted enter never flashes to 100%.
+        if (startRatio < 1) applyGhostFrame(item.width);
+
         let finishRef: (() => void) | null = null;
         const cleanup = () => {
           ghost.remove();
@@ -799,30 +823,23 @@ export function PillActionGroup({
           to: 0,
           config: B2_SPRINGS.close,
           precision: 0.4,
-          onUpdate: (value) => {
-            const clamped = Math.max(0, value);
-            const ratio = Math.max(0, Math.min(1, clamped / Math.max(1, item.width)));
-            ghost.style.width = `${clamped.toFixed(2)}px`;
-            ghost.style.paddingLeft = `${(padL * ratio).toFixed(2)}px`;
-            ghost.style.paddingRight = `${(padR * ratio).toFixed(2)}px`;
-            ghost.style.opacity = `${Math.min(1, ratio * 1.15).toFixed(3)}`;
-            if (ghostBody) {
-              // Fade the label out cleanly before the capsule gets too narrow for its text.
-              ghostBody.style.opacity = Math.max(0, (ratio - 0.55) / 0.45).toFixed(3);
-            }
-          },
+          onUpdate: (value) => applyGhostFrame(Math.max(0, value)),
           onComplete: () => {
             finishRef?.();
             fitIcons(true);
             const settled = [
               ...group.querySelectorAll<HTMLElement>(':scope > .pill-hero:not([data-exit-ghost])'),
             ];
-            prevSnapshotsRef.current = settled.map((btn) => ({
-              sig: sigOf(btn),
-              width: btn.getBoundingClientRect().width,
-              html: btn.innerHTML,
-              className: btn.className,
-            }));
+            prevSnapshotsRef.current = settled.map((btn) => {
+              const w = btn.getBoundingClientRect().width;
+              return {
+                sig: sigOf(btn),
+                width: w,
+                settledWidth: w,
+                html: btn.innerHTML,
+                className: btn.className,
+              };
+            });
           },
         });
         finishRef = registerSpring(spring.cancel, cleanup).finish;
@@ -845,12 +862,16 @@ export function PillActionGroup({
     }
     clearAnimations();
     fitIcons(false);
-    prevSnapshotsRef.current = currentButtons.map((btn) => ({
-      sig: sigOf(btn),
-      width: btn.getBoundingClientRect().width,
-      html: btn.innerHTML,
-      className: btn.className,
-    }));
+    prevSnapshotsRef.current = currentButtons.map((btn) => {
+      const w = btn.getBoundingClientRect().width;
+      return {
+        sig: sigOf(btn),
+        width: w,
+        settledWidth: w,
+        html: btn.innerHTML,
+        className: btn.className,
+      };
+    });
   }, [children, transitionKey, clearAnimations, fitIcons, registerSpring, springButtonWidth]);
 
   // Registered in useLayoutEffect so parent PillSheet's synchronous pillsheet:fit event is caught
@@ -865,12 +886,16 @@ export function PillActionGroup({
       const currentButtons = [
         ...group.querySelectorAll<HTMLElement>(':scope > .pill-hero:not([data-exit-ghost])'),
       ];
-      prevSnapshotsRef.current = currentButtons.map((btn) => ({
-        sig: `${btn.dataset.tone ?? 'primary'}:${btn.getAttribute('aria-label') || btn.textContent?.trim() || ''}`,
-        width: btn.getBoundingClientRect().width,
-        html: btn.innerHTML,
-        className: btn.className,
-      }));
+      prevSnapshotsRef.current = currentButtons.map((btn) => {
+        const w = btn.getBoundingClientRect().width;
+        return {
+          sig: `${btn.dataset.tone ?? 'primary'}:${btn.getAttribute('aria-label') || btn.textContent?.trim() || ''}`,
+          width: w,
+          settledWidth: w,
+          html: btn.innerHTML,
+          className: btn.className,
+        };
+      });
     };
     dialog?.addEventListener('pillsheet:fit', onDialogFit);
     dialog?.addEventListener('pillsheet:landed', onDialogFit);
