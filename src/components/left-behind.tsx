@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, Trash2 } from 'lucide-react';
 import { downloadLeftBehind } from '@/lib/backup';
 import { dayLabel } from '@/lib/dates';
 import { useAppPathname, usePlayingPath } from '@/lib/navigation';
@@ -92,6 +92,7 @@ function LeftBehindNotice({ onLater }: { onLater: () => void }) {
           actions={
             <PillHeroButton
               kind="danger"
+              icon={<Trash2 size={14} />}
               onClick={() =>
                 sheet.current?.close({ onAfterClose: () => forgetUnsaved(edits.page) })
               }

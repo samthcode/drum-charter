@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
+import { Plus } from 'lucide-react';
 import { pluralize } from '@/lib/format';
 import { now, uid, type Setlist } from '@/lib/model-core';
 import { useAppRouter as useRouter } from '@/lib/navigation';
@@ -11,7 +12,7 @@ import {
   setlistCoverSongs,
 } from '@/lib/setlists';
 import { useDiscardGuard } from './discard-guard';
-import { PillHeroButton } from './pill-dock';
+import { PillHeroButton, SUCCESS_CLOSE_MS, useSuccessFlash } from './pill-dock';
 import { CoverStack } from './song-art';
 import { useToast } from './toast';
 import { Field, PillSheet, type PillSheetHandle } from './ui';
@@ -36,9 +37,10 @@ export function AddToSetlistSheet({
   const router = useRouter();
   const formId = useId();
   const sheetRef = useRef<PillSheetHandle>(null);
+  const createFlash = useSuccessFlash(0);
   const [name, setName] = useState('');
   const discard = useDiscardGuard({
-    dirty: Boolean(name.trim()),
+    dirty: !createFlash.succeeded && Boolean(name.trim()),
     sheet: sheetRef,
     what: 'The new setlist’s name will be lost.',
   });
@@ -69,16 +71,23 @@ export function AddToSetlistSheet({
 
   function create() {
     const clean = name.trim();
-    if (!clean || atLimit) return;
+    if (!clean || atLimit || createFlash.succeeded) return;
     const setlist: Setlist = { id: uid(), name: clean, notes: '', updatedAt: now(), entries: [] };
     let added = 0;
     mutate((lib) => {
       lib.setlists.unshift(structuredClone(setlist));
       added = addChartsToSetlist(lib, setlist.id, chartIds);
     });
-    finish(`${clean} made with ${pluralize(added, 'song')}`, {
-      label: 'Open',
-      onClick: () => router.push(`/setlists/${setlist.id}`),
+    createFlash.trigger();
+    sheetRef.current?.close({
+      bump: true,
+      flashDelayMs: SUCCESS_CLOSE_MS,
+      onAfterClose: () => {
+        onAdded();
+        showToast(`${clean} made with ${pluralize(added, 'song')}`, {
+          action: { label: 'Open', onClick: () => router.push(`/setlists/${setlist.id}`) },
+        });
+      },
     });
   }
 
@@ -118,7 +127,14 @@ export function AddToSetlistSheet({
         actions={
           <>
             <span className="pill-sheet-context">{name.trim() ? 'New setlist' : songs}</span>
-            <PillHeroButton type="submit" form={formId} disabled={!name.trim() || atLimit}>
+            <PillHeroButton
+              type="submit"
+              form={formId}
+              icon={<Plus size={15} />}
+              succeeded={createFlash.succeeded}
+              successLabel="Created"
+              disabled={!name.trim() || atLimit}
+            >
               Create setlist
             </PillHeroButton>
           </>

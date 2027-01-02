@@ -11,7 +11,7 @@ import type { Library } from '@/lib/model-core';
 import { useWorkspace } from './workspace';
 import { useBackupCheck } from './use-backup-check';
 import { PillSheet, type PillSheetHandle } from './ui';
-import { PillHeroButton, PillIconCell } from './pill-dock';
+import { PillActionGroup, PillHeroButton } from './pill-dock';
 
 export type DeleteTarget =
   { kind: 'chart' | 'song' | 'setlist'; id: string } | { kind: 'songs'; ids: readonly string[] };
@@ -79,10 +79,12 @@ export function DeleteItemDialog({
       initialFocus=".pill-sheet-dismiss"
       actions={
         exists ? (
-          <>
-            <PillIconCell
-              label={`Download ${kind === 'song' ? 'library' : 'project'} backup`}
-              divided
+          <PillActionGroup>
+            <PillHeroButton
+              kind="secondary"
+              iconOnly
+              aria-label={`Download ${kind === 'song' ? 'library' : 'project'} backup`}
+              title={`Download ${kind === 'song' ? 'library' : 'project'} backup`}
               onClick={() => {
                 const downloaded = setlist
                   ? downloadProjectBackup(library, setlist.name, { setlistId: setlist.id })
@@ -93,11 +95,12 @@ export function DeleteItemDialog({
                 void reportBackup(downloaded, 'Backup downloaded');
               }}
             >
-              <Download size={16} aria-hidden="true" />
-            </PillIconCell>
+              <Download size={15} aria-hidden="true" />
+            </PillHeroButton>
 
             <PillHeroButton
               kind="danger"
+              icon={<Trash2 size={14} />}
               onClick={() => {
                 const path = window.location.pathname;
                 const deletingCurrentPage =
@@ -119,10 +122,9 @@ export function DeleteItemDialog({
                 else sheetRef.current?.close({ bump: false, onAfterClose: done });
               }}
             >
-              <Trash2 size={15} aria-hidden="true" />
               {several ? 'Delete' : action}
             </PillHeroButton>
-          </>
+          </PillActionGroup>
         ) : undefined
       }
     >

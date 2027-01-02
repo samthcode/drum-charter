@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
-import { Check, Copy, Crown, FilePlus2 } from 'lucide-react';
+import { Check, Copy, Crown, FilePlus2, Plus } from 'lucide-react';
 import {
   blankArrangement,
   chartDisplayNames,
@@ -14,7 +14,7 @@ import { bpmLabel, pluralize } from '@/lib/format';
 import { duplicateChart, uid, type Chart } from '@/lib/model-core';
 import { useAppRouter as useRouter } from '@/lib/navigation';
 import { useDiscardGuard } from './discard-guard';
-import { PillHeroButton } from './pill-dock';
+import { PillHeroButton, SUCCESS_CLOSE_MS, useSuccessFlash } from './pill-dock';
 import { usePreferences } from './preferences';
 import { ErrorMessage, Field, PillSheet, type PillSheetHandle } from './ui';
 import { useWorkspace } from './workspace';
@@ -150,7 +150,12 @@ export function NewArrangementSheet({
                 ? 'Starts blank'
                 : `Copies ${labels.get(source) ?? 'an arrangement'}`}
             </span>
-            <PillHeroButton type="submit" form={formId} disabled={!name.trim()}>
+            <PillHeroButton
+              type="submit"
+              form={formId}
+              icon={<Plus size={15} />}
+              disabled={!name.trim()}
+            >
               Create
             </PillHeroButton>
           </>
@@ -223,18 +228,19 @@ export function RenameArrangementSheet({
   const { library, mutate } = useWorkspace();
   const formId = useId();
   const sheetRef = useRef<PillSheetHandle>(null);
+  const saveFlash = useSuccessFlash(0);
   const stored = library.charts.find((chart) => chart.id === chartId)?.content.name ?? '';
   const [name, setName] = useState(stored);
   const [error, setError] = useState('');
   const discard = useDiscardGuard({
-    dirty: name.trim() !== stored,
+    dirty: !saveFlash.succeeded && name.trim() !== stored,
     sheet: sheetRef,
     what: 'The new name will be lost.',
   });
 
   function save() {
     const value = name.trim();
-    if (!value) return;
+    if (!value || saveFlash.succeeded) return;
     try {
       mutate((current) => {
         const chart = current.charts.find((item) => item.id === chartId);
@@ -246,7 +252,12 @@ export function RenameArrangementSheet({
       setError(reason instanceof Error ? reason.message : 'This arrangement could not be saved.');
       return;
     }
-    sheetRef.current?.close({ bump: true, onAfterClose: () => onSaved(value) });
+    saveFlash.trigger();
+    sheetRef.current?.close({
+      bump: true,
+      flashDelayMs: SUCCESS_CLOSE_MS,
+      onAfterClose: () => onSaved(value),
+    });
   }
 
   return (
@@ -261,7 +272,14 @@ export function RenameArrangementSheet({
         actions={
           <>
             <span className="pill-sheet-context">Rename arrangement</span>
-            <PillHeroButton type="submit" form={formId} disabled={!name.trim()}>
+            <PillHeroButton
+              type="submit"
+              form={formId}
+              icon={<Check size={15} />}
+              succeeded={saveFlash.succeeded}
+              successLabel="Saved"
+              disabled={!name.trim()}
+            >
               Save
             </PillHeroButton>
           </>

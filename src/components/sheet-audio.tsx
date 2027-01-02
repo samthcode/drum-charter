@@ -2,12 +2,14 @@
 
 import { Suspense, useEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
 import {
+  Check,
   ChevronUp,
   ChevronRight,
   ExternalLink,
   LoaderCircle,
   Pause,
   Play,
+  RotateCcw,
   SlidersHorizontal,
 } from 'lucide-react';
 import type { Chart, Song } from '@/lib/model';
@@ -36,7 +38,14 @@ import {
   durationLabel,
   numeric,
 } from './ui';
-import { PillCell, PillIconCell, PillHeroButton } from './pill-dock';
+import {
+  PillActionGroup,
+  PillCell,
+  PillIconCell,
+  PillHeroButton,
+  SUCCESS_CLOSE_MS,
+  useSuccessFlash,
+} from './pill-dock';
 
 function PreviewPlay({
   preview,
@@ -163,6 +172,7 @@ export function useSheetAudio({
   const [reviewKey, setReviewKey] = useState<string>();
   const reviewing = review && review.key === reviewKey;
   const detailsRef = useRef<PillSheetHandle>(null);
+  const applyFlash = useSuccessFlash(0);
   const reviewLink = useRef<HTMLButtonElement>(null);
   const reviewBody = useRef<HTMLDivElement>(null);
   function backToPreview() {
@@ -282,26 +292,32 @@ export function useSheetAudio({
       }
       className="audio-drawer"
       onClose={() => {
+        applyFlash.reset();
         timing.setEditingTempo(false);
         onCloseDetails();
       }}
       initialFocus=".pill-sheet-dismiss"
       actions={
         reviewing ? (
-          <>
-            <button
-              type="button"
-              className="pill-sheet-back-btn"
+          <PillActionGroup>
+            <PillHeroButton
+              kind="secondary"
+              icon={<RotateCcw size={14} />}
               onClick={() => {
                 dismiss();
                 backToPreview();
               }}
             >
               Keep current
-            </button>
+            </PillHeroButton>
             <PillHeroButton
+              icon={<Check size={15} />}
+              succeeded={applyFlash.succeeded}
+              successLabel="Applied"
               onClick={() => {
+                applyFlash.trigger();
                 detailsRef.current?.close({
+                  flashDelayMs: SUCCESS_CLOSE_MS,
                   onAfterClose: () => {
                     setReviewKey(undefined);
                     onApplyReview(review);
@@ -311,7 +327,7 @@ export function useSheetAudio({
             >
               Apply
             </PillHeroButton>
-          </>
+          </PillActionGroup>
         ) : (
           <>
             <PillIconCell label="Change" divided onClick={() => setOptions(true)}>

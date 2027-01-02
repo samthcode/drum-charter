@@ -69,7 +69,13 @@ import {
 import { AppLink as Link } from './app-link';
 import { useLyricNotice } from './lyric-notice';
 import { NotFoundPage } from './not-found';
-import { PillAnchorLink, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
+import {
+  PillActionGroup,
+  PillAnchorLink,
+  PillDock,
+  PillHeroButton,
+  useSuccessFlash,
+} from './pill-dock';
 import { PRINT_FONT_CSS, PrintPage, type HitHandlers } from './print-page';
 import { useToast } from './toast';
 import { useCrossStick } from './use-cross-stick';
@@ -527,16 +533,19 @@ function ExportEditor({ subject }: { subject: Subject }) {
       undoChoice ? { action: { label: 'Undo', onClick: () => setChoice(undoChoice) } } : undefined,
     );
   }
+  const copyFlash = useSuccessFlash();
   function copyText(text: string, undoChoice?: Choice) {
     const label = markdown ? 'Markdown copied' : 'Plain text copied';
     void navigator.clipboard?.writeText(text).then(
-      () =>
+      () => {
+        copyFlash.trigger();
         showToast(
           undoChoice ? `${label} without lyrics` : label,
           undoChoice
             ? { action: { label: 'Undo', onClick: () => setChoice(undoChoice) } }
             : undefined,
-        ),
+        );
+      },
       () => showToast('Couldn’t copy. Use Download instead.', { tone: 'notice' }),
     );
   }
@@ -1022,29 +1031,39 @@ function ExportEditor({ subject }: { subject: Subject }) {
         idle={
           <>
             <span className="pill-mode-hint">{summary}</span>
-            {isPdf ? (
-              <PillHeroButton disabled={Boolean(subject.blocked) || saving} onClick={exportPdf}>
-                <FileDown size={15} aria-hidden="true" />
-                {saving ? 'Preparing…' : 'Save PDF'}
-              </PillHeroButton>
-            ) : (
-              <>
-                <PillIconCell
-                  label={`Download ${markdown ? 'Markdown' : 'plain text'} file`}
+            <PillActionGroup transitionKey={isPdf ? 'pdf' : 'text'}>
+              {!isPdf && (
+                <PillHeroButton
+                  kind="secondary"
+                  iconOnly
+                  aria-label={`Download ${markdown ? 'Markdown' : 'plain text'} file`}
+                  title={`Download ${markdown ? 'Markdown' : 'plain text'} file`}
                   disabled={Boolean(subject.blocked)}
                   onClick={() => exportText(downloadText)}
                 >
-                  <Download size={18} aria-hidden="true" />
-                </PillIconCell>
+                  <Download size={15} aria-hidden="true" />
+                </PillHeroButton>
+              )}
+              {isPdf ? (
                 <PillHeroButton
+                  icon={<FileDown size={14} />}
+                  disabled={Boolean(subject.blocked) || saving}
+                  onClick={exportPdf}
+                >
+                  {saving ? 'Preparing…' : 'Save PDF'}
+                </PillHeroButton>
+              ) : (
+                <PillHeroButton
+                  icon={<Copy size={14} />}
+                  succeeded={copyFlash.succeeded}
+                  successLabel="Copied"
                   disabled={Boolean(subject.blocked)}
                   onClick={() => exportText(copyText)}
                 >
-                  <Copy size={15} aria-hidden="true" />
                   Copy
                 </PillHeroButton>
-              </>
-            )}
+              )}
+            </PillActionGroup>
           </>
         }
       />

@@ -1320,10 +1320,35 @@ function swapSheetContent(
     layers.push(layer(oldBody, 'top'));
   }
   if (!closing && oldFooter) layers.push(layer(oldFooter, 'footer'));
+  // Carry the rightmost pill CTA smoothly across sheet swaps when both share a tone:
+  // hide the outgoing copy's hero so the incoming one springs cleanly from its old width,
+  // and emerge any newly added cradled sibling out from behind the rightmost pill.
+  const heroSelector =
+    '.pill-action-group > .pill-hero:last-child, .pill-sheet-actions > .pill-hero:last-child';
+  const oldHero = !closing && !reduced ? oldBar?.querySelector<HTMLElement>(heroSelector) : null;
+  const newHero =
+    !closing && !reduced
+      ? dialog.querySelector<HTMLElement>(`:scope > .pill-sheet-bar ${heroSelector}`)
+      : null;
+  const carryHero = Boolean(
+    oldHero && newHero && oldHero.dataset.tone && oldHero.dataset.tone === newHero.dataset.tone,
+  );
+  const oldHeroWidth = carryHero && oldHero ? oldHero.getBoundingClientRect().width : 0;
+  const oldHadCradle = Boolean(
+    oldBar?.querySelector('.pill-action-group > .pill-hero:has(+ .pill-hero:last-child)'),
+  );
+  const newGroup = dialog.querySelector<HTMLElement>(':scope > .pill-sheet-bar .pill-action-group');
+  const newCradle = carryHero
+    ? dialog.querySelector<HTMLElement>(
+        ':scope > .pill-sheet-bar .pill-action-group > .pill-hero:has(+ .pill-hero:last-child)',
+      )
+    : null;
+
   if (!closing && oldBar) {
     oldBar
       .querySelector<HTMLElement>('.pill-sheet-dismiss')
       ?.style.setProperty('visibility', 'hidden');
+    if (carryHero && oldHero) oldHero.style.visibility = 'hidden';
     layers.push(layer(oldBar, 'bottom'));
   }
   copy.remove();
@@ -1351,10 +1376,30 @@ function swapSheetContent(
     }
   }
   incoming.push(
-    ...dialog.querySelectorAll(
-      ':scope > .pill-sheet-wash, :scope > .pill-sheet-footer, :scope > .pill-sheet-bar > .pill-sheet-actions',
-    ),
+    ...dialog.querySelectorAll(':scope > .pill-sheet-wash, :scope > .pill-sheet-footer'),
   );
+  const actionsEl = dialog.querySelector<HTMLElement>(
+    ':scope > .pill-sheet-bar > .pill-sheet-actions',
+  );
+  if (actionsEl) {
+    if (carryHero && newHero) {
+      for (const child of actionsEl.children) {
+        if (child === newHero || child === newGroup) continue;
+        incoming.push(child);
+      }
+      const heroBody = newHero.querySelector(':scope > .pill-hero-body');
+      if (heroBody) incoming.push(heroBody);
+      if (newGroup) {
+        for (const child of newGroup.children) {
+          if (child === newHero) continue;
+          if (child === newCradle && !oldHadCradle) continue;
+          incoming.push(child);
+        }
+      }
+    } else {
+      incoming.push(actionsEl);
+    }
+  }
   for (const element of incoming) {
     fades.push(
       element.animate([{ opacity: 0 }, { opacity: 1 }], {
@@ -1365,11 +1410,105 @@ function swapSheetContent(
       }),
     );
   }
+  // Pre-measure and lock starting widths synchronously BEFORE first paint so the incoming
+  // pill never paints one frame at its final width before snapping back to oldHeroWidth.
+  const targetHeroW = carryHero && newHero ? newHero.getBoundingClientRect().width : 0;
+  const morphHeroWidth = Boolean(
+    carryHero && newHero && oldHeroWidth > 10 && Math.abs(targetHeroW - oldHeroWidth) >= 2,
+  );
+  if (morphHeroWidth && newHero) {
+    newHero.dataset.swapMorph = 'true';
+    newHero.style.width = `${oldHeroWidth.toFixed(2)}px`;
+    newHero.style.minWidth = '0px';
+  }
+  const emergeCradle = Boolean(carryHero && newCradle && !oldHadCradle);
+  let targetCradleW = 0;
+  let cradlePadL = 0;
+  let cradlePadR = 0;
+  if (emergeCradle && newCradle) {
+    targetCradleW = newCradle.getBoundingClientRect().width;
+    if (targetCradleW > 10) {
+      const cs = getComputedStyle(newCradle);
+      cradlePadL = parseFloat(cs.paddingLeft) || 0;
+      cradlePadR = parseFloat(cs.paddingRight) || 0;
+      newCradle.dataset.swapMorph = 'true';
+      newCradle.style.width = '0px';
+      newCradle.style.minWidth = '0px';
+      newCradle.style.paddingLeft = '0px';
+      newCradle.style.paddingRight = '0px';
+      newCradle.style.opacity = '0';
+      newCradle.style.overflow = 'hidden';
+    }
+  }
+
   for (const fade of fades) fade.pause();
+  const swapSprings: { cancel: () => void }[] = [];
   return () => {
     for (const fade of fades) fade.play();
+    if (morphHeroWidth && newHero) {
+      swapSprings.push(
+        runSpring({
+          from: oldHeroWidth,
+          to: targetHeroW,
+          config: B2_SPRINGS.open,
+          precision: 0.25,
+          onUpdate: (v) => {
+            newHero.style.width = `${Math.max(36, v).toFixed(2)}px`;
+          },
+          onComplete: () => {
+            newHero.style.width = '';
+            newHero.style.minWidth = '';
+            delete newHero.dataset.swapMorph;
+          },
+        }),
+      );
+    }
+    if (emergeCradle && newCradle && targetCradleW > 10) {
+      swapSprings.push(
+        runSpring({
+          from: 0,
+          to: targetCradleW,
+          config: B2_SPRINGS.open,
+          precision: 0.25,
+          onUpdate: (v) => {
+            const c = Math.max(0, v);
+            const r = Math.min(1, c / Math.max(1, targetCradleW));
+            newCradle.style.width = `${c.toFixed(2)}px`;
+            newCradle.style.paddingLeft = `${(cradlePadL * r).toFixed(2)}px`;
+            newCradle.style.paddingRight = `${(cradlePadR * r).toFixed(2)}px`;
+            newCradle.style.opacity = `${Math.min(1, r * 1.35).toFixed(3)}`;
+          },
+          onComplete: () => {
+            newCradle.style.width = '';
+            newCradle.style.minWidth = '';
+            newCradle.style.paddingLeft = '';
+            newCradle.style.paddingRight = '';
+            newCradle.style.opacity = '';
+            newCradle.style.overflow = '';
+            delete newCradle.dataset.swapMorph;
+          },
+        }),
+      );
+    }
     // Safety: a layer never outlives the cross-fade, whatever happens to the animation.
-    setTimeout(() => layers.forEach((wrap) => wrap.remove()), outDuration + 400);
+    setTimeout(() => {
+      layers.forEach((wrap) => wrap.remove());
+      swapSprings.forEach((s) => s.cancel());
+      if (morphHeroWidth && newHero) {
+        newHero.style.width = '';
+        newHero.style.minWidth = '';
+        delete newHero.dataset.swapMorph;
+      }
+      if (emergeCradle && newCradle) {
+        newCradle.style.width = '';
+        newCradle.style.minWidth = '';
+        newCradle.style.paddingLeft = '';
+        newCradle.style.paddingRight = '';
+        newCradle.style.opacity = '';
+        newCradle.style.overflow = '';
+        delete newCradle.dataset.swapMorph;
+      }
+    }, outDuration + 480);
   };
 }
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { ChevronRight, LoaderCircle } from 'lucide-react';
+import { Check, ChevronRight, LoaderCircle, RotateCcw } from 'lucide-react';
 import type { Chart } from '@/lib/model-core';
 import { sectionStart } from '@/lib/section-tempo';
 import { sheetLabel } from '@/lib/sheet';
@@ -10,7 +10,7 @@ import { tempoText } from '@/lib/tempo-unit';
 import type { TimingReview } from '@/lib/timing-review';
 import { usePreferences } from './preferences';
 import { PillSheet, type PillSheetHandle } from './ui';
-import { PillHeroButton } from './pill-dock';
+import { PillActionGroup, PillHeroButton, SUCCESS_CLOSE_MS, useSuccessFlash } from './pill-dock';
 import type { useTimingReview } from './use-timing-review';
 import timingStyles from './tempo-controls.module.css';
 
@@ -72,6 +72,7 @@ export function TimingPrompt({
 }) {
   const sheet = useRef<PillSheetHandle>(null);
   const [openKey, setOpenKey] = useState<string>();
+  const applyFlash = useSuccessFlash(0);
   const { review, dismiss } = timing;
   const { bpm } = chart.content;
   const label =
@@ -107,22 +108,34 @@ export function TimingPrompt({
           sheetRef={sheet}
           title="Review timing"
           initialFocus=".pill-sheet-dismiss"
-          onClose={() => setOpenKey(undefined)}
+          onClose={() => {
+            applyFlash.reset();
+            setOpenKey(undefined);
+          }}
           actions={
-            <>
-              <button
-                type="button"
-                className="pill-sheet-back-btn"
+            <PillActionGroup>
+              <PillHeroButton
+                kind="secondary"
+                icon={<RotateCcw size={14} />}
                 onClick={() => sheet.current?.close({ onAfterClose: dismiss })}
               >
                 Keep current
-              </button>
+              </PillHeroButton>
               <PillHeroButton
-                onClick={() => sheet.current?.close({ onAfterClose: () => onApply(review) })}
+                icon={<Check size={15} />}
+                succeeded={applyFlash.succeeded}
+                successLabel="Applied"
+                onClick={() => {
+                  applyFlash.trigger();
+                  sheet.current?.close({
+                    flashDelayMs: SUCCESS_CLOSE_MS,
+                    onAfterClose: () => onApply(review),
+                  });
+                }}
               >
                 Apply
               </PillHeroButton>
-            </>
+            </PillActionGroup>
           }
         >
           <div className={timingStyles.timing}>

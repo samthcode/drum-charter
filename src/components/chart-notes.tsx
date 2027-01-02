@@ -1,8 +1,9 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
+import { Check } from 'lucide-react';
 import { useDiscardGuard } from './discard-guard';
-import { PillHeroButton } from './pill-dock';
+import { PillHeroButton, SUCCESS_CLOSE_MS, useSuccessFlash } from './pill-dock';
 import { PillSheet, type PillSheetHandle } from './ui';
 
 /** Words about the whole song, above its first section on the chart, on stage and on paper. */
@@ -32,16 +33,19 @@ export function ChartNotesSheet({
 }) {
   const formId = useId();
   const sheet = useRef<PillSheetHandle>(null);
+  const saveFlash = useSuccessFlash(0);
   const [draft, setDraft] = useState(notes);
   const dirty = draft.trim() !== notes.trim();
   const discard = useDiscardGuard({
-    dirty,
+    dirty: !saveFlash.succeeded && dirty,
     sheet,
     what: 'Your changes to these notes have not been saved.',
   });
   function save() {
+    if (saveFlash.succeeded) return;
     if (dirty) onSave(draft.trim());
-    sheet.current?.close({ bump: true });
+    saveFlash.trigger();
+    sheet.current?.close({ bump: true, flashDelayMs: SUCCESS_CLOSE_MS });
   }
   return (
     <>
@@ -54,7 +58,13 @@ export function ChartNotesSheet({
         closeLabel="Cancel"
         initialFocus="textarea"
         actions={
-          <PillHeroButton type="submit" form={formId}>
+          <PillHeroButton
+            type="submit"
+            form={formId}
+            icon={<Check size={15} />}
+            succeeded={saveFlash.succeeded}
+            successLabel="Saved"
+          >
             Save
           </PillHeroButton>
         }

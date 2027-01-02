@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { duplicateChart, newSong, uid, type Library } from '../src/lib/model';
 import { setlistFixture } from './setlist-fixture';
-import { expectSheetView, openPillSearch, pillAtRest } from './pill-helpers';
+import { expectSheetView, openPillSearch, pillAtRest, seeWhatIsThere } from './pill-helpers';
 
 function songsFixture() {
   const fixture = setlistFixture();
@@ -406,6 +406,7 @@ test('chosen songs go into a new or existing setlist in the order they were pick
   await warning.getByRole('button', { name: 'Keep editing', exact: true }).click();
   await expect(warning).toHaveCount(0);
   await expect(sheet.getByRole('textbox', { name: 'New setlist' })).toHaveValue('Sunday');
+  await seeWhatIsThere(page);
   await sheet.getByRole('button', { name: 'Create setlist', exact: true }).click();
   await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Sunday', exact: true })).toBeVisible();

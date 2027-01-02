@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, RotateCcw, Trash2 } from 'lucide-react';
 import type { Chart } from '@/lib/model-core';
 import { startAgainOptions, type StartAgainChoice } from '@/lib/start-again';
 import { PillHeroButton } from './pill-dock';
@@ -45,6 +45,7 @@ export function StartAgainSheet({
           )}
           <PillHeroButton
             kind={picked.clears ? 'danger' : 'primary'}
+            icon={picked.clears ? <Trash2 size={14} /> : <RotateCcw size={14} />}
             aria-describedby={ledger}
             onClick={() => sheet.current?.close({ onAfterClose: () => onChoose(picked.choice) })}
           >

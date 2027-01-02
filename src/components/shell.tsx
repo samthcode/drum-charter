@@ -20,6 +20,7 @@ import {
   ListMusic,
   Menu,
   Music,
+  RotateCcw,
   Settings2,
   Trash2,
 } from 'lucide-react';
@@ -40,7 +41,7 @@ import { useBackupHealth, usePreferences } from './preferences';
 import { ToastViewport } from './toast';
 import { useBackupCheck } from './use-backup-check';
 import { Button, PillSheet, SurfaceItem, type PillSheetHandle } from './ui';
-import { PillAnchorButton, PillHeroButton, PillIconCell, PillPortalContext } from './pill-dock';
+import { PillActionGroup, PillAnchorButton, PillHeroButton, PillPortalContext } from './pill-dock';
 import { AppLink } from './app-link';
 import { KeptWork } from './left-behind';
 import { SongArt } from './song-art';
@@ -311,23 +312,32 @@ export function Shell({ children }: { children: ReactNode }) {
               initialFocus=".pill-sheet-dismiss"
               actions={
                 <>
-                  <PillIconCell label="Download recovery backup" divided onClick={downloadRecovery}>
-                    <Download size={16} aria-hidden="true" />
-                  </PillIconCell>
                   <span className="pill-sheet-context">Discards unsaved tab edits</span>
-                  <PillHeroButton
-                    kind="danger"
-                    onClick={() => {
-                      setConfirmReload(false);
-                      void reload().catch(() =>
-                        setReloadError(
-                          'Reload failed. Keep this tab open and download your recovery backup.',
-                        ),
-                      );
-                    }}
-                  >
-                    Reload library
-                  </PillHeroButton>
+                  <PillActionGroup>
+                    <PillHeroButton
+                      kind="secondary"
+                      iconOnly
+                      aria-label="Download recovery backup"
+                      title="Download recovery backup"
+                      onClick={downloadRecovery}
+                    >
+                      <Download size={15} aria-hidden="true" />
+                    </PillHeroButton>
+                    <PillHeroButton
+                      kind="danger"
+                      icon={<RotateCcw size={14} />}
+                      onClick={() => {
+                        setConfirmReload(false);
+                        void reload().catch(() =>
+                          setReloadError(
+                            'Reload failed. Keep this tab open and download your recovery backup.',
+                          ),
+                        );
+                      }}
+                    >
+                      Reload library
+                    </PillHeroButton>
+                  </PillActionGroup>
                 </>
               }
             >
@@ -416,8 +426,7 @@ function NavigationSheet({
             <Settings2 size={16} aria-hidden="true" />
             <span>Settings</span>
           </AppLink>
-          <PillHeroButton disabled={!ready} onClick={onNewChart}>
-            <FilePlus2 size={15} aria-hidden="true" />
+          <PillHeroButton icon={<FilePlus2 size={14} />} disabled={!ready} onClick={onNewChart}>
             New chart
           </PillHeroButton>
         </>

@@ -1,7 +1,7 @@
 'use client';
 
 import { guardDraftNavigation, openedFrom, useAppRouter as useRouter } from '@/lib/navigation';
-import { ChevronRight, Plus, Scissors } from 'lucide-react';
+import { ChevronRight, Pencil, Plus, Scissors, Trash2 } from 'lucide-react';
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Chart, Song } from '@/lib/model';
 import { newChartForSong } from '@/lib/chart-names';
@@ -24,7 +24,7 @@ import { usePreferences } from './preferences';
 import { useWorkspace } from './workspace';
 import { useOpenChart } from './use-open-chart';
 import { Button, PillSheet, type PillSheetHandle } from './ui';
-import { PillHeroButton } from './pill-dock';
+import { PillActionGroup, PillHeroButton } from './pill-dock';
 import { SongArt } from './song-art';
 import { SetScript } from './set-script';
 import { useVisualViewport } from './use-visual-viewport';
@@ -380,15 +380,10 @@ export function QuickInput({
           onClose={() => setConfirmDiscard(false)}
           closeLabel="Cancel"
           actions={
-            <>
-              <button
-                type="button"
-                className="pill-sheet-close-label"
-                onClick={() => discardSheetRef.current?.close()}
-              >
-                Keep editing
-              </button>
+            <PillActionGroup>
               <PillHeroButton
+                kind="danger"
+                icon={<Trash2 size={14} />}
                 onClick={() =>
                   discardSheetRef.current?.close({
                     onAfterClose: () => {
@@ -400,7 +395,13 @@ export function QuickInput({
               >
                 Discard
               </PillHeroButton>
-            </>
+              <PillHeroButton
+                icon={<Pencil size={14} />}
+                onClick={() => discardSheetRef.current?.close()}
+              >
+                Keep editing
+              </PillHeroButton>
+            </PillActionGroup>
           }
         >
           {null}

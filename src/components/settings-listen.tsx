@@ -95,6 +95,7 @@ function ListenSettings() {
       <>
         <span className="pill-mode-hint">Drag handles or use arrows to reorder</span>
         <PillHeroButton
+          icon={<Check size={15} />}
           onClick={() => {
             setOrganising(false);
             // Done leaves with the mode bar; keep the place in the list instead.
@@ -106,7 +107,6 @@ function ListenSettings() {
             )?.focus();
           }}
         >
-          <Check size={15} aria-hidden="true" />
           Done
         </PillHeroButton>
       </>,

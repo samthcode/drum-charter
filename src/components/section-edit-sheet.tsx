@@ -50,13 +50,13 @@ import { cueLabel, sheetsDraft } from '@/lib/drums';
 import { playedTempo } from '@/lib/playback/chart-tempo';
 import { pendingReuse, type ReuseChoices } from '@/lib/score-reuse';
 import { HoldChart, SheetAttachments, useHoldChart, usePendingDiscard } from './sheet-music';
-import { DUR_MED, MOTION_EASE, prefersReducedMotion, SAVE_FLASH_MS } from '@/lib/motion';
+import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import { useDiscardGuard } from './discard-guard';
 import { SectionArrange, type HeadingMove } from './section-arrange';
 import type { Arrange, ArrangeAction } from './use-arrange';
 import { useWorkspaceActions } from './workspace';
 import { usePreferences } from './preferences';
-import { PillHeroButton } from './pill-dock';
+import { PillActionGroup, PillHeroButton, SUCCESS_CLOSE_MS } from './pill-dock';
 import { focusInPlace } from './use-visual-viewport';
 import { PillSheet, Switch, type PillSheetHandle } from './ui';
 import { ExpandToggle } from './expand-toggle';
@@ -660,7 +660,7 @@ export function SectionEditSheet({
     }
     setSavedFlash(true);
     onSave(saved(walk.checking));
-    sheetRef.current?.close({ bump: true, flashDelayMs: SAVE_FLASH_MS });
+    sheetRef.current?.close({ bump: true, flashDelayMs: SUCCESS_CLOSE_MS });
   }
   /** Skipping the last one ends the pass. */
   const finish = () => sheetRef.current?.close({ bump: false });
@@ -732,11 +732,17 @@ export function SectionEditSheet({
         initialFocus={initialFocusSelector}
         actions={
           page === 'timing' ? (
-            <PillHeroButton type="submit" form={formId}>
-              Done
-            </PillHeroButton>
+            <PillActionGroup transitionKey="timing">
+              <PillHeroButton type="submit" form={formId} icon={<Check size={15} />}>
+                Done
+              </PillHeroButton>
+            </PillActionGroup>
           ) : page === 'arrange' ? (
-            <PillHeroButton onClick={backToSection}>Done</PillHeroButton>
+            <PillActionGroup transitionKey="arrange">
+              <PillHeroButton icon={<Check size={15} />} onClick={backToSection}>
+                Done
+              </PillHeroButton>
+            </PillActionGroup>
           ) : (
             <>
               {onCopy && !isCue && !walk.checking && (
@@ -778,31 +784,43 @@ export function SectionEditSheet({
                   >
                     <ChevronLeft size={18} aria-hidden="true" />
                   </button>
-                  <button
-                    type="button"
-                    className={styles.sheetBarAction}
-                    aria-label={walk.checking ? 'Skip for now' : 'Save and next section'}
-                    title={walk.checking ? 'Skip for now' : 'Save and next section'}
-                    disabled={!walk.checking && at === walk.ids.length - 1}
-                    onClick={() => (at === walk.ids.length - 1 ? discard.guard(finish) : step(1))}
-                  >
-                    <span>{walk.checking ? 'Skip' : 'Next'}</span>
-                    <ChevronRight size={16} aria-hidden="true" />
-                  </button>
+                  {!walk.checking && (
+                    <button
+                      type="button"
+                      className={styles.sheetBarAction}
+                      aria-label="Save and next section"
+                      title="Save and next section"
+                      disabled={at === walk.ids.length - 1}
+                      onClick={() => step(1)}
+                    >
+                      <span>Next</span>
+                      <ChevronRight size={16} aria-hidden="true" />
+                    </button>
+                  )}
                 </>
               )}
-              <PillHeroButton type="submit" form={formId}>
-                {savedFlash ? (
-                  <>
-                    <Check size={14} aria-hidden="true" />
-                    {walk.checking ? 'Confirmed' : 'Saved'}
-                  </>
-                ) : walk.checking ? (
-                  'Confirm'
-                ) : (
-                  'Save'
+              <PillActionGroup transitionKey={walk.checking ? 'section-check' : 'section'}>
+                {walk.checking && walk.ids.length > 1 && at >= 0 && (
+                  <PillHeroButton
+                    kind="secondary"
+                    icon={<ChevronRight size={15} />}
+                    aria-label="Skip for now"
+                    title="Skip for now"
+                    onClick={() => (at === walk.ids.length - 1 ? discard.guard(finish) : step(1))}
+                  >
+                    Skip
+                  </PillHeroButton>
                 )}
-              </PillHeroButton>
+                <PillHeroButton
+                  type="submit"
+                  form={formId}
+                  icon={<Check size={15} />}
+                  succeeded={savedFlash}
+                  successLabel={walk.checking ? 'Confirmed' : 'Saved'}
+                >
+                  {walk.checking ? 'Confirm' : 'Save'}
+                </PillHeroButton>
+              </PillActionGroup>
             </>
           )
         }

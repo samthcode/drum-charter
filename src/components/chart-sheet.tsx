@@ -17,6 +17,7 @@ import {
 } from 'react';
 import {
   ArrowLeftRight,
+  Check,
   ChevronLeft,
   Gauge,
   ListChecks,
@@ -3171,7 +3172,9 @@ function SheetDock({
         srHint="— Edit song lyrics text"
         onClick={onEditLyrics}
       />
-      <PillHeroButton onClick={onDoneEditingCues}>Done</PillHeroButton>
+      <PillHeroButton icon={<Check size={15} />} onClick={onDoneEditingCues}>
+        Done
+      </PillHeroButton>
     </>
   ) : undefined;
 

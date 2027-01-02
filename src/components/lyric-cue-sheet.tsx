@@ -1,13 +1,13 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import { SheetAttachments, useHoldChart } from './sheet-music';
 import { MUSIC_CUE_TEXT, type LyricCue } from '@/lib/model';
 import { sheetsDraft, type SheetsDraft } from '@/lib/drums';
 import { useDiscardGuard } from './discard-guard';
-import { PillHeroButton } from './pill-dock';
-import { Button, PillSheet, type PillSheetHandle } from './ui';
+import { PillActionGroup, PillHeroButton, SUCCESS_CLOSE_MS, useSuccessFlash } from './pill-dock';
+import { PillSheet, type PillSheetHandle } from './ui';
 
 /** Option C end-of-line cue: tightly coupled amber footnote with subtle └ elbow directly under its line. */
 export function LyricCueEndNote({
@@ -132,9 +132,11 @@ export function LyricCueSheet({
   );
   const [text, setText] = useState(written);
   const sheetRef = useRef<PillSheetHandle>(null);
+  const saveFlash = useSuccessFlash(0);
   const discard = useDiscardGuard({
     dirty:
-      text.trim() !== written.trim() || JSON.stringify(sheets) !== JSON.stringify(music.original),
+      !saveFlash.succeeded &&
+      (text.trim() !== written.trim() || JSON.stringify(sheets) !== JSON.stringify(music.original)),
     sheet: sheetRef,
     what: 'Your changes to this cue have not been saved.',
   });
@@ -165,24 +167,30 @@ export function LyricCueSheet({
         initialFocus={`#${CSS.escape(inputId)}`}
         className="lyric-cue-sheet"
         actions={
-          <>
+          <PillActionGroup>
             {(editing || autoCueText !== null) && onDelete && (
-              <Button
-                kind="ghost"
-                className="lyric-cue-delete-btn"
+              <PillHeroButton
+                kind="danger"
+                icon={<Trash2 size={14} />}
                 onClick={() => {
                   onDelete(music, autoCueText);
                   sheetRef.current?.close({ bump: false });
                 }}
               >
-                <Trash2 size={15} aria-hidden="true" />
                 Delete
-              </Button>
+              </PillHeroButton>
             )}
-            <PillHeroButton type="submit" form={formId} disabled={!trimmed}>
+            <PillHeroButton
+              type="submit"
+              form={formId}
+              icon={editing ? <Check size={15} /> : <Plus size={15} />}
+              succeeded={saveFlash.succeeded}
+              successLabel={editing ? 'Saved' : 'Added'}
+              disabled={!trimmed}
+            >
               {editing ? 'Save cue' : 'Add cue'}
             </PillHeroButton>
-          </>
+          </PillActionGroup>
         }
       >
         <form
@@ -190,7 +198,7 @@ export function LyricCueSheet({
           className="lyric-cue-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!trimmed) return;
+            if (!trimmed || saveFlash.succeeded) return;
             // An untouched music-only caption is distinct from authored words
             // when a second tab has added a caption to this slot.
             onSave(
@@ -198,7 +206,8 @@ export function LyricCueSheet({
               music,
               autoCueText,
             );
-            sheetRef.current?.close({ bump: true });
+            saveFlash.trigger();
+            sheetRef.current?.close({ bump: true, flashDelayMs: SUCCESS_CLOSE_MS });
           }}
         >
           <label className="field" htmlFor={inputId}>

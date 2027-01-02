@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Circle, CircleCheck, Search, Trash2 } from 'lucide-react';
+import { Circle, CircleCheck, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { dateLabel } from '@/lib/dates';
 import { scoreMeta, scoreName } from '@/lib/drums';
 import { pluralize } from '@/lib/format';
@@ -11,7 +11,7 @@ import { dropAudioOf } from '@/lib/reference-media/media-store';
 import { useWorkspace } from './workspace';
 import { useToast } from './toast';
 import { EmptyState, PillSheet, type PillSheetHandle } from './ui';
-import { PillDock, PillHeroButton, PillIconCell } from './pill-dock';
+import { PillActionGroup, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { PillMenuButton } from './shell';
 import styles from './recently-deleted.module.css';
 
@@ -120,14 +120,24 @@ export function RecentlyDeleted() {
         modeBar={
           count > 0 ? (
             <>
-              <PillIconCell label="Clear selection" divided={false} onClick={() => choose([])}>
+              <PillIconCell label="Clear selection" onClick={() => choose([])}>
                 ×
               </PillIconCell>
-              <PillIconCell label="Delete forever" onClick={() => setDeleting(true)}>
-                <Trash2 size={17} />
-              </PillIconCell>
               <span className={styles.selection}>{count} selected</span>
-              <PillHeroButton onClick={() => apply(false)}>Restore {count}</PillHeroButton>
+              <PillActionGroup>
+                <PillHeroButton
+                  kind="danger"
+                  iconOnly
+                  aria-label="Delete forever"
+                  title="Delete forever"
+                  onClick={() => setDeleting(true)}
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                </PillHeroButton>
+                <PillHeroButton icon={<RotateCcw size={14} />} onClick={() => apply(false)}>
+                  Restore {count}
+                </PillHeroButton>
+              </PillActionGroup>
             </>
           ) : undefined
         }
@@ -143,6 +153,7 @@ export function RecentlyDeleted() {
             <PillHeroButton
               disabled={!count}
               kind="danger"
+              icon={<Trash2 size={14} />}
               onClick={() => modal.current?.close({ onAfterClose: () => apply(true) })}
             >
               Delete forever

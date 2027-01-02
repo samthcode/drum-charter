@@ -1,9 +1,9 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Check, Search } from 'lucide-react';
 import { useDiscardGuard } from './discard-guard';
-import { PillHeroButton } from './pill-dock';
+import { PillActionGroup, PillHeroButton, SUCCESS_CLOSE_MS, useSuccessFlash } from './pill-dock';
 import { PillSheet, type PillSheetHandle } from './ui';
 import styles from './cut-page.module.css';
 
@@ -24,8 +24,9 @@ export function EditLyricsSheet({
   const formId = useId();
   const sheetRef = useRef<PillSheetHandle>(null);
   const [draft, setDraft] = useState(initialRaw);
+  const saveFlash = useSuccessFlash(0);
   const discard = useDiscardGuard({
-    dirty: draft !== initialRaw,
+    dirty: !saveFlash.succeeded && draft !== initialRaw,
     sheet: sheetRef,
     what: 'Your changes to the lyrics have not been saved.',
   });
@@ -42,11 +43,11 @@ export function EditLyricsSheet({
         closeLabel="Cancel"
         initialFocus="textarea"
         actions={
-          <>
+          <PillActionGroup>
             {onFind && (
-              <button
-                type="button"
-                className="pill-cell pill-vdiv"
+              <PillHeroButton
+                kind="secondary"
+                icon={<Search size={14} />}
                 onClick={() =>
                   discard.guard(() => {
                     onClose();
@@ -54,25 +55,29 @@ export function EditLyricsSheet({
                   })
                 }
               >
-                <small aria-hidden="true">Source</small>
-                <strong>
-                  <Search size={12} aria-hidden="true" />
-                  <span>Find lyrics</span>
-                </strong>
-              </button>
+                Find lyrics
+              </PillHeroButton>
             )}
-            <PillHeroButton type="submit" form={formId}>
+            <PillHeroButton
+              type="submit"
+              form={formId}
+              icon={<Check size={15} />}
+              succeeded={saveFlash.succeeded}
+              successLabel="Saved"
+            >
               Save lyrics
             </PillHeroButton>
-          </>
+          </PillActionGroup>
         }
       >
         <form
           id={formId}
           onSubmit={(event) => {
             event.preventDefault();
+            if (saveFlash.succeeded) return;
             onSave(draft);
-            sheetRef.current?.close({ bump: true });
+            saveFlash.trigger();
+            sheetRef.current?.close({ bump: true, flashDelayMs: SUCCESS_CLOSE_MS });
           }}
         >
           <p className={styles.lyricsHint}>

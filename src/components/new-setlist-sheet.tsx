@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
+import { Plus } from 'lucide-react';
 import { useAppRouter as useRouter } from '@/lib/navigation';
 import { now, uid, type Setlist } from '@/lib/model-core';
 import { useWorkspace } from './workspace';
@@ -48,7 +49,12 @@ export function NewSetlistSheet({ onClose }: { onClose: () => void }) {
         actions={
           <>
             <span className="pill-sheet-context">New setlist</span>
-            <PillHeroButton type="submit" form={formId} disabled={!name.trim()}>
+            <PillHeroButton
+              type="submit"
+              form={formId}
+              icon={<Plus size={15} />}
+              disabled={!name.trim()}
+            >
               Create setlist
             </PillHeroButton>
           </>

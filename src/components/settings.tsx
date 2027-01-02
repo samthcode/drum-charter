@@ -464,8 +464,7 @@ export function SettingsView({ page }: { page?: SettingsPageId }) {
           actions={
             <>
               <span className="pill-sheet-context">You can undo</span>
-              <PillHeroButton kind="danger" onClick={reset}>
-                <RotateCcw size={14} aria-hidden="true" />
+              <PillHeroButton kind="danger" icon={<RotateCcw size={14} />} onClick={reset}>
                 Reset
               </PillHeroButton>
             </>

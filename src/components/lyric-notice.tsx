@@ -1,8 +1,9 @@
 'use client';
 
 import { useRef, useState, type ReactNode } from 'react';
+import { Check, EyeOff } from 'lucide-react';
 import type { LyricUse } from '@/lib/render';
-import { PillHeroButton } from './pill-dock';
+import { PillActionGroup, PillHeroButton } from './pill-dock';
 import { usePreferences } from './preferences';
 import { PillSheet, type PillSheetHandle } from './ui';
 
@@ -41,13 +42,18 @@ export function useLyricNotice({
       closeLabel="Cancel"
       onClose={() => setWaiting(null)}
       actions={
-        <>
+        <PillActionGroup>
           {lyrics.omittable && (
-            <PillHeroButton kind="secondary" onClick={() => leave(() => waiting.action(true))}>
+            <PillHeroButton
+              kind="secondary"
+              icon={<EyeOff size={14} />}
+              onClick={() => leave(() => waiting.action(true))}
+            >
               Without lyrics
             </PillHeroButton>
           )}
           <PillHeroButton
+            icon={<Check size={15} />}
             onClick={() =>
               leave(() => {
                 setPref('lyricsNoticeSeen', true);
@@ -57,7 +63,7 @@ export function useLyricNotice({
           >
             Continue
           </PillHeroButton>
-        </>
+        </PillActionGroup>
       }
     >
       <p>

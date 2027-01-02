@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { Check } from 'lucide-react';
 import {
   barMeter,
   groupingOf,
@@ -103,6 +104,7 @@ export function MetreSheet({
       onClose={close}
       actions={
         <PillHeroButton
+          icon={<Check size={15} />}
           disabled={!result}
           onClick={() => {
             if (!result) return;

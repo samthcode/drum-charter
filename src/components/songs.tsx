@@ -57,7 +57,7 @@ import { SongFilterChips, SongFilterSheet, songSortLabel } from './song-filters'
 import { useToast } from './toast';
 import { useBackupCheck } from './use-backup-check';
 import { Button, EmptyState } from './ui';
-import { PillCell, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
+import { PillActionGroup, PillCell, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { PillMenuButton } from './shell';
 import { useWorkspace, useWorkspaceActions } from './workspace';
 import checkbox from './checkbox.module.css';
@@ -306,21 +306,24 @@ export function SongsView() {
                       },
                     ]}
                   />
-                  <PillIconCell
-                    label={`Delete ${pluralize(picked.length, 'song')}`}
-                    tight
-                    divided={false}
-                    onClick={() => setSheet('delete')}
-                  >
-                    <Trash2 size={17} aria-hidden="true" />
-                  </PillIconCell>
-                  <PillHeroButton
-                    aria-label={`Add ${pluralize(picked.length, 'song')} to a setlist`}
-                    onClick={() => setSheet('setlist')}
-                  >
-                    <ListPlus size={16} aria-hidden="true" />
-                    Setlist
-                  </PillHeroButton>
+                  <PillActionGroup>
+                    <PillHeroButton
+                      kind="danger"
+                      iconOnly
+                      aria-label={`Delete ${pluralize(picked.length, 'song')}`}
+                      title={`Delete ${pluralize(picked.length, 'song')}`}
+                      onClick={() => setSheet('delete')}
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </PillHeroButton>
+                    <PillHeroButton
+                      icon={<ListPlus size={15} />}
+                      aria-label={`Add ${pluralize(picked.length, 'song')} to a setlist`}
+                      onClick={() => setSheet('setlist')}
+                    >
+                      Setlist
+                    </PillHeroButton>
+                  </PillActionGroup>
                 </>
               )}
             </>

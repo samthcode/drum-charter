@@ -19,6 +19,7 @@ import {
 import {
   ArrowDown,
   ArrowUp,
+  Check,
   ChevronLeft,
   ClipboardPaste,
   FileText,
@@ -955,7 +956,9 @@ export function CutPage({
                 setInsertSheetOpen(true);
               }}
             />
-            <PillHeroButton onClick={() => router.replace(chartHref)}>Done</PillHeroButton>
+            <PillHeroButton icon={<Check size={15} />} onClick={() => router.replace(chartHref)}>
+              Done
+            </PillHeroButton>
           </>
         }
       />

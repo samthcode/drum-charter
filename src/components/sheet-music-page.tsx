@@ -2,9 +2,11 @@
 
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import {
+  Check,
   Music,
   Minus,
   Plus,
+  RotateCcw,
   Search,
   X,
   SlidersHorizontal,
@@ -42,7 +44,7 @@ import { forgetDeleted, moveToDeleted, restoreDeleted } from '@/lib/recently-del
 import { removeLibraryScoreIfUnchanged } from '@/lib/score-autosave';
 import { uid } from '@/lib/uid';
 import { ActionMenu } from './action-menu';
-import { PillDock, PillHeroButton, PillIconCell } from './pill-dock';
+import { PillActionGroup, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { PillMenuButton } from './shell';
 import { useToast } from './toast';
 import { Button, EmptyState, PillSheet, type PillSheetHandle } from './ui';
@@ -798,12 +800,12 @@ export function SheetMusicView() {
             </PillIconCell>
             <PillHeroButton
               ref={dockNewBtnRef}
-              className="pill-hero-squeeze"
+              squeeze
+              icon={<Plus size={15} />}
               aria-label="New score"
               onClick={startNew}
             >
-              <Plus size={15} aria-hidden="true" />
-              <span className="pill-hero-words">New</span>
+              New
             </PillHeroButton>
           </>
         }
@@ -815,12 +817,20 @@ export function SheetMusicView() {
           onClose={() => setView(false)}
           initialFocus=".pill-sheet-dismiss"
           actions={
-            <>
-              <button className={styles.tool} onClick={resetFilters}>
-                Clear filters
-              </button>
-              <PillHeroButton onClick={() => dialog.current?.close()}>Done</PillHeroButton>
-            </>
+            <PillActionGroup>
+              {(meter || length || trimmed || currentFolder) && (
+                <PillHeroButton
+                  kind="secondary"
+                  icon={<RotateCcw size={14} />}
+                  onClick={resetFilters}
+                >
+                  Clear filters
+                </PillHeroButton>
+              )}
+              <PillHeroButton icon={<Check size={15} />} onClick={() => dialog.current?.close()}>
+                Done
+              </PillHeroButton>
+            </PillActionGroup>
           }
         >
           <div className={`${styles.settings} sheet-scale-slider`}>
@@ -912,7 +922,12 @@ export function SheetMusicView() {
           onClose={() => setFolderEdit(null)}
           initialFocus="input"
           actions={
-            <PillHeroButton form="score-folder" type="submit" disabled={invalidName}>
+            <PillHeroButton
+              form="score-folder"
+              type="submit"
+              icon={moving ? <FolderInput size={14} /> : <Check size={15} />}
+              disabled={invalidName}
+            >
               {moving ? 'Move' : 'Rename'}
             </PillHeroButton>
           }
@@ -967,6 +982,7 @@ export function SheetMusicView() {
           actions={
             <PillHeroButton
               kind="danger"
+              icon={<Trash2 size={14} />}
               onClick={() =>
                 confirmation.current?.close({ onAfterClose: () => deleteFolder(deletingFolder) })
               }
@@ -1003,6 +1019,7 @@ export function SheetMusicView() {
           actions={
             <PillHeroButton
               kind="danger"
+              icon={<Trash2 size={14} />}
               onClick={() =>
                 confirmation.current?.close({ onAfterClose: () => changeScore(deleting) })
               }

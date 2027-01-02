@@ -318,8 +318,7 @@ export function PreGigSheet({
         <>
           <span className="pill-sheet-context">{pluralize(setlist.entries.length, 'song')}</span>
           {startHref && (
-            <PillHeroLink href={startHref}>
-              <Play size={14} aria-hidden="true" />
+            <PillHeroLink href={startHref} icon={<Play size={13} />}>
               Start set
             </PillHeroLink>
           )}

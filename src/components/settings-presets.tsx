@@ -8,7 +8,7 @@ import {
   useSyncExternalStore,
   type KeyboardEvent,
 } from 'react';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   MAX_PRESETS,
   PRESET_NAME_MAX,
@@ -28,7 +28,7 @@ import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { useDiscardGuard } from './discard-guard';
 import { Field, PillSheet, type PillSheetHandle } from './ui';
-import { PillHeroButton, PillIconCell } from './pill-dock';
+import { PillActionGroup, PillHeroButton, SUCCESS_CLOSE_MS } from './pill-dock';
 import checkbox from './checkbox.module.css';
 
 const DEFAULT_GROUPS: readonly SettingsGroup[] = ['sheet', 'colours', 'click', 'gig'];
@@ -331,7 +331,10 @@ export function PresetSheet({
     );
     // The toast follows the closing sheet into the dock's shelf.
     const message = `${preset ? 'Updated' : 'Saved'} ${toastName(trimmed)}`;
-    sheetRef.current?.close({ onAfterClose: () => showToast(message) });
+    sheetRef.current?.close({
+      flashDelayMs: SUCCESS_CLOSE_MS,
+      onAfterClose: () => showToast(message),
+    });
   }
 
   function remove() {
@@ -372,19 +375,34 @@ export function PresetSheet({
         initialFocus="input[type='text']"
         actions={
           <>
-            {preset && (
-              <PillIconCell label={`Delete ${preset.name}`} divided onClick={remove}>
-                <Trash2 size={16} aria-hidden="true" />
-              </PillIconCell>
-            )}
             <span className="pill-sheet-context">
               {groups.length
                 ? `${groups.length} of ${SETTINGS_GROUPS.length} pages`
                 : 'Pick a page'}
             </span>
-            <PillHeroButton type="submit" form={formId} disabled={!ready}>
-              Save
-            </PillHeroButton>
+            <PillActionGroup>
+              {preset && (
+                <PillHeroButton
+                  kind="danger"
+                  iconOnly
+                  aria-label={`Delete ${preset.name}`}
+                  title={`Delete ${preset.name}`}
+                  onClick={remove}
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                </PillHeroButton>
+              )}
+              <PillHeroButton
+                type="submit"
+                form={formId}
+                icon={<Check size={15} />}
+                succeeded={done}
+                successLabel="Saved"
+                disabled={!ready}
+              >
+                Save
+              </PillHeroButton>
+            </PillActionGroup>
           </>
         }
       >

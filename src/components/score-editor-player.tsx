@@ -196,7 +196,10 @@ export function PlaybackSheet({
           </button>
         }
         actions={
-          <PillHeroButton onClick={player.toggle}>
+          <PillHeroButton
+            icon={player.running ? <Pause size={13} /> : <Play size={13} />}
+            onClick={player.toggle}
+          >
             {player.running ? 'Pause' : 'Play'}
           </PillHeroButton>
         }

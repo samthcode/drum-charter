@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
+import { Clock } from 'lucide-react';
 import { MAX_OFFSET, parseSyncTime, preciseTime } from '@/lib/reference-media/sync';
 import { useDiscardGuard } from './discard-guard';
 import { PillHeroButton } from './pill-dock';
@@ -40,7 +41,7 @@ export function ReferenceTimeSheet({
         onClose={onClose}
         onBeforeDismiss={discard.onBeforeDismiss}
         actions={
-          <PillHeroButton type="submit" form={form} disabled={invalid}>
+          <PillHeroButton type="submit" form={form} icon={<Clock size={14} />} disabled={invalid}>
             Go to time
           </PillHeroButton>
         }

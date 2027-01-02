@@ -18,6 +18,8 @@ import {
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import {
+  Check,
+  Copy,
   Eye,
   EyeOff,
   Library as LibraryIcon,
@@ -26,6 +28,7 @@ import {
   Pencil,
   Printer,
   Plus,
+  RefreshCw,
   SlidersHorizontal,
   Trash2,
   X,
@@ -95,7 +98,7 @@ import { uid } from '@/lib/uid';
 import { useScoreLabels, useScoreList } from './score-list';
 import { DrumKey, DrumScore } from './drum-stave';
 import { AlsoUseIn, WhereUsed } from './score-uses';
-import { PillHeroButton, PillIconCell } from './pill-dock';
+import { PillActionGroup, PillHeroButton, PillIconCell } from './pill-dock';
 import { PlaysWith, PlayScoresSwitch, ScoreRow, useListOrder } from './score-places';
 import { pickBars, ScoreMixer, ScorePlayerBar, usePlayerPanel } from './score-player';
 import { InlineScorePlayhead, ScoreStage, type ChartPlayheadController } from './score-stage';
@@ -299,12 +302,18 @@ function LinkedSavePrompt({
       }}
       onClose={onDone}
       actions={
-        <>
-          <PillHeroButton kind="secondary" onClick={() => finish(save.onCopy)}>
+        <PillActionGroup>
+          <PillHeroButton
+            kind="secondary"
+            icon={<Copy size={14} />}
+            onClick={() => finish(save.onCopy)}
+          >
             {save.copyLabel}
           </PillHeroButton>
-          <PillHeroButton onClick={() => finish(save.onUpdate)}>{save.updateLabel}</PillHeroButton>
-        </>
+          <PillHeroButton icon={<RefreshCw size={14} />} onClick={() => finish(save.onUpdate)}>
+            {save.updateLabel}
+          </PillHeroButton>
+        </PillActionGroup>
       }
     >
       <p className={styles.linkedMessage}>{save.message}</p>
@@ -508,8 +517,7 @@ export function DrumPreview({
                   {sheet.hidden ? 'Show inline' : 'Hide this sheet'}
                 </button>
               )}
-              <PillHeroButton onClick={() => editBar(0)}>
-                <Pencil size={15} />
+              <PillHeroButton icon={<Pencil size={14} />} onClick={() => editBar(0)}>
                 Edit
               </PillHeroButton>
             </>
@@ -1187,7 +1195,9 @@ export function SheetScaleBar({
           }}
         />
       </div>
-      <PillHeroButton onClick={onDone}>Done</PillHeroButton>
+      <PillHeroButton icon={<Check size={15} />} onClick={onDone}>
+        Done
+      </PillHeroButton>
     </>
   );
 }
@@ -1306,6 +1316,7 @@ function RangePicker({
       onClose={onBack}
       actions={
         <PillHeroButton
+          icon={<Plus size={15} />}
           disabled={!valid}
           onClick={() =>
             modal.current?.close({
@@ -2690,7 +2701,11 @@ export function useMusicWarning() {
       closeLabel="Cancel"
       onClose={() => setWarning(null)}
       actions={
-        <PillHeroButton onClick={() => modal.current?.close({ onAfterClose: warning.proceed })}>
+        <PillHeroButton
+          kind="danger"
+          icon={<Trash2 size={14} />}
+          onClick={() => modal.current?.close({ onAfterClose: warning.proceed })}
+        >
           {warning.label}
         </PillHeroButton>
       }

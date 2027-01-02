@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  Check,
   ChevronLeft,
   Combine,
   CopyPlus,
@@ -18,6 +19,7 @@ import {
   PenLine,
   Plus,
   Redo2,
+  SquareDashedMousePointer,
   Trash2,
   Undo2,
   Unlink,
@@ -436,7 +438,9 @@ export function ScoreRepeats({
             onToggle={onPlay}
           />
           <PillHeroButton
-            kind={picking ? 'primary' : 'secondary'}
+            kind="secondary"
+            className={styles.selectToggle}
+            icon={picking ? <Check size={15} /> : <SquareDashedMousePointer size={14} />}
             aria-pressed={picking}
             onClick={() => {
               // One bar is where the page starts, not a choice to build on.

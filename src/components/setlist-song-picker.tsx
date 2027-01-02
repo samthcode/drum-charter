@@ -73,12 +73,12 @@ export function SetlistSongPicker({
             {statusText}
           </span>
           <PillHeroButton
+            icon={<Plus size={15} />}
             disabled={selected.length === 0}
             onClick={() =>
               sheetRef.current?.close({ bump: true, onAfterClose: () => onAdd(selected) })
             }
           >
-            <Plus size={15} aria-hidden="true" />
             {selected.length > 0 ? `Add ${pluralize(selected.length, 'song')}` : 'Add songs'}
           </PillHeroButton>
         </>

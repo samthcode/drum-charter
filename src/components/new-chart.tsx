@@ -9,7 +9,7 @@ import { usePreferences } from './preferences';
 import { useDiscardGuard } from './discard-guard';
 import { CoverWash } from './cover-wash';
 import { Field, PillSheet, type PillSheetHandle } from './ui';
-import { PillHeroButton } from './pill-dock';
+import { PillActionGroup, PillHeroButton } from './pill-dock';
 import { useOpenChart } from './use-open-chart';
 
 export { FIND_SONG, NEW_CHART, requestFindSong, requestNewChart } from '@/lib/new-chart-events';
@@ -97,35 +97,39 @@ export function NewChartDialog({
           />
         }
         actions={
-          searchFirst ? (
-            <>
-              <button type="button" className="pill-cell pill-flex pill-vdiv" onClick={openBlank}>
-                <small aria-hidden="true">Scratch</small>
-                <strong>Create chart</strong>
-              </button>
-              <PillHeroButton type="submit" form={formId}>
-                <Search size={14} aria-hidden="true" />
-                Search for a song
-              </PillHeroButton>
-            </>
-          ) : (
-            <>
-              <button type="button" className="pill-cell pill-flex pill-vdiv" onClick={search}>
-                <small aria-hidden="true">Have a track?</small>
-                <strong>
-                  <Search size={13} aria-hidden="true" /> Search for a song
-                </strong>
-              </button>
-              <PillHeroButton
-                type="submit"
-                form={formId}
-                className={primaryView === 'quick' ? 'new-chart-hero-quick' : ''}
-              >
-                {primaryView === 'quick' && <Zap size={14} aria-hidden="true" />}
-                {primaryLabel}
-              </PillHeroButton>
-            </>
-          )
+          <PillActionGroup transitionKey={searchFirst ? 'search' : primaryView}>
+            {searchFirst ? (
+              <>
+                <PillHeroButton kind="secondary" icon={<FilePlus2 size={14} />} onClick={openBlank}>
+                  Create chart
+                </PillHeroButton>
+                <PillHeroButton type="submit" form={formId} icon={<Search size={14} />}>
+                  Search for a song
+                </PillHeroButton>
+              </>
+            ) : (
+              <>
+                <PillHeroButton kind="secondary" icon={<Search size={14} />} onClick={search}>
+                  Search for a song
+                </PillHeroButton>
+                <PillHeroButton
+                  type="submit"
+                  form={formId}
+                  icon={
+                    primaryView === 'quick' ? (
+                      <Zap size={14} />
+                    ) : primaryView === 'lyrics' ? (
+                      <FileText size={14} />
+                    ) : (
+                      <FilePlus2 size={14} />
+                    )
+                  }
+                >
+                  {primaryLabel}
+                </PillHeroButton>
+              </>
+            )}
+          </PillActionGroup>
         }
       >
         <form
