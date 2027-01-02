@@ -5,6 +5,7 @@ import { openChart } from './chart-fixture';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
 import { importMessyLibrary } from './messy-library';
 import { dragDown, pillAtRest, seeWhatIsThere, skipOnboarding } from './pill-helpers';
+import { mockYouTube } from './reference-fixture';
 import { setlistFixture } from './setlist-fixture';
 import { auditMotion } from './ui-audit';
 
@@ -79,8 +80,9 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
         if (w.__scrollRaf) cancelAnimationFrame(w.__scrollRaf);
         return w.__maxDialogScroll ?? 0;
       });
-      // Filter out the 10px CSS entrance slide on .pill-hero if WebKit drops a frame under load.
-      expect(openSnaps.filter((s) => s.px > 12)).toEqual([]);
+      // Filter only .pill-hero ("Save") 10px CSS entrance slide if WebKit drops a frame under load;
+      // keep the full 6px threshold for every other element.
+      expect(openSnaps.filter((s) => s.what !== 'button "Save"' || s.px > 12)).toEqual([]);
       expect(maxDialogScroll).toBe(0);
       const defaultPadTop = await sectionSheet.evaluate((d) =>
         parseFloat(getComputedStyle(d.querySelector('.pill-sheet-body')!).paddingTop),
@@ -192,15 +194,97 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
       expect(snapBackSnaps).toEqual([]);
       expect(Math.abs((await filters.boundingBox())!.height - narrowHeight)).toBeLessThanOrEqual(2);
 
-      // 2. Resizing viewport width resets the held height so wider layouts don't carry stale height.
+      // 2. Interrupting a snap-back mid-spring with a second drag never jumps back to held height.
+      const midCatch = await filters.evaluate(async (dialog: HTMLDialogElement) => {
+        const bar = dialog.querySelector('.pill-sheet-bar')!;
+        const box = bar.getBoundingClientRect();
+        const clientX = box.left + box.width / 2;
+        const top = box.top + box.height / 2;
+        const send = (id: number, type: string, clientY: number) => {
+          const touch = { identifier: id, target: bar, clientX, clientY };
+          const event = new Event(type, { bubbles: true, cancelable: true });
+          Object.assign(event, {
+            touches: type === 'touchend' ? [] : [touch],
+            changedTouches: [touch],
+          });
+          bar.dispatchEvent(event);
+        };
+        send(10, 'touchstart', top);
+        await new Promise(requestAnimationFrame);
+        send(10, 'touchmove', top + 140);
+        await new Promise((r) => setTimeout(r, 120));
+        send(10, 'touchend', top + 140);
+        // Wait 2 frames into the snap-back spring, then catch with a second drag.
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        const beforeCatch = Math.round(dialog.getBoundingClientRect().height);
+        send(11, 'touchstart', top);
+        send(11, 'touchmove', top + 12);
+        const afterCatch = Math.round(dialog.getBoundingClientRect().height);
+        await new Promise((r) => setTimeout(r, 120));
+        send(11, 'touchend', top + 12);
+        return { beforeCatch, afterCatch };
+      });
+      await atRest(filters);
+      expect(midCatch.beforeCatch).toBeLessThan(narrowHeight - 40);
+      expect(Math.abs(midCatch.afterCatch - midCatch.beforeCatch)).toBeLessThanOrEqual(25);
+
+      // 3. Resizing viewport width resets the held height so wider layouts don't carry stale height.
       await page.setViewportSize({ width: 900, height: 700 });
       await expect
         .poll(() => filters.evaluate((d) => Math.round(d.getBoundingClientRect().height)))
         .toBeLessThan(narrowHeight);
       await atRest(filters);
 
-      // 3. Swiping past threshold hands the pulled height straight to the closing ghost
+      // 4. Closing mid-snap-back (via Escape) starts the closing ghost from the mid-spring height,
+      //    not snapped back to the full held height.
+      const desktopHeight = (await filters.boundingBox())!.height;
+      const midClose = await filters.evaluate(async (dialog: HTMLDialogElement) => {
+        let ghostStart: number | null = null;
+        const observer = new MutationObserver(() => {
+          const ghost = document.querySelector<HTMLElement>('.pill-sheet-ghost');
+          if (ghost && ghostStart === null) {
+            ghostStart = Math.round(ghost.getBoundingClientRect().height);
+          }
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        const bar = dialog.querySelector('.pill-sheet-bar')!;
+        const box = bar.getBoundingClientRect();
+        const clientX = box.left + box.width / 2;
+        const top = box.top + box.height / 2;
+        const send = (type: string, clientY: number) => {
+          const touch = { identifier: 12, target: bar, clientX, clientY };
+          const event = new Event(type, { bubbles: true, cancelable: true });
+          Object.assign(event, {
+            touches: type === 'touchend' ? [] : [touch],
+            changedTouches: [touch],
+          });
+          bar.dispatchEvent(event);
+        };
+        send('touchstart', top);
+        await new Promise(requestAnimationFrame);
+        send('touchmove', top + 140);
+        await new Promise((r) => setTimeout(r, 120));
+        send('touchend', top + 140);
+        await new Promise(requestAnimationFrame);
+        const midHeight = Math.round(dialog.getBoundingClientRect().height);
+        dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+        await new Promise((r) => setTimeout(r, 80));
+        observer.disconnect();
+        return { midHeight, ghostStart: ghostStart as number | null };
+      });
+      await expect(filters).toHaveCount(0);
+      expect(midClose.midHeight).toBeLessThan(desktopHeight - 40);
+      expect(midClose.ghostStart).not.toBeNull();
+      expect(midClose.ghostStart!).toBeLessThanOrEqual(midClose.midHeight + 25);
+
+      // 5. Swiping past threshold hands the pulled height straight to the closing ghost
       //    without snapping back up to the held full height on release.
+      await page
+        .getByRole('button', { name: /Filter/i })
+        .first()
+        .tap();
+      await atRest(filters);
       const beforeClose = (await filters.boundingBox())!.height;
       const pull = Math.round(beforeClose * 0.45);
       const ghostStartHeight = await filters.evaluate(
@@ -236,7 +320,7 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
           send('touchend', top + targetPull);
           await new Promise((r) => setTimeout(r, 80));
           observer.disconnect();
-          return { pulledHeight, ghostStart: captured };
+          return { pulledHeight, ghostStart: captured as number | null };
         },
         pull,
       );
@@ -397,6 +481,72 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
     await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.5, { steps: 4 });
     await expect(menu).toHaveCount(0);
     await page.mouse.up();
+  });
+
+  test('DrumEditor with side video keeps outgoing swap-out body aligned on landscape and desktop', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 667, height: 375 });
+    await mockYouTube(page);
+    const fixture = setlistFixture();
+    fixture.library.songs[0].youtubeId = 'aB3_dE-9xyZ';
+    await page.goto('/settings/backup');
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'video-swap.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(buildLocalBackup(fixture.library))),
+    });
+    await page.getByRole('button', { name: 'Import safely', exact: true }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Saved on this device' }),
+    ).toBeVisible();
+
+    await page.goto(`/charts/${fixture.first.chart.id}/edit`);
+    await pillAtRest(page);
+    await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
+    const section = page.getByRole('dialog');
+    await atRest(section);
+    await section.getByRole('button', { name: 'Add sheet music', exact: true }).tap();
+    const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
+    await atRest(editor);
+    await editor.getByRole('button', { name: 'Video', exact: true }).tap();
+    await expect(editor.locator('iframe')).toBeVisible();
+
+    // Verify at both landscape phone (667x375) and desktop (1280x800) that the outgoing
+    // swap-out body preserves --pill-sheet-inset-start and stays aligned within 1px.
+    for (const viewport of [
+      { width: 667, height: 375 },
+      { width: 1280, height: 800 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await atRest(editor);
+      const liveBodyX = await editor.evaluate((d) =>
+        Math.round(d.querySelector('.pill-sheet-body')!.getBoundingClientRect().left),
+      );
+      await page.evaluate(() => {
+        const w = window as unknown as { __swapOutBodyX?: number | null };
+        w.__swapOutBodyX = null;
+        const observer = new MutationObserver(() => {
+          const body = document.querySelector<HTMLElement>('.pill-sheet-swap-out .pill-sheet-body');
+          if (body && w.__swapOutBodyX === null) {
+            w.__swapOutBodyX = Math.round(body.getBoundingClientRect().left);
+            observer.disconnect();
+          }
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+      });
+      await editor.getByRole('button', { name: 'Phrase', exact: true }).tap();
+      const phrase = page.getByRole('dialog', { name: 'Phrase', exact: true });
+      await atRest(phrase);
+      const swapOutBodyX = await page.evaluate(
+        () => (window as unknown as { __swapOutBodyX?: number | null }).__swapOutBodyX ?? null,
+      );
+      expect(swapOutBodyX).not.toBeNull();
+      expect(Math.abs(swapOutBodyX! - liveBodyX)).toBeLessThanOrEqual(1);
+      await phrase.locator('.pill-sheet-dismiss').tap();
+      await expect(phrase).toHaveCount(0);
+      await atRest(editor);
+    }
   });
 });
 

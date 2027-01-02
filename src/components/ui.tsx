@@ -533,13 +533,16 @@ function naturalSheetHeight(dialog: HTMLElement) {
   const body = dialog.querySelector<HTMLElement>('.pill-sheet-body');
   const scroll = body?.scrollTop ?? 0;
   // During opening, a grid can wrap into extra rows at the pill's width.
-  // Measure at the final CSS width so the height is right when it lands.
+  // Measure at the final CSS width (and with any held min-height active) so the height is right when it lands.
   const { height, maxHeight, width, maxWidth } = dialog.style;
+  const suspended = dialog.dataset.holdSuspend;
+  if (suspended !== undefined) delete dialog.dataset.holdSuspend;
   dialog.style.width = '';
   dialog.style.maxWidth = '';
   dialog.style.height = '';
   dialog.style.maxHeight = 'none';
   const natural = dialog.getBoundingClientRect().height;
+  if (suspended !== undefined) dialog.dataset.holdSuspend = suspended;
   dialog.style.width = width;
   dialog.style.maxWidth = maxWidth;
   dialog.style.height = height;
@@ -1616,6 +1619,7 @@ function useDialogLifecycle({
       stopOpenMorph();
       clearHorizontal();
       if (d) {
+        delete d.dataset.holdSuspend;
         d.style.transition = '';
         d.style.height = '';
         d.style.maxHeight = '';
@@ -2076,12 +2080,11 @@ function useDialogLifecycle({
         return;
       }
 
-      // Measure resting natural height (including any held min-height), then keep the held
-      // min-height suspended until the snap-back spring finishes so it never overrides height.
-      delete d.dataset.holdSuspend;
+      // Measure resting natural height (naturalSheetHeight temporarily lifts holdSuspend),
+      // keeping data-hold-suspend set until the snap-back spring finishes so cancelling it
+      // mid-flight (second drag, Escape, ×, or route change) never snaps to held height.
       const natural = naturalSheetHeight(d);
       const snapTargetHeight = Math.min(natural, measureSheetHeightBounds(d).restingMax);
-      d.dataset.holdSuspend = 'true';
       const spring = runSpring({
         from: fromHeight,
         to: snapTargetHeight,
@@ -2111,7 +2114,6 @@ function useDialogLifecycle({
       heightSpringRef.current = {
         cancel: () => {
           spring.cancel();
-          delete d.dataset.holdSuspend;
         },
       };
     };
@@ -2476,7 +2478,6 @@ export function PillSheet({
       const finish = () => {
         stopFit?.();
         release?.();
-        delete d.dataset.holdSuspend;
       };
       const spring = runSpring({
         from,
@@ -2493,6 +2494,7 @@ export function PillSheet({
         onComplete: () => {
           finish();
           heightSpringRef.current = null;
+          delete d.dataset.holdSuspend;
           d.style.height = '';
           d.style.maxHeight = '';
           stableHeightRef.current = d.getBoundingClientRect().height;

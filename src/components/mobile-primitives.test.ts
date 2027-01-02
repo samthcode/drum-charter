@@ -112,14 +112,18 @@ describe('mobile-feel primitive boundaries', () => {
   it('keeps --pill-sheet-* default tokens at zero specificity so single-class modifiers always win', () => {
     const chrome = stripCssComments(readFileSync(path.join(SRC_ROOT, 'app/chrome.css'), 'utf8'));
     expect(chrome).toMatch(/:where\(\.modal\.pill-sheet\)\s*\{[^}]*--pill-sheet-pad-top\s*:/);
-    // Extract every plain `.modal.pill-sheet { ... }` block (not wrapped in :where()).
-    const plainBlocks = [...chrome.matchAll(/(^|[}\n;])\s*\.modal\.pill-sheet\s*\{([^}]*)\}/g)].map(
-      (match) => match[2],
-    );
-    expect(plainBlocks.length).toBeGreaterThan(0);
-    for (const block of plainBlocks) {
-      expect(block).not.toMatch(/--pill-sheet-[a-z-]+\s*:/);
+    // Check every rule in chrome.css declaring any --pill-sheet-* custom property:
+    // only :where(.modal.pill-sheet) or explicit named sheet modifiers may declare them.
+    const ALLOWED_MODIFIERS =
+      /^(:where\(\.modal\.pill-sheet\)|\.(navigation-pill-sheet|modal\.pill-sheet\.(search-pill-sheet|pill-sheet-swap-out)))$/;
+    const violations: string[] = [];
+    for (const match of chrome.matchAll(/([^{}@]+)\{([^{}]*)\}/g)) {
+      const selector = match[1].trim().replace(/\s+/g, ' ');
+      const body = match[2];
+      if (!/--pill-sheet-[a-z-]+\s*:/.test(body)) continue;
+      if (!ALLOWED_MODIFIERS.test(selector)) violations.push(selector);
     }
+    expect(violations).toEqual([]);
   });
 
   it('keeps global button/a touch-action at zero specificity so gesture controls always win', () => {
