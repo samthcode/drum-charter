@@ -120,9 +120,17 @@ export function SongFilterSheet({
       actions={
         <>
           <span className="pill-sheet-context" role="status">
-            {shown === songs.length
-              ? pluralize(shown, 'song')
-              : `${shown} of ${pluralize(songs.length, 'song')}`}
+            {shown === songs.length ? (
+              pluralize(shown, 'song')
+            ) : (
+              <>
+                {shown} of {songs.length}
+                <span className="pill-sheet-context-tail">
+                  {' '}
+                  {songs.length === 1 ? 'song' : 'songs'}
+                </span>
+              </>
+            )}
           </span>
           <PillActionGroup>
             {chosenFilters(songs, filters).length > 0 && (

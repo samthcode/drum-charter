@@ -266,9 +266,10 @@ export function CreatePresetSheet({
   const formId = useId();
   const [name, setName] = useState(initialName.slice(0, MAX_PRESET_NAME));
   const trimmed = name.trim();
-  const tooLong = trimmed.length > MAX_PRESET_NAME;
-  const duplicate = isPresetNameTaken(trimmed, taken);
-  const hint = atLimit
+  const tooLong = !saveFlash.succeeded && trimmed.length > MAX_PRESET_NAME;
+  const duplicate = !saveFlash.succeeded && isPresetNameTaken(trimmed, taken);
+  const limitReached = !saveFlash.succeeded && atLimit;
+  const hint = limitReached
     ? `You’ve reached the ${MAX_PRESETS}-preset limit. Delete an existing preset to save a new one.`
     : tooLong
       ? `Names must be ${MAX_PRESET_NAME} characters or fewer.`
@@ -297,7 +298,7 @@ export function CreatePresetSheet({
             icon={<Check size={15} />}
             succeeded={saveFlash.succeeded}
             successLabel="Saved"
-            disabled={atLimit || !trimmed || tooLong || duplicate}
+            disabled={!saveFlash.succeeded && (atLimit || !trimmed || tooLong || duplicate)}
           >
             Save preset
           </PillHeroButton>
@@ -309,11 +310,11 @@ export function CreatePresetSheet({
           onSubmit={(event) => {
             event.preventDefault();
             if (atLimit || !trimmed || tooLong || duplicate || saveFlash.succeeded) return;
+            onCreate(trimmed);
             saveFlash.trigger();
             sheetRef.current?.close({
               bump: true,
               flashDelayMs: SUCCESS_CLOSE_MS,
-              onAfterClose: () => onCreate(trimmed),
             });
           }}
         >
@@ -322,7 +323,7 @@ export function CreatePresetSheet({
               value={name}
               maxLength={MAX_PRESET_NAME}
               autoComplete="off"
-              aria-invalid={atLimit || tooLong || duplicate || undefined}
+              aria-invalid={limitReached || tooLong || duplicate || undefined}
               onFocus={(event) => event.currentTarget.select()}
               onChange={(event) => setName(event.target.value)}
             />

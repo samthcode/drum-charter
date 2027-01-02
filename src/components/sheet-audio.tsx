@@ -170,7 +170,9 @@ export function useSheetAudio({
   const { prefs } = usePreferences();
   const { review, dismiss, checking, lookup } = timing;
   const [reviewKey, setReviewKey] = useState<string>();
-  const reviewing = review && review.key === reviewKey;
+  const [appliedReview, setAppliedReview] = useState<TimingReview | null>(null);
+  const activeReview = appliedReview ?? (review && review.key === reviewKey ? review : null);
+  const reviewing = Boolean(activeReview);
   const detailsRef = useRef<PillSheetHandle>(null);
   const applyFlash = useSuccessFlash(0);
   const reviewLink = useRef<HTMLButtonElement>(null);
@@ -293,12 +295,13 @@ export function useSheetAudio({
       className="audio-drawer"
       onClose={() => {
         applyFlash.reset();
+        setAppliedReview(null);
         timing.setEditingTempo(false);
         onCloseDetails();
       }}
       initialFocus=".pill-sheet-dismiss"
       actions={
-        reviewing ? (
+        reviewing && activeReview ? (
           <PillActionGroup>
             <PillHeroButton
               kind="secondary"
@@ -315,12 +318,15 @@ export function useSheetAudio({
               succeeded={applyFlash.succeeded}
               successLabel="Applied"
               onClick={() => {
+                if (applyFlash.succeeded) return;
+                setAppliedReview(activeReview);
+                onApplyReview(activeReview);
                 applyFlash.trigger();
                 detailsRef.current?.close({
                   flashDelayMs: SUCCESS_CLOSE_MS,
                   onAfterClose: () => {
                     setReviewKey(undefined);
-                    onApplyReview(review);
+                    setAppliedReview(null);
                   },
                 });
               }}
@@ -355,9 +361,9 @@ export function useSheetAudio({
         )
       }
     >
-      {reviewing ? (
+      {reviewing && activeReview ? (
         <div ref={reviewBody} tabIndex={-1} className={timingStyles.timing}>
-          <TimingSummary chart={chart} review={review} />
+          <TimingSummary chart={chart} review={activeReview} />
         </div>
       ) : (
         <>

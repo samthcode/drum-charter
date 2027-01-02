@@ -535,16 +535,27 @@ function ExportEditor({ subject }: { subject: Subject }) {
   }
   const copyFlash = useSuccessFlash();
   const copySeqRef = useRef(0);
+  const lastCopyRef = useRef<{ format: ExportFormat; text: string } | null>(null);
   const resetCopyFlash = copyFlash.reset;
   useEffect(() => {
+    if (
+      lastCopyRef.current &&
+      lastCopyRef.current.format === format &&
+      lastCopyRef.current.text === text
+    ) {
+      return;
+    }
+    lastCopyRef.current = null;
     copySeqRef.current += 1;
     resetCopyFlash();
   }, [format, text, resetCopyFlash]);
   function copyText(nextText: string, undoChoice?: Choice) {
     const seq = ++copySeqRef.current;
+    lastCopyRef.current = { format, text: nextText };
     const label = markdown ? 'Markdown copied' : 'Plain text copied';
     const fail = () => {
       if (copySeqRef.current !== seq) return;
+      lastCopyRef.current = null;
       copyFlash.reset();
       showToast('Couldn’t copy. Use Download instead.', { tone: 'notice' });
     };

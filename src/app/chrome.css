@@ -6411,6 +6411,9 @@ html[data-scroll-locked='true'] .sheet-head {
     transform: scale(0.72);
     pointer-events: none;
   }
+  .pill-hero[data-succeeded='true'] .pill-hero-swap-out {
+    display: none;
+  }
   .pill-hero-success {
     position: absolute;
     inset: 0;
@@ -7142,6 +7145,7 @@ html[data-scroll-locked='true'] .sheet-head {
     font-weight: 540;
   }
   .pill-sheet-context {
+    position: relative;
     flex: 1;
     min-width: 0;
     padding: 0 12px;
@@ -7155,8 +7159,14 @@ html[data-scroll-locked='true'] .sheet-head {
     .pill-sheet-context {
       padding: 0 8px;
     }
-    .pill-sheet-context-lead {
-      display: none;
+    .pill-sheet-context-lead,
+    .pill-sheet-context-tail {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
   }
   /* Keyboard hints mean nothing on a phone, and the rail only fits them whole from 480px. */

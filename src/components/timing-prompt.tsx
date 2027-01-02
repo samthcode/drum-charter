@@ -72,6 +72,7 @@ export function TimingPrompt({
 }) {
   const sheet = useRef<PillSheetHandle>(null);
   const [openKey, setOpenKey] = useState<string>();
+  const [appliedReview, setAppliedReview] = useState<TimingReview | null>(null);
   const applyFlash = useSuccessFlash(0);
   const { review, dismiss } = timing;
   const { bpm } = chart.content;
@@ -83,8 +84,9 @@ export function TimingPrompt({
   // Keep only the text for the closing transition. Actions always use the live review.
   const [lastLabel, setLastLabel] = useState(label);
   if (label && label !== lastLabel) setLastLabel(label);
-  if (openKey && openKey !== review?.key) setOpenKey(undefined);
-  if (!lastLabel) return null;
+  if (openKey && !appliedReview && openKey !== review?.key) setOpenKey(undefined);
+  const activeReview = appliedReview ?? (review && openKey === review.key ? review : null);
+  if (!lastLabel && !activeReview) return null;
   return (
     <>
       <div className={timingStyles.prompt} inert={!review} aria-hidden={!review}>
@@ -103,13 +105,14 @@ export function TimingPrompt({
           </button>
         </div>
       </div>
-      {review && openKey === review.key && (
+      {activeReview && (
         <PillSheet
           sheetRef={sheet}
           title="Review timing"
           initialFocus=".pill-sheet-dismiss"
           onClose={() => {
             applyFlash.reset();
+            setAppliedReview(null);
             setOpenKey(undefined);
           }}
           actions={
@@ -126,10 +129,12 @@ export function TimingPrompt({
                 succeeded={applyFlash.succeeded}
                 successLabel="Applied"
                 onClick={() => {
+                  if (applyFlash.succeeded) return;
+                  setAppliedReview(activeReview);
+                  onApply(activeReview);
                   applyFlash.trigger();
                   sheet.current?.close({
                     flashDelayMs: SUCCESS_CLOSE_MS,
-                    onAfterClose: () => onApply(review),
                   });
                 }}
               >
@@ -139,7 +144,7 @@ export function TimingPrompt({
           }
         >
           <div className={timingStyles.timing}>
-            <TimingSummary chart={chart} review={review} />
+            <TimingSummary chart={chart} review={activeReview} />
           </div>
         </PillSheet>
       )}

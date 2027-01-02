@@ -213,10 +213,16 @@ function useHeroWidthSpring(
 
   useEffect(
     () => () => {
+      const el = elRef.current;
       springRef.current?.cancel();
       springRef.current = null;
+      if (el) {
+        el.style.width = '';
+        el.style.minWidth = '';
+        delete el.dataset.widthMorphing;
+      }
     },
-    [],
+    [elRef],
   );
 }
 
@@ -506,27 +512,73 @@ export function PillActionGroup({
     ghostsRef.current = [];
   }, []);
 
-  const springButtonWidth = useCallback((btn: HTMLElement, from: number, to: number) => {
-    if (from <= 10 || to <= 10 || Math.abs(from - to) < 2) return;
-    btn.style.width = `${from.toFixed(2)}px`;
-    btn.style.minWidth = '0px';
-    btn.dataset.widthMorphing = 'true';
-    const spring = runSpring({
-      from,
-      to,
-      config: B2_SPRINGS.open,
-      precision: 0.25,
-      onUpdate: (v) => {
-        btn.style.width = `${Math.max(36, v).toFixed(2)}px`;
+  const registerSpring = useCallback((cancelSpring: () => void, cleanup: () => void) => {
+    let cleaned = false;
+    const finish = () => {
+      if (cleaned) return;
+      cleaned = true;
+      cleanup();
+    };
+    const handle = {
+      cancel: () => {
+        cancelSpring();
+        finish();
       },
-      onComplete: () => {
+    };
+    const wrappedFinish = () => {
+      activeSpringsRef.current = activeSpringsRef.current.filter((item) => item !== handle);
+      finish();
+    };
+    activeSpringsRef.current.push(handle);
+    return { handle, finish: wrappedFinish };
+  }, []);
+
+  const springButtonWidth = useCallback(
+    (btn: HTMLElement, from: number, to: number, fadeInGlyph = false) => {
+      if (from <= 10 || to <= 10 || Math.abs(from - to) < 2) return;
+      const glyph = fadeInGlyph
+        ? btn.querySelector<HTMLElement>(':scope > .pill-hero-body > .pill-hero-glyph')
+        : null;
+      btn.style.width = `${from.toFixed(2)}px`;
+      btn.style.minWidth = '0px';
+      btn.dataset.widthMorphing = 'true';
+      if (glyph) {
+        glyph.style.opacity = '0';
+        glyph.style.transform = 'scale(0.65)';
+      }
+      const span = to - from;
+      let finishRef: (() => void) | null = null;
+      const cleanup = () => {
         btn.style.width = '';
         btn.style.minWidth = '';
         delete btn.dataset.widthMorphing;
-      },
-    });
-    activeSpringsRef.current.push(spring);
-  }, []);
+        if (glyph) {
+          glyph.style.opacity = '';
+          glyph.style.transform = '';
+        }
+      };
+      const spring = runSpring({
+        from,
+        to,
+        config: B2_SPRINGS.open,
+        precision: 0.25,
+        onUpdate: (v) => {
+          btn.style.width = `${Math.max(36, v).toFixed(2)}px`;
+          if (glyph && span > 0) {
+            const p = Math.max(0, Math.min(1, (v - from) / span));
+            const op = Math.max(0, Math.min(1, (p - 0.15) / 0.85));
+            glyph.style.opacity = op.toFixed(3);
+            glyph.style.transform = `scale(${(0.65 + 0.35 * p).toFixed(3)})`;
+          }
+        },
+        onComplete: () => {
+          finishRef?.();
+        },
+      });
+      finishRef = registerSpring(spring.cancel, cleanup).finish;
+    },
+    [registerSpring],
+  );
 
   const fitIcons = useCallback(
     (animateChange = false) => {
@@ -547,10 +599,15 @@ export function PillActionGroup({
       const buttons = [
         ...group.querySelectorAll<HTMLElement>(':scope > .pill-hero:not([data-exit-ghost])'),
       ];
+      const glyphVisible = (btn: HTMLElement) => {
+        const g = btn.querySelector<HTMLElement>(':scope > .pill-hero-body > .pill-hero-glyph');
+        return Boolean(g && getComputedStyle(g).display !== 'none');
+      };
       const shouldAnimate = animateChange && Boolean(prevFit) && !prefersReducedMotion();
       const beforeWidths = shouldAnimate
         ? new Map(buttons.map((b) => [b, b.getBoundingClientRect().width]))
         : null;
+      const beforeGlyphs = shouldAnimate ? new Map(buttons.map((b) => [b, glyphVisible(b)])) : null;
 
       const hasSqueeze = Boolean(group.querySelector('[data-squeeze="true"]'));
       const tiers: FitTier[] = hasSqueeze
@@ -573,7 +630,8 @@ export function PillActionGroup({
         for (const btn of buttons) {
           const from = beforeWidths.get(btn) ?? 0;
           const to = btn.getBoundingClientRect().width;
-          springButtonWidth(btn, from, to);
+          const appeared = !beforeGlyphs?.get(btn) && glyphVisible(btn);
+          springButtonWidth(btn, from, to, appeared);
         }
       }
     },
@@ -600,45 +658,63 @@ export function PillActionGroup({
       group.dataset.swapMorph !== 'true';
 
     // 1) A cradled sibling entered on the left (count grew, e.g. 1 → 2 or 2 → 3):
-    //    settle the final fit tier first so entering siblings measure their final target width
-    //    and any surviving rightmost button springs smoothly from its prior tier width.
+    //    capture any live retracting ghost width & surviving hero width before cancelling,
+    //    settle the final fit tier, then spring both in lockstep from their live sizes.
     if (canAnimate && currentButtons.length > prev.length) {
+      const activeGhostWidths = ghostsRef.current.map((g) => g.getBoundingClientRect().width);
+      const prevLast = prev[prev.length - 1];
+      const nextLast = currentButtons[currentButtons.length - 1];
+      const liveLastWidth = nextLast.getBoundingClientRect().width || prevLast?.width || 0;
+
       clearAnimations();
       fitIcons(false);
 
       const addedCount = currentButtons.length - prev.length;
-      const prevLast = prev[prev.length - 1];
-      const nextLast = currentButtons[currentButtons.length - 1];
       const nextLastWidth = nextLast.getBoundingClientRect().width;
 
-      prevSnapshotsRef.current = currentButtons.map((btn) => ({
+      const nextSnaps = currentButtons.map((btn) => ({
         sig: sigOf(btn),
         width: btn.getBoundingClientRect().width,
         html: btn.innerHTML,
         className: btn.className,
       }));
+      prevSnapshotsRef.current = nextSnaps;
 
       if (prevLast && sigOf(nextLast) === prevLast.sig && !nextLast.dataset.widthMorphing) {
-        springButtonWidth(nextLast, prevLast.width, nextLastWidth);
+        springButtonWidth(nextLast, liveLastWidth, nextLastWidth);
       }
 
       for (let i = 0; i < addedCount; i++) {
         const btn = currentButtons[i];
+        const snap = nextSnaps[i];
         const target = btn.getBoundingClientRect().width;
         if (target <= 8) continue;
+        const startW = Math.max(0, Math.min(target, activeGhostWidths[i] ?? 0));
+        const startRatio = startW / Math.max(1, target);
         const computed = getComputedStyle(btn);
         const padL = parseFloat(computed.paddingLeft) || 0;
         const padR = parseFloat(computed.paddingRight) || 0;
-        btn.style.width = '0px';
+        btn.style.width = `${startW.toFixed(2)}px`;
         btn.style.minWidth = '0px';
-        btn.style.paddingLeft = '0px';
-        btn.style.paddingRight = '0px';
-        btn.style.opacity = '0';
+        btn.style.paddingLeft = `${(padL * startRatio).toFixed(2)}px`;
+        btn.style.paddingRight = `${(padR * startRatio).toFixed(2)}px`;
+        btn.style.opacity = `${Math.min(1, startRatio * 1.35).toFixed(3)}`;
         btn.style.overflow = 'hidden';
         btn.dataset.widthMorphing = 'true';
+        snap.width = startW;
 
+        let finishRef: (() => void) | null = null;
+        const cleanup = () => {
+          btn.style.width = '';
+          btn.style.minWidth = '';
+          btn.style.paddingLeft = '';
+          btn.style.paddingRight = '';
+          btn.style.opacity = '';
+          btn.style.overflow = '';
+          delete btn.dataset.widthMorphing;
+        };
         const spring = runSpring({
-          from: 0,
+          from: startW,
           to: target,
           config: B2_SPRINGS.open,
           precision: 0.25,
@@ -649,26 +725,23 @@ export function PillActionGroup({
             btn.style.paddingLeft = `${(padL * ratio).toFixed(2)}px`;
             btn.style.paddingRight = `${(padR * ratio).toFixed(2)}px`;
             btn.style.opacity = `${Math.min(1, ratio * 1.35).toFixed(3)}`;
+            snap.width = clamped;
           },
           onComplete: () => {
-            btn.style.width = '';
-            btn.style.minWidth = '';
-            btn.style.paddingLeft = '';
-            btn.style.paddingRight = '';
-            btn.style.opacity = '';
-            btn.style.overflow = '';
-            delete btn.dataset.widthMorphing;
+            finishRef?.();
+            snap.width = btn.getBoundingClientRect().width;
             fitIcons(true);
           },
         });
-        activeSpringsRef.current.push(spring);
+        finishRef = registerSpring(spring.cancel, cleanup).finish;
       }
       return;
     }
 
     // 2) A cradled sibling departed from the left (count shrank, e.g. 2 → 1):
     //    hold the current fit tier while the exit ghost retracts behind the surviving pill,
-    //    then let `fitIcons(true)` spring the surviving pill smoothly into any freed icon space.
+    //    fading its label out faster than its width so text never slices mid-retract,
+    //    then let `fitIcons(true)` spring the surviving pill smoothly into any freed space.
     if (canAnimate && currentButtons.length < prev.length && currentButtons.length >= 1) {
       clearAnimations();
       prevSnapshotsRef.current = currentButtons.map((btn) => ({
@@ -693,7 +766,13 @@ export function PillActionGroup({
         const ghostStyle = getComputedStyle(ghost);
         const padL = parseFloat(ghostStyle.paddingLeft) || 0;
         const padR = parseFloat(ghostStyle.paddingRight) || 0;
+        const ghostBody = ghost.querySelector<HTMLElement>(':scope > .pill-hero-body');
 
+        let finishRef: (() => void) | null = null;
+        const cleanup = () => {
+          ghost.remove();
+          ghostsRef.current = ghostsRef.current.filter((g) => g !== ghost);
+        };
         const spring = runSpring({
           from: item.width,
           to: 0,
@@ -705,11 +784,14 @@ export function PillActionGroup({
             ghost.style.width = `${clamped.toFixed(2)}px`;
             ghost.style.paddingLeft = `${(padL * ratio).toFixed(2)}px`;
             ghost.style.paddingRight = `${(padR * ratio).toFixed(2)}px`;
-            ghost.style.opacity = `${ratio.toFixed(3)}`;
+            ghost.style.opacity = `${Math.min(1, ratio * 1.15).toFixed(3)}`;
+            if (ghostBody) {
+              // Fade the label out cleanly before the capsule gets too narrow for its text.
+              ghostBody.style.opacity = Math.max(0, (ratio - 0.55) / 0.45).toFixed(3);
+            }
           },
           onComplete: () => {
-            ghost.remove();
-            ghostsRef.current = ghostsRef.current.filter((g) => g !== ghost);
+            finishRef?.();
             fitIcons(true);
             const settled = [
               ...group.querySelectorAll<HTMLElement>(':scope > .pill-hero:not([data-exit-ghost])'),
@@ -722,12 +804,15 @@ export function PillActionGroup({
             }));
           },
         });
-        activeSpringsRef.current.push(spring);
+        finishRef = registerSpring(spring.cancel, cleanup).finish;
       }
+      if (!ghostsRef.current.length) fitIcons(true);
       return;
     }
 
-    // 3) Resting render / mount / same-count update: fit synchronously and snapshot widths.
+    // 3) Resting render / mount / same-count update: cancel any stale springs cleanly,
+    //    fit synchronously, and snapshot widths.
+    clearAnimations();
     fitIcons(false);
     prevSnapshotsRef.current = currentButtons.map((btn) => ({
       sig: sigOf(btn),
@@ -735,7 +820,7 @@ export function PillActionGroup({
       html: btn.innerHTML,
       className: btn.className,
     }));
-  }, [children, transitionKey, clearAnimations, fitIcons, springButtonWidth]);
+  }, [children, transitionKey, clearAnimations, fitIcons, registerSpring, springButtonWidth]);
 
   // Registered in useLayoutEffect so parent PillSheet's synchronous pillsheet:fit event is caught
   // right after showModal() and before morphOpen() measures target dialog geometry.

@@ -1402,26 +1402,33 @@ function swapSheetContent(
         if (child === newHero || child === newGroup) continue;
         incoming.push(child);
       }
-      if (heroLabelChanged && oldHeroBody && newHeroBody) {
+      if (heroLabelChanged && oldHeroBody && newHeroBody && newHero.dataset.succeeded !== 'true') {
+        const labelOutMs = Math.min(75, Math.round(outDuration * 0.45));
+        const labelInDelay = Math.min(55, Math.round(labelOutMs * 0.7));
         swapOutBody = oldHeroBody;
         swapOutBody.className = 'pill-hero-swap-out';
         swapOutBody.setAttribute('aria-hidden', 'true');
         newHero.append(swapOutBody);
         const labelOut = swapOutBody.animate([{ opacity: 1 }, { opacity: 0 }], {
-          duration: outDuration,
+          duration: labelOutMs,
           easing: SHEET_SWAP.outEase,
           fill: 'forwards',
         });
         labelOut.onfinish = () => swapOutBody?.remove();
         fades.push(labelOut);
-        fades.push(
-          newHeroBody.animate([{ opacity: 0 }, { opacity: 1 }], {
-            duration: inDuration,
-            delay: Math.round(outDuration * 0.45),
-            easing: SHEET_SWAP.inEase,
-            fill: 'backwards',
-          }),
-        );
+        // Animate the body's children rather than .pill-hero-body itself so a late
+        // `data-succeeded="true"` CSS rule (`.pill-hero-body { opacity: 0 }`) always wins.
+        const bodyParts = newHeroBody.children.length ? [...newHeroBody.children] : [newHeroBody];
+        for (const part of bodyParts) {
+          fades.push(
+            part.animate([{ opacity: 0 }, { opacity: 1 }], {
+              duration: inDuration,
+              delay: labelInDelay,
+              easing: SHEET_SWAP.inEase,
+              fill: 'backwards',
+            }),
+          );
+        }
       }
       if (newGroup) {
         for (const child of newGroup.children) {
