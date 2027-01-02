@@ -382,6 +382,27 @@ export function useVisualViewport(
             zoomed,
           })
         : 0;
+      // Document flow always measures against layoutHeight even when iOS 26 Safari shifts
+      // position: fixed (fixedBottom) up to the keyboard edge. Reserve the full scroll room
+      // immediately on keyboard open so scroll-to-caret never clamps mid-glide, while still
+      // shrinking smoothly alongside the gliding chrome on close.
+      const scrollCurrent = raised
+        ? computeKeyboardBottomInset({
+            fixedBottom: layoutHeight,
+            viewportTop: current.top,
+            viewportHeight: current.height,
+            zoomed,
+          })
+        : 0;
+      const scrollTarget = keyboardOpen
+        ? computeKeyboardBottomInset({
+            fixedBottom: layoutHeight,
+            viewportTop: target.top,
+            viewportHeight: target.height,
+            zoomed,
+          })
+        : 0;
+      const bottomSpace = Math.max(scrollCurrent, scrollTarget);
       // If WebKit has already lifted fixed elements, the usable height can
       // contract ahead of the glide. Keep the heading inside that visible area.
       const available = Math.min(current.height, Math.max(120, fixedBottom - current.top));
@@ -389,6 +410,7 @@ export function useVisualViewport(
       element.style.setProperty('--viewport-height', `${available}px`);
       element.style.setProperty('--viewport-top', `${current.top}px`);
       element.style.setProperty('--viewport-bottom', `${bottom}px`);
+      element.style.setProperty('--viewport-bottom-space', `${bottomSpace}px`);
       element.style.setProperty('--keyboard-progress', String(current.progress));
       element.dataset.keyboard = String(raised);
       element.dataset.shortViewport = String(available < 500);

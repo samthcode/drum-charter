@@ -49,8 +49,7 @@ textarea,
 summary {
   -webkit-tap-highlight-color: transparent;
 }
-button,
-a {
+:where(button, a) {
   touch-action: manipulation;
 }
 a {
@@ -435,31 +434,8 @@ fieldset {
   background: var(--surface);
   color: var(--text);
 }
-.modal-wide {
-  width: min(760px, calc(100vw - 28px));
-}
 .modal::backdrop {
   background: rgba(8, 8, 12, 0.65);
-}
-.modal-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 20px;
-  align-items: center;
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 8px;
-  margin-bottom: 14px;
-}
-.modal .button-row.end {
-  position: sticky;
-  bottom: -18px;
-  z-index: 3;
-  padding: 10px 0 18px;
-  margin-bottom: -18px;
-  background: var(--surface);
-}
-.modal-head h2 {
-  margin: 0;
 }
 .preview-search-form {
   margin: 18px 0;
@@ -541,11 +517,6 @@ fieldset {
   }
   .modal {
     padding: 16px;
-  }
-  .modal .button-row.end {
-    bottom: -16px;
-    padding-bottom: 16px;
-    margin-bottom: -16px;
   }
   .field-grid {
     grid-template-columns: 1fr;

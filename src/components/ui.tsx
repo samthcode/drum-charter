@@ -533,13 +533,16 @@ function naturalSheetHeight(dialog: HTMLElement) {
   const body = dialog.querySelector<HTMLElement>('.pill-sheet-body');
   const scroll = body?.scrollTop ?? 0;
   // During opening, a grid can wrap into extra rows at the pill's width.
-  // Measure at the final CSS width so the height is right when it lands.
+  // Measure at the final CSS width (and with any held min-height active) so the height is right when it lands.
   const { height, maxHeight, width, maxWidth } = dialog.style;
+  const suspended = dialog.dataset.holdSuspend;
+  if (suspended !== undefined) delete dialog.dataset.holdSuspend;
   dialog.style.width = '';
   dialog.style.maxWidth = '';
   dialog.style.height = '';
   dialog.style.maxHeight = 'none';
   const natural = dialog.getBoundingClientRect().height;
+  if (suspended !== undefined) dialog.dataset.holdSuspend = suspended;
   dialog.style.width = width;
   dialog.style.maxWidth = maxWidth;
   dialog.style.height = height;
@@ -1000,7 +1003,8 @@ function copySheet(dialog: HTMLDialogElement): SheetGhost | null {
   const ghost = document.createElement('div');
   for (const { name, value } of [...dialog.attributes]) {
     if (name === 'id' || name === 'tabindex' || name.startsWith('aria-')) continue;
-    if (['data-morphing', 'data-dragging', 'data-covered'].includes(name)) continue;
+    if (['data-morphing', 'data-dragging', 'data-covered', 'data-hold-suspend'].includes(name))
+      continue;
     if (name === 'data-closing' && !wasClosing) continue;
     ghost.setAttribute(name, value);
   }
@@ -1010,6 +1014,7 @@ function copySheet(dialog: HTMLDialogElement): SheetGhost | null {
   ghost.classList.add('pill-sheet-ghost');
   // Pin the copy where the sheet was drawn; the dialog's own rules position it by its
   // bottom edge, which a top-layer dialog and a fixed div share.
+  ghost.style.removeProperty('--sheet-held-height');
   ghost.style.height = `${rect.height}px`;
   const rails: ReturnType<typeof scrolledRails> = [];
   for (const child of dialog.children) {
@@ -1271,6 +1276,10 @@ function swapSheetContent(
     );
     const wrap = document.createElement('div');
     wrap.className = copy.ghost.className.replace('pill-sheet-ghost', 'pill-sheet-swap-out');
+    if (copy.ghost.dataset.liftBody) wrap.dataset.liftBody = copy.ghost.dataset.liftBody;
+    if (copy.ghost.hasAttribute('data-video-hidden')) {
+      wrap.setAttribute('data-video-hidden', copy.ghost.getAttribute('data-video-hidden') ?? '');
+    }
     wrap.setAttribute('aria-hidden', 'true');
     wrap.inert = true;
     // Sheet-specific size rules (the score preview's and editor's) must not crop the layer.
@@ -1399,6 +1408,8 @@ function useDialogLifecycle({
   onBeforeDismiss,
   onClose,
   initialFocus,
+  liftBody = true,
+  onLand,
   bodyRef,
   heightSpringRef,
 }: {
@@ -1406,15 +1417,23 @@ function useDialogLifecycle({
   onBeforeDismiss?: () => boolean;
   onClose: () => void;
   initialFocus?: string;
+  liftBody?: boolean;
+  onLand?: (dialog: HTMLDialogElement) => void;
   bodyRef: RefObject<HTMLDivElement | null>;
   heightSpringRef: RefObject<HeightSpring | null>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const onCloseRef = useRef(onClose);
   const dismissGuard = useRef(onBeforeDismiss);
+  const liftBodyRef = useRef(liftBody);
+  const onLandRef = useRef(onLand);
   useEffect(() => {
     dismissGuard.current = onBeforeDismiss;
   }, [onBeforeDismiss]);
+  useLayoutEffect(() => {
+    liftBodyRef.current = liftBody;
+    onLandRef.current = onLand;
+  }, [liftBody, onLand]);
   const previousFocusRef = useRef<Element | null>(null);
   const closingRef = useRef(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1600,6 +1619,7 @@ function useDialogLifecycle({
       stopOpenMorph();
       clearHorizontal();
       if (d) {
+        delete d.dataset.holdSuspend;
         d.style.transition = '';
         d.style.height = '';
         d.style.maxHeight = '';
@@ -1626,6 +1646,7 @@ function useDialogLifecycle({
         return;
       }
       clearMorph();
+      if (d?.open && !d.dataset.closing) onLandRef.current?.(d);
       const target = landingFocus;
       landingFocus = null;
       if (!d?.open || d.dataset.closing) return;
@@ -1702,7 +1723,11 @@ function useDialogLifecycle({
           d.style.borderRadius = `${startRadius}px ${startRadius}px var(--pill-radius) var(--pill-radius)`;
           // Keep a focused field in layout coordinates as its window grows.
           // A replacing sheet already cross-fades its content in place.
-          const liftBody = body && !replacedRect && !isTextEntryElement(document.activeElement);
+          const liftBody =
+            liftBodyRef.current &&
+            body &&
+            !replacedRect &&
+            !isTextEntryElement(document.activeElement);
           if (liftBody) {
             body.style.transform = 'translateY(10px) scale(0.984)';
           }
@@ -1740,8 +1765,8 @@ function useDialogLifecycle({
           });
 
           // Finish at once only if frames stop arriving (a hidden tab), never part-way
-          // through a settle that is merely running slowly.
-          const armFallback = (ms = 250) => {
+          // through a settle that is merely running slowly (matches runPillCloseMorph's 640 ms).
+          const armFallback = (ms = 640) => {
             if (openFallbackTimer) clearTimeout(openFallbackTimer);
             openFallbackTimer = setTimeout(land, ms);
           };
@@ -1841,7 +1866,7 @@ function useDialogLifecycle({
           };
 
           openFrame = requestAnimationFrame(tickOpen);
-          armFallback(560);
+          armFallback(1000);
         } else {
           land();
         }
@@ -1980,6 +2005,9 @@ function useDialogLifecycle({
         }
         lockMorphSections(body);
         d.dataset.dragging = 'true';
+        // Reduced-motion drags do not resize the sheet live; keep held min-height active so
+        // filtered holdHeight sheets never collapse mid-gesture and snap back on release.
+        if (!prefersReducedMotion()) d.dataset.holdSuspend = 'true';
         d.dispatchEvent(new Event(SHEET_DRAG));
       }
 
@@ -2011,6 +2039,9 @@ function useDialogLifecycle({
         return;
       }
       dragState = 'idle';
+      // Measure before releasing dragging/hold-suspend so holdHeight sheets never snap to
+      // their held min-height before the swipe-close ghost or snap-back spring reads height.
+      const fromHeight = d.getBoundingClientRect().height;
       delete d.dataset.dragging;
 
       const releaseVelocityY = performance.now() - lastTime > 100 ? 0 : velocityY;
@@ -2026,6 +2057,8 @@ function useDialogLifecycle({
         }) &&
         dismissGuard.current?.() !== false
       ) {
+        // Keep data-hold-suspend set through requestClose -> copySheet so the closing ghost
+        // captures the pulled height instead of snapping back to full held height.
         requestClose({
           initialVelocityPxMs: Math.max(0, releaseVelocityY),
           bump: true,
@@ -2035,6 +2068,7 @@ function useDialogLifecycle({
 
       // Snap back on the B2 snap spring (no rubber-band/fling under reduced motion).
       if (prefersReducedMotion()) {
+        delete d.dataset.holdSuspend;
         unlockMorphSections(body);
         d.style.height = '';
         d.style.maxHeight = '';
@@ -2048,10 +2082,12 @@ function useDialogLifecycle({
         return;
       }
 
-      const fromHeight = d.getBoundingClientRect().height;
+      // Measure resting natural height (naturalSheetHeight temporarily lifts holdSuspend),
+      // keeping data-hold-suspend set until the snap-back spring finishes so cancelling it
+      // mid-flight (second drag, Escape, ×, or route change) never snaps to held height.
       const natural = naturalSheetHeight(d);
       const snapTargetHeight = Math.min(natural, measureSheetHeightBounds(d).restingMax);
-      heightSpringRef.current = runSpring({
+      const spring = runSpring({
         from: fromHeight,
         to: snapTargetHeight,
         velocity: pulledHeight < dragStartHeight ? -releaseVelocityY * 1000 : 0,
@@ -2063,6 +2099,7 @@ function useDialogLifecycle({
         },
         onComplete: () => {
           heightSpringRef.current = null;
+          delete d.dataset.holdSuspend;
           unlockMorphSections(body);
           d.style.transition = '';
           d.style.height = '';
@@ -2073,8 +2110,14 @@ function useDialogLifecycle({
             body.style.transition = '';
             body.style.opacity = '';
           }
+          onLandRef.current?.(d);
         },
       });
+      heightSpringRef.current = {
+        cancel: () => {
+          spring.cancel();
+        },
+      };
     };
 
     d?.addEventListener('touchstart', onTouchStart, { passive: true });
@@ -2113,6 +2156,7 @@ function useDialogLifecycle({
       if (d) {
         delete d.dataset.closing;
         delete d.dataset.dragging;
+        delete d.dataset.holdSuspend;
         d.style.transform = '';
         d.style.removeProperty('--sheet-backdrop');
       }
@@ -2227,6 +2271,11 @@ export function PillSheet({
   onBeforeDismiss,
   open = true,
   size = 'compact',
+  width = 'default',
+  placement = 'auto',
+  scroll = 'body',
+  holdHeight = false,
+  liftBody = true,
   initialFocus,
   className = '',
   closeLabel = 'Close dialog',
@@ -2248,7 +2297,18 @@ export function PillSheet({
   /** Return false to intercept ×, Escape, backdrop or swipe. A deliberate sheetRef.close still commits. */
   onBeforeDismiss?: () => boolean;
   open?: boolean;
-  size?: 'compact' | 'tall';
+  /** Vertical sizing preset: natural height (`compact`), fixed `tall` (680 px) or responsive `editor`. */
+  size?: 'compact' | 'tall' | 'editor';
+  /** Horizontal width preset owned by PillSheet (`default` dock width, `medium`, `wide`, or `editor`). */
+  width?: 'default' | 'medium' | 'wide' | 'editor';
+  /** Horizontal placement when landscape reference video sits beside the chart. */
+  placement?: 'auto' | 'center' | 'beside';
+  /** Whether `.pill-sheet-body` scrolls (`body`) or hands scrolling to an inner list (`inner`). */
+  scroll?: 'body' | 'inner';
+  /** Hold a high-water minimum height while open so mode/filter swaps never shrink controls under the finger. */
+  holdHeight?: boolean;
+  /** Whether the opening spring applies a subtle translate/scale lift to `.pill-sheet-body`. */
+  liftBody?: boolean;
   initialFocus?: string;
   className?: string;
   closeLabel?: string;
@@ -2275,11 +2335,45 @@ export function PillSheet({
   // A drag, its return and a content change all drive the same height.
   // Each takes over from the last painted frame and cancels the previous spring.
   const heightSpringRef = useRef<HeightSpring | null>(null);
+  const heldHeightRef = useRef(0);
+  const heldViewportWidthRef = useRef(0);
+  const holdHeightRef = useRef(holdHeight);
+  useLayoutEffect(() => {
+    holdHeightRef.current = holdHeight;
+  }, [holdHeight]);
+  const syncHeldHeight = useCallback((d: HTMLDialogElement | null) => {
+    if (
+      !d ||
+      !holdHeightRef.current ||
+      !d.open ||
+      d.dataset.morphing ||
+      d.dataset.dragging ||
+      d.dataset.holdSuspend ||
+      d.dataset.closing ||
+      d.hasAttribute('data-covered') ||
+      heightSpringRef.current ||
+      d.style.height
+    )
+      return;
+    const width = window.innerWidth;
+    if (heldViewportWidthRef.current && Math.abs(width - heldViewportWidthRef.current) >= 1) {
+      heldHeightRef.current = 0;
+      d.style.removeProperty('--sheet-held-height');
+    }
+    heldViewportWidthRef.current = width;
+    const height = Math.round(d.getBoundingClientRect().height);
+    if (height > heldHeightRef.current) {
+      heldHeightRef.current = height;
+      d.style.setProperty('--sheet-held-height', `${height}px`);
+    }
+  }, []);
   const { ref, requestClose, dismiss, interruptHeight, keyboardInteractions } = useDialogLifecycle({
     open,
     onBeforeDismiss,
     onClose,
     initialFocus,
+    liftBody,
+    onLand: syncHeldHeight,
     bodyRef,
     heightSpringRef,
   });
@@ -2295,16 +2389,39 @@ export function PillSheet({
   );
   const titleId = useId();
 
+  useLayoutEffect(() => {
+    const d = ref.current;
+    if (!open || !holdHeight) {
+      heldHeightRef.current = 0;
+      heldViewportWidthRef.current = 0;
+      d?.style.removeProperty('--sheet-held-height');
+      return;
+    }
+    heldViewportWidthRef.current = window.innerWidth;
+    syncHeldHeight(d);
+    const onResize = () => {
+      if (!d || Math.abs(window.innerWidth - heldViewportWidthRef.current) < 1) return;
+      heldHeightRef.current = 0;
+      heldViewportWidthRef.current = window.innerWidth;
+      d.style.removeProperty('--sheet-held-height');
+      requestAnimationFrame(() => syncHeldHeight(d));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [open, holdHeight, ref, syncHeldHeight]);
+
   // Record each layout, including the last frame before a new row appears.
   useLayoutEffect(() => {
     const d = ref.current;
     if (!open || !d) return;
     const observer = new ResizeObserver(() => {
-      if (d.open) stableHeightRef.current = d.getBoundingClientRect().height;
+      if (!d.open) return;
+      stableHeightRef.current = d.getBoundingClientRect().height;
+      syncHeldHeight(d);
     });
     observer.observe(d);
     return () => observer.disconnect();
-  }, [open, ref]);
+  }, [open, ref, syncHeldHeight]);
 
   useLayoutEffect(() => {
     const changed = prevMorphKeyRef.current !== morphKey;
@@ -2348,6 +2465,7 @@ export function PillSheet({
         return;
       }
 
+      d.dataset.holdSuspend = 'true';
       d.style.height = springSheetHeight(natural, from - target());
       d.style.maxHeight = 'var(--sheet-spring-height)';
       if (newPage)
@@ -2378,9 +2496,11 @@ export function PillSheet({
         onComplete: () => {
           finish();
           heightSpringRef.current = null;
+          delete d.dataset.holdSuspend;
           d.style.height = '';
           d.style.maxHeight = '';
           stableHeightRef.current = d.getBoundingClientRect().height;
+          syncHeldHeight(d);
         },
       });
       heightSpringRef.current = {
@@ -2406,7 +2526,7 @@ export function PillSheet({
     });
     rows.observe(d, sheetRowChanges);
     return () => rows.disconnect();
-  }, [morphKey, pageKey, open, ref, heightSpringRef, interruptHeight]);
+  }, [morphKey, pageKey, open, ref, heightSpringRef, interruptHeight, syncHeldHeight]);
 
   // Keep focused inputs/textareas visible inside the sheet body when mobile keyboards shrink the viewport.
   useEffect(() => {
@@ -2448,7 +2568,12 @@ export function PillSheet({
       <dialog
         ref={ref}
         tabIndex={-1}
-        className={`modal pill-sheet ${size === 'tall' ? 'pill-sheet-tall' : ''} ${className}`}
+        className={`modal pill-sheet ${size === 'tall' ? 'pill-sheet-tall' : size === 'editor' ? 'pill-sheet-editor' : ''} ${className}`}
+        data-width={width !== 'default' ? width : undefined}
+        data-placement={placement !== 'auto' ? placement : undefined}
+        data-scroll={scroll === 'inner' ? 'inner' : undefined}
+        data-hold-height={holdHeight ? 'true' : undefined}
+        data-lift-body={liftBody ? undefined : 'false'}
         inert={!open}
         aria-hidden={!open || undefined}
         {...keyboardInteractions}

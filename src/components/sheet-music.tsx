@@ -423,6 +423,7 @@ export function DrumPreview({
   return (
     <>
       <PillSheet
+        width="wide"
         className={libraryActions ? `${styles.preview} ${styles.libraryPreview}` : styles.preview}
         sheetRef={modal}
         title={scoreName(sheet)}
@@ -1299,11 +1300,55 @@ function RangePicker({
     <PillSheet
       title={scoreName(sheet)}
       subtitle={scoreMeta(sheet)}
+      width="wide"
       className={styles.preview}
       sheetRef={modal}
       closeLabel="Back to scores"
       initialFocus=".pill-sheet-dismiss"
       onClose={onBack}
+      footer={
+        <div className={styles.range}>
+          <label>
+            From
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={total}
+              value={from}
+              onChange={(e) => {
+                setFrom(e.target.value);
+                setAnchor(null);
+              }}
+            />
+          </label>
+          <label>
+            To
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={total}
+              value={to}
+              onChange={(e) => {
+                setTo(e.target.value);
+                setAnchor(null);
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            className={styles.action}
+            onClick={() => {
+              setAnchor(null);
+              setFrom('1');
+              setTo(String(total));
+            }}
+          >
+            All bars
+          </button>
+        </div>
+      }
       actions={
         <PillHeroButton
           disabled={!valid}
@@ -1326,47 +1371,6 @@ function RangePicker({
         </PillHeroButton>
       }
     >
-      <div className={styles.range}>
-        <label>
-          From
-          <input
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={total}
-            value={from}
-            onChange={(e) => {
-              setFrom(e.target.value);
-              setAnchor(null);
-            }}
-          />
-        </label>
-        <label>
-          To
-          <input
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={total}
-            value={to}
-            onChange={(e) => {
-              setTo(e.target.value);
-              setAnchor(null);
-            }}
-          />
-        </label>
-        <button
-          type="button"
-          className={styles.action}
-          onClick={() => {
-            setAnchor(null);
-            setFrom('1');
-            setTo(String(total));
-          }}
-        >
-          All bars
-        </button>
-      </div>
       <p className="muted small" role="status">
         {!valid
           ? `Choose an ordered range from 1 to ${total}.`
@@ -1410,6 +1414,7 @@ function MusicPicker({
       title="From Sheet Music"
       actions={<span className={styles.readOnly}>Choose a score or bar range</span>}
       subtitle={INSERT_NOTE[linked ? 'linked' : 'copy']}
+      holdHeight
       sheetRef={modal}
       initialFocus=".pill-sheet-dismiss"
       onClose={onClose}

@@ -812,13 +812,6 @@ html:has(.stage:not([data-leaving])) {
     :global(.pill-backdrop) {
     width: calc(100vw - var(--page-inset-left) - var(--page-inset-right) + 28px);
   }
-  /* Outgoing layers are already inside their new sheet. The editor and its
-     warning stay centred even as the player mounts or leaves with them. */
-  :global(.app-shell):has(.stage[data-source='youtube']:not([data-standby])):not(:has(.scoreVideo))
-    :global(.modal.pill-sheet):not(:where(:global(.pill-sheet-swap-out), .overVideo)) {
-    left: var(--page-inset-left);
-    right: var(--page-inset-right);
-  }
   /* On a setlist page turn the shared gig dock re-centres smoothly instead of snapping left. */
   @media (prefers-reduced-motion: no-preference) {
     :global(.app-shell) :global(.pill-dock-stage.gig-pill-dock) {
@@ -834,28 +827,6 @@ html:has(.stage:not([data-leaving])) {
   }
   :global(.app-shell):has(.stage[data-gliding]) :global(.sheet-head) {
     transition-property: height, min-height, max-height, translate;
-  }
-  /* The sheet a recording is chosen in stays where it opened, whichever is chosen. Closing, it
-     goes to wherever the dock is by then. */
-  :global(.app-shell) :global(.modal.pill-sheet):is(.placed, .placedBeside) {
-    --pill-width: min(
-      var(--pill-max-width),
-      calc(100% - var(--page-inset-left) - var(--page-inset-right))
-    );
-  }
-  :global(.app-shell) :global(.modal.pill-sheet).placed:not([data-closing='true']) {
-    --page-inset-left: var(--page-start);
-    left: 0;
-    right: 0;
-  }
-  :global(.app-shell) :global(.modal.pill-sheet).placedBeside:not([data-closing='true']) {
-    --page-inset-left: calc(var(--page-start) + var(--video-inset));
-    left: var(--page-inset-left);
-    right: var(--page-inset-right);
-  }
-  :global(.app-shell) :global(.modal.pill-sheet):is(.placed, .placedBeside)[data-closing='true'] {
-    /* The closing spring moves both the width and centre to the dock. */
-    max-width: none;
   }
   /* As wide as ever where there is room: the usual limit would take the video off twice. */
   :global(.sheet-page:not([data-paired='true'])):has(
@@ -1851,9 +1822,10 @@ html:has(.stage[data-aligning]) {
   }
 }
 @media (max-height: 360px) {
-  .picking :global(.pill-sheet-body) {
-    padding-block: 7px;
-    gap: 0;
+  .picking {
+    --pill-sheet-pad-top: 7px;
+    --pill-sheet-pad-end: 7px;
+    --pill-sheet-gap: 0px;
   }
   .picking :global(.pill-sheet-head) {
     display: none;
@@ -1863,12 +1835,10 @@ html:has(.stage[data-aligning]) {
   }
 }
 @media (max-width: 360px) {
-  .placed :global(.pill-hero),
-  .placedBeside :global(.pill-hero) {
+  .referenceSheet :global(.pill-hero) {
     padding-inline: 10px;
   }
-  .placed :global(.pill-sheet-bar) .quiet,
-  .placedBeside :global(.pill-sheet-bar) .quiet {
+  .referenceSheet .barQuiet {
     padding-inline: 4px;
   }
 }

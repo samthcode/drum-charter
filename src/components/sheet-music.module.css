@@ -1,11 +1,5 @@
-.preview:global(.modal.pill-sheet) {
-  --pill-width: 780px;
-  max-width: calc(
-    100% - max(10px, env(safe-area-inset-left)) - max(10px, env(safe-area-inset-right))
-  );
-}
-.preview :global(.pill-sheet-head) {
-  overflow-wrap: anywhere;
+.preview {
+  --pill-sheet-pad-inline: 14px;
 }
 .preview .full,
 .pick,
@@ -213,15 +207,12 @@
   font-weight: 500;
   font-size: 12px;
 }
-.preview :global(.pill-sheet-body) {
-  padding-inline: 14px;
-}
 .preview .action {
   white-space: nowrap;
 }
 @media (max-width: 400px) {
-  .preview :global(.pill-sheet-actions) {
-    gap: 2px;
+  .preview {
+    --pill-sheet-actions-gap: 2px;
   }
   .preview .action {
     font-size: 12px;
@@ -237,9 +228,6 @@
 /* Choose labels by viewport so the spring cannot switch layouts mid-morph.
    Let the text grow with the bar until the labelled actions fit at full size. */
 @media (width >= 700px) {
-  .libraryPreview :global(.pill-sheet-actions) {
-    container-type: inline-size;
-  }
   .libraryPreview .action {
     font-size: min(13px, 3cqw - 5px);
   }
@@ -414,13 +402,12 @@
 }
 .range {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   align-items: center;
-  position: sticky;
-  top: 0;
-  z-index: 2;
+  padding: 8px var(--pill-sheet-pad-inline, 18px);
+  border-top: 1px solid var(--border-subtle);
   background: var(--drawer-surface);
-  padding: 6px 0;
 }
 .range label {
   display: flex;
@@ -430,11 +417,13 @@
   color: var(--muted);
 }
 .range input[type='number'] {
+  width: clamp(3.8em, 18vw, 5em);
   max-width: 6em;
   font-size: 16px;
 }
 .range button {
   flex: none;
+  margin-left: auto;
 }
 
 .linked {

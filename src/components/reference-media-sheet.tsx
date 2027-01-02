@@ -482,7 +482,11 @@ export function ReferenceMediaSheet({
         ) : !readOnly && session && shown ? (
           <>
             {audio && shown === 'audio' && (
-              <button type="button" className={styles.quiet} onClick={media.openSplitMode}>
+              <button
+                type="button"
+                className={`${styles.quiet} ${styles.barQuiet}`}
+                onClick={media.openSplitMode}
+              >
                 <Scissors size={15} /> Tap to split
               </button>
             )}
@@ -504,7 +508,8 @@ export function ReferenceMediaSheet({
       initialFocus={choosing ? '[role="slider"]' : undefined}
       ariaLabel="Reference audio & video"
       size={readOnly || choosing || !audio ? 'compact' : 'tall'}
-      className={`${beside ? styles.placedBeside : styles.placed} ${choosing ? styles.picking : ''}`}
+      placement={beside ? 'beside' : 'center'}
+      className={`${styles.referenceSheet} ${choosing ? styles.picking : ''}`}
       onClose={media.closeSheet}
       footer={
         !choosing &&

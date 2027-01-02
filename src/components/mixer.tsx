@@ -398,7 +398,8 @@ export function MixerSheet({
   return (
     <>
       <PillSheet
-        className={`${styles.sheet} ${strips.length > 7 ? styles.wide : ''}`}
+        width={strips.length > 7 ? 'medium' : 'default'}
+        className={styles.sheet}
         title="Mixer"
         subtitle={about}
         closeLabel="Close mixer"

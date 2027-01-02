@@ -47,9 +47,9 @@ export function SetScript({
         <span aria-live="polite">{summary}</span>
       </div>
       <div className={styles.scriptEditor}>
-        <div className={styles.scriptScroll}>
+        <div className={styles.scriptScroll} data-script-scroll="">
           <div className={styles.scriptContent}>
-            <div className={styles.scriptMirror} aria-hidden="true">
+            <div className={styles.scriptMirror} data-script-mirror="" aria-hidden="true">
               {tokens.map((token, index) => (
                 <Fragment key={token.start}>
                   {text.slice(tokens[index - 1]?.end ?? 0, token.start)}

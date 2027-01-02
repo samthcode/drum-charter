@@ -381,6 +381,8 @@ export function ScoreRepeats({
     <PillSheet
       title="Repeats"
       subtitle={name}
+      width="editor"
+      size="editor"
       className={`${editor.editor} ${styles.page}`}
       back
       closeLabel="Back to the score"

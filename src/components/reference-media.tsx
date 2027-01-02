@@ -2231,7 +2231,12 @@ export function ReferenceStage({
           ) : (
             <>
               {scoreDialog
-                ? createPortal(<div className={styles.scoreVideo}>{video}</div>, scoreDialog)
+                ? createPortal(
+                    <div className={styles.scoreVideo} data-score-video="">
+                      {video}
+                    </div>,
+                    scoreDialog,
+                  )
                 : video}
               {!alignment && (
                 <div className={styles.controls}>

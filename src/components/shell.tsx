@@ -401,6 +401,7 @@ function NavigationSheet({
       subtitle={statusLabel}
       ariaLabel="Menu"
       closeLabel="Close menu"
+      scroll="inner"
       className="navigation-pill-sheet"
       onClose={onClose}
       sheetRef={sheetRef}

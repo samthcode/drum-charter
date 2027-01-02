@@ -248,6 +248,7 @@ export function SourceImport({
           ) : undefined
         }
         size="tall"
+        scroll="inner"
         onBeforeDismiss={discard.onBeforeDismiss}
         onClose={onClose}
         closeLabel="Cancel"

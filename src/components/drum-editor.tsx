@@ -230,7 +230,6 @@ import {
 import { ScoreRepeats } from './score-repeats';
 import { StavePlayhead } from './score-stage';
 import { ScoreRecording } from './use-reference-media';
-import reference from './reference-media.module.css';
 import { useAudition } from './use-score-player';
 import { GroupingSelect } from './meter-grouping';
 import { symbols } from './music-symbols';
@@ -4304,9 +4303,11 @@ export function DrumEditor({
         }}
         hideTitle
         closeLabel="Close sheet music"
-        className={
-          video ? `${styles.editor} ${styles.withVideo} ${reference.overVideo}` : styles.editor
-        }
+        width="editor"
+        size="editor"
+        placement={video ? 'center' : 'auto'}
+        liftBody={!video}
+        className={video ? `${styles.editor} ${styles.withVideo}` : styles.editor}
         sheetRef={modal}
         initialFocus=".pill-sheet-dismiss"
         onClose={() => {
@@ -5186,7 +5187,7 @@ export function DrumEditor({
       {confirmKind === 'keep' && (
         <PillSheet
           sheetRef={warning}
-          className={video ? reference.overVideo : undefined}
+          placement={video ? 'center' : 'auto'}
           title="Keep this score?"
           subtitle={insert ? 'Saved to this chart and Sheet Music.' : 'Saved to Sheet Music.'}
           initialFocus=".pill-sheet-dismiss"
@@ -5234,7 +5235,7 @@ export function DrumEditor({
       {confirmKind === 'empty' && (
         <PillSheet
           sheetRef={warning}
-          className={video ? reference.overVideo : undefined}
+          placement={video ? 'center' : 'auto'}
           title="Score has no notes"
           subtitle="An empty score can’t be saved. Keep editing, or restore the previous notes."
           initialFocus=".pill-sheet-dismiss"

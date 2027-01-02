@@ -10,7 +10,36 @@
   padding-bottom: calc(var(--qi-dock-zone) + var(--sheet-fade-depth));
 }
 .page[data-keyboard='true'] {
-  --qi-dock-zone: calc(var(--keyboard-bottom) + var(--dock-pill-height) + 4px);
+  --qi-dock-zone: calc(
+    var(--viewport-bottom-space, var(--viewport-bottom)) + var(--keyboard-gap) +
+      var(--dock-pill-height) + 4px
+  );
+}
+/* Mirror PillDock's raised scrim while the keyboard hides .dock-scrim, so scrolling text never
+   bleeds under the floating action pill. */
+.page[data-keyboard='true']::after {
+  content: '';
+  position: fixed;
+  z-index: 25;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: calc(var(--dock-pill-height, 54px) + var(--keyboard-bottom) + 32px);
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    var(--canvas) calc(var(--dock-pill-height, 54px) + var(--keyboard-bottom)),
+    transparent
+  );
+}
+/* Hide the floating footer while a PillSheet (e.g. discard confirmation) sits open above it,
+   and fade it back in smoothly when the sheet lands (matching PillDock's return). */
+:global(.app-shell:has(dialog.pill-sheet[open])) .footer,
+:global(.app-shell:has(> .pill-sheet-ghost:not([data-landing]))) .footer {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: none;
 }
 .scroll {
   flex: 1;
@@ -322,7 +351,7 @@
   min-width: 0;
 }
 .page .footer {
-  transition: none;
+  transition: opacity 200ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .page .footer :global(.gig-next) {
   border-radius: 0 var(--selection-radius) var(--selection-radius) 0;
@@ -509,7 +538,7 @@
 
 @media (forced-colors: active) {
   .scriptMirror {
-    visibility: hidden;
+    opacity: 0;
   }
   .page .scriptEditor textarea {
     color: CanvasText;

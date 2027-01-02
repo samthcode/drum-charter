@@ -412,8 +412,8 @@
   .history[data-playing] > [data-redo] {
     display: none;
   }
-  .page :global(.pill-sheet-actions):has(> .history[data-playing]) {
-    gap: 0;
+  .page:has(.history[data-playing]) {
+    --pill-sheet-actions-gap: 0px;
   }
   .page .history[data-playing] ~ :global(.pill-hero) {
     padding-inline: 10px;

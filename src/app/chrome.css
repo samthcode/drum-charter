@@ -61,7 +61,6 @@
         .home,
         .songs-page,
         .setlists-page,
-        .running-order-page:has(.running-start),
         .sheet-page:not(.song-hub),
         [data-quick-input]
       )
@@ -87,24 +86,6 @@
      own (.pill-dock-stage[data-keyboard='true']::before) down to the same fixed bottom edge. */
   .app-shell:has([data-keyboard='true']) .dock-scrim {
     display: none;
-  }
-  .topbar {
-    position: sticky;
-    top: 0;
-    z-index: 30;
-    display: grid;
-    grid-template-columns: 44px 1fr 44px;
-    align-items: center;
-    height: var(--topbar-height);
-    padding: env(safe-area-inset-top, 0px) var(--page-inset-right) 0 var(--page-inset-left);
-    border-bottom: 0;
-    background: var(--canvas);
-  }
-  .app-shell:has(:is(.sheet-page, [data-quick-input])) .topbar {
-    display: none;
-  }
-  .topbar-brand {
-    display: contents;
   }
   .wordmark {
     text-align: center;
@@ -133,56 +114,6 @@
     background: var(--selection-fill);
     border-color: rgba(255, 255, 255, 0.22);
   }
-  .drawer {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: min(340px, 88vw);
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-    padding: 16px 14px 20px;
-    overflow: auto;
-    background: var(--drawer-surface);
-    border-right: 1px solid rgba(255, 255, 255, 0.1);
-  }
-  .drawer-nav {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .drawer-link {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
-    padding: 8px 12px;
-    border: 0;
-    border-radius: var(--selection-radius);
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    text-align: left;
-    position: relative;
-    transition: background-color var(--dur-instant) ease;
-  }
-  .drawer-link:not(:last-child)::after {
-    content: '';
-    position: absolute;
-    right: 4px;
-    bottom: 0;
-    left: 32px;
-    height: 1px;
-    background: rgba(255, 255, 255, 0.07);
-  }
-  .drawer-link:hover,
-  .drawer-link[aria-current='page'] {
-    background: var(--selection-fill);
-  }
-  .drawer-link[aria-current='page']::after {
-    display: none;
-  }
   .drawer-section {
     display: flex;
     flex-direction: column;
@@ -198,11 +129,6 @@
     font-weight: 700;
     letter-spacing: -0.01em;
     text-transform: none;
-  }
-  .drawer-status {
-    margin-top: auto;
-    color: var(--muted);
-    font-size: 12px;
   }
   .home {
     width: min(680px, 100%);
@@ -509,23 +435,7 @@
 
 @media screen and (min-width: 960px) {
   .app-shell {
-    --topbar-height: calc(72px + env(safe-area-inset-top, 0px));
     --page-gutter: 24px;
-  }
-  .topbar {
-    width: 100%;
-    height: var(--topbar-height);
-    margin: 0;
-    display: flex;
-    justify-content: space-between;
-    padding: calc(16px + env(safe-area-inset-top, 0px))
-      max(var(--page-inset-right), calc((100% - 1120px) / 2)) 0
-      max(var(--page-inset-left), calc((100% - 1120px) / 2));
-  }
-  .topbar-brand {
-    display: flex;
-    align-items: center;
-    gap: 14px;
   }
   .wordmark {
     text-align: left;
@@ -1005,7 +915,6 @@ html[data-scroll-locked='true'] .sheet-head {
   font-weight: 600;
   letter-spacing: 0;
   cursor: pointer;
-  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 .lyric-cue-gap[data-stanza-break='true'] {
@@ -1158,99 +1067,6 @@ html[data-scroll-locked='true'] .sheet-head {
   min-height: 32px;
   font-variant-numeric: tabular-nums;
 }
-.sheet-dock {
-  position: fixed;
-  z-index: 26;
-  left: 50%;
-  bottom: var(--dock-bottom);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  width: min(560px, calc(100% - var(--page-inset-left) - var(--page-inset-right)));
-  transform: translateX(-50%);
-  transition: gap 280ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.dock-results {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 10px);
-  left: 0;
-  max-height: min(46vh, 360px);
-}
-.dock-search {
-  display: flex;
-  flex: none;
-  align-items: center;
-  width: 48px;
-  height: 48px;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-  background: #08080c;
-  transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.dock-search-toggle,
-.dock-close {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: transparent;
-  color: #f4f4f6;
-}
-.dock-search-toggle {
-  width: 46px;
-  height: 46px;
-}
-.dock-close {
-  width: 0;
-  height: 46px;
-  overflow: hidden;
-  opacity: 0;
-  transition:
-    width 180ms ease,
-    opacity 140ms ease;
-}
-.dock-search input[type='search'] {
-  flex: 1;
-  width: 0;
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  color: #fff;
-  font: inherit;
-  font-size: 16px;
-  text-align: left;
-  opacity: 0;
-  transition: opacity 140ms ease;
-}
-.dock-search input[type='search']::placeholder {
-  color: #8d8d96;
-}
-.dock-search input[type='search']::-webkit-search-cancel-button,
-.dock-search input[type='search']::-webkit-search-decoration {
-  -webkit-appearance: none;
-  appearance: none;
-  display: none;
-}
-.sheet-dock[data-open='true'] .dock-close {
-  width: 36px;
-  opacity: 1;
-}
-.sheet-dock[data-open='true'] .dock-search input[type='search'] {
-  width: auto;
-  opacity: 1;
-  transition-delay: 70ms;
-}
-.sheet-dock[data-open='true'] .dock-search {
-  width: min(340px, 42vw);
-}
 .dock-segment {
   position: relative;
   display: flex;
@@ -1287,40 +1103,6 @@ html[data-scroll-locked='true'] .sheet-head {
 }
 .dock-segment button[aria-selected='true'] {
   color: var(--selection-ink);
-}
-@media (hover: hover) and (pointer: fine) and (min-width: 800px) {
-  .dock-search:hover {
-    width: min(340px, 42vw);
-  }
-  .dock-search:hover input[type='search'] {
-    width: auto;
-    opacity: 1;
-  }
-}
-@media (max-width: 799px) {
-  .sheet-dock[data-open='true'] {
-    gap: 0;
-  }
-  .sheet-dock[data-open='true'] .dock-search {
-    width: 100%;
-  }
-  .sheet-dock[data-open='true'] .dock-segment {
-    width: 0;
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
-    border-width: 0;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transition:
-      width var(--dur-dock) var(--ease-out),
-      padding var(--dur-dock) var(--ease-out),
-      border-width var(--dur-dock) var(--ease-out),
-      opacity var(--dur-instant) ease,
-      visibility 0s 160ms;
-  }
 }
 @media screen and (max-width: 760px) {
   .sheet-head {
@@ -1419,14 +1201,6 @@ html[data-scroll-locked='true'] .sheet-head {
 }
 .lyric-size-control {
   flex: none;
-}
-.modal-head:has(.lyric-size-control) {
-  gap: 8px;
-}
-.modal-head:has(.lyric-size-control) h2 {
-  min-width: 0;
-  flex: 1;
-  overflow-wrap: anywhere;
 }
 .lyric-size-control .icon-button {
   width: 44px;
@@ -1643,137 +1417,6 @@ html[data-scroll-locked='true'] .sheet-head {
     opacity 180ms ease,
     translate 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.dock-reading-controls {
-  position: relative;
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0;
-  border-radius: 999px;
-  background: var(--canvas);
-  transition: gap 320ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.dock-reading-controls::before {
-  content: '';
-  position: absolute;
-  z-index: 3;
-  inset: 0;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: inherit;
-  opacity: 1;
-  pointer-events: none;
-  transition: opacity 180ms ease;
-}
-.sheet-page[data-focused='true'] .sheet-dock {
-  bottom: calc(8px + env(safe-area-inset-bottom));
-  gap: 0;
-}
-.sheet-dock {
-  transition:
-    gap 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    bottom 320ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.sheet-page[data-focused='true'] .dock-search {
-  width: 0;
-  border-width: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-.dock-search {
-  transition:
-    width 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-width 320ms ease,
-    opacity 180ms ease;
-}
-.sheet-page[data-focused='true'] .dock-reading-controls {
-  width: min(var(--reading-width), calc(100% - 24px));
-  gap: 0;
-  background: var(--canvas);
-}
-.sheet-page[data-focused='true'] .dock-reading-controls::before {
-  opacity: 1;
-}
-.sheet-page[data-focused='true'] .sheet-dock .dock-segment {
-  height: 40px;
-  flex: 1;
-  width: auto;
-  padding: 3px 4px;
-  border-color: transparent;
-  background: transparent;
-}
-.sheet-page[data-focused='true'] .sheet-dock .dock-segment[data-three='true'] {
-  width: auto;
-}
-.sheet-page[data-focused='true'] .sheet-dock .dock-segment button {
-  height: 34px;
-  padding: 0 16px;
-}
-.dock-focus-size {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 0px;
-  width: 0;
-  height: 40px;
-  opacity: 0;
-  overflow: hidden;
-  pointer-events: none;
-  transform: translateY(-10px) scale(0.78);
-  transition:
-    width var(--dock-motion) var(--dock-ease),
-    flex-basis var(--dock-motion) var(--dock-ease),
-    opacity 200ms ease,
-    transform var(--dock-motion) var(--dock-ease);
-}
-.dock-focus-size[data-visible='true'] {
-  flex-basis: 42px;
-  width: 42px;
-  padding-right: 2px;
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateY(0) scale(1);
-}
-.dock-focus-size::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 1px;
-  height: 16px;
-  background: rgba(255, 255, 255, 0.16);
-  pointer-events: none;
-}
-.dock-focus-size .icon-button {
-  width: 34px;
-  height: 34px;
-  min-width: 34px;
-  min-height: 34px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-}
-.dock-focus-size .icon-button[aria-expanded='true'] {
-  background: var(--selection-fill);
-  color: var(--selection-ink);
-}
-.dock-focus-size .icon-button:focus-visible {
-  outline-offset: -3px;
-}
-.sheet-page[data-focused='true'] .dock-focus {
-  position: relative;
-  width: 40px;
-  min-height: 40px;
-  height: 40px;
-  border-color: transparent;
-  background: transparent;
-}
-.sheet-page[data-focused='true'] .dock-focus::after {
-  content: '';
-  position: absolute;
-  inset: -2px 0;
-}
 .dock-segment[data-three='true'] {
   width: 234px;
 }
@@ -1790,25 +1433,6 @@ html[data-scroll-locked='true'] .sheet-head {
     transform var(--dur-dock) var(--ease-out),
     width var(--dur-dock) var(--ease-out);
   pointer-events: none;
-}
-.sheet-dock .dock-focus {
-  flex: none;
-  width: 48px;
-  height: 48px;
-  min-height: 48px;
-  border-radius: 999px;
-  background: var(--canvas);
-  border-color: transparent;
-  transition:
-    width 320ms var(--ease-out),
-    height 320ms var(--ease-out),
-    min-height 320ms var(--ease-out),
-    opacity var(--dur-fast) ease,
-    border-color var(--dur-fast) ease;
-}
-.sheet-dock .dock-segment {
-  border-color: transparent;
-  background: transparent;
 }
 /* The tap target grows invisibly to 44px so it never inflates row height,
    keeping lyric-linked rows as dense as plain rows in Compact. */
@@ -1989,16 +1613,6 @@ html[data-scroll-locked='true'] .sheet-head {
   .timeline-linked-lyrics .section-lyric-line {
     min-height: 30px;
     padding-block: 4px;
-  }
-}
-@media (max-width: 799px) {
-  .sheet-dock[data-open='true'] .dock-focus {
-    width: 0;
-    min-width: 0;
-    opacity: 0;
-    overflow: hidden;
-    visibility: hidden;
-    pointer-events: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2560,7 +2174,6 @@ html[data-scroll-locked='true'] .sheet-head {
   line-height: inherit;
   text-align: left;
   cursor: pointer;
-  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   transition: background-color var(--dur-instant) ease;
 }
@@ -2618,7 +2231,6 @@ html[data-scroll-locked='true'] .sheet-head {
   color: var(--muted);
   opacity: 0.34;
   cursor: pointer;
-  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   transition:
     opacity var(--dur-instant) ease,
@@ -2892,8 +2504,6 @@ html[data-scroll-locked='true'] .sheet-head {
   .bpm-float,
   .sheet-reading-tools,
   .reader-size-tools,
-  .sheet-dock,
-  .sheet-dock *,
   .timeline,
   .timeline *,
   .timeline *::before,
@@ -3430,26 +3040,7 @@ html[data-scroll-locked='true'] .sheet-head {
   }
 }
 
-/* Lyric copies are edited in one native dialog; only the source list scrolls. */
-.modal[open] {
-  animation: modal-enter var(--dur-fast) var(--ease-out) both;
-}
-.modal::backdrop {
-  background: rgba(4, 4, 8, 0.76);
-}
-.modal[open]::backdrop {
-  animation: backdrop-enter var(--dur-fast) ease both;
-}
-@keyframes modal-enter {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
+/* Shared backdrop fade for PillSheet dialogs. */
 @keyframes backdrop-enter {
   from {
     opacity: 0;
@@ -3457,155 +3048,6 @@ html[data-scroll-locked='true'] .sheet-head {
   to {
     opacity: 1;
   }
-}
-.modal.bottom-drawer {
-  position: fixed;
-  inset: auto 0 var(--drawer-viewport-bottom, 0px);
-  width: min(560px, 100%);
-  max-width: 100%;
-  max-height: calc(var(--drawer-viewport-height, 100dvh) - 12px);
-  margin: 0 auto;
-  padding: 10px 20px max(20px, env(safe-area-inset-bottom));
-  border-radius: 24px 24px 0 0;
-  border-bottom: 0;
-  background: var(--drawer-surface);
-  overflow-y: auto;
-  animation: drawer-enter var(--dur-dock) var(--ease-out) both;
-}
-.modal.bottom-drawer::before {
-  content: '';
-  display: block;
-  width: 28px;
-  height: 3px;
-  border-radius: 999px;
-  margin: 0 auto 8px;
-  background: var(--border);
-  flex: none;
-}
-.modal.bottom-drawer .modal-head {
-  min-height: 44px;
-  padding: 0;
-  margin: 0 0 16px;
-  border: 0;
-  gap: 8px;
-}
-.modal.bottom-drawer .modal-head h2 {
-  flex: 1;
-  min-width: 0;
-  font-size: 19px;
-  font-weight: 500;
-  letter-spacing: -0.5px;
-}
-.modal.bottom-drawer .modal-head .icon-button {
-  width: 44px;
-  height: 44px;
-  min-height: 44px;
-  border: 0;
-  background: transparent;
-}
-.modal.navigation-drawer.drawer {
-  position: fixed;
-  inset: 0 auto 0 0;
-  height: 100dvh;
-  max-height: 100dvh;
-  margin: 0;
-  width: min(340px, 88vw);
-  max-width: 88vw;
-  border-radius: 0;
-  padding: 16px 14px 20px;
-  border-width: 0 1px 0 0;
-  background: var(--drawer-surface);
-  animation: none;
-  transform: translateX(-100%);
-  transition:
-    transform var(--dur-dock) var(--ease-out),
-    overlay var(--dur-dock) allow-discrete,
-    display var(--dur-dock) allow-discrete;
-}
-.modal.navigation-drawer.drawer[open] {
-  animation: none;
-  transform: translateX(0);
-}
-@starting-style {
-  .modal.navigation-drawer.drawer[open] {
-    transform: translateX(-100%);
-  }
-}
-.modal.navigation-drawer.drawer::backdrop {
-  opacity: 0;
-  animation: none;
-  transition:
-    opacity var(--dur-fast) ease,
-    overlay var(--dur-dock) allow-discrete,
-    display var(--dur-dock) allow-discrete;
-}
-.modal.navigation-drawer.drawer[open]::backdrop {
-  animation: none;
-  opacity: 1;
-}
-@starting-style {
-  .modal.navigation-drawer.drawer[open]::backdrop {
-    opacity: 0;
-  }
-}
-.navigation-drawer .modal-head {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.navigation-drawer .modal-head h2 {
-  font-size: 15px;
-  font-weight: 600;
-}
-.bottom-drawer[data-short-viewport='true']::before {
-  display: none;
-}
-@keyframes drawer-enter {
-  from {
-    opacity: 0;
-    transform: translateY(28px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .modal[open],
-  .modal[open]::backdrop,
-  .modal.bottom-drawer {
-    animation: none;
-  }
-  .modal.navigation-drawer.drawer,
-  .modal.navigation-drawer.drawer::backdrop {
-    transition: none;
-  }
-}
-.modal.section-lyric-modal .modal-head {
-  flex: none;
-  min-height: 44px;
-  padding: 0;
-  margin: 0 0 8px;
-  border: 0;
-}
-.section-lyric-modal .modal-head h2 {
-  font-size: 19px;
-  font-weight: 500;
-  letter-spacing: -0.5px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.section-lyric-modal .modal-head .icon-button {
-  width: 44px;
-  height: 44px;
-  min-height: 44px;
-  border: 0;
-  background: transparent;
-}
-.section-lyric-modal[data-short-viewport='true']::before {
-  display: block;
 }
 .section-lyric-form {
   display: flex;
@@ -3974,20 +3416,6 @@ html[data-scroll-locked='true'] .sheet-head {
     background: var(--canvas);
     box-shadow: none;
   }
-  .modal-head {
-    margin-bottom: 20px;
-    padding: 0;
-    border: 0;
-    flex-shrink: 0;
-  }
-  .modal-head h2 {
-    font-size: 22px;
-    font-weight: 600;
-    letter-spacing: -0.035em;
-  }
-  .modal-head .icon-button {
-    flex-shrink: 0;
-  }
   .modal .field {
     gap: 8px;
     margin-bottom: 20px;
@@ -4003,12 +3431,6 @@ html[data-scroll-locked='true'] .sheet-head {
     border-radius: 12px;
     background: var(--canvas);
     font-size: 16px;
-  }
-  .modal .button-row.end {
-    bottom: -20px;
-    margin-bottom: -20px;
-    padding: 12px 0 20px;
-    background: var(--canvas);
   }
   .setlist-delete-dialog > p {
     margin: 0 0 12px;
@@ -4090,9 +3512,6 @@ html[data-scroll-locked='true'] .sheet-head {
   .running-order-page {
     width: min(800px, 100%);
     padding-bottom: 24px;
-  }
-  .running-order-page:has(.running-start) {
-    padding-bottom: calc(96px + var(--dock-bottom));
   }
   .running-heading {
     display: flex;
@@ -4310,18 +3729,6 @@ html[data-scroll-locked='true'] .sheet-head {
     overflow: hidden;
     overflow-wrap: anywhere;
   }
-  .running-start {
-    position: fixed;
-    z-index: 26;
-    bottom: var(--dock-bottom);
-    left: 50%;
-    transform: translateX(-50%);
-  }
-  .running-start .button {
-    height: 48px;
-    border-radius: 999px;
-    padding: 0 28px;
-  }
   .gig-crumb {
     display: flex;
     flex-direction: column;
@@ -4376,7 +3783,8 @@ html[data-scroll-locked='true'] .sheet-head {
     max-width: calc(760px - var(--page-inset-left) - var(--page-inset-right));
     align-self: center;
   }
-  .sheet-page[data-gig='true'] .sheet-scroll {
+  .sheet-page[data-gig='true'] .sheet-scroll,
+  .sheet-page[data-gig='true'] .sheet-scroll :where(button, a) {
     touch-action: pan-y;
   }
   /* A set's songs side by side. Only the song on stage is in the flow; the other waits over it,
@@ -4393,7 +3801,7 @@ html[data-scroll-locked='true'] .sheet-head {
     visibility: hidden;
   }
   .sheet-page[data-view-swipe='true'] .sheet-scroll,
-  .sheet-page[data-view-swipe='true'] .timeline-edit-cell {
+  .sheet-page[data-view-swipe='true'] .sheet-scroll :where(button, a) {
     touch-action: pan-y pinch-zoom;
   }
   .running-view-pin {
@@ -4473,15 +3881,6 @@ html[data-scroll-locked='true'] .sheet-head {
 
 /* The lyric picker uses the same neutral selection tokens as shared menus. */
 @media screen {
-  .lyric-command {
-    width: min(560px, calc(100vw - 32px));
-  }
-  .lyric-command[open] {
-    display: flex;
-    flex-direction: column;
-    max-height: min(800px, calc(100dvh - 32px));
-    overflow: hidden;
-  }
   /* Every sections note sits in one cell, so the subtitle keeps the longest one's height. */
   .lyric-command-note {
     display: grid;
@@ -4773,95 +4172,7 @@ html[data-scroll-locked='true'] .sheet-head {
   }
 }
 
-/* Search and Ribbon use the same expander geometry, timing and field reveal. */
-.sheet-dock {
-  width: min(740px, calc(100% - var(--page-inset-left) - var(--page-inset-right)));
-  transition:
-    gap var(--dock-motion) var(--dock-ease),
-    bottom 320ms var(--dock-ease);
-}
-.dock-expander {
-  display: flex;
-  flex: none;
-  align-items: center;
-  width: 48px;
-  height: 48px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--sheet-chrome);
-  transition:
-    width var(--dock-motion) var(--dock-ease),
-    border-width var(--dock-motion) var(--dock-ease),
-    opacity 140ms ease;
-}
-.sheet-dock[data-open='true'] .dock-search,
-.sheet-dock .dock-expander[data-expanded='true'] {
-  width: min(400px, 100%);
-}
-.dock-reading-controls {
-  width: min(var(--reading-width), calc(100% - 116px));
-  min-width: 0;
-  flex: none;
-  transition:
-    width var(--dock-motion) var(--dock-ease),
-    opacity 140ms ease,
-    border-width var(--dock-motion) var(--dock-ease),
-    visibility 0s;
-}
-.dock-reading-controls .dock-segment {
-  flex: 1;
-  width: auto;
-  min-width: 0;
-}
-.sheet-dock[data-mode='audio'],
-.sheet-dock[data-mode='search'] {
-  gap: 0;
-}
-.sheet-dock[data-mode='audio'] .dock-search,
-.sheet-dock[data-mode='audio'] .dock-reading-controls,
-.sheet-dock[data-mode='search'] .dock-reading-controls,
-.dock-audio[data-hidden='true'],
-.sheet-page[data-focused='true'] .dock-audio {
-  width: 0;
-  min-width: 0;
-  padding: 0;
-  border-width: 0;
-  opacity: 0;
-  overflow: hidden;
-  visibility: hidden;
-  pointer-events: none;
-  transition:
-    width var(--dock-motion) var(--dock-ease),
-    opacity 140ms ease,
-    border-width var(--dock-motion) var(--dock-ease),
-    visibility 0s 160ms;
-}
-.sheet-dock[data-mode='audio'] .dock-reading-controls::before,
-.sheet-dock[data-mode='search'] .dock-reading-controls::before {
-  opacity: 0;
-}
-.dock-audio-toggle {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 46px;
-  height: 46px;
-  border: 0;
-  padding: 0;
-  border-radius: 999px;
-  color: var(--text);
-  background: transparent;
-  transition:
-    width var(--dock-motion) var(--dock-ease),
-    opacity 140ms ease;
-}
-.dock-audio[data-expanded='true'] .dock-audio-toggle {
-  width: 0;
-  opacity: 0;
-  overflow: hidden;
-}
+/* Audio ribbon controls inside the PillDock Audio panel. */
 .audio-ribbon {
   display: flex;
   align-items: center;
@@ -4871,11 +4182,6 @@ html[data-scroll-locked='true'] .sheet-head {
   width: 0;
   opacity: 0;
   transition: opacity 140ms ease;
-}
-.dock-audio[data-expanded='true'] .audio-ribbon {
-  width: auto;
-  opacity: 1;
-  transition-delay: 70ms;
 }
 .audio-ribbon > * {
   flex: none;
@@ -4968,30 +4274,13 @@ html[data-scroll-locked='true'] .sheet-head {
   width: 1px;
   background: var(--border);
 }
-.dock-audio[data-expanded='true'] .audio-close {
-  width: 44px;
-  height: 46px;
-  opacity: 1;
-}
-@media (max-width: 799px) {
-  .sheet-dock[data-open='true'] .dock-search,
-  .sheet-dock .dock-expander[data-expanded='true'] {
-    width: 100%;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .dock-expander,
-  .dock-reading-controls,
-  .dock-audio-toggle,
   .audio-ribbon {
     transition: none !important;
   }
 }
 
-/* A single raised drawer surface; playback/tapping lead, settings stay secondary. */
-.modal.audio-drawer {
-  width: min(520px, 100%);
-}
+/* Preview & tempo sheet content. */
 .audio-recording {
   display: flex;
   align-items: center;
@@ -5153,12 +4442,6 @@ html[data-scroll-locked='true'] .sheet-head {
   gap: 4px;
   min-height: 32px;
 }
-.modal.bottom-drawer .modal-head {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--drawer-surface);
-}
 @media (max-width: 350px) {
   .audio-playback {
     gap: 8px;
@@ -5202,22 +4485,6 @@ html[data-scroll-locked='true'] .sheet-head {
 [data-keyboard='true'] {
   --keyboard-gap: calc(var(--dock-bottom) + (8px - var(--dock-bottom)) * var(--keyboard-progress));
   --keyboard-bottom: calc(var(--viewport-bottom) + var(--keyboard-gap));
-}
-.sheet-dock[data-open='true'][data-keyboard='true'] {
-  bottom: var(--keyboard-bottom);
-  /* Follow keyboard animation frames directly, without a second trailing animation. */
-  transition-property: gap;
-}
-.modal {
-  --drawer-viewport-height: var(--viewport-height, 100dvh);
-  --drawer-viewport-bottom: var(--viewport-bottom, 0px);
-  inset: var(--viewport-top, 0px) 0 var(--viewport-bottom, 0px);
-  max-height: calc(var(--viewport-height, 100dvh) - 24px);
-  overscroll-behavior: contain;
-}
-.modal.bottom-drawer:not(.section-lyric-modal):not(.song-picker)[data-keyboard='true'] {
-  inset: auto 0 var(--viewport-bottom, 0px);
-  margin: 0 auto;
 }
 
 /* Editable sheet heading affordance, error banner, and focused chart-scale trigger. */
@@ -5983,7 +5250,6 @@ html[data-scroll-locked='true'] .sheet-head {
     color: var(--text);
     font: inherit;
     -webkit-tap-highlight-color: transparent;
-    touch-action: manipulation;
   }
   .pill-dock button:focus,
   .pill-dock a:focus,
@@ -6476,7 +5742,17 @@ html[data-scroll-locked='true'] .sheet-head {
   }
 
   /* Upward-morphing Living Pill Sheet (<dialog class="modal pill-sheet">)
-     Shares exact width, bottom position, border hairline, and 27px bottom corner radius with PillDock. */
+     Shares exact width, bottom position, border hairline, and 27px bottom corner radius with PillDock.
+     Keep spacing/inset token defaults at zero specificity so single-class sheet modifiers always win. */
+  :where(.modal.pill-sheet) {
+    --pill-sheet-pad-top: 18px;
+    --pill-sheet-pad-inline: 18px;
+    --pill-sheet-pad-end: 14px;
+    --pill-sheet-gap: 10px;
+    --pill-sheet-inset-top: 0px;
+    --pill-sheet-inset-start: 0px;
+    --pill-sheet-bar-bleed-start: 0px;
+  }
   .modal.pill-sheet {
     --pill-ease: cubic-bezier(0.32, 0.72, 0, 1);
     position: fixed;
@@ -6492,13 +5768,88 @@ html[data-scroll-locked='true'] .sheet-head {
     --sheet-spring-room: 16px;
     --sheet-spring-height: calc(var(--sheet-height-limit) + var(--sheet-spring-room));
     max-height: var(--sheet-height-limit);
-    padding: 0;
+    padding: 0 0 0 var(--pill-sheet-inset-start);
     border: 1px solid var(--border-control);
     border-radius: 24px 24px var(--pill-radius) var(--pill-radius);
     background: var(--drawer-surface);
     color: var(--text);
-    overflow: hidden;
+    /* overflow: clip prevents iOS Safari from mutating dialog.scrollTop when a field takes focus on frame 1. */
+    overflow: clip;
+    overscroll-behavior: contain;
     box-sizing: border-box;
+  }
+  .modal.pill-sheet[data-width='medium'] {
+    --pill-width: min(580px, calc(100% - var(--page-inset-left) - var(--page-inset-right)));
+  }
+  .modal.pill-sheet:is([data-width='wide'], [data-width='editor']) {
+    --pill-width: 780px;
+    max-width: calc(
+      100% - max(10px, env(safe-area-inset-left)) - max(10px, env(safe-area-inset-right))
+    );
+  }
+  @media (min-width: 600px) and (max-height: 520px) {
+    .modal.pill-sheet[data-width='editor'] {
+      --pill-width: 860px;
+    }
+  }
+  @media (min-width: 740px) and (min-height: 521px) {
+    .modal.pill-sheet[data-width='editor'] {
+      --pill-width: 1180px;
+    }
+  }
+  .modal.pill-sheet[data-scroll='inner'] > .pill-sheet-body {
+    /* Stay overflow: hidden (not clip) so revealFocusedSheetField can still scroll a focused
+       header/search input into view when a landscape keyboard leaves very little height. */
+    overflow: hidden;
+  }
+  .modal.pill-sheet[data-hold-height='true']:not(
+      [data-morphing='true'],
+      [data-closing='true'],
+      [data-hold-suspend='true'],
+      .pill-sheet-ghost,
+      .pill-sheet-swap-out
+    ) {
+    min-height: min(var(--sheet-height-limit), var(--sheet-held-height, 0px));
+  }
+  /* Landscape reference video beside the chart: sheets stay in the chart column unless they
+     opt into viewport-centred or fixed beside-video placement, or host the portalled video. */
+  @media (max-height: 560px) and (min-width: 560px) {
+    .app-shell:has([data-reference-stage][data-source='youtube']:not([data-standby])):not(
+        :has([data-score-video])
+      )
+      .modal.pill-sheet:not(.pill-sheet-swap-out, [data-placement='center']) {
+      left: var(--page-inset-left);
+      right: var(--page-inset-right);
+    }
+    .app-shell
+      .modal.pill-sheet:is([data-placement='center'], [data-placement='beside']):not([data-width]) {
+      --pill-width: min(
+        var(--pill-max-width),
+        calc(100% - var(--page-inset-left) - var(--page-inset-right))
+      );
+    }
+    .app-shell
+      .modal.pill-sheet[data-placement='center']:not(.pill-sheet-swap-out, [data-closing='true']) {
+      --page-inset-left: var(--page-start, max(var(--page-gutter), env(safe-area-inset-left, 0px)));
+      left: 0;
+      right: 0;
+    }
+    .app-shell
+      .modal.pill-sheet[data-placement='beside']:not(.pill-sheet-swap-out, [data-closing='true']) {
+      --page-inset-left: calc(
+        var(--page-start, max(var(--page-gutter), env(safe-area-inset-left, 0px))) +
+          var(--video-inset, 0px)
+      );
+      left: var(--page-inset-left);
+      right: var(--page-inset-right);
+    }
+    .app-shell
+      .modal.pill-sheet:is(
+        [data-placement='center'],
+        [data-placement='beside']
+      )[data-closing='true'] {
+      max-width: none;
+    }
   }
   /* A sheet opened over another morphs out of it (ui.tsx), so only the top one shows. The
      lowest sheet's backdrop stays and dims the page for the whole stack. */
@@ -6525,23 +5876,36 @@ html[data-scroll-locked='true'] .sheet-head {
   .modal.pill-sheet[data-dragging='true'] {
     will-change: height, border-radius, transform;
   }
-  .modal.pill-sheet[data-morphing='true'] .pill-sheet-body,
-  .modal.pill-sheet[data-closing='true'] .pill-sheet-body {
+  .modal.pill-sheet[data-morphing='true'] > .pill-sheet-body,
+  .modal.pill-sheet[data-closing='true'] > .pill-sheet-body {
     overflow: hidden;
     will-change: opacity, transform;
   }
-  .modal.pill-sheet[data-morphing='true'] .pill-sheet-body {
+  /* Sheets with pinned absolute children (e.g. portalled video) skip body transform so the
+     scroller never creates a containing block during open/close morphs. */
+  .modal.pill-sheet[data-lift-body='false'] > .pill-sheet-body {
+    overflow-anchor: none;
+  }
+  .modal.pill-sheet[data-lift-body='false']:is(
+      [data-morphing='true'],
+      [data-closing='true'],
+      .pill-sheet-swap-out
+    )
+    > .pill-sheet-body {
+    will-change: opacity;
+  }
+  .modal.pill-sheet[data-morphing='true'] > .pill-sheet-body {
     /* The browser would otherwise nudge a scrolled form while its height springs. */
     overflow-anchor: none;
     animation: pill-sheet-body-in 160ms var(--ease-out) 50ms both;
   }
-  .modal.pill-sheet[data-morphing='true'] .pill-sheet-footer {
+  .modal.pill-sheet[data-morphing='true'] > .pill-sheet-footer {
     animation: pill-sheet-body-in 160ms var(--ease-out) 50ms both;
   }
-  .modal.pill-sheet[data-morphing='true'] .pill-sheet-bar {
+  .modal.pill-sheet[data-morphing='true'] > .pill-sheet-bar {
     animation: pill-sheet-bar-in 150ms var(--ease-out) 50ms both;
   }
-  .modal.pill-sheet[data-morphing='true'] .pill-sheet-wash {
+  .modal.pill-sheet[data-morphing='true'] > .pill-sheet-wash {
     animation: pill-sheet-wash-in 280ms var(--ease-out) 30ms both;
   }
   .modal.pill-sheet[data-closing='true'],
@@ -6642,8 +6006,21 @@ html[data-scroll-locked='true'] .sheet-head {
   .modal.pill-sheet[data-keyboard='true'][data-morphing='true'] {
     --sheet-spring-room: 6px;
   }
-  .modal.pill-sheet.pill-sheet-tall {
+  .modal.pill-sheet.pill-sheet-tall:not(.pill-sheet-swap-out) {
     height: 680px;
+  }
+  .modal.pill-sheet.pill-sheet-editor:not(.pill-sheet-swap-out) {
+    height: 900px;
+  }
+  @media (min-width: 520px) {
+    .modal.pill-sheet.pill-sheet-editor:not(.pill-sheet-swap-out) {
+      height: 780px;
+    }
+  }
+  @media (min-width: 740px) and (min-height: 521px) {
+    .modal.pill-sheet.pill-sheet-editor:not(.pill-sheet-swap-out) {
+      height: 900px;
+    }
   }
   .modal.pill-sheet::backdrop {
     background: rgba(4, 4, 8, calc(0.72 * var(--sheet-backdrop, 1)));
@@ -6684,6 +6061,7 @@ html[data-scroll-locked='true'] .sheet-head {
   /* The previous sheet's content, fading out inside the sheet that replaced it: the body
      rides the top edge, the actions stay on the bar. */
   .modal.pill-sheet.pill-sheet-swap-out {
+    --pill-sheet-bar-bleed-start: 0px;
     position: absolute;
     top: auto;
     right: 0;
@@ -6694,9 +6072,11 @@ html[data-scroll-locked='true'] .sheet-head {
     width: auto;
     /* A tall sheet's fixed height would override the layer's top and bottom insets. */
     height: auto;
+    min-height: 0;
     max-width: none;
     max-height: none;
     margin: 0;
+    padding: 0 0 0 var(--pill-sheet-inset-start, 0px);
     border: 0;
     border-radius: 0;
     background: transparent;
@@ -6742,16 +6122,17 @@ html[data-scroll-locked='true'] .sheet-head {
     border-top-color: transparent;
   }
   .pill-sheet-body {
-    --pill-sheet-pad-end: 14px;
     /* Where there is a footer, this gives way to it. */
     flex: 1 9999 0%;
     min-height: 0;
+    margin-top: var(--pill-sheet-inset-top, 0px);
     /* Left to itself, this would scroll sideways too. */
     overflow: hidden auto;
-    padding: 18px 18px var(--pill-sheet-pad-end);
+    padding: var(--pill-sheet-pad-top, 18px) var(--pill-sheet-pad-inline, 18px)
+      var(--pill-sheet-pad-end, 14px);
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--pill-sheet-gap, 10px);
     transform-origin: bottom center;
   }
   /* Stays put between the scrolling body and the bar. It only shrinks once a closing sheet has
@@ -6759,8 +6140,11 @@ html[data-scroll-locked='true'] .sheet-head {
   .pill-sheet-footer {
     flex: 0 1 auto;
     min-height: 0;
-    overflow: hidden;
+    overflow: clip;
     opacity: calc(0.25 + 0.75 * var(--sheet-backdrop, 1));
+  }
+  .pill-sheet-head {
+    overflow-wrap: anywhere;
   }
   .pill-sheet-head h2 {
     margin: 0;
@@ -6771,7 +6155,7 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .pill-sheet-head[data-action] {
     position: relative;
-    padding-right: 44px;
+    padding-right: var(--pill-sheet-head-action-width, 44px);
   }
   .pill-sheet-subtitle {
     margin: 3px 0 0;
@@ -6779,14 +6163,16 @@ html[data-scroll-locked='true'] .sheet-head {
     color: var(--muted);
   }
   .pill-sheet-bar {
+    position: relative;
     flex: none;
     height: calc(var(--pill-height) - 1px);
     min-height: calc(var(--pill-height) - 1px);
+    margin-left: calc(-1 * var(--pill-sheet-bar-bleed-start, 0px));
     display: flex;
     align-items: center;
     border-top: 1px solid var(--border-subtle);
     background: var(--canvas);
-    overflow: hidden;
+    overflow: clip;
   }
   /* Account for the dialog's 1px outer border so dismiss (×) aligns pixel-for-pixel over ≡/‹ */
   .pill-sheet-bar .pill-anchor {
@@ -6843,9 +6229,14 @@ html[data-scroll-locked='true'] .sheet-head {
     align-items: center;
     /* A long row must scroll all the way back to its first action. */
     justify-content: safe flex-end;
-    gap: 4px;
+    gap: var(--pill-sheet-actions-gap, 4px);
     overflow-x: auto;
     scrollbar-width: none;
+  }
+  @media (width >= 700px) {
+    .pill-sheet-actions {
+      container-type: inline-size;
+    }
   }
   @media (max-width: 400px) {
     .new-chart-sheet .pill-sheet-actions {
@@ -7013,10 +6404,7 @@ html[data-scroll-locked='true'] .sheet-head {
      overflow toggles at the end of the spring. */
   .navigation-pill-sheet {
     --pill-nav-feather: 16px;
-  }
-  .navigation-pill-sheet .pill-sheet-body {
-    overflow: hidden;
-    padding-bottom: 0;
+    --pill-sheet-pad-end: 0px;
   }
   .navigation-pill-sheet .pill-sheet-head {
     flex: none;
@@ -7039,7 +6427,7 @@ html[data-scroll-locked='true'] .sheet-head {
     z-index: 1;
     flex: none;
     margin: calc(-1 * var(--pill-nav-feather) - 10px) -6px 0;
-    padding: var(--pill-nav-feather) 0 var(--pill-sheet-pad-end);
+    padding: var(--pill-nav-feather) 0 14px;
     background: linear-gradient(
       to bottom,
       transparent,
@@ -7659,11 +7047,6 @@ html[data-scroll-locked='true'] .sheet-head {
   }
 
   /* Tall PillSheet inner flex scrolling for Lyric Sheet, Source Import, Song Picker */
-  .modal.pill-sheet.section-lyric-modal .pill-sheet-body,
-  .modal.pill-sheet.lyric-command .pill-sheet-body,
-  .modal.pill-sheet.song-picker .pill-sheet-body {
-    overflow: hidden;
-  }
   .modal.pill-sheet.section-lyric-modal .section-lyric-form,
   .modal.pill-sheet.lyric-command .lyric-command-body {
     flex: 1;
@@ -8641,7 +8024,6 @@ html[data-motion='reduced'] .pill-shelf .pill-shelf-toast[data-closing='true'] {
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
 }
 .listen-cover-face {
   position: relative;
@@ -9534,9 +8916,11 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
       rgba(8, 8, 12, 0.28) 100%
     );
   }
-  .modal.pill-sheet.search-pill-sheet .pill-sheet-body {
-    padding: 16px 14px 12px;
-    gap: 12px;
+  .modal.pill-sheet.search-pill-sheet {
+    --pill-sheet-pad-top: 16px;
+    --pill-sheet-pad-inline: 14px;
+    --pill-sheet-pad-end: 12px;
+    --pill-sheet-gap: 12px;
   }
   .modal.pill-sheet.search-pill-sheet .pill-sheet-footer {
     padding: 8px 10px;

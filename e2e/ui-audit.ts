@@ -141,7 +141,12 @@ export const auditLayout = (page: Page) =>
   });
 
 /** Do something, and report what snapped. A spring speeds up and slows down; a snap stands alone. */
-export async function auditMotion(page: Page, action: () => Promise<unknown>, settle = 600) {
+export async function auditMotion(
+  page: Page,
+  action: () => Promise<unknown>,
+  settle = 600,
+  limit = 8,
+) {
   await page.evaluate(() => {
     const target = window as unknown as AuditWindow;
     const ids = new WeakMap<Element, number>();
@@ -170,7 +175,7 @@ export async function auditMotion(page: Page, action: () => Promise<unknown>, se
   });
   await action();
   await page.waitForTimeout(settle);
-  return page.evaluate(() => {
+  return page.evaluate((maxResults) => {
     const target = window as unknown as AuditWindow;
     cancelAnimationFrame(target.auditFrame);
     const frames = target.auditFrames;
@@ -185,6 +190,9 @@ export async function auditMotion(page: Page, action: () => Promise<unknown>, se
     const snaps = new Map<number, { what: string; px: number; ms: number }>();
     frames.forEach((frame, index) => {
       for (const id of Object.keys(frame.row).map(Number)) {
+        // Require samples on both sides so an element merely entering the viewport mid-spring
+        // (no prior position) or still moving when recording ends doesn't look stationary.
+        if (!frames[index - 2]?.row[id] || !frames[index + 1]?.row[id]) continue;
         const px = moved(index, id);
         const limit = speed(index, id) / 4;
         const alone = speed(index - 1, id) < limit && speed(index + 1, id) < limit;
@@ -196,8 +204,8 @@ export async function auditMotion(page: Page, action: () => Promise<unknown>, se
           });
       }
     });
-    return [...snaps.values()].sort((a, b) => b.px - a.px).slice(0, 8);
-  });
+    return [...snaps.values()].sort((a, b) => b.px - a.px).slice(0, maxResults);
+  }, limit);
 }
 
 /** Audit what is open at every viewport, with a screenshot of each. Returns one line per fault. */

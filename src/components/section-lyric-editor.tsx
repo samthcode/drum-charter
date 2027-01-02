@@ -251,6 +251,7 @@ export function SectionLyricEditor({
         title={label}
         subtitle={meta || undefined}
         size="tall"
+        scroll="inner"
         onBeforeDismiss={discard.onBeforeDismiss}
         onClose={onClose}
         closeLabel="Cancel"
