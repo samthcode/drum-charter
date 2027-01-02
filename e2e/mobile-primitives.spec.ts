@@ -663,6 +663,65 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
           }),
         )
         .toBeLessThanOrEqual(40);
+
+      // 3b) Deliberate inner scroll of .scriptScroll (hiding line 1 above scrollBox) is preserved
+      //     across a small keyboard contraction (315 -> 305) instead of snapping scrollTop back to 0.
+      await script.evaluate((ta: HTMLTextAreaElement) => {
+        ta.setSelectionRange(0, 0);
+      });
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => document.querySelector<HTMLElement>('[data-script-scroll]')!.scrollTop,
+          ),
+        )
+        .toBe(0);
+      await page.evaluate(() => {
+        document.querySelector<HTMLElement>('[data-script-scroll]')!.scrollTop = 56;
+      });
+      await showKeyboard(page, 305, 10);
+      await page.waitForTimeout(160);
+      expect(
+        await page.evaluate(
+          () => document.querySelector<HTMLElement>('[data-script-scroll]')!.scrollTop,
+        ),
+      ).toBe(56);
+
+      // 4) Tapping line 2 of a blurred long script places the caret on line 2 instead of scrolling
+      //    away to the old caret at the bottom.
+      await showKeyboard(page, 315, 10);
+      await script.evaluate((ta: HTMLTextAreaElement) => {
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      });
+      await page.getByLabel('Song title').tap();
+      await page.evaluate(() => {
+        const box = document.querySelector<HTMLElement>('[data-script-scroll]')!;
+        box.scrollTop = 0;
+        window.scrollTo(0, 0);
+      });
+      const line2Point = await page.evaluate(() => {
+        const ta = document.querySelector<HTMLTextAreaElement>('textarea')!;
+        const box = ta.getBoundingClientRect();
+        const lh = parseFloat(getComputedStyle(ta).lineHeight) || 28;
+        return { x: box.left + 32, y: box.top + lh * 1.5 };
+      });
+      await page.touchscreen.tap(line2Point.x, line2Point.y);
+      await page.waitForTimeout(320);
+      const tappedState = await page.evaluate(() => {
+        const ta = document.querySelector<HTMLTextAreaElement>('textarea')!;
+        const box = document.querySelector<HTMLElement>('[data-script-scroll]')!;
+        const line1End = ta.value.indexOf('\n');
+        const line2End = ta.value.indexOf('\n', line1End + 1);
+        return {
+          caret: ta.selectionStart,
+          line1End,
+          line2End,
+          scrollTop: box.scrollTop,
+        };
+      });
+      expect(tappedState.caret).toBeGreaterThan(tappedState.line1End);
+      expect(tappedState.caret).toBeLessThanOrEqual(tappedState.line2End);
+      expect(tappedState.scrollTop).toBeLessThanOrEqual(40);
       await showKeyboard(page, null);
     },
   );
