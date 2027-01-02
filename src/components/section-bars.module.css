@@ -1,0 +1,582 @@
+.inspector,
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  font-variant-numeric: tabular-nums;
+}
+.toolbar,
+.row,
+.choice,
+.overview,
+.property {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.toolbar small,
+.panel [role='status'] {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.overview {
+  height: 46px;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  margin-top: 0;
+}
+.map {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.map i {
+  height: 9px;
+  background: var(--tone);
+  opacity: 0.67;
+  box-shadow: inset -1px 0 var(--canvas);
+}
+.map span {
+  position: absolute;
+  top: -6px;
+  height: 21px;
+  border: 1px solid var(--text);
+  border-radius: 5px;
+  background: #ffffff10;
+  pointer-events: none;
+  min-width: 2px;
+}
+.tape {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  --fade-left: 0px;
+  --fade-right: 0px;
+  --lane: 116px;
+  mask:
+    linear-gradient(black 0 0) bottom / 100% calc(var(--lanes) * var(--lane) + 6px) no-repeat,
+    linear-gradient(
+      to right,
+      transparent,
+      black var(--fade-left),
+      black calc(100% - var(--fade-right)),
+      transparent
+    );
+}
+.tape[data-left] {
+  --fade-left: min(14px, var(--selected-left, 14px));
+}
+.tape[data-right] {
+  --fade-right: min(22px, var(--selected-right, 22px));
+}
+.values > *,
+.bar strong {
+  transform: translateX(var(--label-x));
+}
+.speed {
+  font-weight: 550;
+  letter-spacing: -0.02em;
+  word-spacing: -0.14em;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.values [data-change] {
+  background: var(--selection-fill);
+  border-radius: 5px;
+  padding: 0 5px;
+}
+.values span {
+  line-height: 19px;
+}
+.track .values small {
+  padding-inline: 2px;
+}
+.track .bar:focus-visible {
+  outline-offset: -2px;
+}
+.tape button {
+  touch-action: manipulation;
+}
+.tape:active {
+  cursor: grabbing;
+}
+.track {
+  padding-top: 46px;
+  position: relative;
+  isolation: isolate;
+}
+.inspector :where(.tape, .toolbar, .choice, .row) button,
+.inspector :where(.property) {
+  font: inherit;
+  font-weight: 600;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--text);
+}
+.inspector :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.plot,
+.properties,
+.lanes {
+  position: relative;
+  overflow: clip;
+  transition: height var(--dur-med) var(--ease-out);
+}
+.plot {
+  height: 0;
+}
+.track[data-tempo] .plot {
+  height: 128px;
+}
+.properties {
+  height: 44px;
+  pointer-events: none;
+}
+.properties[data-notes] {
+  height: 62px;
+}
+.values {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted);
+}
+.lanes {
+  height: calc(var(--lanes) * var(--lane));
+  margin-bottom: 6px;
+}
+.track .clip {
+  display: block;
+  position: absolute;
+  height: calc(var(--lane) - 4px);
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 11%, var(--canvas));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 36%, transparent);
+  border-radius: 7px;
+  overflow: clip;
+  text-align: left;
+  transition: top var(--dur-med) var(--ease-out);
+  animation: clipIn var(--dur-med) var(--ease-out);
+}
+@keyframes clipIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.track .clipBody {
+  display: block;
+  width: 100%;
+  height: 100%;
+  text-align: left;
+  color: inherit;
+  cursor: grab;
+}
+.clip[data-selected] .clipBody {
+  touch-action: pan-y;
+}
+.clip[data-selected] .grip {
+  touch-action: none;
+}
+/* Keep the two actions in reach on long loops, clear of the music and edge grips. */
+.clipTools:not([hidden]) {
+  position: sticky;
+  right: 0;
+  display: flex;
+  width: max-content;
+  margin: -36px 0 0 auto;
+}
+.track .clipTools button {
+  min-height: 36px;
+  width: 32px;
+  border-radius: 50%;
+  color: var(--tone);
+}
+.track .clipTools button:is(:hover, :focus-visible),
+.track .clip[data-muted] .clipTools button:first-child {
+  background: var(--tone);
+  color: var(--canvas);
+}
+.track .clip[data-muted] {
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  background: var(--canvas);
+}
+.track .grip {
+  position: absolute;
+  width: clamp(24px, 50% - 11px, 44px);
+  top: 0;
+  height: 44px;
+  align-items: flex-start;
+  color: var(--tone);
+  cursor: ew-resize;
+}
+.grip[data-edge='start'] {
+  left: 0;
+  justify-content: flex-start;
+}
+.grip[data-edge='end'] {
+  right: 0;
+  justify-content: flex-end;
+}
+.grip::after {
+  content: '';
+  width: 4px;
+  margin: 5px 3px 0;
+  height: 12px;
+  border-radius: 4px;
+  background: currentColor;
+  box-shadow: 0 0 0 2px var(--canvas);
+}
+.track .clip:is([data-selected], :focus-within, [data-dragging]) {
+  z-index: 1;
+  outline: 2px solid var(--tone);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--tone) 23%, var(--canvas));
+}
+.track .clip[data-dragging] {
+  background: color-mix(in srgb, var(--tone) 20%, transparent);
+  box-shadow: 0 3px 12px #0008;
+}
+/* Leave the name of a clip underneath readable as the range passes over it. */
+.clip[data-dragging] .clipName {
+  transform: translateY(24px);
+  margin-inline: 4px;
+  max-width: calc(100% - 8px);
+  border-radius: 5px;
+  color: var(--canvas);
+  background: var(--tone);
+}
+.inspector .track .grip:focus-visible {
+  outline: none;
+}
+.grip:focus-visible::after {
+  background: var(--text);
+  box-shadow:
+    0 0 0 2px var(--canvas),
+    0 0 0 4px currentColor;
+}
+.track .clip[data-dragging] .clipBody {
+  cursor: grabbing;
+}
+.clipName {
+  display: block;
+  position: sticky;
+  left: 0;
+  height: 20px;
+  margin-bottom: calc(var(--lane) - 24px);
+  padding: 2px 6px 0;
+  width: max-content;
+  max-width: min(100%, 220px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+.clip[data-selected] .clipName {
+  padding-inline: 11px;
+}
+.music {
+  position: absolute;
+  color: var(--text);
+  pointer-events: none;
+}
+.music[data-muted] {
+  opacity: 0.36;
+}
+.music svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+.track button {
+  cursor: inherit;
+}
+.track .bar {
+  position: absolute;
+  top: 0;
+  height: 46px;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  border-radius: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+.bar strong {
+  font-size: 14px;
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+.values [data-change] {
+  color: var(--text);
+  font-weight: 650;
+}
+.values small {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  padding: 0 3px;
+  color: var(--role-bridge);
+}
+.ticks {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  width: calc(100% - 2px);
+  height: 16px;
+  border-radius: 2px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border-control);
+}
+[data-filled] .ticks {
+  background: color-mix(in srgb, var(--tone) 75%, var(--canvas));
+  border-color: transparent;
+}
+.ticks i {
+  height: 5px;
+  width: 1px;
+  background: var(--muted);
+}
+[data-filled] .ticks i {
+  background: var(--canvas);
+  opacity: 0.65;
+}
+.bar[aria-pressed='true'] {
+  background: var(--selection-fill);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border-control);
+}
+.bar[aria-pressed='true'] .ticks {
+  background: var(--text);
+  outline: 1px solid var(--canvas);
+  width: calc(100% - 4px);
+  margin-top: 2px;
+  height: 14px;
+}
+.bar[aria-pressed='true'] .ticks i {
+  background: var(--canvas);
+}
+.curve {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 128px;
+  width: 100%;
+  fill: none;
+  stroke: var(--role-chorus);
+  stroke-width: 2.5;
+  overflow: visible;
+}
+.track .handle {
+  position: absolute;
+  margin: -22px 0 0 -22px;
+  width: 44px;
+  height: 44px;
+  cursor: ns-resize;
+  touch-action: none;
+  border-radius: 50%;
+}
+.handle span {
+  position: absolute;
+  bottom: calc(50% + 11px);
+  font-size: 11px;
+  line-height: 16px;
+  padding-inline: 2px;
+  border-radius: 3px;
+  color: var(--role-chorus);
+  background: var(--canvas);
+}
+.handle:before {
+  content: '';
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--role-chorus);
+  border: 2px solid var(--text);
+  box-shadow: 0 0 0 2px var(--canvas);
+}
+.toolbar {
+  min-height: 48px;
+}
+.toolbar button:first-child {
+  margin-inline-start: -6px;
+  padding-inline: 6px;
+  min-width: 0;
+  white-space: nowrap;
+  font-size: 16px;
+  letter-spacing: -0.03em;
+}
+.toolbar small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.toolbar button:disabled {
+  opacity: 1;
+}
+.toolbar button:last-child,
+.choice button,
+.round.round,
+.row select,
+.row input[type='number'] {
+  border-radius: var(--selection-radius);
+  border: 1px solid var(--border-control);
+  padding: 0 12px;
+}
+.toolbar button[aria-pressed='true'],
+.choice button[aria-pressed='true'] {
+  background: var(--selection-fill);
+  border-color: var(--text);
+}
+.panel {
+  min-height: 150px;
+  align-content: start;
+  gap: 5px;
+}
+.panel .property {
+  border-top: 1px solid var(--border-subtle);
+  justify-content: space-between;
+  min-height: 48px;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.property span,
+.title {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.property span {
+  color: var(--muted);
+  margin-left: auto;
+}
+.property:first-child span,
+.row .action {
+  color: var(--role-chorus);
+}
+.property svg,
+.action {
+  flex: none;
+}
+.row {
+  min-height: 44px;
+  gap: 5px;
+}
+.row span {
+  margin-right: auto;
+}
+.row input[type='number'],
+.row select {
+  min-height: 44px;
+  background: var(--selection-fill);
+  width: 84px;
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+.row input[type='number'] {
+  width: 74px;
+  min-width: 0;
+  font-size: 16px;
+  appearance: textfield;
+}
+.row input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.row strong {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.round.round {
+  width: 44px;
+  flex: none;
+}
+.choice button {
+  flex: 1;
+  font-size: 14px;
+  padding: 0 6px;
+}
+.note {
+  display: grid;
+  gap: 10px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.note textarea {
+  font-size: 16px;
+  font-weight: 400;
+  resize: vertical;
+}
+@media (max-width: 420px) {
+  .toolbar button:first-child {
+    flex-direction: column;
+    gap: 1px;
+    align-items: flex-start;
+    position: relative;
+  }
+  .toolbar button:first-child:enabled {
+    padding-left: 26px;
+  }
+  .toolbar button:first-child svg {
+    position: absolute;
+    left: 4px;
+  }
+  .toolbar small {
+    max-width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plot,
+  .properties,
+  .lanes {
+    transition: none;
+  }
+  .track .clip {
+    transition: none;
+    animation: none;
+  }
+}
+@media (hover: hover) {
+  .bar:hover,
+  .property:hover,
+  .choice button:hover {
+    background-color: var(--surface-alt);
+  }
+}
+.track .addPoint {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  cursor: crosshair;
+}

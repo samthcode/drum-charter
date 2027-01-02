@@ -6500,6 +6500,11 @@ html[data-scroll-locked='true'] .sheet-head {
     overflow: hidden;
     box-sizing: border-box;
   }
+  /* WebKit can scroll the dialog as well as the form when focusing notes
+     below a score. Only the body should scroll as the inspector closes. */
+  .modal.pill-sheet:has([data-bar-strip]) {
+    overflow: clip;
+  }
   /* A sheet opened over another morphs out of it (ui.tsx), so only the top one shows. The
      lowest sheet's backdrop stays and dims the page for the whole stack. */
   .modal.pill-sheet[data-covered] {

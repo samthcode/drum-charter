@@ -79,6 +79,15 @@ describe('scores under a chart', () => {
     expect(barsWith(play([section('a', { sheets: [hidden] })]).strokes, 'floor')).toEqual([2]);
   });
 
+  it('muting a fill leaves the underlying drums and the click alone', () => {
+    const muted = { ...fill, playsFrom: { bar: 3, muted: true } };
+    const plain = play([section('a', {})]);
+    const { strokes, timeline } = play([section('a', { sheets: [from(beat, 1, true), muted] })]);
+    expect(strokes).toEqual(plain.strokes);
+    expect(clicksOf(timeline)).toEqual(clicksOf(plain.timeline));
+    expect(play([section('a', { sheets: [muted] })]).strokes).toEqual([]);
+  });
+
   it('lets a fill take over its own bar, and the groove carry on after it', () => {
     const { strokes, timeline } = play([
       section('a', { sheets: [from(beat, 1, true), from(fill, 3)] }),

@@ -319,11 +319,12 @@ test.describe('touch with the keyboard up', () => {
       );
     };
 
-    // The keyboard comes up between finger down and finger up.
+    // A full-height section form can stay anchored when only the height changes.
+    // Pan the visual viewport too, so the preset moves between finger down and up.
     await bars.tap();
     const sixteen = await atRest('16');
     await touch('touchStart', [sixteen]);
-    await showKeyboard(page, 430);
+    await showKeyboard(page, 430, 140);
     await movedFrom('16', sixteen.y);
     await touch('touchEnd', []);
     await expect(bars).toHaveValue('16');
@@ -342,7 +343,7 @@ test.describe('touch with the keyboard up', () => {
     await bars.tap();
     const four = await atRest('4');
     await touch('touchStart', [four]);
-    await showKeyboard(page, 430);
+    await showKeyboard(page, 430, 140);
     await movedFrom('4', four.y);
     await touch('touchMove', [{ x: four.x, y: four.y + 30 }]);
     await touch('touchEnd', []);

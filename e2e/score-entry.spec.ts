@@ -611,7 +611,7 @@ test('a score written for one verse goes to the others and says where it is used
   await page.goto(`/charts/${chart.id}/edit`);
   const open = () => page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
   await open();
-  await button(page, 'Add sheet music').click();
+  await page.getByRole('button', { name: /^Score .*Add score/ }).click();
   const editor = editorOf(page);
   await editor.getByLabel('Sheet name').fill('Verse groove');
   await button(editor, 'Snare').click();
@@ -626,6 +626,7 @@ test('a score written for one verse goes to the others and says where it is used
 
   // The form shows where the score already is, and can take it back.
   await open();
+  await page.getByRole('button', { name: /^Inspect Verse groove/ }).click();
   await expect(button(reuse, 'Verse 2')).toHaveAttribute('aria-pressed', 'true');
   await button(reuse, 'Verse 2').click();
   await button(page, 'Save').click();
@@ -635,10 +636,13 @@ test('a score written for one verse goes to the others and says where it is used
 
   // A copy that goes nowhere leaves nothing behind, and a section that has the score says so.
   await open();
+  await page.getByRole('button', { name: /^Inspect Verse groove/ }).click();
   await page.getByRole('button', { name: /^Make a copy/ }).click();
   await expect(button(reuse, 'Verse 2')).toHaveAttribute('aria-pressed', 'true');
   await button(reuse, 'Verse 2').click();
   await button(reuse, 'Verse 2').click();
+  await page.keyboard.press('Escape');
+  await expect(reuse).toHaveCount(0);
   await page.keyboard.press('Escape');
   await button(page, 'Discard').click();
   await expect(reuse).toHaveCount(0);

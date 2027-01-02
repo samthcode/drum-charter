@@ -34,12 +34,17 @@ const written: Parameters<typeof openChart>[2] = (chart) => {
 
 test('Next and Previous save each section without closing the sheet', async ({ page }) => {
   await openChart(page, false, written);
-  await page.getByRole('button', { name: 'Edit Intro bars: 8' }).click();
+  await page.getByRole('button', { name: 'Edit Intro type' }).click();
   await button(page, 'One bar more').click();
   await expect(bars(page)).toHaveValue('9');
+  await button(page, /^Bar 2,/).click();
+  await button(page, /^Bar note/).click();
+  await page.getByLabel('Note at bar 2').fill('Intro only');
   await expect(button(page, 'Save and previous section')).toBeDisabled();
   await button(page, 'Save and next section').click();
   await title(page, 'Verse 1');
+  await expect(dialog(page).getByRole('group', { name: 'Section bars' })).toHaveCount(1);
+  await expect(button(page, /^Bar 2,/)).not.toHaveAccessibleName(/Intro only/);
   await expect(page.locator('[data-section-id]').first()).toContainText('9');
   await bars(page).fill('16');
   await button(page, 'Save and next section').click();
@@ -55,6 +60,8 @@ test('Next and Previous save each section without closing the sheet', async ({ p
   await button(page, 'Save').click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.locator('.timeline-reading')).toContainText(['9', 'Cross-stick', '8']);
+  await page.getByRole('button', { name: /^Edit Verse 1 bars/ }).click();
+  await expect(button(page, /^Bar 2,/)).not.toHaveAccessibleName(/Intro only/);
 });
 
 test(
@@ -108,7 +115,7 @@ test('Check sections walks through the guesses, and a skipped one stays to check
 test('Split in two brings its choice into view on a phone held sideways', async ({ page }) => {
   await page.setViewportSize({ width: 667, height: 375 });
   await openChart(page, false, written);
-  await page.getByRole('button', { name: 'Edit Verse 1 bars: 8' }).click();
+  await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
   await button(page, /^Arrange/).click();
   await seeWhatIsThere(page);
   await button(page, /^Split in two/).click();
@@ -119,7 +126,7 @@ test('Arrange splits, moves, duplicates and deletes, with one Undo across Chart 
   page,
 }) => {
   const id = await openChart(page, false, written);
-  await page.getByRole('button', { name: 'Edit Verse 1 bars: 8' }).click();
+  await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
   await button(page, /^Arrange/).click();
   await button(page, /^Split in two/).click();
   await button(page, 'Split one bar earlier').click();
@@ -174,14 +181,14 @@ test('a section can change time signature, and again part-way through', async ({
     Object.assign(chart.content, { bpm: 78, meter: '6/8' });
   });
   await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
-  await button(page, /^Timing/).click();
   const metre = dialog(page).getByRole('group', { name: 'Time signature', exact: true });
   await metre.getByRole('button', { name: '4/4', exact: true }).click();
-  await button(page, 'Add change').click();
-  const inside = dialog(page).getByLabel('Other time signature from bar 2');
+  await button(page, /^Bar 2,/).click();
+  await button(page, /^Time signature/).click();
+  await dialog(page).getByRole('button', { name: 'From here', exact: true }).first().click();
+  const inside = dialog(page).getByLabel('Other time signature at bar 2');
   await inside.fill('7/8');
-  await expect(button(page, /^Bar 2/)).toContainText('7/8');
-  await button(page, 'Done').click();
+  await expect(button(page, /^Bar 2,/)).toHaveAccessibleName(/7\/8/);
   await seeWhatIsThere(page);
   await button(page, 'Save').click();
   await expect(dialog(page)).toHaveCount(0);
@@ -236,20 +243,19 @@ test('a change inside a section ends with it, unless it is told to carry on', as
   await openChart(page, false, written);
   const openTiming = async (name: string) => {
     await page.getByRole('button', { name: `Edit ${name} type` }).click();
-    await button(page, /^Timing/).click();
   };
   const save = async () => {
-    await button(page, 'Done').click();
     await seeWhatIsThere(page);
     await button(page, 'Save').click();
     await expect(dialog(page)).toHaveCount(0);
   };
   const scope = dialog(page).getByRole('group', { name: 'Apply these changes to' });
   await openTiming('Verse 1');
-  await button(page, 'Add change').click();
-  // A note alone changes no timing, so there is nothing to carry on.
   await expect(scope).toHaveCount(0);
-  await dialog(page).getByLabel('Other time signature from bar 2').fill('2/4');
+  await button(page, /^Bar 2,/).click();
+  await button(page, /^Time signature/).click();
+  await button(page, 'From here').click();
+  await dialog(page).getByLabel('Other time signature at bar 2').fill('2/4');
   await expect(scope.getByRole('button', { name: 'This section' })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -350,7 +356,7 @@ test('a score chosen for other sections is saved with its own section and never 
   const ask = page.getByRole('dialog', { name: 'Discard changes?' });
   await expect(scores).toHaveCount(1);
 
-  await page.getByRole('button', { name: 'Edit Verse 1 bars: 8' }).click();
+  await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
   await use('Verse 2').click();
   await expect(use('Verse 2')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
@@ -371,7 +377,7 @@ test('a score chosen for other sections is saved with its own section and never 
   await expect(scores).toHaveCount(1);
 
   // Arranging saves the choice first, even when the section itself then goes.
-  await page.getByRole('button', { name: 'Edit Verse 1 bars: 8' }).click();
+  await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
   await use('Verse 2').click();
   await button(page, /^Arrange/).click();
   await button(page, 'Move down').click();
@@ -392,7 +398,7 @@ test('the other sections a score can go to open and close again', async ({ page 
     written(chart, song);
     chart.content.sections[1].sheets = [{ ...newDrumSheet('4/4'), name: 'Groove' }];
   });
-  await page.getByRole('button', { name: 'Edit Verse 1 bars: 8' }).click();
+  await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
   const reuse = dialog(page).getByRole('group', { name: 'Also use Groove in' });
   const use = (name: string) => reuse.getByRole('button', { name, exact: true });
   await expect(use('Intro')).toHaveCount(0);
@@ -437,13 +443,13 @@ test('a score started in a 6/8 section takes its metre and its speed', async ({ 
       tempoUnit: 'dotted-quarter',
     });
   });
-  await page.getByRole('button', { name: 'Edit Verse 1 bars: 8' }).click();
-  await button(page, 'Add sheet music').click();
+  await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
+  await page.getByRole('button', { name: /^Score .*Add score/ }).click();
   const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
   await editor.getByLabel('Sheet name').fill('Jig');
   await editor.getByRole('button', { name: 'Snare', exact: true }).click();
   await editor.getByRole('button', { name: 'Insert + Save to Sheet Music', exact: true }).click();
-  await expect(button(page, /^Jig/)).toContainText('6/8');
+  await expect(button(page, /^Edit Jig/)).toContainText('6/8');
   await seeWhatIsThere(page);
   await button(page, 'Save').click();
   await page.getByRole('button', { name: /^Preview Jig/ }).click();
@@ -459,7 +465,7 @@ test('Back still asks about a section after a score opened over it has closed', 
   await expect(page).toHaveURL(/\/cut$/);
   await page.getByRole('button', { name: 'Edit Verse 1 bars: 8' }).click();
   await page.getByLabel('Section notes').fill('Cross-stick');
-  await button(page, 'Add sheet music').click();
+  await page.getByRole('button', { name: /^Score .*Add score/ }).click();
   const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
   await editor.getByRole('button', { name: 'Snare', exact: true }).click();
   const keep = page.getByRole('dialog', { name: 'Keep this score?' });

@@ -111,7 +111,8 @@ for (const { name, width, height, reducedMotion } of [
       await expect(section.getByLabel('Section notes')).toHaveValue('Half-time feel');
 
       // A sheet over the score editor closes alone.
-      await button(section, 'Add sheet music').click();
+      await section.getByRole('button', { name: /^Score .*Add score/ }).click();
+      await button(page, 'Write score').click();
       const editor = sheet(page, 'Write sheet music');
       await button(editor, 'Repeats').click();
       const repeats = sheet(page, 'Repeats');
@@ -150,9 +151,9 @@ for (const { name, width, height, reducedMotion } of [
 
       // Save is where Done was, and × closes the form where it had closed the page.
       for (const [opener, press] of [
-        [/^Timing/, () => form.locator('.pill-sheet-dismiss')],
+        [/^Vocal entry/, () => form.locator('.pill-sheet-dismiss')],
         [/^Arrange/, () => form.locator('.pill-sheet-dismiss')],
-        [/^Timing/, () => button(form, 'Done')],
+        [/^Vocal entry/, () => button(form, 'Done')],
         [/^Arrange/, () => button(form, 'Done')],
       ] as const) {
         await form.getByRole('button', { name: opener }).click();
@@ -164,7 +165,8 @@ for (const { name, width, height, reducedMotion } of [
       }
 
       // Nor does repeating a bar press what then stands in the same place.
-      await button(section, 'Add sheet music').click();
+      await section.getByRole('button', { name: /^Score .*Add score/ }).click();
+      await button(page, 'Write score').click();
       const editor = sheet(page, 'Write sheet music');
       await button(editor, 'Snare').click();
       await button(editor, 'Duplicate bar').click();
@@ -210,7 +212,7 @@ for (const { name, width, height, reducedMotion } of [
           // As the app sends for a tap on a sheet that moved. It is one, so it waits its turn.
           [1, undefined, true],
         ] as const) {
-          await section.getByRole('button', { name: /^Timing/ }).click();
+          await section.getByRole('button', { name: /^Vocal entry/ }).click();
           await atRest(form);
           await button(form, 'Done').click();
           await expect(section).toBeVisible();
@@ -232,7 +234,8 @@ for (const { name, width, height, reducedMotion } of [
         const section = await openSection(page);
         await watchDock(page);
         await expect(section).not.toHaveAttribute('data-stacked');
-        await button(section, 'Add sheet music').click();
+        await section.getByRole('button', { name: /^Score .*Add score/ }).click();
+        await button(page, 'Write score').click();
         const editor = sheet(page, 'Write sheet music');
         await expect(editor).toHaveAttribute('data-stacked');
         await expect(section).toHaveAttribute('data-covered');
@@ -276,8 +279,8 @@ for (const { name, width, height, reducedMotion } of [
 
     test('a sheet replacing a stacked one stays stacked on the same sheet', async ({ page }) => {
       const section = await openSection(page);
-      await button(section, 'From Sheet Music').click();
-      const picker = sheet(page, 'From Sheet Music');
+      await section.getByRole('button', { name: /^Score .*Add score/ }).click();
+      const picker = sheet(page, 'Add score at bar 1');
       await expect(picker).toHaveAttribute('data-stacked');
       await picker.getByRole('button', { name: /^Choose bars from Long/ }).click();
       const range = sheet(page, 'Long');

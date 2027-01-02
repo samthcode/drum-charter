@@ -150,9 +150,15 @@ export const POLYRHYTHM_STEPS = [2, 16] as const;
 export const POLYRHYTHM_BARS_MAX = 4;
 /** Polyrhythms that may sound over one beat, on top of the beat's own hits. */
 export const POLYRHYTHM_LAYERS = 2;
-/** Where a score plays in its section: from the start of `bar`, counted from 1, and round and
- * round until the section ends if it loops. */
-export type PlaysFrom = { bar: number; loop?: boolean };
+/** Where a score plays in its section, counted from bar 1. */
+export type PlaysFrom = {
+  bar: number;
+  loop?: boolean;
+  /** Length of a loop with an explicit end. Without a span the loop runs to the section end. */
+  span?: number;
+  /** Silent in chart playback, without moving the score or muting its other uses. */
+  muted?: boolean;
+};
 export type DrumSheet = {
   revision: 1;
   id: string;
@@ -618,8 +624,11 @@ function withPlacementMeta(sheet: DrumSheet, meta: PlacementMeta): DrumSheet {
   return next;
 }
 
-const samePlace = ({ playsFrom: a }: DrumSheet, { playsFrom: b }: DrumSheet) =>
-  a?.bar === b?.bar && !!a?.loop === !!b?.loop;
+/** A mute changes playback, but doesn't move a linked score or reset its original bar. */
+export const samePlace = (a?: PlaysFrom, b?: PlaysFrom) =>
+  a?.bar === b?.bar && !!a?.loop === !!b?.loop && a?.span === b?.span;
+export const samePlaysFrom = (a?: PlaysFrom, b?: PlaysFrom) =>
+  samePlace(a, b) && !!a?.muted === !!b?.muted;
 
 /** The placements in an open section or cue form, and as they were before its own changes.
  * A linked edit made in the form reaches the stored chart at once, so it moves `original` on
@@ -670,7 +679,9 @@ export function reconcileSheets(
       const meta: PlacementMeta = {
         hidden: !!edit.hidden !== !!before.hidden ? edit.hidden : current.hidden,
         scale: edit.scale !== before.scale ? edit.scale : current.scale,
-        playsFrom: samePlace(edit, before) ? current.playsFrom : edit.playsFrom,
+        playsFrom: samePlaysFrom(edit.playsFrom, before.playsFrom)
+          ? current.playsFrom
+          : edit.playsFrom,
         sourceId: edit.sourceId !== before.sourceId ? edit.sourceId : current.sourceId,
       };
       if (before.sourceId && !edit.sourceId && current.sourceId)

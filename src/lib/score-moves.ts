@@ -6,6 +6,8 @@ import {
   joinedBars,
   musicCopy,
   sameScore,
+  samePlace,
+  samePlaysFrom,
   scoreName,
   type DrumSheet,
   type PlaysFrom,
@@ -45,7 +47,9 @@ const loopAt = (sheets: readonly DrumSheet[], bars: number) =>
   sheets.reduce<DrumSheet | undefined>(
     (last, sheet) =>
       sheet.playsFrom?.loop &&
+      !sheet.playsFrom.muted &&
       sheet.playsFrom.bar <= bars &&
+      (!sheet.playsFrom.span || sheet.playsFrom.bar + sheet.playsFrom.span > bars) &&
       sheet.playsFrom.bar >= (last?.playsFrom?.bar ?? 0)
         ? sheet
         : last,
@@ -171,6 +175,10 @@ export function splitScores(
     return wanted.flatMap((bar, i) => (same(bar, heard[i]) ? [] : [{ bar, got: heard[i], i }]));
   };
 
+  const continued = (sheet: DrumSheet, at: number): PlaysFrom => {
+    const { bar, span } = sheet.playsFrom!;
+    return { bar: at, loop: true, ...(span && { span: bar + span - bars - at }) };
+  };
   const added: DrumSheet[] = [];
   const copies: ScoreSplit['copies'] = [];
   for (let tries = 0; tries <= rest.length; tries++) {
@@ -180,20 +188,22 @@ export function splitScores(
     if (!bar || !first.includes(bar.sheet)) break;
     const { sheet, index } = bar;
     if (sheet.playsFrom!.loop && !index) {
-      added.push(add(copySheets([sheet])[0], sheet, 0, { bar: i + 1, loop: true }));
+      added.push(add(copySheets([sheet])[0], sheet, 0, continued(sheet, i + 1)));
       continue;
     }
-    const part = partOf(sheet, index, Math.min(scoreLength(sheet), index + rest.length - i));
+    const { span, bar: start } = sheet.playsFrom!;
+    const remaining = span ? start + span - bars - i - 1 : rest.length - i;
+    const part = partOf(sheet, index, Math.min(scoreLength(sheet), index + remaining));
     if (!part) break;
     added.push(add(part.sheet, sheet, index, { bar: i + 1 }));
     copies.push({ name: scoreName(sheet), bars: part.bars });
   }
 
   // As near as whole scores can come: the loop starts again, and one played once stops.
-  const loop = loopAt(first, bars);
+  const loop = loopAt(first, bars + 1);
   const plain =
-    loop && !second.some((s) => s.playsFrom?.loop && s.playsFrom.bar === 1)
-      ? [add(copySheets([loop])[0], loop, 0, { bar: 1, loop: true }), ...second]
+    loop && !second.some((s) => s.playsFrom?.loop && !s.playsFrom.muted && s.playsFrom.bar === 1)
+      ? [add(copySheets([loop])[0], loop, 0, continued(loop, 1)), ...second]
       : second;
   const uncut = new Set(
     wrong(plain).flatMap(({ bar }) => (bar && first.includes(bar.sheet) ? [bar.sheet] : [])),
@@ -281,7 +291,7 @@ export function moveScores(
     const goes = ({ playsFrom }: DrumSheet) =>
       !!playsFrom && playsFrom.bar > now.upper && playsFrom.bar <= was.upper;
     const taken = shiftPlaces(upper.filter(goes), grown - was.upper);
-    const looped = taken.some((s) => s.playsFrom!.loop);
+    const looped = taken.some((s) => s.playsFrom!.loop && !s.playsFrom!.muted);
     return {
       upper: upper.filter((s) => !goes(s)),
       lower: [
@@ -332,7 +342,7 @@ export function carryPlace(
   if (!playsFrom || playsFrom.loop || !from || !to || from === to) return playsFrom;
   const length = scoreLength(sheet);
   if (playsFrom.bar + length - 1 !== from || (playsFrom.bar === 1 && length > 1)) return playsFrom;
-  return { bar: Math.max(1, to - length + 1) };
+  return { ...playsFrom, bar: Math.max(1, to - length + 1) };
 }
 
 /** Follow an automatic count that has changed from `was`. */
@@ -346,8 +356,7 @@ export function followCount(section: Section, was: number | null) {
   if (!section.sheets) delete section.sheets;
 }
 
-export const samePlace = (a: PlaysFrom | undefined, b: PlaysFrom | undefined) =>
-  a?.bar === b?.bar && !a?.loop === !b?.loop;
+export { samePlace };
 
 /** Where a score was last put, by the drummer or by what the form opened with, and the count its
  * section showed then. */
@@ -376,12 +385,25 @@ export function carryDraft(
     const last = carried.scores[sheet.id];
     return last && samePlace(last.now, sheet.playsFrom) ? last : null;
   };
-  if (bars === carried.bars && automatic === carried.automatic && sheets.every(follows))
+  if (
+    bars === carried.bars &&
+    automatic === carried.automatic &&
+    sheets.every(
+      (s) => carried.scores[s.id] && samePlaysFrom(carried.scores[s.id].now, s.playsFrom),
+    )
+  )
     return null;
   const scores = { ...carried.scores };
   const next = sheets.map((sheet) => {
     // One new to the form, or placed by hand since, begins at the count that was showing.
-    const { bars: from, place } = follows(sheet) ?? { bars: carried.bars, place: sheet.playsFrom };
+    const { bars: from, place: original } = follows(sheet) ?? {
+      bars: carried.bars,
+      place: sheet.playsFrom,
+    };
+    const place =
+      original && original.muted !== sheet.playsFrom?.muted
+        ? { ...original, muted: sheet.playsFrom?.muted }
+        : original;
     let now = sheet.playsFrom;
     if (bars && bars === from) now = place;
     else if (bars && automatic) now = carryPlace({ ...sheet, playsFrom: place }, from, bars);

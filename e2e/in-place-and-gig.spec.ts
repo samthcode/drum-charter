@@ -68,9 +68,9 @@ test('in-place chart edits modify notes, bars, and types with #35 recalculation 
   await sheet.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(firstRow).toContainText('Tight hats on 8ths');
 
-  // Tapping the bars cell updates bar count via preset
+  // Tapping the bars cell edits the count in the inspector
   await firstRow.locator('[data-field="bars"]').click();
-  await page.getByRole('dialog').getByRole('button', { name: '16', exact: true }).click();
+  await page.getByRole('dialog').getByLabel('Bar count or expression').fill('16');
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
   await expect(firstRow).toContainText('16');
 

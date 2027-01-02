@@ -46,6 +46,11 @@ export type TempoPiece = {
   unit?: TempoUnit;
 };
 
+/** Merging sections can change just the pulse, leaving the metre and BPM unchanged. */
+export function changesTiming({ meter, bpm, tempoUnit }: SectionChange) {
+  return Boolean(meter || bpm || tempoUnit);
+}
+
 /** Whether a change represents a gradual linear-BPM ramp rather than an instant step. */
 export function isGradualChange(
   change: Pick<SectionChange, 'bar' | 'toBar' | 'bpm'>,
@@ -86,7 +91,7 @@ export function buildSectionRuns(
   for (const change of ordered) {
     if (change.bar > (limit ?? Infinity)) break;
     // Note-only changes never alter tempo or cut off an active ramp.
-    if (!change.bpm && !change.meter && !change.tempoUnit) continue;
+    if (!changesTiming(change)) continue;
 
     const startOff = change.bar - 1;
     const last = runs.at(-1)!;

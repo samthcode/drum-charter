@@ -31,7 +31,8 @@ import {
   scoreLength,
   scoresByBar,
 } from './score-placement';
-import { reuseSheets } from './score-reuse';
+import { carryDraft, moveScores } from './score-moves';
+import { reusePairs, reuseSheets } from './score-reuse';
 
 function score(name: string, bars = 1, meter: '4/4' | '3/4' = '4/4'): DrumSheet {
   const sheet = { ...newDrumSheet(meter), id: name, name };
@@ -66,6 +67,52 @@ const whole = (chart: Chart) =>
 describe('which score a bar plays', () => {
   const groove = score('Groove', 2);
   const fill = score('Fill');
+
+  it('skips a muted placement without muting other copies or interrupting a loop', () => {
+    const quiet = { ...fill, playsFrom: { bar: 2, muted: true } };
+    const other = { ...at(fill, 4), id: 'other' };
+    expect(heard([quiet], common(4))).toBe('- - - -');
+    expect(heard([at(groove, 1, true), quiet, other], common(5))).toBe('G1 G2 G1 F1 G1');
+    expect(playsText(quiet)).toBe('Bar 2');
+    expect(placeNote(quiet, [quiet], common(4))?.text).toMatch(/Muted/);
+    expect(musicCopy(quiet).playsFrom).toBeUndefined();
+    expect(placeMusic(quiet, other).playsFrom).toEqual(quiet.playsFrom);
+  });
+
+  it('matches repeated linked placements by position regardless of mute', () => {
+    const copy = (bar: number, muted = false) => ({
+      ...linkedMusicCopy(fill),
+      playsFrom: { bar, muted },
+    });
+    const a = copy(1),
+      b = copy(4),
+      first = copy(1, true),
+      last = copy(4, true);
+    const rows = chartOf({ bars: 8, sheets: [a, b] }, { bars: 8, sheets: [last, first] }).content
+      .sections;
+    const pair = reusePairs(rows, rows[0].id, [a, b]);
+    expect(pair(rows[1], a)).toBe(first);
+    expect(pair(rows[1], b)).toBe(last);
+  });
+
+  it('keeps an end fill tracking estimates when muted at an interim count', () => {
+    const typed = carryDraft([at(fill, 8)], { bars: 8, automatic: false, scores: {} }, 12, false)!;
+    const muted = { ...fill, playsFrom: { bar: 8, muted: true } };
+    const next = carryDraft([muted], typed.carried, 12, false);
+    const auto = carryDraft([muted], next?.carried ?? typed.carried, 16, true)!;
+    expect(auto.sheets[0].playsFrom).toEqual({ bar: 16, muted: true });
+  });
+
+  it('keeps an opening groove when a muted loop moves over a heading', () => {
+    const upper = [{ ...fill, playsFrom: { bar: 7, loop: true, muted: true } }];
+    const moved = moveScores(
+      upper,
+      [at(groove, 1, true)],
+      { upper: 8, lower: 4 },
+      { upper: 6, lower: 6 },
+    );
+    expect(heard(moved.lower, common(6))).toBe('G1 G2 G1 G2 G1 G2');
+  });
 
   it('loops to the end of the section, or plays once', () => {
     expect(heard([at(groove, 1, true)], common(5))).toBe('G1 G2 G1 G2 G1');
@@ -264,7 +311,10 @@ describe('a place belongs to the section', () => {
   it('survives a backup, and older charts open without one', () => {
     const library = emptyLibrary();
     const song = newSong('Test');
-    const chart = chartOf({ bars: 8, sheets: [at(fill, 8), groove] });
+    const chart = chartOf({
+      bars: 8,
+      sheets: [at(fill, 8), groove, { ...score('Muted'), playsFrom: { bar: 2, muted: true } }],
+    });
     chart.songId = song.id;
     library.songs.push(song);
     library.charts.push(chart);
@@ -272,6 +322,7 @@ describe('a place belongs to the section', () => {
     expect(back.library.charts[0].content.sections[0].sheets!.map((s) => s.playsFrom)).toEqual([
       { bar: 8 },
       undefined,
+      { bar: 2, muted: true },
     ]);
     chart.content.sections[0].sheets![0].playsFrom = { bar: 0 };
     expect(LibrarySchema.safeParse(library).success).toBe(false);
@@ -365,4 +416,16 @@ describe('cutting and joining sections', () => {
       ['Fill', 8 - first.bars!],
     ]);
   });
+});
+
+it('resumes the underlying score after a bounded loop, including through a section split', () => {
+  const loop = { ...score('Pocket', 2), playsFrom: { bar: 2, loop: true, span: 4 } };
+  const chart = chartOf({ bars: 8, sheets: [at(score('Base'), 1, true), loop] });
+  expect(whole(chart)).toBe('B1 P1 P2 P1 P2 B1 B1 B1');
+  expect(playsText(loop)).toBe('Bars 2–5');
+  const [section] = chart.content.sections;
+  splitSection(chart, section.id, 3);
+  expect(whole(chart)).toBe('B1 P1 P2 P1 P2 B1 B1 B1');
+  mergeWithNext(chart, section.id);
+  expect(whole(chart)).toBe('B1 P1 P2 P1 P2 B1 B1 B1');
 });

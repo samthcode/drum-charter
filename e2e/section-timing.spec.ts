@@ -37,31 +37,31 @@ test('Chart and Cut share a cancellable timing draft, including scoped BPM and a
   const button = (name: string | RegExp) =>
     page.getByRole('dialog').getByRole('button', { name, exact: typeof name === 'string' });
   await page.getByRole('button', { name: 'Edit Intro type' }).click();
-  await button(/^Timing/).click();
   const bpm = page.getByLabel('Section BPM');
   await bpm.fill('95');
   await button('Increase tempo').click();
   await expect(bpm).toHaveValue('96');
+  await button(/^Vocal entry/).click();
   await button('Move the vocal one beat earlier').click();
   await expect(page.getByRole('dialog')).toContainText('1-beat pickup');
   await expect(page.getByRole('slider', { name: 'Intro vocal entry' })).toBeVisible();
   await expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await button('Done').click();
-  await button(/^Timing/).click();
-  await bpm.fill('110');
+  await button(/^Vocal entry/).click();
+  await button('Move the vocal one beat later').click();
   await page.keyboard.press('Escape');
-  await expect(button(/^Timing/)).toContainText('96 BPM');
+  await seeWhatIsThere(page);
+  await expect(bpm).toHaveValue('96');
+  await expect(button(/^Vocal entry/)).toContainText('1-beat pickup');
   await button('Save').click();
   await expect(page.locator('.timeline-reading .timeline-bpm')).toHaveText(['96 BPM', '100 BPM']);
   await expect(page.getByText('Intro · 1-beat pickup')).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.goto('/charts/' + id + '/cut');
   await page.getByRole('button', { name: 'Edit Intro details' }).click();
-  await button(/^Timing/).click();
   await expect(bpm).toHaveValue('96');
   await button('From here').click();
   await bpm.fill('118');
-  await button('Done').click();
   await seeWhatIsThere(page);
   await button('Save').click();
   await expect(page.getByText(/118 BPM · 1-beat pickup/)).toBeVisible();
@@ -118,7 +118,6 @@ test('tap, inherit and explicit zero work without recording beats', async ({ pag
   const button = (name: string | RegExp) =>
     page.getByRole('dialog').getByRole('button', { name, exact: typeof name === 'string' });
   await page.getByRole('button', { name: 'Edit Intro type' }).click();
-  await button(/^Timing/).click();
   const bpm = page.getByLabel('Section BPM');
   for (let i = 0; i < 4; i++) {
     if (i) await page.waitForTimeout(450);
@@ -128,6 +127,7 @@ test('tap, inherit and explicit zero work without recording beats', async ({ pag
   await button(/Inherit · 100/).click();
   await expect(bpm).toHaveValue('');
   // Stepping away and back says the vocal is on the 1 on purpose.
+  await button(/^Vocal entry/).click();
   await button('Move the vocal one beat later').click();
   await button('Move the vocal one beat earlier').click();
   await expect(page.getByRole('dialog')).toContainText('Set by you');
@@ -136,11 +136,11 @@ test('tap, inherit and explicit zero work without recording beats', async ({ pag
   await button('Save').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: 'Edit Intro type' }).click();
-  await expect(button(/^Timing/)).toContainText('Vocal on the 1');
-  await button(/^Timing/).click();
+  await expect(bpm).toHaveAttribute('placeholder', '100');
+  await expect(button(/^Vocal entry/)).toContainText('Vocal on the 1');
+  await button(/^Vocal entry/).click();
   await expect(page.getByRole('dialog')).toContainText('Vocal on the 1');
   await expect(page.getByRole('dialog')).toContainText('Set by you');
-  await expect(bpm).toHaveAttribute('placeholder', '100');
 });
 
 test('keeping current timing leaves the chart unchanged and sticks on Cut', async ({ page }) => {
@@ -169,9 +169,7 @@ test('keeping current timing leaves the chart unchanged and sticks on Cut', asyn
   await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Edit Intro details' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: /^Timing/ }).click();
   await page.getByLabel('Section BPM').fill('96');
-  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   await seeWhatIsThere(page);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText(/96 BPM/).first()).toBeVisible();
@@ -265,9 +263,9 @@ test('one bar late moves the downbeat and survives re-detection and reopening Cu
     for (const section of chart.content.sections.slice(0, 2))
       Object.assign(section, { bars: 8, barsAuto: true });
   });
-  await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
+  await page.getByRole('button', { name: /^Edit Verse 1 bars/ }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: /^Timing/ }).click();
+  await dialog.getByRole('button', { name: /^Vocal entry/ }).click();
   const later = dialog.getByRole('button', { name: 'Move the vocal one beat later' });
   for (let i = 0; i < 4; i++) await later.click();
   await expect(dialog).toContainText('1-bar delay');
@@ -294,14 +292,14 @@ test('a neighbouring estimate changes only when the drummer chooses to update it
   await page.getByRole('button', { name: 'Edit Intro type' }).click();
   await dialog.getByLabel('Bar count or expression').fill('12');
   await save.click();
-  await page.getByRole('button', { name: /^Edit Intro bars: 12/ }).click();
+  await page.getByRole('button', { name: 'Edit Intro type' }).click();
   await dialog.getByRole('button', { name: 'Use estimate · 8' }).click();
   await save.click();
   await expect(page.getByRole('button', { name: /^Edit Intro bars: 8/ })).toBeVisible();
 
   const lateVerse = async () => {
     await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
-    await dialog.getByRole('button', { name: /^Timing/ }).click();
+    await dialog.getByRole('button', { name: /^Vocal entry/ }).click();
     const later = dialog.getByRole('button', { name: 'Move the vocal one beat later' });
     for (let i = 0; i < 4; i++) await later.click();
     await expect(dialog).toContainText('Also update Intro · 8 → 7 bars');
@@ -336,16 +334,16 @@ test('looking at Timing changes nothing, even where an automatic count is out of
   const estimates = dialog.getByRole('group', { name: 'Bar counts this changes' });
   const bars = page.getByRole('button', { name: 'Edit Intro bars: 4' });
   await bars.click();
-  await button(/^Timing/).click();
   await expect(page.getByLabel('Section BPM')).toBeVisible();
   await expect(estimates).toHaveCount(0);
+  await button(/^Vocal entry/).click();
   await button('Done').click();
   await expect(page.getByLabel('Bar count or expression')).toHaveValue('4');
   await button('Cancel').click();
   await expect(dialog).toHaveCount(0);
 
   await bars.click();
-  await button(/^Timing/).click();
+  await button(/^Vocal entry/).click();
   await button('Done').click();
   await seeWhatIsThere(page);
   await button('Save').click();
@@ -354,7 +352,6 @@ test('looking at Timing changes nothing, even where an automatic count is out of
 
   // A change to the timing brings the estimate up to date, and says so.
   await bars.click();
-  await button(/^Timing/).click();
   await page.getByLabel('Section BPM').fill('200');
   await expect(estimates).toContainText('Intro · 4 →');
   await page.getByLabel('Section BPM').fill('');
@@ -369,8 +366,8 @@ test('a count the drummer set does not follow the timing, so no change is stated
     chart.content.sections[1].bars = 8;
   });
   const dialog = page.getByRole('dialog');
-  await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
-  await dialog.getByRole('button', { name: /^Timing/ }).click();
+  await page.getByRole('button', { name: /^Edit Verse 1 bars/ }).click();
+  await dialog.getByRole('button', { name: /^Vocal entry/ }).click();
   const later = dialog.getByRole('button', { name: 'Move the vocal one beat later' });
   for (let i = 0; i < 4; i++) await later.click();
   await expect(dialog).toContainText('Also update Intro · 8 → 7 bars');

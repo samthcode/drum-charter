@@ -875,3 +875,65 @@
   color: var(--danger);
   font-weight: 560;
 }
+
+.inline {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.inline .block {
+  min-width: 0;
+  gap: 6px;
+  padding: 0;
+}
+.inline .line {
+  margin-bottom: -6px;
+}
+.inline .controls {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+.inline .tapRow {
+  display: contents;
+}
+.inline .tap {
+  grid-column: 5 / -1;
+  grid-row: 1;
+  min-height: 44px;
+  font-size: 13px;
+}
+.inline .stepper {
+  grid-column: 1 / 5;
+  min-width: 0;
+  gap: 2px;
+}
+.inline .block:first-child {
+  border-top-color: var(--border-control);
+  padding-top: 4px;
+}
+.inline .stepper input[inputmode]:focus-visible {
+  outline-offset: -2px;
+}
+.inline .stepper input[inputmode] {
+  min-width: 0;
+  font-size: clamp(18px, 5vw, 24px);
+  flex: 1;
+}
+.inline .scale {
+  grid-column: span 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  align-items: center;
+  padding: 4px;
+  min-height: 44px;
+  font-size: 13px;
+}
+
+.inline .controls > span {
+  grid-column: 1 / -1;
+}

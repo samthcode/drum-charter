@@ -1,11 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Minus, Plus, X } from 'lucide-react';
 import { prefersReducedMotion } from '@/lib/motion';
 import { uid, validMeter, type SectionChange } from '@/lib/model-core';
 import { COMMON_METERS, meterRelation, stateTempo, type MeterRelation } from '@/lib/section-meter';
-import { buildSectionRuns, displayBpm, pieceDuration, tempoPieces } from '@/lib/section-tempo';
+
 import {
   beatUnitFor,
   nextTempo,
@@ -43,12 +43,23 @@ export function MeterPicker({
     if (!value) setDraft('');
   }
   const invalid = !!draft.trim() && !validMeter(draft.trim());
-  useEffect(() => {
+  useLayoutEffect(() => {
     const active = rail.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
     if (!rail.current || !active) return;
-    rail.current.scrollLeft =
-      active.offsetLeft - (rail.current.clientWidth - active.offsetWidth) / 2;
-  }, []);
+    const strip = rail.current;
+    const reveal = () => {
+      const { scrollLeft, clientWidth } = strip;
+      if (
+        active.offsetLeft < scrollLeft ||
+        active.offsetLeft + active.offsetWidth > scrollLeft + clientWidth - 24
+      )
+        strip.scrollLeft = active.offsetLeft - (clientWidth - active.offsetWidth) / 2;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [current]);
   return (
     <div className={styles.meter}>
       <div ref={rail} className={styles.rail} role="group" aria-label={label}>
@@ -74,6 +85,11 @@ export function MeterPicker({
         maxLength={5}
         value={draft}
         aria-invalid={invalid}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.currentTarget.blur();
+        }}
         onChange={(event) => {
           const next = event.target.value;
           setDraft(next);
@@ -157,13 +173,6 @@ export function ScopeChoice({
   );
 }
 
-/** Whether a change says anything: one with nothing set is dropped on Done. */
-export const saysSomething = ({ meter, bpm, note }: SectionChange) =>
-  Boolean(meter || bpm || note.trim());
-
-/** Whether a change alters what is counted, and so could carry on into the next section. */
-export const changesTiming = ({ meter, bpm }: SectionChange) => Boolean(meter || bpm);
-
 function changeTitle(change: SectionChange) {
   if (change.toBar === undefined) return `Bar ${change.bar}`;
   return `Bar ${change.bar} → ${change.toBar === 'end' ? 'End' : `Bar ${change.toBar}`}`;
@@ -172,147 +181,13 @@ function changeTitle(change: SectionChange) {
 function changeSummary(change: SectionChange, before: Tempo) {
   const { meter, bpm, note, tempoUnit } = change;
   const tempo = nextTempo(before, { meter, bpm, tempoUnit });
-  const bpmPart = bpm
-    ? change.toBar !== undefined
-      ? `→ ${tempoText(tempo)}`
-      : tempoText(tempo)
-    : '';
+  const bpmPart =
+    bpm || (tempoUnit && !meter)
+      ? change.toBar !== undefined
+        ? `→ ${tempoText(tempo)}`
+        : tempoText(tempo)
+      : '';
   return [meter, bpmPart, note.trim()].filter(Boolean).join(' · ');
-}
-
-/** Live tempo contour graph with start and end tempos marked directly on the graph. */
-function TempoContour({
-  start,
-  changes,
-  bars,
-}: {
-  start: Tempo;
-  changes: readonly SectionChange[];
-  bars: number;
-}) {
-  const [svgWidth, setSvgWidth] = useState(300);
-  const measure = useCallback((node: HTMLDivElement | null) => {
-    if (!node) return;
-    if (node.clientWidth > 0) setSvgWidth(node.clientWidth);
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      if (node.clientWidth > 0) setSvgWidth(node.clientWidth);
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-
-  const { points, totalSeconds, startBpm, endBpm } = useMemo(() => {
-    const { runs } = buildSectionRuns(start, changes, bars);
-    const pieces = tempoPieces(runs, bars);
-    const pts: { x: number; bpm: number }[] = [];
-    let off = 0;
-    let total = 0;
-    for (const piece of pieces) {
-      total += pieceDuration(piece);
-      if (!pts.length || Math.abs(pts.at(-1)!.bpm - piece.bpm) > 0.05) {
-        pts.push({ x: off, bpm: piece.bpm });
-      }
-      off += piece.bars;
-      pts.push({ x: off, bpm: piece.endBpm });
-    }
-    if (!pts.length) {
-      pts.push({ x: 0, bpm: start.bpm }, { x: bars, bpm: start.bpm });
-    }
-    return {
-      points: pts,
-      totalSeconds: total,
-      startBpm: displayBpm(pts[0].bpm),
-      endBpm: displayBpm(pts.at(-1)!.bpm),
-    };
-  }, [start, changes, bars]);
-
-  const width = Math.max(200, Math.round(svgWidth));
-  const padX = 12;
-  const bpms = points.map((p) => p.bpm);
-  const lo = Math.min(...bpms);
-  const hi = Math.max(...bpms);
-  const pad = Math.max(8, (hi - lo) * 0.25);
-  const minB = lo - pad;
-  const maxB = hi + pad;
-  const xOf = (b: number) => padX + (b / Math.max(1, bars)) * (width - padX * 2);
-  const yOf = (bpm: number) => 56 - ((bpm - minB) / Math.max(1, maxB - minB)) * 34;
-
-  const d = points
-    .map((p, i) => `${i ? 'L' : 'M'}${xOf(p.x).toFixed(1)},${yOf(p.bpm).toFixed(1)}`)
-    .join(' ');
-  const area = `${d} L${xOf(bars).toFixed(1)},60 L${xOf(0).toFixed(1)},60 Z`;
-  const gridStep = bars > 16 ? 4 : bars > 8 ? 2 : 1;
-  const gridBars: number[] = [];
-  for (let b = 0; b <= bars; b += gridStep) gridBars.push(b);
-  if (gridBars.at(-1) !== bars) gridBars.push(bars);
-
-  const first = points[0];
-  const last = points.at(-1)!;
-  const firstY = yOf(first.bpm);
-  const lastY = yOf(last.bpm);
-
-  return (
-    <div ref={measure} className={styles.contour}>
-      <svg
-        className={styles.contourSvg}
-        viewBox={`0 0 ${width} 66`}
-        role="img"
-        aria-label={`Tempo contour from ${startBpm} to ${endBpm} BPM across ${bars} bars`}
-      >
-        {gridBars.map((b) => (
-          <line
-            key={b}
-            x1={xOf(b)}
-            y1={14}
-            x2={xOf(b)}
-            y2={60}
-            stroke="rgba(255,255,255,0.08)"
-            strokeWidth={1}
-          />
-        ))}
-        <path d={area} fill="rgba(185, 151, 232, 0.12)" />
-        <path
-          d={d}
-          fill="none"
-          stroke="var(--role-chorus, #b997e8)"
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        {points.map((p, i) => (
-          <circle
-            key={i}
-            cx={xOf(p.x)}
-            cy={yOf(p.bpm)}
-            r={i === 0 || i === points.length - 1 ? 3.5 : 2.5}
-            fill="var(--role-chorus, #b997e8)"
-          />
-        ))}
-        <text
-          x={xOf(0)}
-          y={Math.max(11, firstY - 7)}
-          textAnchor="start"
-          className={styles.contourStart}
-        >
-          {startBpm}
-        </text>
-        <text
-          x={xOf(bars)}
-          y={Math.max(11, lastY - 7)}
-          textAnchor="end"
-          className={styles.contourEnd}
-        >
-          {endBpm}
-        </text>
-      </svg>
-      <div className={styles.contourMeta}>
-        <span>Bar 1 · {startBpm} BPM</span>
-        <span>~{totalSeconds.toFixed(1)}s</span>
-        <span>End · {endBpm} BPM</span>
-      </div>
-    </div>
-  );
 }
 
 /** Changes part-way through a section: a bar of 2/4, a new tempo, gradual ramps, half-time feel. */
@@ -349,14 +224,8 @@ export function SectionChanges({
     for (let bar = 1; bar <= max; bar++) if (!used.has(bar)) return bar;
     return null;
   };
-  // Reserve the contour as soon as a change exists so typing the first BPM digit never shifts focus.
-  const showContour = start.bpm > 0 && changes.length > 0;
-  const contourBars =
-    bars ?? Math.max(8, ...changes.map((c) => (typeof c.toBar === 'number' ? c.toBar : c.bar)));
-
   return (
     <div className={styles.changes}>
-      {showContour && <TempoContour start={start} changes={changes} bars={contourBars} />}
       <div className={styles.head}>
         <span id="section-changes">Changes inside this section</span>
         <button

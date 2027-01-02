@@ -2,6 +2,7 @@ import { parseBarCount, sectionBars } from './bar-count';
 import { pluralize } from './format';
 import {
   barMeters,
+  changesTiming,
   displayBpm,
   sectionTimings,
   vocalEntryLabel,
@@ -338,7 +339,7 @@ export function sectionTimingDraft(section: SectionTimingDraft): SectionTimingDr
   };
 }
 
-function timingKey(s: SectionTimingDraft) {
+export function timingKey(s: SectionTimingDraft) {
   const fermata = Boolean(s.fermata);
   return JSON.stringify([
     s.bpm,
@@ -346,7 +347,7 @@ function timingKey(s: SectionTimingDraft) {
     s.meter,
     s.meter ? (s.meterScope ?? 'following') : null,
     s.tempoUnit,
-    !fermata && s.changes.some((change) => change.bpm || change.meter) ? s.changeScope : null,
+    !fermata && s.changes.some(changesTiming) ? s.changeScope : null,
     fermata
       ? []
       : s.changes.map(({ bar, toBar, bpm, meter, tempoUnit, note }) => [

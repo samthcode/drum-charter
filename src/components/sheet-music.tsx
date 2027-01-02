@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ComponentProps,
   type Dispatch,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -50,6 +51,7 @@ import {
   newDrumSheet,
   placeMusic,
   sameScore,
+  samePlaysFrom,
   saveMusic,
   scoreMeta,
   excerpt,
@@ -66,6 +68,7 @@ import {
   updateLinkedDraft,
   type DrumSheet,
   type LinkedPlace,
+  type PlaysFrom,
   type SheetsDraft,
 } from '@/lib/drums';
 import { chartPlaysText, defaultPlace, inPlayOrder } from '@/lib/score-placement';
@@ -96,6 +99,9 @@ import { useScoreLabels, useScoreList } from './score-list';
 import { DrumKey, DrumScore } from './drum-stave';
 import { AlsoUseIn, WhereUsed } from './score-uses';
 import { PillHeroButton, PillIconCell } from './pill-dock';
+import { playedTempo } from '@/lib/playback/chart-tempo';
+import type { Tempo } from '@/lib/tempo-unit';
+import { SectionBars } from './section-bars';
 import { PlaysWith, PlayScoresSwitch, ScoreRow, useListOrder } from './score-places';
 import { pickBars, ScoreMixer, ScorePlayerBar, usePlayerPanel } from './score-player';
 import { InlineScorePlayhead, ScoreStage, type ChartPlayheadController } from './score-stage';
@@ -1388,10 +1394,19 @@ function RangePicker({
 
 function MusicPicker({
   sheets,
+  placement,
   onPick,
   onClose,
 }: {
   sheets: DrumSheet[];
+  placement?: {
+    bar: number;
+    loop: boolean;
+    onLoop: (loop: boolean) => void;
+    write: () => void;
+    attached: DrumSheet[];
+    place: (id: string) => void;
+  };
   onPick: (sheet: DrumSheet) => void;
   onClose: () => void;
 }) {
@@ -1407,64 +1422,112 @@ function MusicPicker({
     );
   return (
     <PillSheet
-      title="From Sheet Music"
-      actions={<span className={styles.readOnly}>Choose a score or bar range</span>}
-      subtitle={INSERT_NOTE[linked ? 'linked' : 'copy']}
+      title={placement ? 'Add score at bar ' + placement.bar : 'From Sheet Music'}
+      actions={
+        placement ? (
+          <PillHeroButton onClick={placement.write}>
+            <Plus size={16} /> Write score
+          </PillHeroButton>
+        ) : (
+          <span className={styles.readOnly}>Choose a score or bar range</span>
+        )
+      }
+      subtitle={sheets.length ? INSERT_NOTE[linked ? 'linked' : 'copy'] : undefined}
       sheetRef={modal}
       initialFocus=".pill-sheet-dismiss"
       onClose={onClose}
     >
-      <input
-        aria-label="Search sheet music"
-        type="search"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search by name or metre"
-      />
-      <div className={styles.linkChoice} role="group" aria-label="When inserting a score">
-        <button type="button" aria-pressed={linked} onClick={() => setLinked(true)}>
-          Keep linked
-        </button>
-        <button type="button" aria-pressed={!linked} onClick={() => setLinked(false)}>
-          Make a copy
-        </button>
-      </div>
-      {matches.map((s, index) => (
-        <div key={s.id} className={styles.item}>
-          <button
-            type="button"
-            className={styles.pick}
-            aria-label={
-              (s.bars.length > 4 ? 'Choose bars from ' : 'Insert ') + labels.label(s, index)
-            }
-            aria-describedby={labels.description(index)}
-            onClick={() =>
-              s.bars.length > 4
-                ? setRange(s)
-                : modal.current?.close({
-                    onAfterClose: () => onPick(linked ? linkedMusicCopy(s) : musicCopy(s)),
-                  })
-            }
-          >
-            <span>
-              <strong>{scoreName(s)}</strong> <small>{scoreMeta(s)}</small>
-            </span>
-            <DrumScore sheet={openingBars(s)} id={labels.description(index)} />
-          </button>
-          {s.bars.length > 1 && s.bars.length <= 4 && (
+      {placement && (
+        <>
+          <div className={styles.linkChoice} role="group" aria-label="Play score">
             <button
               type="button"
-              className={styles.action}
-              onClick={() => setRange(s)}
-              aria-label={'Choose bars from ' + labels.label(s, index)}
+              aria-pressed={!placement.loop}
+              onClick={() => placement.onLoop(false)}
             >
-              Choose bars
+              Once
             </button>
-          )}
-        </div>
-      ))}
-      {more}
-      {!matches.length && <p className="muted">No matching scores</p>}
+            <button
+              type="button"
+              aria-pressed={placement.loop}
+              onClick={() => placement.onLoop(true)}
+            >
+              Loop
+            </button>
+          </div>
+          {placement.attached.length > 0 && <strong>Already attached</strong>}
+          {placement.attached.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className={styles.pick}
+              aria-label={'Place ' + scoreName(s)}
+              onClick={() => modal.current?.close({ onAfterClose: () => placement.place(s.id) })}
+            >
+              <span>
+                {scoreName(s)} <small>{scoreMeta(s)}</small>
+              </span>
+              <DrumScore sheet={openingBars(s)} />
+            </button>
+          ))}
+          {sheets.length > 0 && <strong>Sheet Music</strong>}
+        </>
+      )}
+      {sheets.length > 0 && (
+        <>
+          <input
+            aria-label="Search sheet music"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search by name or metre"
+          />
+          <div className={styles.linkChoice} role="group" aria-label="When inserting a score">
+            <button type="button" aria-pressed={linked} onClick={() => setLinked(true)}>
+              Keep linked
+            </button>
+            <button type="button" aria-pressed={!linked} onClick={() => setLinked(false)}>
+              Make a copy
+            </button>
+          </div>
+          {matches.map((s, index) => (
+            <div key={s.id} className={styles.item}>
+              <button
+                type="button"
+                className={styles.pick}
+                aria-label={
+                  (s.bars.length > 4 ? 'Choose bars from ' : 'Insert ') + labels.label(s, index)
+                }
+                aria-describedby={labels.description(index)}
+                onClick={() =>
+                  s.bars.length > 4
+                    ? setRange(s)
+                    : modal.current?.close({
+                        onAfterClose: () => onPick(linked ? linkedMusicCopy(s) : musicCopy(s)),
+                      })
+                }
+              >
+                <span>
+                  <strong>{scoreName(s)}</strong> <small>{scoreMeta(s)}</small>
+                </span>
+                <DrumScore sheet={openingBars(s)} id={labels.description(index)} />
+              </button>
+              {s.bars.length > 1 && s.bars.length <= 4 && (
+                <button
+                  type="button"
+                  className={styles.action}
+                  onClick={() => setRange(s)}
+                  aria-label={'Choose bars from ' + labels.label(s, index)}
+                >
+                  Choose bars
+                </button>
+              )}
+            </div>
+          ))}
+          {more}
+          {!matches.length && <p className="muted">No matching scores</p>}
+        </>
+      )}
     </PillSheet>
   );
 }
@@ -1745,27 +1808,34 @@ type AttachmentTarget =
   | { kind: 'section'; sectionId: string }
   | { kind: 'cue'; line: number; placement: LyricCue['placement']; cueText?: string };
 
-const samePlaysFrom = (a?: DrumSheet['playsFrom'], b?: DrumSheet['playsFrom']) =>
-  a?.bar === b?.bar && Boolean(a?.loop) === Boolean(b?.loop);
+type PlacementRequest = {
+  bar: number;
+  meter: string;
+  tempo?: number;
+  onPlaced: (id: string) => void;
+};
+export type AddScoreAt = (request: PlacementRequest) => void;
 
 /** Embedded in the parent form. New and edited scores autosave directly to the chart and Sheet Music. */
 export function SheetAttachments({
-  draft: { sheets, original },
+  draft,
   onChange,
-  meter,
-  tempo,
+  start,
   label,
   target,
   discard: externalDiscard,
   onAutoCreatedCue,
   reuse,
   meters,
+  timeline,
 }: {
+  timeline?: Omit<
+    ComponentProps<typeof SectionBars>,
+    'onAdd' | 'scoreActions' | 'music' | 'place' | 'start'
+  >;
   draft: SheetsDraft;
   onChange: Dispatch<SetStateAction<SheetsDraft>>;
-  meter: string;
-  /** The tempo a new score plays at here, in quarter notes a minute. */
-  tempo?: number;
+  start: Tempo;
   /** The section or cue being edited, as its open form names it. */
   label: string;
   /** Where in the chart a newly written score is inserted. */
@@ -1786,6 +1856,14 @@ export function SheetAttachments({
    * cue, which takes no time in Play, so its scores have no place to play. */
   meters?: readonly string[] | null;
 }) {
+  const { sheets, original } = draft;
+  const { meter } = start;
+  const tempo = playedTempo(start);
+  const activate = (id: string, bar: number) => {
+    timeline?.setSelection(bar);
+    timeline?.setPicked(id);
+    timeline?.setTool('score');
+  };
   const { library, mutate, getLibrary } = useWorkspace();
   const host = useContext(ChartMusic);
   if (!host) throw new Error('Chart music host missing');
@@ -1819,7 +1897,12 @@ export function SheetAttachments({
   useEffect(() => {
     if (!discard.pending && discardHadFocusRef.current) {
       discardHadFocusRef.current = false;
-      addBtnRef.current?.focus({ preventScroll: true });
+      const add =
+        addBtnRef.current ??
+        container.current
+          ?.closest('form')
+          ?.querySelector<HTMLElement>('[data-tool="score"],[data-add-score]');
+      add?.focus({ preventScroll: true });
     }
   }, [discard.pending]);
   const linkedTargets = useLinkedTargets();
@@ -1833,9 +1916,12 @@ export function SheetAttachments({
     reusePlaces(reuse.sections, reuse.open, (section) =>
       sheetLabel(section, reuse.sections, numbering),
     );
+  const others = reuse?.sections;
+  const openId = reuse?.open.id;
+  const began = reuse?.began;
   const reused = useMemo(
-    () => reusePairs(reuse?.sections ?? [], reuse?.open.id ?? '', sheets, reuse?.began),
-    [reuse?.sections, reuse?.open.id, sheets, reuse?.began],
+    () => reusePairs(others ?? [], openId ?? '', sheets, began),
+    [others, openId, sheets, began],
   );
   const { askLinked, linkedPrompt } = useLinkedSave();
   const [editing, setEditing] = useState<{ sheet: DrumSheet; mode: DrumEditorMode } | null>(null);
@@ -1886,11 +1972,44 @@ export function SheetAttachments({
     storedInChart: boolean;
   } | null>(null);
   const saved = library.sheetMusic ?? [];
+  // The same picker and autosave session serve both the section and the bar inspector.
+  const [at, setAt] = useState<PlacementRequest & { loop: boolean }>();
+  const place = at && { bar: at.bar, loop: at.loop };
+  const available = sheets.filter((s) => !s.playsFrom);
+  const write = (signature: string) => {
+    setPicking(false);
+    if (signature && !supportedMeter(signature)) setChoosingMeter(true);
+    else startNew(signature);
+  };
+  const add: AddScoreAt = (request) => {
+    setAt({ ...request, loop: false });
+    if (saved.length || available.length) setPicking(true);
+    else write(request.meter);
+  };
+  if (at && !coveredBySheet) setAt(undefined);
   const songId = library.charts.find((c) => c.id === chartId)?.songId ?? '';
   const listed = useListOrder(sheets);
+  const offStrip = (s: DrumSheet) => !timeline || !s.playsFrom || s.playsFrom.bar > timeline.count;
+  const attached = listed.filter(offStrip);
+  // Disable leaves a normal unplaced attachment on save. Until then the exact
+  // start, loop length and mute setting are recoverable in one tap.
+  const [disabled, setDisabled] = useState<Record<string, PlaysFrom>>({});
+  function setPlacement(id: string, playsFrom?: PlaysFrom) {
+    if (!playsFrom) {
+      const old = sheets.find((sheet) => sheet.id === id)?.playsFrom;
+      if (old) setDisabled((previous) => ({ ...previous, [id]: old }));
+    }
+    onChange((current) => ({
+      ...current,
+      sheets: current.sheets.map((s) => (s.id === id ? { ...s, playsFrom } : s)),
+      defaulted: current.defaulted?.filter((key) => key !== id),
+    }));
+  }
   const labels = useScoreLabels(listed);
   /** One score is open at a time, and a score on its own starts that way. */
-  const [opened, setOpened] = useState<string | null>(sheets.length === 1 ? sheets[0].id : null);
+  const [opened, setOpened] = useState<string | null>(
+    sheets.length === 1 && offStrip(sheets[0]) ? sheets[0].id : null,
+  );
   const container = useRef<HTMLDivElement>(null);
   const reveal = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -1978,14 +2097,15 @@ export function SheetAttachments({
   }
   function insert(sheet: DrumSheet) {
     setPicking(false);
-    reveal.current = sheet.id;
-    setOpened(sheet.id);
+    if (at) at.onPlaced(sheet.id);
+    else reveal.current = sheet.id;
+    setOpened(at ? null : sheet.id);
     onChange((current) => {
-      const playsFrom = defaultPlace(sheet, current.sheets, meters);
+      const playsFrom = place ?? defaultPlace(sheet, current.sheets, meters);
       return {
         ...current,
         sheets: [...current.sheets, playsFrom ? { ...sheet, playsFrom } : sheet],
-        ...(playsFrom && { defaulted: [...(current.defaulted ?? []), sheet.id] }),
+        ...(!place && playsFrom && { defaulted: [...(current.defaulted ?? []), sheet.id] }),
       };
     });
   }
@@ -2016,7 +2136,8 @@ export function SheetAttachments({
     if (!session) {
       const placementId = editing?.sheet.id ?? next.id;
       const sourceId = uid();
-      const playsFrom = defaultPlace(next, latestSheetsRef.current, latestMetersRef.current);
+      const playsFrom =
+        place ?? defaultPlace(next, latestSheetsRef.current, latestMetersRef.current);
       const beforeChart = getLibrary().charts.find((c) => c.id === chartId);
       let placed: DrumSheet = playsFrom
         ? { ...linkedMusicCopy({ ...next, id: sourceId }, placementId), playsFrom }
@@ -2040,19 +2161,19 @@ export function SheetAttachments({
         lastWritten: next,
         placed,
         createdCue,
-        defaulted: Boolean(playsFrom),
+        defaulted: !place && Boolean(playsFrom),
         undoBefore: beforeChart,
       };
       onChange((current) => ({
         ...current,
         sheets: [...current.sheets, placed],
         original: [...current.original, placed],
-        ...(playsFrom && { defaulted: [...(current.defaulted ?? []), placementId] }),
+        ...(!place && playsFrom && { defaulted: [...(current.defaulted ?? []), placementId] }),
       }));
       return;
     }
     const otherSheets = latestSheetsRef.current.filter((s) => s.id !== session.placementId);
-    const nextPlaysFrom = defaultPlace(next, otherSheets, latestMetersRef.current);
+    const nextPlaysFrom = place ?? defaultPlace(next, otherSheets, latestMetersRef.current);
     const placeChanged = !samePlaysFrom(session.placed.playsFrom, nextPlaysFrom);
     if (sameScore(next, session.lastWritten) && !placeChanged) return;
     if (session.conflictCopyId) {
@@ -2085,7 +2206,7 @@ export function SheetAttachments({
     if (nextPlaysFrom) updatedPlaced.playsFrom = nextPlaysFrom;
     else delete updatedPlaced.playsFrom;
     session.placed = updatedPlaced;
-    session.defaulted = Boolean(nextPlaysFrom);
+    session.defaulted = !place && Boolean(nextPlaysFrom);
     onChange((current) => {
       const synced = updateLinkedDraft(current, session.sourceId, next);
       if (!placeChanged) return synced;
@@ -2112,10 +2233,9 @@ export function SheetAttachments({
   function finishNew(next: DrumSheet) {
     autosaveNew(next);
     const id = newSessionRef.current?.placementId ?? editing?.sheet.id;
-    if (id) {
-      reveal.current = id;
-      setOpened(id);
-    }
+    if (id && at) at.onPlaced(id);
+    else if (id) reveal.current = id;
+    if (id) setOpened(at ? null : id);
     newSessionRef.current = null;
   }
   function discardNew(emptyOnly: boolean) {
@@ -2434,28 +2554,113 @@ export function SheetAttachments({
       onCancel: () => clearShadowCopy(originalSheet),
     });
   }
-  return (
-    <div className={styles.attachments} ref={container}>
-      <div className={styles.tools}>
+  function actions(sheet: DrumSheet) {
+    const index = listed.indexOf(sheet);
+    const onStrip = !offStrip(sheet);
+    const visibility = onStrip
+      ? sheet.hidden
+        ? 'Show score inline'
+        : 'Hide score inline'
+      : sheet.hidden
+        ? 'Show inline'
+        : 'Hide this sheet';
+    return (
+      <div key={sheet.id} className={styles.scoreActions}>
         <button
-          ref={addBtnRef}
           type="button"
-          className={styles.action}
-          onClick={() => {
-            if (meter && !supportedMeter(meter)) setChoosingMeter(true);
-            else startNew(meter);
-          }}
+          className={onStrip ? styles.editClip : styles.pick}
+          data-attachment={sheet.id}
+          aria-label={'Edit ' + labels.label(sheet, index)}
+          aria-describedby={onStrip ? undefined : labels.description(index)}
+          onClick={() => openExisting(sheet)}
         >
-          <Plus size={15} />
-          Add sheet music
+          {onStrip ? (
+            <>
+              <Pencil size={15} /> Edit score <span>{scoreMeta(sheet)}</span>
+            </>
+          ) : (
+            <DrumScore sheet={sheet} musicScale={0.75} id={labels.description(index)} />
+          )}
         </button>
-        {saved.length > 0 && (
-          <button type="button" className={styles.action} onClick={() => setPicking(true)}>
-            <LibraryIcon size={14} />
-            From Sheet Music
+        {sheet.sourceId && saved.some((s) => s.id === sheet.sourceId) && (
+          <LinkedNote
+            sheet={sheet}
+            onUnlink={() => {
+              reveal.current = sheet.id;
+              replace(unlinkedMusic(sheet));
+            }}
+          />
+        )}
+        <div className={styles.about}>
+          <button
+            type="button"
+            className={styles.action}
+            aria-label={`${visibility} · ${index + 1} · ${scoreName(sheet)}`}
+            onClick={() => replace({ ...sheet, hidden: !sheet.hidden })}
+          >
+            {sheet.hidden ? <Eye size={16} /> : <EyeOff size={16} />}
+            {visibility}
           </button>
+          <button
+            type="button"
+            className={styles.action}
+            aria-label={'Remove ' + labels.label(sheet, index)}
+            aria-describedby={onStrip ? undefined : labels.description(index)}
+            onClick={() => change((list) => list.filter((s) => s.id !== sheet.id))}
+          >
+            <Trash2 size={15} />
+            Remove
+          </button>
+        </div>
+        {conflict === sheet.id && (
+          <p className={styles.conflict} role="status">
+            Score changed elsewhere. Saved a copy.
+          </p>
+        )}
+        {reuse && reusable && (
+          <AlsoUseIn
+            name={scoreName(sheet)}
+            {...reusable}
+            isUsed={({ section }) => usesScore(reused, section, sheet, reuse.choices)}
+            onChange={(places, on) => reuseIn(sheet, places, on)}
+          />
+        )}
+        {meters !== undefined && sheet.playsFrom && (onStrip || !timeline) && (
+          <PlayScoresSwitch songId={songId} />
         )}
       </div>
+    );
+  }
+  return (
+    <div ref={container}>
+      {timeline ? (
+        <SectionBars
+          {...timeline}
+          start={start}
+          music={draft}
+          place={setPlacement}
+          onAdd={add}
+          scoreActions={actions}
+        />
+      ) : (
+        <div className={styles.tools}>
+          <button
+            ref={addBtnRef}
+            type="button"
+            className={styles.action}
+            onClick={() => write(meter)}
+          >
+            <Plus size={15} />
+            Add sheet music
+          </button>
+          {saved.length > 0 && (
+            <button type="button" className={styles.action} onClick={() => setPicking(true)}>
+              <LibraryIcon size={14} />
+              From Sheet Music
+            </button>
+          )}
+        </div>
+      )}
       {discard.pending ? (
         <div
           ref={discardNoticeRef}
@@ -2500,7 +2705,8 @@ export function SheetAttachments({
                     }
                     if (cueText !== undefined) onAutoCreatedCue?.(cueText);
                     reveal.current = restored.id;
-                    setOpened(restored.id);
+                    if (offStrip(restored)) setOpened(restored.id);
+                    else activate(restored.id, restored.playsFrom!.bar);
                     onChange((current) => {
                       if (current.sheets.some((s) => s.id === restored.id)) return current;
                       return {
@@ -2539,13 +2745,28 @@ export function SheetAttachments({
           </div>
         )
       )}
-      {listed.map((sheet, index) => (
+      {timeline && attached.length > 0 && <div className={styles.offStrip}>Off timeline</div>}
+      {attached.map((sheet) => (
         <ScoreRow
           key={sheet.id}
           sheet={sheet}
           sheets={sheets}
           meters={meters}
           meta={scoreMeta(sheet)}
+          restore={
+            timeline &&
+            !sheet.playsFrom &&
+            disabled[sheet.id] && (
+              <button
+                type="button"
+                className={styles.action}
+                aria-label={`Restore ${scoreName(sheet)} at bar ${disabled[sheet.id].bar}`}
+                onClick={() => setPlacement(sheet.id, disabled[sheet.id])}
+              >
+                Restore
+              </button>
+            )
+          }
           open={opened === sheet.id}
           onToggle={() => setOpened(opened === sheet.id ? null : sheet.id)}
         >
@@ -2554,71 +2775,17 @@ export function SheetAttachments({
               sheet={sheet}
               sheets={sheets}
               meters={meters}
-              onChange={(playsFrom) =>
-                onChange((current) => ({
-                  ...current,
-                  sheets: current.sheets.map((s) => (s.id === sheet.id ? { ...s, playsFrom } : s)),
-                  ...(current.defaulted?.includes(sheet.id) && {
-                    defaulted: current.defaulted.filter((id) => id !== sheet.id),
-                  }),
-                }))
-              }
-            />
-          )}
-          {meters !== undefined && sheet.playsFrom && <PlayScoresSwitch songId={songId} />}
-          <button
-            type="button"
-            className={styles.pick}
-            data-attachment={sheet.id}
-            aria-label={'Edit ' + labels.label(sheet, index)}
-            aria-describedby={labels.description(index)}
-            onClick={() => openExisting(sheet)}
-          >
-            <DrumScore sheet={sheet} musicScale={0.75} id={labels.description(index)} />
-          </button>
-          {sheet.sourceId && saved.some((s) => s.id === sheet.sourceId) && (
-            <LinkedNote
-              sheet={sheet}
-              onUnlink={() => {
-                reveal.current = sheet.id;
-                replace(unlinkedMusic(sheet));
+              previous={disabled[sheet.id]}
+              onChange={(playsFrom) => {
+                if (timeline && playsFrom && playsFrom.bar <= timeline.count) {
+                  setOpened(null);
+                  activate(sheet.id, playsFrom.bar);
+                }
+                setPlacement(sheet.id, playsFrom);
               }}
             />
           )}
-          <div className={styles.about}>
-            <button
-              type="button"
-              className={styles.action}
-              aria-label={`${sheet.hidden ? 'Show inline' : 'Hide this sheet'} · ${index + 1} · ${scoreName(sheet)}`}
-              onClick={() => replace({ ...sheet, hidden: !sheet.hidden })}
-            >
-              {sheet.hidden ? <Eye size={16} /> : <EyeOff size={16} />}
-              {sheet.hidden ? 'Show inline' : 'Hide this sheet'}
-            </button>
-            <button
-              type="button"
-              className={styles.action}
-              aria-label={'Remove ' + labels.label(sheet, index)}
-              aria-describedby={labels.description(index)}
-              onClick={() => change((list) => list.filter((s) => s.id !== sheet.id))}
-            >
-              <Trash2 size={15} />
-              Remove
-            </button>
-          </div>
-          {conflict === sheet.id && (
-            <p className={styles.conflict} role="status">
-              Score changed elsewhere. Saved a copy.
-            </p>
-          )}
-          {reuse && reusable && (
-            <AlsoUseIn
-              name={scoreName(sheet)}
-              {...reusable}
-              isUsed={({ section }) => usesScore(reused, section, sheet, reuse.choices)}
-              onChange={(places, on) => reuseIn(sheet, places, on)}
-            />
-          )}
+          {actions(sheet)}
         </ScoreRow>
       ))}
       {(editing || picking || choosingMeter || linkedPrompt) &&
@@ -2626,7 +2793,7 @@ export function SheetAttachments({
           <>
             {choosingMeter && (
               <ExampleMeter
-                meter={meter}
+                meter={at?.meter ?? meter}
                 onClose={() => setChoosingMeter(false)}
                 onPick={startNew}
               />
@@ -2636,8 +2803,8 @@ export function SheetAttachments({
                 initial={editing.sheet}
                 mode={editing.mode}
                 insert={editing.mode === 'new'}
-                sourceMeter={meter}
-                tempo={tempo}
+                sourceMeter={at?.meter ?? meter}
+                tempo={at ? at.tempo : tempo}
                 chartId={chartId}
                 onSave={save}
                 onAutosave={
@@ -2660,7 +2827,31 @@ export function SheetAttachments({
               />
             )}
             {picking && (
-              <MusicPicker sheets={saved} onPick={insert} onClose={() => setPicking(false)} />
+              <MusicPicker
+                sheets={saved}
+                onPick={insert}
+                onClose={() => setPicking(false)}
+                placement={
+                  at && {
+                    bar: at.bar,
+                    loop: at.loop,
+                    onLoop: (loop) => setAt({ ...at, loop }),
+                    write: () => write(at.meter),
+                    attached: available,
+                    place: (id) => {
+                      at.onPlaced(id);
+                      setPicking(false);
+                      onChange((current) => ({
+                        ...current,
+                        sheets: current.sheets.map((s) =>
+                          s.id === id ? { ...s, playsFrom: place } : s,
+                        ),
+                        defaulted: current.defaulted?.filter((key) => key !== id),
+                      }));
+                    },
+                  }
+                }
+              />
             )}
             {linkedPrompt}
           </>,
