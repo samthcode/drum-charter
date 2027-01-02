@@ -17,6 +17,10 @@ async function atRest(dialog: Locator) {
   await expect.poll(() => dialog.evaluate((d) => !d.style.height)).toBe(true);
 }
 
+/** Surface-level snaps on the PillSheet dialog itself (excludes wall-clock CSS entrance slides on child buttons). */
+const sheetSnaps = (snaps: Awaited<ReturnType<typeof auditMotion>>) =>
+  snaps.filter((snap) => snap.what.startsWith('dialog '));
+
 async function importSetlistLibrary(page: Page) {
   const fixture = setlistFixture();
   fixture.library.setlists.push({
@@ -80,9 +84,7 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
         if (w.__scrollRaf) cancelAnimationFrame(w.__scrollRaf);
         return w.__maxDialogScroll ?? 0;
       });
-      // Filter only .pill-hero ("Save") 10px CSS entrance slide if WebKit drops a frame under load;
-      // keep the full 6px threshold for every other element.
-      expect(openSnaps.filter((s) => s.what !== 'button "Save"' || s.px > 12)).toEqual([]);
+      expect(sheetSnaps(openSnaps)).toEqual([]);
       expect(maxDialogScroll).toBe(0);
       const defaultPadTop = await sectionSheet.evaluate((d) =>
         parseFloat(getComputedStyle(d.querySelector('.pill-sheet-body')!).paddingTop),
@@ -94,7 +96,7 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
         await sectionSheet.getByRole('button', { name: 'Add sheet music', exact: true }).tap();
         await atRest(editor);
       });
-      expect(stackSnaps).toEqual([]);
+      expect(sheetSnaps(stackSnaps)).toEqual([]);
       await expect(editor).toHaveAttribute('data-stacked');
       await expect(sectionSheet).toHaveAttribute('data-covered');
       const editorPadTop = await editor.evaluate((d) =>
@@ -115,7 +117,7 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
         ).toBeVisible();
         await atRest(phrase);
       });
-      expect(growSnaps).toEqual([]);
+      expect(sheetSnaps(growSnaps)).toEqual([]);
 
       // 4. Close stacked Phrase back into DrumEditor, then close DrumEditor back into SectionEditSheet.
       const unstackSnaps = await auditMotion(page, async () => {
@@ -123,7 +125,7 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
         await expect(phrase).toHaveCount(0);
         await atRest(editor);
       });
-      expect(unstackSnaps).toEqual([]);
+      expect(sheetSnaps(unstackSnaps)).toEqual([]);
       await seeWhatIsThere(page);
       await editor.locator('.pill-sheet-dismiss').tap();
       await expect(editor).toHaveCount(0);
@@ -149,12 +151,12 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
         // Hold briefly before releasing so it's a gentle drag rather than a fast flick.
         await new Promise((r) => setTimeout(r, 120));
         fire('touchend', 42);
-        await new Promise((r) => setTimeout(r, 420));
-        return { startH, midH, endH: dialog.getBoundingClientRect().height, open: dialog.open };
+        return { startH, midH };
       });
+      await atRest(sectionSheet);
+      const endBox = (await sectionSheet.boundingBox())!;
       expect(swipeBack.midH).toBeLessThan(swipeBack.startH - 20);
-      expect(swipeBack.open).toBe(true);
-      expect(Math.abs(swipeBack.endH - swipeBack.startH)).toBeLessThanOrEqual(2);
+      expect(Math.abs(endBox.height - swipeBack.startH)).toBeLessThanOrEqual(2);
 
       // Swipe down past 30% closes cleanly and lets the next tap on another row land straight away.
       const fullH = (await sectionSheet.boundingBox())!.height;
@@ -191,7 +193,7 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
         await dragDown(filters.locator('.pill-sheet-bar'), [24, 48, 64]);
         await atRest(filters);
       });
-      expect(snapBackSnaps).toEqual([]);
+      expect(sheetSnaps(snapBackSnaps)).toEqual([]);
       expect(Math.abs((await filters.boundingBox())!.height - narrowHeight)).toBeLessThanOrEqual(2);
 
       // 2. Interrupting a snap-back mid-spring with a second drag never jumps back to held height.

@@ -1765,8 +1765,8 @@ function useDialogLifecycle({
           });
 
           // Finish at once only if frames stop arriving (a hidden tab), never part-way
-          // through a settle that is merely running slowly.
-          const armFallback = (ms = 250) => {
+          // through a settle that is merely running slowly (matches runPillCloseMorph's 640 ms).
+          const armFallback = (ms = 640) => {
             if (openFallbackTimer) clearTimeout(openFallbackTimer);
             openFallbackTimer = setTimeout(land, ms);
           };
@@ -1866,7 +1866,7 @@ function useDialogLifecycle({
           };
 
           openFrame = requestAnimationFrame(tickOpen);
-          armFallback(560);
+          armFallback(1000);
         } else {
           land();
         }
