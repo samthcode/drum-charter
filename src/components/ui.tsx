@@ -2005,7 +2005,9 @@ function useDialogLifecycle({
         }
         lockMorphSections(body);
         d.dataset.dragging = 'true';
-        d.dataset.holdSuspend = 'true';
+        // Reduced-motion drags do not resize the sheet live; keep held min-height active so
+        // filtered holdHeight sheets never collapse mid-gesture and snap back on release.
+        if (!prefersReducedMotion()) d.dataset.holdSuspend = 'true';
         d.dispatchEvent(new Event(SHEET_DRAG));
       }
 

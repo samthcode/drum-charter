@@ -5805,7 +5805,6 @@ html[data-scroll-locked='true'] .sheet-head {
   .modal.pill-sheet[data-hold-height='true']:not(
       [data-morphing='true'],
       [data-closing='true'],
-      [data-dragging='true'],
       [data-hold-suspend='true'],
       .pill-sheet-ghost,
       .pill-sheet-swap-out

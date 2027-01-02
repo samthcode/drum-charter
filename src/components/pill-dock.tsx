@@ -222,7 +222,15 @@ export function PillDock({
 
   const closePanelRef = useRef(onClosePanel);
   const outsideDismissRef = useRef(onOutsideDismiss);
-  const blankPressRef = useRef<{ id: number; x: number; y: number } | null>(null);
+  const outsidePressRef = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    blank: boolean;
+    moved: boolean;
+  } | null>(null);
+  const suppressPointerClickRef = useRef(false);
+  const suppressTimerRef = useRef<number | null>(null);
   useLayoutEffect(() => {
     closePanelRef.current = onClosePanel;
     outsideDismissRef.current = onOutsideDismiss;
@@ -232,8 +240,10 @@ export function PillDock({
     if (!panelOpen) return;
     // Collapsing a panel on touch-down can interrupt WebKit's click on the page.
     // Dismiss in capture-phase click so interactive targets activate on the first tap
-    // (even when they stop propagation), and fall back to a non-moved pointer-up on
-    // blank non-interactive space where iOS Safari may not emit a synthetic click.
+    // (even when they stop propagation), fall back to a non-moved pointer-up on blank
+    // non-interactive space where iOS Safari may not emit a synthetic click, and ignore
+    // the browser's trailing click after a moved drag so scrolling/selecting text never
+    // collapses the panel.
     const INTERACTIVE =
       'button, a, input, select, textarea, label, summary, [role="button"], [role="option"], [role="menuitem"], [role="tab"], [role="switch"], [role="slider"], [tabindex]';
     const isOutside = (target: EventTarget | null): target is Element =>
@@ -241,28 +251,69 @@ export function PillDock({
       !target.closest('.pill-dock-stage') &&
       !target.closest('dialog[open]');
     const outsideHandler = () => outsideDismissRef.current ?? closePanelRef.current;
+    const clearSuppress = () => {
+      suppressPointerClickRef.current = false;
+      if (suppressTimerRef.current !== null) {
+        window.clearTimeout(suppressTimerRef.current);
+        suppressTimerRef.current = null;
+      }
+    };
+    const armSuppressClick = () => {
+      clearSuppress();
+      suppressPointerClickRef.current = true;
+      suppressTimerRef.current = window.setTimeout(() => {
+        suppressPointerClickRef.current = false;
+        suppressTimerRef.current = null;
+      }, 0);
+    };
     const onPointerDown = (event: PointerEvent) => {
-      if (!event.isPrimary || !isOutside(event.target) || event.target.closest(INTERACTIVE)) {
-        blankPressRef.current = null;
+      clearSuppress();
+      if (!event.isPrimary || !isOutside(event.target)) {
+        outsidePressRef.current = null;
         return;
       }
-      blankPressRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      outsidePressRef.current = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        blank: !event.target.closest(INTERACTIVE),
+        moved: false,
+      };
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      const press = outsidePressRef.current;
+      if (!press || press.id !== event.pointerId || press.moved) return;
+      if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 10) {
+        press.moved = true;
+      }
     };
     const onPointerUp = (event: PointerEvent) => {
-      const start = blankPressRef.current;
-      blankPressRef.current = null;
+      const start = outsidePressRef.current;
+      outsidePressRef.current = null;
+      if (!start || start.id !== event.pointerId) return;
+      const moved =
+        start.moved || Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 10;
+      if (moved) {
+        armSuppressClick();
+        return;
+      }
       const handler = outsideHandler();
-      if (!handler || !start || start.id !== event.pointerId) return;
-      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 10) return;
+      if (!handler || !start.blank) return;
       if (!isOutside(event.target) || event.target.closest(INTERACTIVE)) return;
+      armSuppressClick();
       keyboard.current = false;
       handler();
     };
     const onPointerCancel = () => {
-      blankPressRef.current = null;
+      outsidePressRef.current = null;
     };
     const dismiss = (event: MouseEvent) => {
-      blankPressRef.current = null;
+      outsidePressRef.current = null;
+      if (suppressPointerClickRef.current && event.detail !== 0) {
+        clearSuppress();
+        return;
+      }
+      clearSuppress();
       const handler = outsideHandler();
       if (!handler || !isOutside(event.target)) return;
       keyboard.current = false;
@@ -278,13 +329,16 @@ export function PillDock({
       handler();
     };
     document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('pointermove', onPointerMove, true);
     document.addEventListener('pointerup', onPointerUp, true);
     document.addEventListener('pointercancel', onPointerCancel, true);
     document.addEventListener('click', dismiss, true);
     document.addEventListener('keydown', escape);
     return () => {
-      blankPressRef.current = null;
+      outsidePressRef.current = null;
+      clearSuppress();
       document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('pointermove', onPointerMove, true);
       document.removeEventListener('pointerup', onPointerUp, true);
       document.removeEventListener('pointercancel', onPointerCancel, true);
       document.removeEventListener('click', dismiss, true);

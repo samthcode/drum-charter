@@ -2,7 +2,7 @@
 
 import { guardDraftNavigation, openedFrom, useAppRouter as useRouter } from '@/lib/navigation';
 import { ChevronRight, Plus, Scissors } from 'lucide-react';
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Chart, Song } from '@/lib/model';
 import { newChartForSong } from '@/lib/chart-names';
 import { newSong } from '@/lib/model-core';
@@ -123,6 +123,7 @@ export function QuickInput({
   const router = useRouter();
   const { prefs } = usePreferences();
   const page = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLElement>(null);
   const discardSheetRef = useRef<PillSheetHandle>(null);
   const unguardRef = useRef<(() => void) | null>(null);
   const formId = useId();
@@ -139,6 +140,83 @@ export function QuickInput({
     draft &&
     (text.trim() || draft.title !== draft.initialTitle || draft.artist !== draft.initialArtist),
   );
+
+  // Keep the active script/header line clear of the raised keyboard scrim and floating footer
+  // without fighting deliberate scrolling when the caret is already visible above them.
+  const revealEditingLine = useCallback(() => {
+    const root = page.current;
+    const active = document.activeElement;
+    if (!root || root.dataset.keyboard !== 'true') return;
+    if (
+      !(active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) ||
+      !root.contains(active)
+    )
+      return;
+    const viewport = window.visualViewport;
+    const vpTop = viewport ? Math.max(0, viewport.offsetTop) : 0;
+    const vpBottom = viewport ? vpTop + viewport.height : window.innerHeight;
+    const footerBox = footerRef.current?.getBoundingClientRect();
+    const footerHeight = footerBox?.height || 54;
+    // Use the footer's resting above-keyboard top even if useVisualViewport is mid-glide.
+    const restingFooterTop = vpBottom - footerHeight - 8;
+    const safeBottom = Math.min(vpBottom, footerBox?.top ?? vpBottom, restingFooterTop) - 16;
+    const safeTop = vpTop + 12;
+    if (safeBottom <= safeTop) return;
+
+    const rect = active.getBoundingClientRect();
+    let lineTop = rect.top;
+    let lineBottom = rect.bottom;
+    if (active instanceof HTMLTextAreaElement) {
+      const style = getComputedStyle(active);
+      const lineHeight = parseFloat(style.lineHeight) || 24;
+      const padTop = parseFloat(style.paddingTop) || 0;
+      const caret = active.selectionStart ?? active.value.length;
+      const lines = active.value.split('\n');
+      const linesBefore = active.value.slice(0, caret).split('\n').length;
+      if (linesBefore === lines.length && lines.length >= 5) {
+        lineBottom = rect.bottom;
+      } else {
+        lineBottom = Math.min(rect.bottom, rect.top + padTop + linesBefore * lineHeight);
+      }
+      lineTop = Math.max(rect.top, lineBottom - lineHeight);
+    }
+
+    if (lineBottom > safeBottom) {
+      window.scrollBy({ top: Math.ceil(lineBottom - safeBottom), behavior: 'instant' });
+    } else if (lineTop < safeTop) {
+      window.scrollBy({ top: Math.floor(lineTop - safeTop), behavior: 'instant' });
+    }
+  }, []);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(revealEditingLine);
+    return () => cancelAnimationFrame(id);
+  }, [text, revealEditingLine]);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    let frame = 0;
+    const schedule = () => {
+      if (frame) cancelAnimationFrame(frame);
+      // Run after useVisualViewport's rAF writes data-keyboard and --keyboard-bottom.
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          revealEditingLine();
+        });
+      });
+    };
+    viewport.addEventListener('resize', schedule);
+    viewport.addEventListener('scroll', schedule);
+    document.addEventListener('focusin', schedule);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      viewport.removeEventListener('resize', schedule);
+      viewport.removeEventListener('scroll', schedule);
+      document.removeEventListener('focusin', schedule);
+    };
+  }, [revealEditingLine]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -348,7 +426,7 @@ export function QuickInput({
           </section>
         )}
       </div>
-      <footer className={`gig-dock ${styles.footer}`}>
+      <footer ref={footerRef} className={`gig-dock ${styles.footer}`}>
         {showCutOption && (
           <button
             type="button"

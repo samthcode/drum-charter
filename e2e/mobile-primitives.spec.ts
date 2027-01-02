@@ -18,12 +18,19 @@ async function atRest(dialog: Locator) {
 }
 
 /**
- * Keep every audited surface/control snap (dialog, .pill-dock, headings, inputs, body/footer
- * buttons), dropping only small (<= 14px) button entrance slides from .pill-sheet-actions-in /
- * .pill-hero-in if WebKit collapses a wall-clock CSS keyframe into one frame under load.
+ * On a fresh SectionEditSheet open, the 4 bar action buttons play wall-clock CSS entrance
+ * slides (pill-sheet-actions-in 8px / pill-hero-in 10px+scale), which WebKit can collapse into
+ * one rAF under 2-worker CPU load. Exempt only those identified entrance controls so every
+ * dialog, dock, heading, input, anchor, and body/footer button keeps the strict 6px bar.
  */
-const realSnaps = (snaps: Awaited<ReturnType<typeof auditMotion>>) =>
-  snaps.filter((snap) => !(snap.what.startsWith('button ') && snap.px <= 14));
+const SECTION_BAR_ENTRANCE_BUTTONS = new Set([
+  'button "Save"',
+  'button "Edit Intro lyrics"',
+  'button "Save and previous section"',
+  'button "Save and next section"',
+]);
+const filterOpenBarSlides = (snaps: Awaited<ReturnType<typeof auditMotion>>) =>
+  snaps.filter((snap) => !(SECTION_BAR_ENTRANCE_BUTTONS.has(snap.what) && snap.px <= 14));
 
 async function importSetlistLibrary(page: Page) {
   const fixture = setlistFixture();
@@ -93,7 +100,7 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
         if (w.__scrollRaf) cancelAnimationFrame(w.__scrollRaf);
         return w.__maxDialogScroll ?? 0;
       });
-      expect(realSnaps(openSnaps)).toEqual([]);
+      expect(filterOpenBarSlides(openSnaps)).toEqual([]);
       expect(maxDialogScroll).toBe(0);
       const defaultPadTop = await sectionSheet.evaluate((d) =>
         parseFloat(getComputedStyle(d.querySelector('.pill-sheet-body')!).paddingTop),
@@ -110,7 +117,7 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
         600,
         100,
       );
-      expect(realSnaps(stackSnaps)).toEqual([]);
+      expect(stackSnaps).toEqual([]);
       await expect(editor).toHaveAttribute('data-stacked');
       await expect(sectionSheet).toHaveAttribute('data-covered');
       const editorPadTop = await editor.evaluate((d) =>
@@ -136,7 +143,7 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
         600,
         100,
       );
-      expect(realSnaps(growSnaps)).toEqual([]);
+      expect(growSnaps).toEqual([]);
 
       // 4. Close stacked Phrase back into DrumEditor, then close DrumEditor back into SectionEditSheet.
       const unstackSnaps = await auditMotion(
@@ -149,7 +156,7 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
         600,
         100,
       );
-      expect(realSnaps(unstackSnaps)).toEqual([]);
+      expect(unstackSnaps).toEqual([]);
       await seeWhatIsThere(page);
       await editor.locator('.pill-sheet-dismiss').tap();
       await expect(editor).toHaveCount(0);
@@ -222,7 +229,7 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
         600,
         100,
       );
-      expect(realSnaps(snapBackSnaps)).toEqual([]);
+      expect(snapBackSnaps).toEqual([]);
       expect(Math.abs((await filters.boundingBox())!.height - narrowHeight)).toBeLessThanOrEqual(2);
 
       // 2. Interrupting a snap-back mid-spring with a second drag never jumps back to held height.
@@ -260,8 +267,9 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
       expect(midCatch.beforeCatch).toBeLessThan(narrowHeight - 40);
       expect(Math.abs(midCatch.afterCatch - midCatch.beforeCatch)).toBeLessThanOrEqual(25);
 
-      // 3. Resizing viewport width resets the held height so wider layouts don't carry stale height.
-      await page.setViewportSize({ width: 900, height: 700 });
+      // 3. Resizing viewport width (at the exact same height) resets the held height so wider
+      //    layouts drop stale narrow-phone wrapped height instead of staying artificially tall.
+      await page.setViewportSize({ width: 900, height: 780 });
       await expect
         .poll(() => filters.evaluate((d) => Math.round(d.getBoundingClientRect().height)))
         .toBeLessThan(narrowHeight);
@@ -435,6 +443,10 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
       const searchInput = addSongs.getByRole('searchbox');
       await searchInput.tap();
       await showKeyboard(page, 180);
+      // Wait for the keyboard glide to settle the dialog above 180px before checking input reveal.
+      await expect
+        .poll(() => addSongs.evaluate((d) => d.getBoundingClientRect().bottom))
+        .toBeLessThanOrEqual(180);
       await expect
         .poll(() =>
           addSongs.evaluate((dialog) => {
@@ -443,6 +455,31 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
             const bodyRect = body.getBoundingClientRect();
             const inputRect = input.getBoundingClientRect();
             return inputRect.top >= bodyRect.top - 1 && inputRect.bottom <= bodyRect.bottom + 1;
+          }),
+        )
+        .toBe(true);
+      await showKeyboard(page, null);
+
+      // Verify QuickInput reveals the active typed line clear of the raised scrim and footer.
+      await page.setViewportSize({ width: 320, height: 568 });
+      await page.goto('/charts/new/quick?title=Quick+rehearsal');
+      const script = page.getByLabel('Arrangement script');
+      await script.tap();
+      await showKeyboard(page, 315, 10);
+      await expect
+        .poll(() => page.locator('[data-quick-input]').getAttribute('data-keyboard'))
+        .toBe('true');
+      await script.fill('intro 8\nverse 8\nchorus 8\noutro 8');
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const ta = document.getElementById('arrangement-script') as HTMLTextAreaElement;
+            const footer = document.querySelector<HTMLElement>('footer')!;
+            const style = getComputedStyle(ta);
+            const lh = parseFloat(style.lineHeight) || 24;
+            const padTop = parseFloat(style.paddingTop) || 0;
+            const line4Bottom = ta.getBoundingClientRect().top + padTop + 4 * lh;
+            return line4Bottom <= footer.getBoundingClientRect().top;
           }),
         )
         .toBe(true);
@@ -474,10 +511,16 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
       await expect(page.locator('dialog.pill-sheet[open]')).toHaveCount(1);
       await expect(page.locator('.pill-dock-stage')).not.toHaveAttribute('data-panel-open');
 
-      // 3. Gig View panel -> blank-space tap dismisses it cleanly.
+      // 3. Gig View panel -> dragging across blank space leaves it open, then a clean tap dismisses it.
       await page.goto(`/charts/${fixture.first.chart.id}/play`);
       await pillAtRest(page);
       await page.getByRole('button', { name: /^View/ }).tap();
+      await expect(page.locator('.pill-dock-stage')).toHaveAttribute('data-panel-open', 'true');
+      const headingBox = (await page.locator('.sheet-heading').boundingBox())!;
+      await page.mouse.move(headingBox.x + 12, headingBox.y + headingBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(headingBox.x + 62, headingBox.y + headingBox.height / 2, { steps: 5 });
+      await page.mouse.up();
       await expect(page.locator('.pill-dock-stage')).toHaveAttribute('data-panel-open', 'true');
       await page.locator('.sheet-heading').tap();
       await expect(page.locator('.pill-dock-stage')).not.toHaveAttribute('data-panel-open');
@@ -589,25 +632,69 @@ test.describe('reduced motion primitive contract', () => {
     contextOptions: { reducedMotion: 'reduce' },
   });
 
-  test('PillSheet open, holdHeight swipe snap-back, and close settle cleanly under prefers-reduced-motion', async ({
+  test('PillSheet open, holdHeight swipe drag, and close settle without collapsing under prefers-reduced-motion', async ({
     page,
   }) => {
-    await importMessyLibrary(page);
-    await page.goto('/songs');
-    await page
-      .getByRole('button', { name: /Filter/i })
-      .first()
-      .tap();
-    const filters = page.getByRole('dialog', { name: 'Sort and filter', exact: true });
-    await atRest(filters);
-    const before = (await filters.boundingBox())!.height;
-    await filters.getByRole('button', { name: /Needs checking/ }).tap();
-    await atRest(filters);
-    const after = (await filters.boundingBox())!.height;
-    expect(after).toBeGreaterThanOrEqual(before - 1);
-    await dragDown(filters.locator('.pill-sheet-bar'), [20, 40]);
-    await atRest(filters);
-    await page.keyboard.press('Escape');
+    const fixture = setlistFixture();
+    fixture.library.sheetMusic = Array.from({ length: 9 }, (_, i) => ({
+      ...newDrumSheet('4/4'),
+      name: `Pattern ${i + 1}`,
+    }));
+    await page.goto('/settings/backup');
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'reduced-hold.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(buildLocalBackup(fixture.library))),
+    });
+    await page.getByRole('button', { name: 'Import safely', exact: true }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Saved on this device' }),
+    ).toBeVisible();
+
+    await page.goto(`/charts/${fixture.first.chart.id}/edit`);
+    await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
+    const section = page.getByRole('dialog');
+    await atRest(section);
+    await section.getByRole('button', { name: 'From Sheet Music', exact: true }).tap();
+    const picker = page.getByRole('dialog', { name: 'From Sheet Music', exact: true });
+    await atRest(picker);
+    const heldHeight = (await picker.boundingBox())!.height;
+
+    // Filter down to 0 matches, then sample height mid-drag: must stay pinned to heldHeight.
+    await picker.getByRole('searchbox').fill('zzzz-no-match');
+    await atRest(picker);
+    expect((await picker.boundingBox())!.height).toBeGreaterThanOrEqual(heldHeight - 1);
+
+    const dragHeights = await picker.evaluate(async (dialog: HTMLDialogElement) => {
+      const bar = dialog.querySelector('.pill-sheet-bar')!;
+      const box = bar.getBoundingClientRect();
+      const clientX = box.left + box.width / 2;
+      const top = box.top + box.height / 2;
+      const fire = (type: string, dy: number) => {
+        const touch = { identifier: 21, target: bar, clientX, clientY: top + dy };
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.assign(event, {
+          touches: type === 'touchend' ? [] : [touch],
+          changedTouches: [touch],
+        });
+        bar.dispatchEvent(event);
+      };
+      fire('touchstart', 0);
+      fire('touchmove', 42);
+      const midH = Math.round(dialog.getBoundingClientRect().height);
+      await new Promise((r) => setTimeout(r, 120));
+      fire('touchend', 42);
+      const endH = Math.round(dialog.getBoundingClientRect().height);
+      return { midH, endH };
+    });
+    expect(dragHeights.midH).toBeGreaterThanOrEqual(heldHeight - 2);
+    expect(dragHeights.endH).toBeGreaterThanOrEqual(heldHeight - 2);
+
+    await picker.locator('.pill-sheet-dismiss').tap();
+    await expect(picker).toHaveCount(0);
+    await atRest(section);
+    await seeWhatIsThere(page);
+    await section.getByRole('button', { name: 'Cancel', exact: true }).tap();
     await expect(page.locator('dialog.pill-sheet[open]')).toHaveCount(0);
   });
 });

@@ -39,10 +39,12 @@ export function usePopup(
         apply({ rects, placement, availableHeight, availableWidth, elements }) {
           const { top, bottom } = elements.reference.getBoundingClientRect();
           const viewport = window.visualViewport;
-          const zoomed = viewport ? viewport.scale > 1.05 : false;
-          const vpTop = viewport && !zoomed ? viewport.offsetTop : 0;
-          const vpBottom =
-            viewport && !zoomed ? viewport.offsetTop + viewport.height : window.innerHeight;
+          // Always clamp against the live visual viewport (including under pinch-zoom) so a
+          // popup's MIN_HEIGHT preference never extends past the visible screen edges.
+          const vpTop = viewport ? Math.max(0, viewport.offsetTop) : 0;
+          const vpBottom = viewport
+            ? Math.min(window.innerHeight, viewport.offsetTop + viewport.height)
+            : window.innerHeight;
           const onScreen = Math.max(
             0,
             (placement.startsWith('top') ? top - vpTop : vpBottom - bottom) - offsetPx - 8,
