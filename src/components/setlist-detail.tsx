@@ -59,12 +59,15 @@ import { useBackupCheck } from './use-backup-check';
 import { useDiscardGuard } from './discard-guard';
 import { Button, EmptyState, ErrorMessage, Field, PillSheet, type PillSheetHandle } from './ui';
 import {
+  PillActionGroup,
   PillAnchorLink,
   PillChoiceStrip,
   PillDock,
   PillHeroButton,
   PillHeroLink,
   PillIconCell,
+  SUCCESS_CLOSE_MS,
+  useSuccessFlash,
 } from './pill-dock';
 import { NotFoundPage } from './not-found';
 import { CoverStack, SongArt } from './song-art';
@@ -114,6 +117,8 @@ export function SetlistView({ id }: { id: string }) {
   const detailsFormId = useId();
   const detailsSheetRef = useRef<PillSheetHandle>(null);
   const entrySheetRef = useRef<PillSheetHandle>(null);
+  const detailsFlash = useSuccessFlash(0);
+  const entryFlash = useSuccessFlash(0);
   const entryFormId = useId();
 
   const reorder = useDragReorder({
@@ -242,8 +247,7 @@ export function SetlistView({ id }: { id: string }) {
   const modeBar = organising ? (
     <>
       <span className="pill-mode-hint">Drag handles or use arrows to reorder</span>
-      <PillHeroButton onClick={() => setOrganising(false)}>
-        <Check size={15} aria-hidden="true" />
+      <PillHeroButton icon={<Check size={15} />} onClick={() => setOrganising(false)}>
         Done
       </PillHeroButton>
     </>
@@ -448,21 +452,23 @@ export function SetlistView({ id }: { id: string }) {
                   <MoreHorizontal size={18} aria-hidden="true" />
                 </PillIconCell>
                 <span className="pill-spacer" aria-hidden="true" />
-                <PillHeroButton
-                  kind="accent"
-                  className="pill-hero-squeeze"
-                  aria-label="Add songs"
-                  onClick={() => setAdding(true)}
-                >
-                  <Plus size={14} aria-hidden="true" />
-                  <span className="pill-hero-words">Add songs</span>
-                </PillHeroButton>
-                <PillHeroLink
-                  href={gigHref(id, actual.entries[0].id, undefined, prefs.gigStartFocus)}
-                >
-                  <Play size={14} aria-hidden="true" />
-                  Start set
-                </PillHeroLink>
+                <PillActionGroup transitionKey="setlist-ready">
+                  <PillHeroButton
+                    kind="secondary"
+                    squeeze
+                    icon={<Plus size={15} />}
+                    aria-label="Add songs"
+                    onClick={() => setAdding(true)}
+                  >
+                    Add songs
+                  </PillHeroButton>
+                  <PillHeroLink
+                    icon={<Play size={13} />}
+                    href={gigHref(id, actual.entries[0].id, undefined, prefs.gigStartFocus)}
+                  >
+                    Start set
+                  </PillHeroLink>
+                </PillActionGroup>
               </>
             ) : (
               <>
@@ -477,14 +483,16 @@ export function SetlistView({ id }: { id: string }) {
                 >
                   <MoreHorizontal size={18} aria-hidden="true" />
                 </PillIconCell>
-                <PillHeroButton
-                  className="pill-hero-squeeze"
-                  aria-label="Add songs"
-                  onClick={() => setAdding(true)}
-                >
-                  <Plus size={15} aria-hidden="true" />
-                  <span className="pill-hero-words">Add songs</span>
-                </PillHeroButton>
+                <PillActionGroup transitionKey="setlist-empty">
+                  <PillHeroButton
+                    squeeze
+                    icon={<Plus size={15} />}
+                    aria-label="Add songs"
+                    onClick={() => setAdding(true)}
+                  >
+                    Add songs
+                  </PillHeroButton>
+                </PillActionGroup>
               </>
             )
           }
@@ -618,14 +626,24 @@ export function SetlistView({ id }: { id: string }) {
         <PillSheet
           sheetRef={detailsSheetRef}
           title="Setlist details"
-          onClose={() => setOptions(false)}
+          onClose={() => {
+            detailsFlash.reset();
+            setOptions(false);
+          }}
           onBeforeDismiss={discardDetails.onBeforeDismiss}
           closeLabel="Cancel"
           initialFocus="input"
           actions={
             <>
               <span className="pill-sheet-context">Name &amp; notes</span>
-              <PillHeroButton type="submit" form={detailsFormId} disabled={!nameDraft.trim()}>
+              <PillHeroButton
+                type="submit"
+                form={detailsFormId}
+                icon={<Check size={15} />}
+                succeeded={detailsFlash.succeeded}
+                successLabel="Saved"
+                disabled={!nameDraft.trim()}
+              >
                 Save
               </PillHeroButton>
             </>
@@ -636,12 +654,13 @@ export function SetlistView({ id }: { id: string }) {
             onSubmit={(event) => {
               event.preventDefault();
               const nextName = nameDraft.trim();
-              if (!nextName) return;
+              if (!nextName || detailsFlash.succeeded) return;
               edit((set) => {
                 set.name = nextName;
                 set.notes = notesDraft.trim();
               });
-              detailsSheetRef.current?.close({ bump: true });
+              detailsFlash.trigger();
+              detailsSheetRef.current?.close({ bump: true, flashDelayMs: SUCCESS_CLOSE_MS });
               showToast('Setlist updated');
             }}
           >
@@ -682,7 +701,10 @@ export function SetlistView({ id }: { id: string }) {
         <PillSheet
           sheetRef={entrySheetRef}
           title={selectedChart ? selectedChart.song.title : 'Song options'}
-          onClose={() => setEntryOptions(null)}
+          onClose={() => {
+            entryFlash.reset();
+            setEntryOptions(null);
+          }}
           onBeforeDismiss={discardEntry.onBeforeDismiss}
           closeLabel="Cancel"
           actions={
@@ -697,37 +719,48 @@ export function SetlistView({ id }: { id: string }) {
                   <Layers size={16} aria-hidden="true" />
                 </Link>
               )}
-              <PillIconCell
-                label="Remove from setlist"
-                divided
-                className="pill-sheet-item-danger"
-                onClick={() => {
-                  const title = selectedChart?.song.title ?? 'Song';
-                  let removed: RemovedEntry | undefined;
-                  mutate((lib) => {
-                    removed = removeSetlistEntry(lib, id, selected.id);
-                  });
-                  setEntryOptions(null);
-                  showToast(`Removed ${title}`, {
-                    action: {
-                      label: 'Undo',
-                      onClick: () =>
-                        mutate((lib) => {
-                          if (removed) restoreSetlistEntry(lib, removed);
-                        }),
-                    },
-                  });
-                  requestAnimationFrame(() => headingRef.current?.focus());
-                }}
-              >
-                <Trash2 size={16} aria-hidden="true" />
-              </PillIconCell>
               <span className="pill-sheet-context">
-                Song {actual.entries.indexOf(selected) + 1} of {actual.entries.length}
+                <span className="pill-sheet-context-lead">Song </span>
+                {actual.entries.indexOf(selected) + 1} of {actual.entries.length}
               </span>
-              <PillHeroButton type="submit" form={entryFormId}>
-                Save
-              </PillHeroButton>
+              <PillActionGroup>
+                <PillHeroButton
+                  kind="danger"
+                  iconOnly
+                  aria-label="Remove from setlist"
+                  title="Remove from setlist"
+                  onClick={() => {
+                    if (entryFlash.succeeded) return;
+                    const title = selectedChart?.song.title ?? 'Song';
+                    let removed: RemovedEntry | undefined;
+                    mutate((lib) => {
+                      removed = removeSetlistEntry(lib, id, selected.id);
+                    });
+                    setEntryOptions(null);
+                    showToast(`Removed ${title}`, {
+                      action: {
+                        label: 'Undo',
+                        onClick: () =>
+                          mutate((lib) => {
+                            if (removed) restoreSetlistEntry(lib, removed);
+                          }),
+                      },
+                    });
+                    requestAnimationFrame(() => headingRef.current?.focus());
+                  }}
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                </PillHeroButton>
+                <PillHeroButton
+                  type="submit"
+                  form={entryFormId}
+                  icon={<Check size={15} />}
+                  succeeded={entryFlash.succeeded}
+                  successLabel="Saved"
+                >
+                  Save
+                </PillHeroButton>
+              </PillActionGroup>
             </>
           }
         >
@@ -735,6 +768,7 @@ export function SetlistView({ id }: { id: string }) {
             id={entryFormId}
             onSubmit={(event) => {
               event.preventDefault();
+              if (entryFlash.succeeded) return;
               const switched =
                 entryChartDraft &&
                 selectedChart &&
@@ -757,16 +791,19 @@ export function SetlistView({ id }: { id: string }) {
                   entry.versionId = nextVersion.id;
                 }
               });
-              setEntryOptions(null);
-              showToast(
-                switched
-                  ? 'Arrangement & notes updated'
-                  : pinChanged
-                    ? nextPinned
-                      ? `Pinned ${nextPinned} for this setlist`
-                      : 'View pin cleared'
-                    : 'Transition note saved',
-              );
+              const message = switched
+                ? 'Arrangement & notes updated'
+                : pinChanged
+                  ? nextPinned
+                    ? `Pinned ${nextPinned} for this setlist`
+                    : 'View pin cleared'
+                  : 'Transition note saved';
+              entryFlash.trigger();
+              entrySheetRef.current?.close({
+                bump: true,
+                flashDelayMs: SUCCESS_CLOSE_MS,
+                onAfterClose: () => showToast(message),
+              });
             }}
           >
             {selectedSongCharts.length > 1 && selectedChart && !selectedChart.archived && (

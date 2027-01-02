@@ -295,6 +295,7 @@ test('chart notes sit over the sections, and unsaved words are asked about', asy
   const ask = page.getByRole('dialog', { name: 'Discard changes?' });
   await ask.getByRole('button', { name: 'Keep editing' }).click();
   await expect(notes).toHaveValue('Brushes throughout');
+  await seeWhatIsThere(page);
   await page
     .getByRole('dialog', { name: 'Chart notes' })
     .getByRole('button', { name: 'Save', exact: true })

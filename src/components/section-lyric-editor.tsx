@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { ChevronDown, ChevronUp, Pin, Plus, Search, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Pin, Plus, Search, Trash2, X } from 'lucide-react';
 import {
   copySourceLines,
   editLyricCopy,
@@ -16,7 +16,7 @@ import { prefersReducedMotion } from '@/lib/motion';
 import { barText, noteText } from '@/lib/sheet';
 import { Button, ErrorMessage, IconButton, PillSheet, type PillSheetHandle } from './ui';
 import { useDiscardGuard } from './discard-guard';
-import { PillHeroButton } from './pill-dock';
+import { PillHeroButton, SUCCESS_CLOSE_MS, useSuccessFlash } from './pill-dock';
 import { focusInPlace } from './use-visual-viewport';
 import checkboxStyles from './checkbox.module.css';
 
@@ -237,9 +237,10 @@ export function SectionLyricEditor({
 
   const formId = `${id}-form`;
   const sheetRef = useRef<PillSheetHandle>(null);
+  const saveFlash = useSuccessFlash(0);
   const words = ({ lines, cueIds }: LyricCopy) => JSON.stringify([lines, cueIds]);
   const discard = useDiscardGuard({
-    dirty: textDirty || words(draft) !== words(section),
+    dirty: !saveFlash.succeeded && (textDirty || words(draft) !== words(section)),
     sheet: sheetRef,
     what: 'Your changes to these lyrics have not been saved.',
   });
@@ -265,6 +266,10 @@ export function SectionLyricEditor({
             <PillHeroButton
               type="submit"
               form={formId}
+              kind={empty ? 'danger' : 'primary'}
+              icon={empty ? <Trash2 size={14} /> : <Check size={15} />}
+              succeeded={!empty && saveFlash.succeeded}
+              successLabel="Saved"
               className="section-lyric-save"
               disabled={empty && !section.lines.length}
             >
@@ -283,9 +288,14 @@ export function SectionLyricEditor({
           className="section-lyric-form"
           onSubmit={(event) => {
             event.preventDefault();
+            if (saveFlash.succeeded) return;
             try {
               onSave(prepared());
-              sheetRef.current?.close({ bump: true });
+              if (!empty) saveFlash.trigger();
+              sheetRef.current?.close({
+                bump: true,
+                flashDelayMs: empty ? 0 : SUCCESS_CLOSE_MS,
+              });
             } catch (reason) {
               setError(
                 reason instanceof Error ? reason.message : 'The section could not be saved.',

@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, RotateCcw, Search, X } from 'lucide-react';
 import { SONG_SORT_KEYS, type SongSort, type SongSortKey } from '@/lib/collection-sort';
 import { pluralize } from '@/lib/format';
 import { fold } from '@/lib/search';
@@ -15,7 +15,7 @@ import {
   type SongFilterOption,
   type SongFilters,
 } from '@/lib/song-list';
-import { PillHeroButton } from './pill-dock';
+import { PillActionGroup, PillHeroButton } from './pill-dock';
 import { PillSheet, type PillSheetHandle } from './ui';
 import styles from './songs.module.css';
 
@@ -120,18 +120,35 @@ export function SongFilterSheet({
       actions={
         <>
           <span className="pill-sheet-context" role="status">
-            {shown === songs.length
-              ? pluralize(shown, 'song')
-              : `${shown} of ${pluralize(songs.length, 'song')}`}
+            {shown === songs.length ? (
+              pluralize(shown, 'song')
+            ) : (
+              <>
+                {shown} of {songs.length}
+                <span className="pill-sheet-context-tail">
+                  {' '}
+                  {songs.length === 1 ? 'song' : 'songs'}
+                </span>
+              </>
+            )}
           </span>
-          {chosenFilters(songs, filters).length > 0 && (
-            <button type="button" className={styles.clear} onClick={() => onFilters({})}>
-              Clear filters
-            </button>
-          )}
-          <PillHeroButton onClick={() => sheetRef.current?.close({ bump: true })}>
-            Done
-          </PillHeroButton>
+          <PillActionGroup>
+            {chosenFilters(songs, filters).length > 0 && (
+              <PillHeroButton
+                kind="secondary"
+                icon={<RotateCcw size={14} />}
+                onClick={() => onFilters({})}
+              >
+                Clear filters
+              </PillHeroButton>
+            )}
+            <PillHeroButton
+              icon={<Check size={15} />}
+              onClick={() => sheetRef.current?.close({ bump: true })}
+            >
+              Done
+            </PillHeroButton>
+          </PillActionGroup>
         </>
       }
     >

@@ -25,7 +25,7 @@ import { lookedUpBpm } from '@/lib/song-tempo';
 import { tempoText } from '@/lib/tempo-unit';
 import { usePlayerState, type ReferenceMedia } from './use-reference-media';
 import { ReferenceBeatRuler } from './reference-beat-ruler';
-import { PillHeroButton } from './pill-dock';
+import { PillActionGroup, PillHeroButton } from './pill-dock';
 import { ErrorMessage, PillSheet } from './ui';
 import styles from './reference-media.module.css';
 
@@ -476,17 +476,27 @@ export function ReferenceMediaSheet({
       }}
       actions={
         choosing ? (
-          <PillHeroButton onClick={() => media.findBeat(ruler.at(index).beat)}>
-            {shown === 'audio' ? 'Find in waveform' : 'Find in video'} <ArrowRight size={16} />
-          </PillHeroButton>
+          <PillActionGroup transitionKey="choosing">
+            <PillHeroButton
+              icon={<ArrowRight size={14} />}
+              onClick={() => media.findBeat(ruler.at(index).beat)}
+            >
+              {shown === 'audio' ? 'Find in waveform' : 'Find in video'}
+            </PillHeroButton>
+          </PillActionGroup>
         ) : !readOnly && session && shown ? (
-          <>
+          <PillActionGroup transitionKey={audio && shown === 'audio' ? 'audio-split' : 'sync'}>
             {audio && shown === 'audio' && (
-              <button type="button" className={styles.quiet} onClick={media.openSplitMode}>
-                <Scissors size={15} /> Tap to split
-              </button>
+              <PillHeroButton
+                kind="secondary"
+                icon={<Scissors size={14} />}
+                onClick={media.openSplitMode}
+              >
+                Tap to split
+              </PillHeroButton>
             )}
             <PillHeroButton
+              icon={<Crosshair size={15} />}
               onClick={() => {
                 session.player.pause();
                 if (ruler) {
@@ -495,10 +505,9 @@ export function ReferenceMediaSheet({
                 } else media.findBeat(null);
               }}
             >
-              <Crosshair size={16} />
               {ruler ? 'Sync to beat' : 'Set bar 1'}
             </PillHeroButton>
-          </>
+          </PillActionGroup>
         ) : undefined
       }
       initialFocus={choosing ? '[role="slider"]' : undefined}

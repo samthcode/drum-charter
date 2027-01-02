@@ -398,9 +398,14 @@
   outline: 2px solid var(--accent);
   outline-offset: -4px;
 }
-/* As wide pressed as not, so nothing beside it moves. */
-.page :global(.pill-hero-primary) {
-  border: 1px solid transparent;
+/* Stateful Select mode toggle: stays distinct from the solid white commit primary. */
+.page .selectToggle[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--role-chorus) 22%, var(--canvas));
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--role-chorus) 55%, transparent);
+}
+.page .selectToggle[aria-pressed='true']:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--role-chorus) 30%, var(--canvas));
 }
 .history {
   display: flex;

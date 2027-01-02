@@ -19,6 +19,7 @@ import {
 import {
   ArrowDown,
   ArrowUp,
+  Check,
   ChevronLeft,
   ClipboardPaste,
   FileText,
@@ -454,7 +455,9 @@ export function CutPage({
         showToast('Lyrics updated · cuts, pins, and cues preserved');
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Those lyrics could not be saved.');
+      const message = reason instanceof Error ? reason.message : 'Those lyrics could not be saved.';
+      setError(message);
+      return message;
     }
   }
 
@@ -627,6 +630,7 @@ export function CutPage({
               });
               if (applied) showToast(['Timing updated', said].filter(Boolean).join('. '));
               else showToast('Chart changed. Review timing again.', { tone: 'notice' });
+              return applied;
             }}
           />
         )}
@@ -955,7 +959,9 @@ export function CutPage({
                 setInsertSheetOpen(true);
               }}
             />
-            <PillHeroButton onClick={() => router.replace(chartHref)}>Done</PillHeroButton>
+            <PillHeroButton icon={<Check size={15} />} onClick={() => router.replace(chartHref)}>
+              Done
+            </PillHeroButton>
           </>
         }
       />

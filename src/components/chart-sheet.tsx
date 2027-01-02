@@ -17,6 +17,7 @@ import {
 } from 'react';
 import {
   ArrowLeftRight,
+  Check,
   ChevronLeft,
   Gauge,
   ListChecks,
@@ -1340,7 +1341,7 @@ function ChartReader({
       });
   }
 
-  function acceptTiming(review: TimingReview) {
+  function acceptTiming(review: TimingReview): boolean {
     const duration = song?.duration ?? null;
     let applied = false;
     change((current) => {
@@ -1348,12 +1349,12 @@ function ChartReader({
     });
     if (applied) {
       stopClick();
-      setAudioDetails(false);
       placesRef.current = null;
       showToast(withSilenced('Timing updated'), {
         action: { label: 'Undo', onClick: () => undoRef.current(false) },
       });
     } else showToast('Chart changed. Review timing again.', { tone: 'notice' });
+    return applied;
   }
 
   function saveSectionEdit(sectionId: string, draft: SectionEditDraft) {
@@ -1466,7 +1467,9 @@ function ChartReader({
       setError('');
       announceDroppedCues(droppedCues);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Those lyrics could not be saved.');
+      const message = reason instanceof Error ? reason.message : 'Those lyrics could not be saved.';
+      setError(message);
+      return message;
     }
   }
 
@@ -3046,7 +3049,7 @@ function SheetDock({
   clickBeat: number | null;
   onBpm: (value: number | null, remember?: boolean) => void;
   onReading: (reading: TempoReading) => void;
-  onApplyReview: (review: TimingReview) => void;
+  onApplyReview: (review: TimingReview) => boolean;
   onPreviewStart: () => void;
   onOpenReference: () => void;
   onToggleClick: () => void;
@@ -3171,7 +3174,9 @@ function SheetDock({
         srHint="— Edit song lyrics text"
         onClick={onEditLyrics}
       />
-      <PillHeroButton onClick={onDoneEditingCues}>Done</PillHeroButton>
+      <PillHeroButton icon={<Check size={15} />} onClick={onDoneEditingCues}>
+        Done
+      </PillHeroButton>
     </>
   ) : undefined;
 

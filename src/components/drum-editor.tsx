@@ -36,10 +36,12 @@ import {
   Minus,
   PanelBottom,
   PanelRight,
+  Pencil,
   Plus,
   Redo2,
   RefreshCw,
   Repeat2,
+  RotateCcw,
   Trash2,
   Undo2,
   UnfoldHorizontal,
@@ -176,7 +178,7 @@ import { LOST_MARKS, losesMarks } from '@/lib/lost-marks';
 import { changeMetre, plainChange, type MetreChange } from '@/lib/metre-change';
 import { guardDraftNavigation, usePlayingPath } from '@/lib/navigation';
 import { onPageLeave } from '@/lib/page-leave';
-import { PillHeroButton } from './pill-dock';
+import { PillActionGroup, PillHeroButton } from './pill-dock';
 import { usePreferences } from './preferences';
 import { PillSheet, type PillSheetHandle } from './ui';
 import {
@@ -4390,6 +4392,7 @@ export function DrumEditor({
             )}
             <PillHeroButton
               className={insert ? styles.insert : undefined}
+              icon={!insert ? <Check size={15} /> : undefined}
               disabled={!hasNotes}
               onClick={() => {
                 if (closedRef.current) return;
@@ -5193,9 +5196,10 @@ export function DrumEditor({
           closeLabel="Keep editing"
           onClose={() => setConfirmKind(null)}
           actions={
-            <>
+            <PillActionGroup>
               <PillHeroButton
                 kind="danger"
+                icon={<Trash2 size={14} />}
                 onClick={() => {
                   closedRef.current = true;
                   cancelAutosave();
@@ -5210,6 +5214,7 @@ export function DrumEditor({
                 Discard
               </PillHeroButton>
               <PillHeroButton
+                icon={<Check size={15} />}
                 onClick={() => {
                   flushAutosave();
                   closedRef.current = true;
@@ -5225,7 +5230,7 @@ export function DrumEditor({
               >
                 Keep
               </PillHeroButton>
-            </>
+            </PillActionGroup>
           }
         >
           {null}
@@ -5241,15 +5246,10 @@ export function DrumEditor({
           closeLabel="Keep editing"
           onClose={() => setConfirmKind(null)}
           actions={
-            <>
-              <button
-                type="button"
-                className="pill-sheet-close-label"
-                onClick={() => warning.current?.close()}
-              >
-                Keep editing
-              </button>
+            <PillActionGroup>
               <PillHeroButton
+                kind="secondary"
+                icon={<RotateCcw size={14} />}
                 onClick={() => {
                   closedRef.current = true;
                   cancelAutosave();
@@ -5263,7 +5263,10 @@ export function DrumEditor({
               >
                 Restore notes
               </PillHeroButton>
-            </>
+              <PillHeroButton icon={<Pencil size={14} />} onClick={() => warning.current?.close()}>
+                Keep editing
+              </PillHeroButton>
+            </PillActionGroup>
           }
         >
           {null}

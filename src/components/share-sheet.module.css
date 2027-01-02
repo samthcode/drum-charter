@@ -4,10 +4,6 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.copyAction {
-  min-width: 112px;
-  justify-content: center;
-}
 .body {
   display: flex;
   flex-direction: column;

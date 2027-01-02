@@ -20,7 +20,7 @@ import { useBackupHealth, usePreferences } from './preferences';
 import { useToast } from './toast';
 import { useBackupCheck } from './use-backup-check';
 import { Button, Busy, ErrorMessage, Field, PillSheet } from './ui';
-import { PillHeroButton, PillIconCell } from './pill-dock';
+import { PillActionGroup, PillHeroButton } from './pill-dock';
 import { ChoiceSetting, PageLayout, SettingsGroup, SwitchSetting } from './settings-controls';
 import checkbox from './checkbox.module.css';
 
@@ -440,20 +440,26 @@ export function BackupPage() {
           closeLabel="Cancel"
           initialFocus="input"
           actions={
-            <>
-              <PillIconCell label="Back up library first" divided onClick={backUp}>
-                <Download size={16} aria-hidden="true" />
-              </PillIconCell>
+            <PillActionGroup>
+              <PillHeroButton
+                kind="secondary"
+                iconOnly
+                aria-label="Back up library first"
+                title="Back up library first"
+                onClick={backUp}
+              >
+                <Download size={15} aria-hidden="true" />
+              </PillHeroButton>
               <PillHeroButton
                 type="submit"
                 form={deleteFormId}
                 kind="danger"
+                icon={<Trash2 size={14} />}
                 disabled={deleteText !== 'DELETE'}
               >
-                <Trash2 size={15} aria-hidden="true" />
                 Delete local library
               </PillHeroButton>
-            </>
+            </PillActionGroup>
           }
         >
           <p>

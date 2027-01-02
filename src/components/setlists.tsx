@@ -3,6 +3,7 @@
 import { Suspense, useId, useRef, useState } from 'react';
 import {
   ArrowUpDown,
+  Check,
   Copy,
   Download,
   ListMusic,
@@ -30,7 +31,15 @@ import { NewSetlistSheet } from './new-setlist-sheet';
 import { CoverStack } from './song-art';
 import { CoverWash } from './cover-wash';
 import { setlistCoverSongs, setlistsWashSongs } from '@/lib/setlists';
-import { PillDock, PillHeroButton, PillIconCell, PillSortStrip, sortLongLabel } from './pill-dock';
+import {
+  PillDock,
+  PillHeroButton,
+  PillIconCell,
+  PillSortStrip,
+  sortLongLabel,
+  SUCCESS_CLOSE_MS,
+  useSuccessFlash,
+} from './pill-dock';
 import { PillMenuButton } from './shell';
 import { PillSearchTrigger } from './song-search';
 
@@ -49,6 +58,7 @@ export function SetlistsView() {
   const heading = useRef<HTMLHeadingElement>(null);
   const renameFormId = useId();
   const renameSheetRef = useRef<PillSheetHandle>(null);
+  const renameFlash = useSuccessFlash(0);
   const discardRename = useDiscardGuard({
     dirty: Boolean(renaming) && renameDraft.trim() !== renaming?.name,
     sheet: renameSheetRef,
@@ -187,12 +197,12 @@ export function SetlistsView() {
               </PillIconCell>
             )}
             <PillHeroButton
-              className="pill-hero-squeeze"
+              squeeze
+              icon={<Plus size={15} />}
               aria-label="New setlist"
               onClick={() => setCreating(true)}
             >
-              <Plus size={15} aria-hidden="true" />
-              <span className="pill-hero-words">New setlist</span>
+              New setlist
             </PillHeroButton>
           </>
         }
@@ -227,14 +237,24 @@ export function SetlistsView() {
         <PillSheet
           sheetRef={renameSheetRef}
           title="Rename setlist"
-          onClose={() => setRenaming(null)}
+          onClose={() => {
+            renameFlash.reset();
+            setRenaming(null);
+          }}
           onBeforeDismiss={discardRename.onBeforeDismiss}
           closeLabel="Cancel"
           initialFocus="input"
           actions={
             <>
               <span className="pill-sheet-context">{renaming.name}</span>
-              <PillHeroButton type="submit" form={renameFormId} disabled={!renameDraft.trim()}>
+              <PillHeroButton
+                type="submit"
+                form={renameFormId}
+                icon={<Check size={15} />}
+                succeeded={renameFlash.succeeded}
+                successLabel="Saved"
+                disabled={!renameDraft.trim()}
+              >
                 Save
               </PillHeroButton>
             </>
@@ -245,7 +265,7 @@ export function SetlistsView() {
             onSubmit={(e) => {
               e.preventDefault();
               const next = renameDraft.trim();
-              if (!next) return;
+              if (!next || renameFlash.succeeded) return;
               mutate((lib) => {
                 const target = lib.setlists.find((item) => item.id === renaming.id);
                 if (target) {
@@ -253,7 +273,8 @@ export function SetlistsView() {
                   target.updatedAt = now();
                 }
               });
-              renameSheetRef.current?.close({ bump: true });
+              renameFlash.trigger();
+              renameSheetRef.current?.close({ bump: true, flashDelayMs: SUCCESS_CLOSE_MS });
               showToast('Setlist renamed');
             }}
           >

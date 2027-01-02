@@ -909,6 +909,7 @@ test('empty folders persist, and deleting a renamed folder includes scores hidde
   await page.keyboard.press('Escape');
   await button(page.getByRole('dialog', { name: 'Discard changes?' }), 'Keep editing').tap();
   await expect(folderName).toHaveValue('Practice');
+  await seeWhatIsThere(page);
   await button(page, 'Rename').tap();
   await showKeyboard(page, null);
   await expect(button(page, 'Practice')).toHaveAttribute('aria-pressed', 'true');

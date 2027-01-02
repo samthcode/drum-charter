@@ -1,11 +1,12 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
+import { Check } from 'lucide-react';
 import type { ChartContent } from '@/lib/model-core';
 import { setSongMeter, songTempo } from '@/lib/song-tempo';
 import { tempoText } from '@/lib/tempo-unit';
 import { useDiscardGuard } from './discard-guard';
-import { PillHeroButton } from './pill-dock';
+import { PillHeroButton, SUCCESS_CLOSE_MS, useSuccessFlash } from './pill-dock';
 import { MeterPicker } from './section-meter';
 import { PillSheet, type PillSheetHandle } from './ui';
 import styles from './tempo-controls.module.css';
@@ -22,9 +23,10 @@ export function SongMeterSheet({
 }) {
   const formId = useId();
   const sheet = useRef<PillSheetHandle>(null);
+  const saveFlash = useSuccessFlash(0);
   const [meter, setMeter] = useState(content.meter);
   const discard = useDiscardGuard({
-    dirty: meter !== content.meter,
+    dirty: !saveFlash.succeeded && meter !== content.meter,
     sheet,
     what: 'The new time signature has not been saved.',
   });
@@ -43,7 +45,13 @@ export function SongMeterSheet({
         actions={
           <>
             <span className="pill-sheet-context">{meter || 'Unset'}</span>
-            <PillHeroButton type="submit" form={formId}>
+            <PillHeroButton
+              type="submit"
+              form={formId}
+              icon={<Check size={15} />}
+              succeeded={saveFlash.succeeded}
+              successLabel="Saved"
+            >
               Save
             </PillHeroButton>
           </>
@@ -54,8 +62,10 @@ export function SongMeterSheet({
           className={styles.timing}
           onSubmit={(event) => {
             event.preventDefault();
+            if (saveFlash.succeeded) return;
             onSave(meter);
-            sheet.current?.close({ bump: true });
+            saveFlash.trigger();
+            sheet.current?.close({ bump: true, flashDelayMs: SUCCESS_CLOSE_MS });
           }}
         >
           <MeterPicker value={meter} onChange={setMeter} />

@@ -294,10 +294,10 @@ export function SongHub({ id }: { id: string }) {
             )}
             <PillHeroButton
               ref={newButton}
+              icon={<Plus size={15} />}
               aria-label="New arrangement"
               onClick={() => setOperation({ kind: 'new' })}
             >
-              <Plus size={15} aria-hidden="true" />
               New
             </PillHeroButton>
           </>

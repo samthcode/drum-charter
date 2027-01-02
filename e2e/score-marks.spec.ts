@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { seeWhatIsThere } from './pill-helpers';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -59,6 +60,7 @@ test('feel, tempo, text and a fermata are written, edited, undone and exported',
   await button(phrase, 'Volume').tap();
   await page.keyboard.press('Escape');
   await button(page.getByRole('dialog', { name: 'Discard changes?' }), 'Keep editing').tap();
+  await seeWhatIsThere(page);
   await button(phrase, 'Text').tap();
   await phrase.getByLabel('Your own text').press('Enter');
   phrase = await open(page, editor, 'Text');

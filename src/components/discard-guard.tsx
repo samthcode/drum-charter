@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Pencil, Trash2 } from 'lucide-react';
 import { guardDraftNavigation } from '@/lib/navigation';
-import { PillHeroButton } from './pill-dock';
+import { PillActionGroup, PillHeroButton } from './pill-dock';
 import { PillSheet, type PillSheetHandle } from './ui';
 
 /**
@@ -63,15 +64,10 @@ export function useDiscardGuard({
       closeLabel="Cancel"
       onClose={() => setAsking(false)}
       actions={
-        <>
-          <button
-            type="button"
-            className="pill-sheet-close-label"
-            onClick={() => warning.current?.close()}
-          >
-            Keep editing
-          </button>
+        <PillActionGroup>
           <PillHeroButton
+            kind="danger"
+            icon={<Trash2 size={14} />}
             onClick={() =>
               warning.current?.close({
                 onAfterClose: () => (leave.current ? leave.current() : sheet.current?.close()),
@@ -80,7 +76,10 @@ export function useDiscardGuard({
           >
             Discard
           </PillHeroButton>
-        </>
+          <PillHeroButton icon={<Pencil size={14} />} onClick={() => warning.current?.close()}>
+            Keep editing
+          </PillHeroButton>
+        </PillActionGroup>
       }
     >
       {null}

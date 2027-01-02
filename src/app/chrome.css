@@ -1073,13 +1073,6 @@ html[data-scroll-locked='true'] .sheet-head {
   width: 100%;
   font-size: 16px;
 }
-.lyric-cue-delete-btn {
-  color: var(--danger);
-}
-.lyric-cue-delete-btn:hover:not(:disabled) {
-  background: rgba(255, 180, 171, 0.12);
-  color: var(--danger);
-}
 .lyric-editor {
   display: block;
   width: 100%;
@@ -6012,6 +6005,34 @@ html[data-scroll-locked='true'] .sheet-head {
       0 0 0 2px var(--canvas),
       0 0 0 4px rgba(255, 255, 255, 0.8);
   }
+  /* Masked cradled siblings clip outer box-shadows along the concave seam: use a crisp inset
+     ring plus a matching concentric radial-gradient arc closing the right concave cutout. */
+  .pill-action-group > .pill-hero:has(+ .pill-hero:last-child):focus-visible {
+    border-radius: 21px 6px 6px 21px;
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.85);
+  }
+  .pill-action-group > .pill-hero + .pill-hero:has(+ .pill-hero:last-child):focus-visible {
+    border-radius: 5px 6px 6px 5px;
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.85);
+  }
+  .pill-action-group > .pill-hero:has(+ .pill-hero:last-child):focus-visible::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    background: radial-gradient(
+      circle at calc(100% + 12px) 50%,
+      transparent 23.6px,
+      rgba(255, 255, 255, 0.85) 24.1px,
+      rgba(255, 255, 255, 0.85) 25.9px,
+      transparent 26.4px
+    );
+  }
+  .pill-action-group > .pill-hero:has(+ .pill-hero + .pill-hero):focus-visible {
+    border-radius: 21px 5px 5px 21px;
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.85);
+  }
   .pill-dock button:disabled,
   .pill-sheet-bar button:disabled {
     cursor: default;
@@ -6289,40 +6310,289 @@ html[data-scroll-locked='true'] .sheet-head {
   .pill-icon-cell[aria-pressed='true'] {
     color: var(--role-chorus);
   }
-  /* Concentric right-tucked CTA: 42px height + 6px inset = 21px + 6px = 27px outer pill radius */
-  .pill-hero {
-    height: calc(var(--pill-height) - var(--pill-inset) * 2);
-    min-height: calc(var(--pill-height) - var(--pill-inset) * 2);
+  /* Concentric right-tucked CTA & Cradled Pill action cluster (42px height + 6px inset = 27px outer radius) */
+  .pill-action-group {
+    --pill-cta-size: calc(var(--pill-height) - var(--pill-inset) * 2);
+    --pill-secondary-bg: #22222c;
+    --pill-secondary-hover: #2c2c39;
+    --pill-secondary-ink: #e8e8f2;
+    --pill-danger-bg: #3e2023;
+    --pill-danger-hover: #4e272b;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    height: var(--pill-cta-size);
     margin: 0 var(--pill-inset) 0 6px;
-    padding: 0 15px;
+    flex: 0 0 auto;
+  }
+  .pill-sheet-bar .pill-action-group {
+    margin: 0 calc(var(--pill-inset) - 1px) 0 6px;
+  }
+  .pill-hero {
+    --pill-cta-size: calc(var(--pill-height) - var(--pill-inset) * 2);
+    position: relative;
+    height: var(--pill-cta-size);
+    min-height: var(--pill-cta-size);
+    margin: 0 var(--pill-inset) 0 6px;
+    padding: 0 14px;
     border-radius: 999px;
     font-size: 13px;
     font-weight: 600;
+    letter-spacing: -0.01em;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 5px;
     white-space: nowrap;
     flex: 0 0 auto;
+    overflow: hidden;
     transition:
       background-color var(--dur-instant) ease,
+      color var(--dur-instant) ease,
       opacity var(--dur-instant) ease;
   }
+  .pill-hero[data-has-icon='true']:not(.pill-hero-icon) {
+    /* Subtle 2px optical compensation beside leading icon glyph so visual margins match both sides. */
+    padding: 0 14px 0 12px;
+  }
+  .pill-hero-body {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 0;
+    transition:
+      opacity 120ms ease,
+      transform 160ms var(--pill-ease);
+  }
+  /* Per-frame JS springs drive opacity on morphing buttons and exit ghosts directly, so CSS
+     opacity transitions must not lag behind or smooth away their per-frame writes. */
+  .pill-hero[data-width-morphing='true'],
+  .pill-hero[data-swap-morph='true'],
+  .pill-hero-exit-ghost {
+    transition-property: background-color, color;
+  }
+  .pill-hero-exit-ghost .pill-hero-body {
+    transition: none;
+  }
+  .pill-hero-swap-out {
+    position: absolute;
+    inset: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .pill-hero[data-swap-morph='true'] {
+    position: relative;
+    z-index: 3;
+  }
+  .pill-hero-glyph {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+  .pill-hero-glyph svg,
+  .pill-hero-body > svg {
+    flex: none;
+    display: block;
+  }
+  .pill-hero-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
   .pill-hero-icon {
-    width: calc(var(--pill-height) - var(--pill-inset) * 2);
+    width: var(--pill-cta-size);
     padding: 0;
   }
-  /* A hero action beside a search field or a second hero gives up its words on narrow phones,
-     so the field or the main action keeps its room. */
+  /* Primary success tick-circle morph */
+  .pill-hero[data-succeeded='true'] {
+    width: var(--pill-cta-size);
+    min-width: var(--pill-cta-size);
+    padding: 0;
+  }
+  .pill-hero[data-succeeded='true'] .pill-hero-body {
+    opacity: 0;
+    transform: scale(0.72);
+    pointer-events: none;
+  }
+  .pill-hero[data-succeeded='true'] .pill-hero-swap-out {
+    display: none;
+  }
+  .pill-hero-success {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    animation: pill-hero-tick-pop 220ms var(--ease-spring) both;
+  }
+  .pill-hero-tick path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: pill-hero-tick-draw 210ms var(--ease-out) 45ms forwards;
+  }
+  @keyframes pill-hero-tick-pop {
+    from {
+      opacity: 0;
+      transform: scale(0.72);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  @keyframes pill-hero-tick-draw {
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  /* Connected Cradled Pill geometry inside PillActionGroup */
+  .pill-action-group > .pill-hero {
+    margin: 0;
+  }
+  .pill-action-group > .pill-hero:last-child {
+    position: relative;
+    z-index: 2;
+    border-radius: 999px;
+  }
+  /* Directly left of the rightmost pill: concentric 3px concave crescent cutout.
+     42px pill (r=21) + 3px canal (r=24), overlapped 9px => center at calc(100% + 12px),
+     leaving 12px cutout depth compensated in right padding so visual margins match both sides. */
+  .pill-action-group > .pill-hero:has(+ .pill-hero:last-child) {
+    position: relative;
+    z-index: 1;
+    margin-right: -9px;
+    padding: 0 23px 0 13px;
+    border-radius: 21px 6px 6px 21px;
+    -webkit-mask-image: radial-gradient(
+      circle 24px at calc(100% + 12px) 50%,
+      transparent 23.6px,
+      #000 24.3px
+    );
+    mask-image: radial-gradient(
+      circle 24px at calc(100% + 12px) 50%,
+      transparent 23.6px,
+      #000 24.3px
+    );
+  }
+  .pill-action-group
+    > .pill-hero[data-has-icon='true']:not(.pill-hero-icon):has(+ .pill-hero:last-child) {
+    padding: 0 23px 0 12px;
+  }
+  /* Icon-only cradled button: 54px width - 12px cutout = 42px visible square, icon centred at x=21px. */
+  .pill-action-group > .pill-hero.pill-hero-icon:has(+ .pill-hero:last-child) {
+    width: 54px;
+    padding: 0 12px 0 0;
+  }
+  /* 3-action cluster: leading button joins middle cradled button with a 2px flat seam. */
+  .pill-action-group > .pill-hero:has(+ .pill-hero + .pill-hero) {
+    margin-right: 2px;
+    border-radius: 21px 5px 5px 21px;
+    padding: 0 12px;
+  }
+  .pill-action-group > .pill-hero.pill-hero-icon:has(+ .pill-hero + .pill-hero) {
+    width: var(--pill-cta-size);
+    padding: 0;
+  }
+  .pill-action-group > .pill-hero + .pill-hero:has(+ .pill-hero:last-child) {
+    border-top-left-radius: 5px;
+    border-bottom-left-radius: 5px;
+    padding: 0 24px 0 12px;
+  }
+  .pill-action-group > .pill-hero + .pill-hero.pill-hero-icon:has(+ .pill-hero:last-child) {
+    width: 50px;
+    padding: 0 12px 0 0;
+  }
+  .pill-hero-exit-ghost {
+    pointer-events: none;
+    font-weight: inherit;
+  }
+  /* Dynamic space-driven icon & squeeze tiers controlled by PillActionGroup[data-fit] */
+  .pill-action-group[data-fit='squeezed'] .pill-hero[data-squeeze='true'],
+  .pill-action-group[data-fit='primary-icon'] .pill-hero[data-squeeze='true'],
+  .pill-action-group[data-fit='no-icons'] .pill-hero[data-squeeze='true'],
+  .pill-action-group[data-fit='tight'] .pill-hero[data-squeeze='true'] {
+    width: var(--pill-cta-size);
+    padding: 0;
+  }
+  .pill-action-group[data-fit='squeezed']
+    .pill-hero[data-squeeze='true']:has(+ .pill-hero:last-child),
+  .pill-action-group[data-fit='primary-icon']
+    .pill-hero[data-squeeze='true']:has(+ .pill-hero:last-child),
+  .pill-action-group[data-fit='no-icons']
+    .pill-hero[data-squeeze='true']:has(+ .pill-hero:last-child),
+  .pill-action-group[data-fit='tight']
+    .pill-hero[data-squeeze='true']:has(+ .pill-hero:last-child) {
+    width: 54px;
+    padding: 0 12px 0 0;
+  }
+  .pill-action-group[data-fit='squeezed'] .pill-hero[data-squeeze='true'] .pill-hero-words,
+  .pill-action-group[data-fit='primary-icon'] .pill-hero[data-squeeze='true'] .pill-hero-words,
+  .pill-action-group[data-fit='no-icons'] .pill-hero[data-squeeze='true'] .pill-hero-words,
+  .pill-action-group[data-fit='tight'] .pill-hero[data-squeeze='true'] .pill-hero-words {
+    display: none;
+  }
+  .pill-action-group[data-fit='primary-icon']
+    > .pill-hero:not(:last-child):not(.pill-hero-icon):not([data-squeeze='true'])
+    .pill-hero-glyph {
+    display: none;
+  }
+  .pill-action-group[data-fit='primary-icon']
+    > .pill-hero:not(:last-child):not(.pill-hero-icon):not([data-squeeze='true']):has(
+      + .pill-hero:last-child
+    ) {
+    padding: 0 23px 0 13px;
+  }
+  .pill-action-group[data-fit='no-icons']
+    > .pill-hero:not(.pill-hero-icon):not([data-squeeze='true'])
+    .pill-hero-glyph,
+  .pill-action-group[data-fit='tight']
+    > .pill-hero:not(.pill-hero-icon):not([data-squeeze='true'])
+    .pill-hero-glyph {
+    display: none;
+  }
+  .pill-action-group[data-fit='no-icons']
+    > .pill-hero:not(.pill-hero-icon):not([data-squeeze='true']):last-child {
+    padding: 0 14px;
+  }
+  .pill-action-group[data-fit='no-icons']
+    > .pill-hero:not(.pill-hero-icon):not([data-squeeze='true']):has(+ .pill-hero:last-child) {
+    padding: 0 23px 0 13px;
+  }
+  .pill-action-group[data-fit='tight'] > .pill-hero {
+    font-size: 12.5px;
+  }
+  .pill-action-group[data-fit='tight']
+    > .pill-hero:not(.pill-hero-icon):not([data-squeeze='true']):last-child {
+    padding: 0 11px;
+  }
+  .pill-action-group[data-fit='tight']
+    > .pill-hero:not(.pill-hero-icon):not([data-squeeze='true']):has(+ .pill-hero:last-child) {
+    padding: 0 22px 0 10px;
+  }
+  .pill-action-group[data-fit='tight'] > .pill-hero.pill-hero-icon:has(+ .pill-hero:last-child),
+  .pill-action-group[data-fit='tight']
+    > .pill-hero[data-squeeze='true']:has(+ .pill-hero:last-child) {
+    width: 48px;
+    padding: 0 12px 0 0;
+  }
+  /* Solo squeeze hero outside a PillActionGroup (e.g. next to a search field on narrow phones). */
   @media (max-width: 429px) {
-    .pill-hero-squeeze {
-      width: calc(var(--pill-height) - var(--pill-inset) * 2);
+    .pill-hero-squeeze:not(.pill-action-group > .pill-hero) {
+      width: var(--pill-cta-size);
       padding: 0;
     }
-    .pill-hero-squeeze .pill-hero-words {
+    .pill-hero-squeeze:not(.pill-action-group > .pill-hero) .pill-hero-words {
       display: none;
     }
   }
+  /* Semantic pill action tones: white primary (positive/safe), borderless solid secondary, borderless solid danger. */
   .pill-dock .pill-hero-primary,
   .pill-sheet-bar .pill-hero-primary {
     background: var(--accent);
@@ -6332,35 +6602,24 @@ html[data-scroll-locked='true'] .sheet-head {
   .pill-sheet-bar .pill-hero-primary:hover:not(:disabled) {
     background: var(--accent-hover);
   }
-  .pill-dock .pill-hero-accent,
-  .pill-sheet-bar .pill-hero-accent {
-    background: rgba(185, 151, 232, 0.18);
-    color: #efe6ff;
-    border: 1px solid rgba(185, 151, 232, 0.42);
-  }
-  .pill-dock .pill-hero-accent:hover:not(:disabled),
-  .pill-sheet-bar .pill-hero-accent:hover:not(:disabled) {
-    background: rgba(185, 151, 232, 0.28);
-  }
-  .pill-dock .pill-hero:has(+ .pill-hero),
-  .pill-sheet-bar .pill-hero:has(+ .pill-hero) {
-    margin-right: 0;
-  }
-  .pill-setlist-dock .pill-hero {
-    padding: 0 12px;
-    gap: 5px;
-  }
   .pill-dock .pill-hero-secondary,
   .pill-sheet-bar .pill-hero-secondary {
-    background: var(--selection-fill);
-    color: var(--selection-ink);
-    border: 1px solid var(--border-control);
+    background: var(--pill-secondary-bg, #22222c);
+    color: var(--pill-secondary-ink, #e8e8f2);
+  }
+  .pill-dock .pill-hero-secondary:hover:not(:disabled),
+  .pill-sheet-bar .pill-hero-secondary:hover:not(:disabled) {
+    background: var(--pill-secondary-hover, #2c2c39);
+    color: #fff;
   }
   .pill-dock .pill-hero-danger,
   .pill-sheet-bar .pill-hero-danger {
-    background: var(--danger-bg);
+    background: var(--pill-danger-bg, #3e2023);
     color: var(--danger);
-    border: 1px solid rgba(255, 180, 171, 0.32);
+  }
+  .pill-dock .pill-hero-danger:hover:not(:disabled),
+  .pill-sheet-bar .pill-hero-danger:hover:not(:disabled) {
+    background: var(--pill-danger-hover, #4e272b);
   }
   .pill-choice-strip {
     position: relative;
@@ -6676,7 +6935,10 @@ html[data-scroll-locked='true'] .sheet-head {
   .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-body,
   .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-footer,
   .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-bar,
-  .modal.pill-sheet[open][data-swap='true'] .pill-sheet-actions > :not(.pill-hero),
+  .modal.pill-sheet[open][data-swap='true']
+    .pill-sheet-actions
+    > :not(.pill-hero):not(.pill-action-group),
+  .modal.pill-sheet[open][data-swap='true'] .pill-sheet-bar .pill-action-group,
   .modal.pill-sheet[open][data-swap='true'] .pill-sheet-bar .pill-hero,
   .modal.pill-sheet[data-swap='true']:not([data-closing]) .pill-sheet-dismiss svg {
     animation: none;
@@ -6740,6 +7002,10 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .modal.pill-sheet[data-closing='true']:has(.pill-sheet-wash) > .pill-sheet-bar {
     border-top-color: transparent;
+  }
+  /* Hold controls inert while the primary tick circle confirms before the sheet closes. */
+  .modal.pill-sheet[data-flashing='true'] > * {
+    pointer-events: none;
   }
   .pill-sheet-body {
     --pill-sheet-pad-end: 14px;
@@ -6831,8 +7097,8 @@ html[data-scroll-locked='true'] .sheet-head {
       transform: rotate(-45deg) scale(0.78);
     }
   }
-  /* Account for dialog's 1px right border so pill-hero stays concentric (5px + 1px = 6px) */
-  .pill-sheet-bar .pill-hero {
+  /* Account for dialog's 1px right border so solo pill-hero stays concentric (5px + 1px = 6px) */
+  .pill-sheet-actions > .pill-hero {
     margin: 0 calc(var(--pill-inset) - 1px) 0 6px;
   }
   .pill-sheet-actions {
@@ -6847,24 +7113,16 @@ html[data-scroll-locked='true'] .sheet-head {
     overflow-x: auto;
     scrollbar-width: none;
   }
-  @media (max-width: 400px) {
-    .new-chart-sheet .pill-sheet-actions {
-      gap: 0;
-    }
-    .new-chart-sheet .pill-cell {
-      flex-shrink: 1;
-      padding-inline: 5px;
-    }
-    .new-chart-sheet .pill-hero {
-      padding-inline: 9px;
-    }
-  }
-  .modal.pill-sheet[open] .pill-sheet-actions > :not(.pill-hero) {
+  .modal.pill-sheet[open] .pill-sheet-actions > :not(.pill-hero):not(.pill-action-group) {
     animation: pill-sheet-actions-in 240ms var(--pill-ease) 40ms both;
   }
+  .modal.pill-sheet[open] .pill-sheet-bar .pill-action-group,
   .modal.pill-sheet[open] .pill-sheet-bar .pill-hero {
     transform-origin: right center;
     animation: pill-hero-in 280ms var(--pill-ease) 65ms both;
+  }
+  .modal.pill-sheet[open] .pill-sheet-bar .pill-action-group > .pill-hero {
+    animation: none;
   }
   @keyframes pill-sheet-actions-in {
     from {
@@ -6898,6 +7156,7 @@ html[data-scroll-locked='true'] .sheet-head {
     font-weight: 540;
   }
   .pill-sheet-context {
+    position: relative;
     flex: 1;
     min-width: 0;
     padding: 0 12px;
@@ -6906,6 +7165,20 @@ html[data-scroll-locked='true'] .sheet-head {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  @media (max-width: 359px) {
+    .pill-sheet-context {
+      padding: 0 8px;
+    }
+    .pill-sheet-context-lead,
+    .pill-sheet-context-tail {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   }
   /* Keyboard hints mean nothing on a phone, and the rail only fits them whole from 480px. */
   @media (max-width: 479px) {
@@ -8502,11 +8775,17 @@ html[data-scroll-locked='true'] .sheet-head {
     .sheet-page-dot,
     .pill-sheet-dismiss svg,
     .modal.pill-sheet[open] .pill-sheet-actions > *,
+    .modal.pill-sheet[open] .pill-sheet-bar .pill-action-group,
     .modal.pill-sheet[open] .pill-sheet-bar .pill-hero,
+    .pill-hero-success,
+    .pill-hero-tick path,
     .modal.pill-sheet[open],
     .modal.pill-sheet[open]::backdrop {
       transition: none !important;
       animation: none !important;
+    }
+    .pill-hero-tick path {
+      stroke-dashoffset: 0;
     }
   }
 }
@@ -9890,32 +10169,8 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     gap: 8px;
     margin-top: 2px;
   }
-  .new-chart-sheet .pill-cell strong {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    white-space: nowrap;
-  }
-  @media (max-width: 360px) {
-    .new-chart-sheet .pill-cell {
-      padding-inline: 6px;
-    }
-    .new-chart-sheet .pill-cell small {
-      display: none;
-    }
-    .new-chart-sheet .pill-hero {
-      padding-inline: 10px;
-      font-size: 13px;
-    }
-  }
-  @media (max-width: 340px) {
-    .new-chart-sheet .pill-hero svg {
-      display: none;
-    }
-  }
-  .new-chart-hero-quick {
-    background: var(--role-verse) !important;
-    color: #0b1411 !important;
+  html[data-motion='reduced'] .pill-hero-tick path {
+    stroke-dashoffset: 0;
   }
 
   @media (prefers-reduced-motion: reduce) {

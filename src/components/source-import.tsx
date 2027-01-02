@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowRight, Check, Search } from 'lucide-react';
+import { Check, Search } from 'lucide-react';
 import { contentSheetIds } from '@/lib/model-core';
 import { pluralize } from '@/lib/format';
 import type { Chart, LyricSource, Song } from '@/lib/model';
@@ -260,18 +260,12 @@ export function SourceImport({
               ↑↓ Browse · ↵ Preview
             </span>
             <PillHeroButton
+              icon={applying ? undefined : <Check size={15} />}
               disabled={applying || unchanged || (!usable && !keepsSections)}
               aria-describedby={sectioned ? `${id}-replaces` : undefined}
               onClick={() => void apply()}
             >
-              {applying ? (
-                <Busy>Using lyrics…</Busy>
-              ) : (
-                <>
-                  Use these lyrics
-                  <ArrowRight size={15} aria-hidden="true" />
-                </>
-              )}
+              {applying ? <Busy>Using lyrics…</Busy> : 'Use these lyrics'}
             </PillHeroButton>
           </>
         }

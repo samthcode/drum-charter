@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
 import {
+  Check,
   ChevronUp,
   ChevronRight,
   ExternalLink,
@@ -9,6 +10,7 @@ import {
   Pause,
   Play,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import type { Chart, Song } from '@/lib/model';
 import type { TempoSuggestion } from '@/lib/bar-detection';
@@ -36,7 +38,13 @@ import {
   durationLabel,
   numeric,
 } from './ui';
-import { PillCell, PillIconCell, PillHeroButton } from './pill-dock';
+import {
+  PillActionGroup,
+  PillCell,
+  PillIconCell,
+  PillHeroButton,
+  SUCCESS_CLOSE_MS,
+} from './pill-dock';
 
 function PreviewPlay({
   preview,
@@ -138,7 +146,7 @@ export function useSheetAudio({
 }: {
   chart: Chart;
   timing: TimingController;
-  onApplyReview: (review: TimingReview) => void;
+  onApplyReview: (review: TimingReview) => boolean;
   song: Song;
   bpm: number | null;
   tempoSuggestion?: TempoSuggestion | null;
@@ -161,7 +169,22 @@ export function useSheetAudio({
   const { prefs } = usePreferences();
   const { review, dismiss, checking, lookup } = timing;
   const [reviewKey, setReviewKey] = useState<string>();
-  const reviewing = review && review.key === reviewKey;
+  const [appliedSnapshot, setAppliedSnapshot] = useState<{
+    review: TimingReview;
+    chart: Chart;
+  } | null>(null);
+  const [wasOpen, setWasOpen] = useState(detailsOpen);
+  if (wasOpen !== detailsOpen) {
+    setWasOpen(detailsOpen);
+    if (!detailsOpen) {
+      setAppliedSnapshot(null);
+      setReviewKey(undefined);
+    }
+  }
+  const activeReview =
+    appliedSnapshot?.review ?? (review && review.key === reviewKey ? review : null);
+  const activeChart = appliedSnapshot?.chart ?? chart;
+  const reviewing = Boolean(activeReview);
   const detailsRef = useRef<PillSheetHandle>(null);
   const reviewLink = useRef<HTMLButtonElement>(null);
   const reviewBody = useRef<HTMLDivElement>(null);
@@ -282,36 +305,50 @@ export function useSheetAudio({
       }
       className="audio-drawer"
       onClose={() => {
+        setAppliedSnapshot(null);
+        setReviewKey(undefined);
         timing.setEditingTempo(false);
         onCloseDetails();
       }}
       initialFocus=".pill-sheet-dismiss"
       actions={
-        reviewing ? (
-          <>
-            <button
-              type="button"
-              className="pill-sheet-back-btn"
+        reviewing && activeReview ? (
+          <PillActionGroup>
+            <PillHeroButton
+              kind="secondary"
+              icon={<X size={14} />}
               onClick={() => {
                 dismiss();
                 backToPreview();
               }}
             >
               Keep current
-            </button>
+            </PillHeroButton>
             <PillHeroButton
+              icon={<Check size={15} />}
+              succeeded={Boolean(appliedSnapshot)}
+              successLabel="Applied"
               onClick={() => {
+                if (appliedSnapshot) return;
+                const applied = onApplyReview(activeReview);
+                if (applied === false) {
+                  setReviewKey(undefined);
+                  detailsRef.current?.close();
+                  return;
+                }
+                setAppliedSnapshot({ review: activeReview, chart });
                 detailsRef.current?.close({
+                  flashDelayMs: SUCCESS_CLOSE_MS,
                   onAfterClose: () => {
                     setReviewKey(undefined);
-                    onApplyReview(review);
+                    setAppliedSnapshot(null);
                   },
                 });
               }}
             >
               Apply
             </PillHeroButton>
-          </>
+          </PillActionGroup>
         ) : (
           <>
             <PillIconCell label="Change" divided onClick={() => setOptions(true)}>
@@ -339,9 +376,9 @@ export function useSheetAudio({
         )
       }
     >
-      {reviewing ? (
+      {reviewing && activeReview ? (
         <div ref={reviewBody} tabIndex={-1} className={timingStyles.timing}>
-          <TimingSummary chart={chart} review={review} />
+          <TimingSummary chart={activeChart} review={activeReview} />
         </div>
       ) : (
         <>

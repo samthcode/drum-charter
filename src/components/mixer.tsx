@@ -11,7 +11,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { ChevronDown, Redo2, Undo2 } from 'lucide-react';
+import { ChevronDown, Pause, Play, Redo2, Undo2 } from 'lucide-react';
 import { prefersReducedMotion } from '@/lib/motion';
 import {
   faderPlace,
@@ -444,7 +444,11 @@ export function MixerSheet({
               <Redo2 size={17} aria-hidden="true" />
             </PillIconCell>
             {onPlay && (
-              <PillHeroButton data-play="" onClick={onPlay}>
+              <PillHeroButton
+                data-play=""
+                icon={playing ? <Pause size={13} /> : <Play size={13} />}
+                onClick={onPlay}
+              >
                 {/* Both take up room, so that nothing beside it moves. */}
                 <span className={styles.play}>
                   <span data-on={!playing || undefined}>Play</span>

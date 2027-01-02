@@ -10,7 +10,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { BookmarkPlus, House, Link2Off, LoaderCircle, Pin } from 'lucide-react';
+import { ArrowUpRight, BookmarkPlus, House, Link2Off, LoaderCircle, Pin } from 'lucide-react';
 import { scoreMeta, scoreName } from '@/lib/drums';
 import {
   artistLabel,
@@ -234,20 +234,16 @@ function useSaving(item: SharedItem, lyrics?: Lyrics & { ready: HydratedCharts }
   });
 
   const action = place ? (
-    <PillHeroLink href={place}>Open in library</PillHeroLink>
+    <PillHeroLink href={place} icon={<ArrowUpRight size={15} />}>
+      Open in library
+    </PillHeroLink>
   ) : (
     <PillHeroButton
       className={styles.saveAction}
+      icon={<BookmarkPlus size={14} />}
       onClick={() => (looking && !waiting ? setWaiting(true) : save())}
     >
-      {looking && waiting ? (
-        'Save now'
-      ) : (
-        <>
-          <BookmarkPlus size={15} aria-hidden="true" />
-          Save to library
-        </>
-      )}
+      {looking && waiting ? 'Save now' : 'Save to library'}
     </PillHeroButton>
   );
   return {

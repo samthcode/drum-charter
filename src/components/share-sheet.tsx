@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, Download, Share } from 'lucide-react';
+import { Copy, Download, Share } from 'lucide-react';
 import { downloadLibraryBackup, downloadProjectBackup } from '@/lib/backup';
 import { scoreName, type DrumSheet } from '@/lib/drums';
 import { pluralize } from '@/lib/format';
@@ -22,7 +22,7 @@ import {
 } from '@/lib/share/link';
 import { qrCode, qrPath, QR_QUIET, type QrCode } from '@/lib/share/qr';
 import { useLyricNotice } from './lyric-notice';
-import { PillChoiceStrip, PillHeroButton } from './pill-dock';
+import { PillActionGroup, PillChoiceStrip, PillHeroButton } from './pill-dock';
 import { PillSheet } from './ui';
 import { useBackupCheck } from './use-backup-check';
 import { useWorkspace } from './workspace';
@@ -189,6 +189,7 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
   const [withLyrics, setWithLyrics] = useState(hasLyrics);
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
   const [copyAttempt, setCopyAttempt] = useState(0);
+  const copySeqRef = useRef(0);
   const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
   const addressRef = useRef<HTMLLabelElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -263,6 +264,8 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
   const shownBanner = banner ?? keptBanner;
 
   function chooseLyrics(next: boolean) {
+    copySeqRef.current += 1;
+    clearTimeout(resting.current);
     setWithLyrics(next);
     setCopied(null);
   }
@@ -278,8 +281,10 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
   }
   const copy = () =>
     hand((address) => {
+      const seq = ++copySeqRef.current;
       clearTimeout(resting.current);
       const say = (result: 'yes' | 'failed') => {
+        if (copySeqRef.current !== seq) return;
         setCopied(result);
         if (result === 'failed') setCopyAttempt((n) => n + 1);
         if (result === 'yes') resting.current = setTimeout(() => setCopied(null), 2400);
@@ -339,43 +344,42 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
         initialFocus="[data-share-primary]"
         pageKey="share"
         actions={
-          size === 'none' ? (
-            <PillHeroButton
-              data-share-primary=""
-              onClick={() => void reportBackup(subject.backup(), subject.backedUp)}
-            >
-              <Download size={15} aria-hidden="true" />
-              Download backup
-            </PillHeroButton>
-          ) : (
-            <>
-              {canShare && (
-                <PillHeroButton
-                  kind="secondary"
-                  iconOnly
-                  aria-label="Share link"
-                  title="Share link"
-                  disabled={!url}
-                  onClick={share}
-                >
-                  <Share size={16} aria-hidden="true" />
-                </PillHeroButton>
-              )}
+          <PillActionGroup transitionKey={size === 'none' ? 'backup' : 'link'}>
+            {size === 'none' ? (
               <PillHeroButton
-                className={styles.copyAction}
                 data-share-primary=""
-                disabled={!url}
-                onClick={copy}
+                icon={<Download size={14} />}
+                onClick={() => void reportBackup(subject.backup(), subject.backedUp)}
               >
-                {copied === 'yes' ? (
-                  <Check size={15} aria-hidden="true" />
-                ) : (
-                  <Copy size={15} aria-hidden="true" />
-                )}
-                {copied === 'yes' ? 'Copied' : 'Copy link'}
+                Download backup
               </PillHeroButton>
-            </>
-          )
+            ) : (
+              <>
+                {canShare && (
+                  <PillHeroButton
+                    kind="secondary"
+                    iconOnly
+                    aria-label="Share link"
+                    title="Share link"
+                    disabled={!url}
+                    onClick={share}
+                  >
+                    <Share size={15} aria-hidden="true" />
+                  </PillHeroButton>
+                )}
+                <PillHeroButton
+                  data-share-primary=""
+                  icon={<Copy size={14} />}
+                  succeeded={copied === 'yes'}
+                  successLabel="Copied"
+                  disabled={!url}
+                  onClick={copy}
+                >
+                  Copy link
+                </PillHeroButton>
+              </>
+            )}
+          </PillActionGroup>
         }
       >
         <div className={styles.body} data-size={size} data-alone={!hasLyrics || undefined}>

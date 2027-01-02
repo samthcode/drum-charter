@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { ChevronRight, LoaderCircle } from 'lucide-react';
+import { Check, ChevronRight, LoaderCircle, X } from 'lucide-react';
 import type { Chart } from '@/lib/model-core';
 import { sectionStart } from '@/lib/section-tempo';
 import { sheetLabel } from '@/lib/sheet';
@@ -10,7 +10,7 @@ import { tempoText } from '@/lib/tempo-unit';
 import type { TimingReview } from '@/lib/timing-review';
 import { usePreferences } from './preferences';
 import { PillSheet, type PillSheetHandle } from './ui';
-import { PillHeroButton } from './pill-dock';
+import { PillActionGroup, PillHeroButton, SUCCESS_CLOSE_MS, useSuccessFlash } from './pill-dock';
 import type { useTimingReview } from './use-timing-review';
 import timingStyles from './tempo-controls.module.css';
 
@@ -68,10 +68,15 @@ export function TimingPrompt({
 }: {
   chart: Chart;
   timing: TimingController;
-  onApply: (review: TimingReview) => void;
+  onApply: (review: TimingReview) => boolean;
 }) {
   const sheet = useRef<PillSheetHandle>(null);
   const [openKey, setOpenKey] = useState<string>();
+  const [appliedSnapshot, setAppliedSnapshot] = useState<{
+    review: TimingReview;
+    chart: Chart;
+  } | null>(null);
+  const applyFlash = useSuccessFlash(0);
   const { review, dismiss } = timing;
   const { bpm } = chart.content;
   const label =
@@ -82,8 +87,11 @@ export function TimingPrompt({
   // Keep only the text for the closing transition. Actions always use the live review.
   const [lastLabel, setLastLabel] = useState(label);
   if (label && label !== lastLabel) setLastLabel(label);
-  if (openKey && openKey !== review?.key) setOpenKey(undefined);
-  if (!lastLabel) return null;
+  if (openKey && !appliedSnapshot && openKey !== review?.key) setOpenKey(undefined);
+  const activeReview =
+    appliedSnapshot?.review ?? (review && openKey === review.key ? review : null);
+  const activeChart = appliedSnapshot?.chart ?? chart;
+  if (!lastLabel && !activeReview) return null;
   return (
     <>
       <div className={timingStyles.prompt} inert={!review} aria-hidden={!review}>
@@ -102,31 +110,50 @@ export function TimingPrompt({
           </button>
         </div>
       </div>
-      {review && openKey === review.key && (
+      {activeReview && (
         <PillSheet
           sheetRef={sheet}
           title="Review timing"
           initialFocus=".pill-sheet-dismiss"
-          onClose={() => setOpenKey(undefined)}
+          onClose={() => {
+            applyFlash.reset();
+            setAppliedSnapshot(null);
+            setOpenKey(undefined);
+          }}
           actions={
-            <>
-              <button
-                type="button"
-                className="pill-sheet-back-btn"
+            <PillActionGroup>
+              <PillHeroButton
+                kind="secondary"
+                icon={<X size={14} />}
                 onClick={() => sheet.current?.close({ onAfterClose: dismiss })}
               >
                 Keep current
-              </button>
+              </PillHeroButton>
               <PillHeroButton
-                onClick={() => sheet.current?.close({ onAfterClose: () => onApply(review) })}
+                icon={<Check size={15} />}
+                succeeded={applyFlash.succeeded}
+                successLabel="Applied"
+                onClick={() => {
+                  if (applyFlash.succeeded) return;
+                  const applied = onApply(activeReview);
+                  if (applied === false) {
+                    sheet.current?.close();
+                    return;
+                  }
+                  setAppliedSnapshot({ review: activeReview, chart });
+                  applyFlash.trigger();
+                  sheet.current?.close({
+                    flashDelayMs: SUCCESS_CLOSE_MS,
+                  });
+                }}
               >
                 Apply
               </PillHeroButton>
-            </>
+            </PillActionGroup>
           }
         >
           <div className={timingStyles.timing}>
-            <TimingSummary chart={chart} review={review} />
+            <TimingSummary chart={activeChart} review={activeReview} />
           </div>
         </PillSheet>
       )}

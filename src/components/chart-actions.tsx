@@ -42,7 +42,7 @@ import { sheetLines } from '@/lib/sheet';
 import { canStartAgain, type StartAgainChoice } from '@/lib/start-again';
 import { useToast } from './toast';
 import { Field, PillSheet, type PillSheetHandle } from './ui';
-import { PillHeroButton, PillIconCell } from './pill-dock';
+import { PillHeroButton, PillIconCell, SUCCESS_CLOSE_MS, useSuccessFlash } from './pill-dock';
 import { StartAgainSheet } from './start-again-sheet';
 import { useWorkspace } from './workspace';
 import { LyricSizeSlider } from './lyric-size-slider';
@@ -211,6 +211,7 @@ export function ChartActionsSheet({
   const lyricsFormId = useId();
   const songFormId = useId();
   const detailSheetRef = useRef<PillSheetHandle>(null);
+  const saveFlash = useSuccessFlash(0);
   const songDirty =
     detail === 'song' &&
     (titleDraft.trim() !== (song?.title ?? songTitle) ||
@@ -400,13 +401,22 @@ export function ChartActionsSheet({
         <PillSheet
           sheetRef={detailSheetRef}
           title="Lyric text size"
-          onClose={() => setDetail(null)}
+          onClose={() => {
+            saveFlash.reset();
+            setDetail(null);
+          }}
           closeLabel="Cancel"
           initialFocus="input"
           actions={
             <>
               <span className="pill-sheet-context">{draft}px</span>
-              <PillHeroButton type="submit" form={lyricsFormId}>
+              <PillHeroButton
+                type="submit"
+                form={lyricsFormId}
+                icon={<Check size={15} />}
+                succeeded={saveFlash.succeeded}
+                successLabel="Saved"
+              >
                 Save
               </PillHeroButton>
             </>
@@ -416,8 +426,10 @@ export function ChartActionsSheet({
             id={lyricsFormId}
             onSubmit={(event) => {
               event.preventDefault();
+              if (saveFlash.succeeded) return;
               onLyricSizeChange(Number(draft));
-              detailSheetRef.current?.close({ bump: true });
+              saveFlash.trigger();
+              detailSheetRef.current?.close({ bump: true, flashDelayMs: SUCCESS_CLOSE_MS });
             }}
           >
             <LyricSizeSlider value={Number(draft)} onChange={(value) => setDraft(String(value))} />
@@ -439,11 +451,21 @@ export function ChartActionsSheet({
           sheetRef={detailSheetRef}
           title="Song details"
           onBeforeDismiss={discard.onBeforeDismiss}
-          onClose={() => setDetail(null)}
+          onClose={() => {
+            saveFlash.reset();
+            setDetail(null);
+          }}
           closeLabel="Cancel"
           initialFocus="input"
           actions={
-            <PillHeroButton type="submit" form={songFormId} disabled={!titleDraft.trim()}>
+            <PillHeroButton
+              type="submit"
+              form={songFormId}
+              icon={<Check size={15} />}
+              succeeded={saveFlash.succeeded}
+              successLabel="Saved"
+              disabled={!titleDraft.trim()}
+            >
               Save
             </PillHeroButton>
           }
@@ -453,15 +475,19 @@ export function ChartActionsSheet({
             onSubmit={(event) => {
               event.preventDefault();
               const nextTitle = titleDraft.trim();
-              if (!nextTitle) return;
+              if (!nextTitle || saveFlash.succeeded) return;
               mutate((lib) => {
                 const stored = lib.songs.find((item) => item.id === chart.songId);
                 if (!stored) return;
                 stored.title = nextTitle;
                 stored.artist = artistDraft.trim();
               });
-              detailSheetRef.current?.close({ bump: true });
-              showToast('Song updated');
+              saveFlash.trigger();
+              detailSheetRef.current?.close({
+                bump: true,
+                flashDelayMs: SUCCESS_CLOSE_MS,
+                onAfterClose: () => showToast('Song updated'),
+              });
             }}
           >
             <Field label="Song title">

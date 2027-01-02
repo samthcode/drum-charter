@@ -7,7 +7,7 @@ import { previewParams } from '@/lib/preview-discovery';
 import type { PreviewCandidate } from '@/lib/preview-matching';
 import { api } from '@/lib/music-api';
 import { Button, Busy, durationLabel, ErrorMessage, Field, PillSheet } from './ui';
-import { PillHeroButton } from './pill-dock';
+import { PillActionGroup, PillHeroButton } from './pill-dock';
 
 export function PreviewOptions({
   song,
@@ -77,31 +77,29 @@ export function PreviewOptions({
       onClose={onClose}
       actions={
         <>
-          {song.previewMatch && (
-            <button
-              type="button"
-              className="pill-cell pill-vdiv"
-              aria-label="Use automatic match"
-              onClick={() => onChoose(null)}
-            >
-              <small aria-hidden="true">Reset</small>
-              <strong>
-                <RotateCcw size={13} aria-hidden="true" />
-                <span>Auto match</span>
-              </strong>
-            </button>
-          )}
           <span className="pill-sheet-context">{choices.length} recordings</span>
-          <PillHeroButton
-            type="submit"
-            form="preview-options-search-form"
-            aria-label="Search recordings"
-            disabled={!title.trim()}
-            aria-busy={busy}
-          >
-            <Search size={14} aria-hidden="true" />
-            Search
-          </PillHeroButton>
+          <PillActionGroup>
+            {song.previewMatch && (
+              <PillHeroButton
+                kind="secondary"
+                icon={<RotateCcw size={14} />}
+                aria-label="Use automatic match"
+                onClick={() => onChoose(null)}
+              >
+                Auto match
+              </PillHeroButton>
+            )}
+            <PillHeroButton
+              type="submit"
+              form="preview-options-search-form"
+              icon={<Search size={14} />}
+              aria-label="Search recordings"
+              disabled={!title.trim()}
+              aria-busy={busy}
+            >
+              Search
+            </PillHeroButton>
+          </PillActionGroup>
         </>
       }
     >

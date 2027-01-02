@@ -679,48 +679,17 @@ export function PillIconCell({
   );
 }
 
-/** High-contrast inset CTA button inside PillDock or PillSheet bottom bar. */
-export function PillHeroButton({
-  children,
-  kind = 'primary',
-  iconOnly = false,
-  className = '',
-  ref,
-  ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
-  kind?: 'primary' | 'accent' | 'danger' | 'secondary';
-  iconOnly?: boolean;
-  ref?: Ref<HTMLButtonElement>;
-}) {
-  return (
-    <button
-      ref={ref}
-      type="button"
-      className={`pill-hero pill-hero-${kind} ${iconOnly ? 'pill-hero-icon' : ''} ${className}`}
-      {...props}
-    >
-      {children}
-    </button>
-  );
-}
-
-export function PillHeroLink({
-  href,
-  children,
-  kind = 'primary',
-  className = '',
-}: {
-  href: string;
-  children: ReactNode;
-  kind?: 'primary' | 'accent' | 'secondary';
-  className?: string;
-}) {
-  return (
-    <Link href={href} className={`pill-hero pill-hero-${kind} ${className}`}>
-      {children}
-    </Link>
-  );
-}
+export {
+  PillActionGroup,
+  PillHeroButton,
+  PillHeroLink,
+  SUCCESS_CLOSE_MS,
+  SUCCESS_HOLD_MS,
+  useSuccessFlash,
+  type PillActionTone,
+  type PillHeroButtonProps,
+  type PillHeroLinkProps,
+} from './pill-actions';
 
 export type PillChoiceOption<T extends string> = {
   value: T;
