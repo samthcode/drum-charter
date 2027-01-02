@@ -146,7 +146,7 @@ export function useSheetAudio({
 }: {
   chart: Chart;
   timing: TimingController;
-  onApplyReview: (review: TimingReview) => boolean | void;
+  onApplyReview: (review: TimingReview) => boolean;
   song: Song;
   bpm: number | null;
   tempoSuggestion?: TempoSuggestion | null;

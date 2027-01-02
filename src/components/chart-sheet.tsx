@@ -3049,7 +3049,7 @@ function SheetDock({
   clickBeat: number | null;
   onBpm: (value: number | null, remember?: boolean) => void;
   onReading: (reading: TempoReading) => void;
-  onApplyReview: (review: TimingReview) => void;
+  onApplyReview: (review: TimingReview) => boolean;
   onPreviewStart: () => void;
   onOpenReference: () => void;
   onToggleClick: () => void;

@@ -68,7 +68,7 @@ export function TimingPrompt({
 }: {
   chart: Chart;
   timing: TimingController;
-  onApply: (review: TimingReview) => boolean | void;
+  onApply: (review: TimingReview) => boolean;
 }) {
   const sheet = useRef<PillSheetHandle>(null);
   const [openKey, setOpenKey] = useState<string>();

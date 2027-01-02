@@ -143,6 +143,7 @@ function useHeroWidthSpring(
       springRef.current = null;
       el.style.width = '';
       el.style.minWidth = '';
+      delete el.dataset.widthMorphing;
       const w = el.getBoundingClientRect().width;
       if (w > 10) prevWidthRef.current = w;
       return;
@@ -160,6 +161,7 @@ function useHeroWidthSpring(
     // Measure natural destination width with inline sizing cleared.
     el.style.width = '';
     el.style.minWidth = '';
+    delete el.dataset.widthMorphing;
     const target = el.getBoundingClientRect().width;
     prevWidthRef.current = target;
 
@@ -542,10 +544,18 @@ export function PillActionGroup({
       const glyph = fadeInGlyph
         ? btn.querySelector<HTMLElement>(':scope > .pill-hero-body > .pill-hero-glyph')
         : null;
+      const body = glyph ? glyph.parentElement : null;
+      const glyphW = glyph ? glyph.getBoundingClientRect().width : 0;
+      const bodyGap = body
+        ? parseFloat(getComputedStyle(body).columnGap || getComputedStyle(body).gap) || 0
+        : 0;
       btn.style.width = `${from.toFixed(2)}px`;
       btn.style.minWidth = '0px';
       btn.dataset.widthMorphing = 'true';
-      if (glyph) {
+      if (glyph && glyphW > 0) {
+        glyph.style.width = '0px';
+        glyph.style.marginRight = `${(-bodyGap).toFixed(2)}px`;
+        glyph.style.overflow = 'hidden';
         glyph.style.opacity = '0';
         glyph.style.transform = 'scale(0.65)';
       }
@@ -556,6 +566,9 @@ export function PillActionGroup({
         btn.style.minWidth = '';
         delete btn.dataset.widthMorphing;
         if (glyph) {
+          glyph.style.width = '';
+          glyph.style.marginRight = '';
+          glyph.style.overflow = '';
           glyph.style.opacity = '';
           glyph.style.transform = '';
         }
@@ -567,9 +580,11 @@ export function PillActionGroup({
         precision: 0.25,
         onUpdate: (v) => {
           btn.style.width = `${Math.max(36, v).toFixed(2)}px`;
-          if (glyph && span > 0) {
+          if (glyph && glyphW > 0 && span > 0) {
             const p = Math.max(0, Math.min(1, (v - from) / span));
             const op = Math.max(0, Math.min(1, (p - 0.15) / 0.85));
+            glyph.style.width = `${(glyphW * p).toFixed(2)}px`;
+            glyph.style.marginRight = `${(-bodyGap * (1 - p)).toFixed(2)}px`;
             glyph.style.opacity = op.toFixed(3);
             glyph.style.transform = `scale(${(0.65 + 0.35 * p).toFixed(3)})`;
           }
