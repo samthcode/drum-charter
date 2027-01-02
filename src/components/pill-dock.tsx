@@ -220,52 +220,62 @@ export function PillDock({
     prevPanel.current = activePanel;
   }, [activePanel, stageRef]);
 
+  const closePanelRef = useRef(onClosePanel);
+  const outsideDismissRef = useRef(onOutsideDismiss);
+  const blankPressRef = useRef<{ id: number; x: number; y: number } | null>(null);
+  useLayoutEffect(() => {
+    closePanelRef.current = onClosePanel;
+    outsideDismissRef.current = onOutsideDismiss;
+  }, [onClosePanel, onOutsideDismiss]);
+
   useEffect(() => {
-    const outsideHandler = onOutsideDismiss ?? onClosePanel;
-    if (!panelOpen || (!onClosePanel && !outsideHandler)) return;
+    if (!panelOpen) return;
     // Collapsing a panel on touch-down can interrupt WebKit's click on the page.
     // Dismiss in capture-phase click so interactive targets activate on the first tap
     // (even when they stop propagation), and fall back to a non-moved pointer-up on
     // blank non-interactive space where iOS Safari may not emit a synthetic click.
     const INTERACTIVE =
       'button, a, input, select, textarea, label, summary, [role="button"], [role="option"], [role="menuitem"], [role="tab"], [role="switch"], [role="slider"], [tabindex]';
-    let blankPress: { id: number; x: number; y: number } | null = null;
     const isOutside = (target: EventTarget | null): target is Element =>
       target instanceof Element &&
       !target.closest('.pill-dock-stage') &&
       !target.closest('dialog[open]');
+    const outsideHandler = () => outsideDismissRef.current ?? closePanelRef.current;
     const onPointerDown = (event: PointerEvent) => {
       if (!event.isPrimary || !isOutside(event.target) || event.target.closest(INTERACTIVE)) {
-        blankPress = null;
+        blankPressRef.current = null;
         return;
       }
-      blankPress = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      blankPressRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
     };
     const onPointerUp = (event: PointerEvent) => {
-      const start = blankPress;
-      blankPress = null;
-      if (!outsideHandler || !start || start.id !== event.pointerId) return;
+      const start = blankPressRef.current;
+      blankPressRef.current = null;
+      const handler = outsideHandler();
+      if (!handler || !start || start.id !== event.pointerId) return;
       if (Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 10) return;
       if (!isOutside(event.target) || event.target.closest(INTERACTIVE)) return;
       keyboard.current = false;
-      outsideHandler();
+      handler();
     };
     const onPointerCancel = () => {
-      blankPress = null;
+      blankPressRef.current = null;
     };
     const dismiss = (event: MouseEvent) => {
-      blankPress = null;
-      if (!outsideHandler || !isOutside(event.target)) return;
+      blankPressRef.current = null;
+      const handler = outsideHandler();
+      if (!handler || !isOutside(event.target)) return;
       keyboard.current = false;
-      outsideHandler();
+      handler();
     };
     const escape = (event: KeyboardEvent) => {
-      if (!onClosePanel) return;
+      const handler = closePanelRef.current;
+      if (!handler) return;
       if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
       if (document.querySelector('dialog[open]')) return;
       keyboard.current = true;
       event.preventDefault();
-      onClosePanel();
+      handler();
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('pointerup', onPointerUp, true);
@@ -273,13 +283,14 @@ export function PillDock({
     document.addEventListener('click', dismiss, true);
     document.addEventListener('keydown', escape);
     return () => {
+      blankPressRef.current = null;
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('pointerup', onPointerUp, true);
       document.removeEventListener('pointercancel', onPointerCancel, true);
       document.removeEventListener('click', dismiss, true);
       document.removeEventListener('keydown', escape);
     };
-  }, [panelOpen, onClosePanel, onOutsideDismiss]);
+  }, [panelOpen]);
 
   const hideIdleShelf = !shelf || shelfHidden;
   // Hold a notification back while a sheet hides the dock, so its spring is seen.

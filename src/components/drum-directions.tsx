@@ -88,7 +88,6 @@ export function PhraseTools({
         closeLabel="Close phrase"
         onBeforeDismiss={discard.onBeforeDismiss}
         onClose={close}
-        holdHeight
         morphKey={page}
         actions={
           <PillChoiceStrip

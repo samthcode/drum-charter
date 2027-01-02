@@ -5742,9 +5742,9 @@ html[data-scroll-locked='true'] .sheet-head {
   }
 
   /* Upward-morphing Living Pill Sheet (<dialog class="modal pill-sheet">)
-     Shares exact width, bottom position, border hairline, and 27px bottom corner radius with PillDock. */
-  .modal.pill-sheet {
-    --pill-ease: cubic-bezier(0.32, 0.72, 0, 1);
+     Shares exact width, bottom position, border hairline, and 27px bottom corner radius with PillDock.
+     Keep spacing/inset token defaults at zero specificity so single-class sheet modifiers always win. */
+  :where(.modal.pill-sheet) {
     --pill-sheet-pad-top: 18px;
     --pill-sheet-pad-inline: 18px;
     --pill-sheet-pad-end: 14px;
@@ -5752,6 +5752,9 @@ html[data-scroll-locked='true'] .sheet-head {
     --pill-sheet-inset-top: 0px;
     --pill-sheet-inset-start: 0px;
     --pill-sheet-bar-bleed-start: 0px;
+  }
+  .modal.pill-sheet {
+    --pill-ease: cubic-bezier(0.32, 0.72, 0, 1);
     position: fixed;
     top: auto;
     right: 0;
@@ -5795,12 +5798,15 @@ html[data-scroll-locked='true'] .sheet-head {
     }
   }
   .modal.pill-sheet[data-scroll='inner'] > .pill-sheet-body {
-    overflow: clip;
+    /* Stay overflow: hidden (not clip) so revealFocusedSheetField can still scroll a focused
+       header/search input into view when a landscape keyboard leaves very little height. */
+    overflow: hidden;
   }
   .modal.pill-sheet[data-hold-height='true']:not(
       [data-morphing='true'],
       [data-closing='true'],
       [data-dragging='true'],
+      [data-hold-suspend='true'],
       .pill-sheet-ghost,
       .pill-sheet-swap-out
     ) {
@@ -5871,8 +5877,8 @@ html[data-scroll-locked='true'] .sheet-head {
   .modal.pill-sheet[data-dragging='true'] {
     will-change: height, border-radius, transform;
   }
-  .modal.pill-sheet[data-morphing='true'] .pill-sheet-body,
-  .modal.pill-sheet[data-closing='true'] .pill-sheet-body {
+  .modal.pill-sheet[data-morphing='true'] > .pill-sheet-body,
+  .modal.pill-sheet[data-closing='true'] > .pill-sheet-body {
     overflow: hidden;
     will-change: opacity, transform;
   }
@@ -5889,18 +5895,18 @@ html[data-scroll-locked='true'] .sheet-head {
     > .pill-sheet-body {
     will-change: opacity;
   }
-  .modal.pill-sheet[data-morphing='true'] .pill-sheet-body {
+  .modal.pill-sheet[data-morphing='true'] > .pill-sheet-body {
     /* The browser would otherwise nudge a scrolled form while its height springs. */
     overflow-anchor: none;
     animation: pill-sheet-body-in 160ms var(--ease-out) 50ms both;
   }
-  .modal.pill-sheet[data-morphing='true'] .pill-sheet-footer {
+  .modal.pill-sheet[data-morphing='true'] > .pill-sheet-footer {
     animation: pill-sheet-body-in 160ms var(--ease-out) 50ms both;
   }
-  .modal.pill-sheet[data-morphing='true'] .pill-sheet-bar {
+  .modal.pill-sheet[data-morphing='true'] > .pill-sheet-bar {
     animation: pill-sheet-bar-in 150ms var(--ease-out) 50ms both;
   }
-  .modal.pill-sheet[data-morphing='true'] .pill-sheet-wash {
+  .modal.pill-sheet[data-morphing='true'] > .pill-sheet-wash {
     animation: pill-sheet-wash-in 280ms var(--ease-out) 30ms both;
   }
   .modal.pill-sheet[data-closing='true'],
@@ -6056,6 +6062,7 @@ html[data-scroll-locked='true'] .sheet-head {
   /* The previous sheet's content, fading out inside the sheet that replaced it: the body
      rides the top edge, the actions stay on the bar. */
   .modal.pill-sheet.pill-sheet-swap-out {
+    --pill-sheet-bar-bleed-start: 0px;
     position: absolute;
     top: auto;
     right: 0;

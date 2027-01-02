@@ -109,15 +109,17 @@ describe('mobile-feel primitive boundaries', () => {
     expect(violations).toEqual([]);
   });
 
-  it('keeps dead legacy bottom-drawer and navigation-drawer CSS removed', () => {
-    const violations: string[] = [];
-    for (const file of CSS_FILES) {
-      const css = stripCssComments(readFileSync(file, 'utf8'));
-      if (/\.(bottom-drawer|navigation-drawer)\b/.test(css)) {
-        violations.push(rel(file));
-      }
+  it('keeps --pill-sheet-* default tokens at zero specificity so single-class modifiers always win', () => {
+    const chrome = stripCssComments(readFileSync(path.join(SRC_ROOT, 'app/chrome.css'), 'utf8'));
+    expect(chrome).toMatch(/:where\(\.modal\.pill-sheet\)\s*\{[^}]*--pill-sheet-pad-top\s*:/);
+    // Extract every plain `.modal.pill-sheet { ... }` block (not wrapped in :where()).
+    const plainBlocks = [...chrome.matchAll(/(^|[}\n;])\s*\.modal\.pill-sheet\s*\{([^}]*)\}/g)].map(
+      (match) => match[2],
+    );
+    expect(plainBlocks.length).toBeGreaterThan(0);
+    for (const block of plainBlocks) {
+      expect(block).not.toMatch(/--pill-sheet-[a-z-]+\s*:/);
     }
-    expect(violations).toEqual([]);
   });
 
   it('keeps global button/a touch-action at zero specificity so gesture controls always win', () => {

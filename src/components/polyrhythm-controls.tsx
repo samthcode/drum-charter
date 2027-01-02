@@ -114,6 +114,11 @@ function LayerMenu({
     offsetPx: 6,
   });
   const menu = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(close);
+  const blankPressRef = useRef<{ id: number; x: number; y: number } | null>(null);
+  useLayoutEffect(() => {
+    closeRef.current = close;
+  }, [close]);
   useLayoutEffect(() => attachTrigger(anchor), [anchor, attachTrigger]);
   useLayoutEffect(() => {
     if (container) menu.current?.querySelector('button')?.focus({ preventScroll: true });
@@ -121,52 +126,73 @@ function LayerMenu({
   useEffect(() => {
     const INTERACTIVE =
       'button, a, input, select, textarea, label, [role="button"], [role="menuitem"], [role="slider"]';
-    let blankPress: { id: number; x: number; y: number } | null = null;
     const isOutside = (target: EventTarget | null): target is Element =>
       target instanceof Element && !menu.current?.contains(target) && !anchor.contains(target);
     const onPointerDown = (event: globalThis.PointerEvent) => {
-      if (!event.isPrimary || !isOutside(event.target) || event.target.closest(INTERACTIVE)) {
-        blankPress = null;
+      if (!event.isPrimary || !isOutside(event.target)) {
+        blankPressRef.current = null;
         return;
       }
-      blankPress = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      // Drawing on the BeatPad or any drag/scrub control closes the floating menu at once
+      // without intercepting the gesture, so it never obscures the stave while writing.
+      if (event.target.closest('[data-sheet-gesture]')) {
+        blankPressRef.current = null;
+        closeRef.current(false);
+        return;
+      }
+      if (event.target.closest(INTERACTIVE)) {
+        blankPressRef.current = null;
+        return;
+      }
+      blankPressRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    };
+    const onPointerMove = (event: globalThis.PointerEvent) => {
+      const start = blankPressRef.current;
+      if (!start || start.id !== event.pointerId) return;
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 10) {
+        blankPressRef.current = null;
+        closeRef.current(false);
+      }
     };
     const onPointerUp = (event: globalThis.PointerEvent) => {
-      const start = blankPress;
-      blankPress = null;
+      const start = blankPressRef.current;
+      blankPressRef.current = null;
       if (!start || start.id !== event.pointerId) return;
       if (Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 10) return;
       if (!isOutside(event.target) || event.target.closest(INTERACTIVE)) return;
-      close(false);
+      closeRef.current(false);
     };
     const onPointerCancel = () => {
-      blankPress = null;
+      blankPressRef.current = null;
     };
     const outside = (event: Event) => {
-      blankPress = null;
+      blankPressRef.current = null;
       if (!isOutside(event.target)) return;
-      close(false);
+      closeRef.current(false);
     };
     // A tap that opens the menu leaves the focus on its label, so Escape has to reach it from there.
     const escape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
-      close(true);
+      closeRef.current(true);
     };
     window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointermove', onPointerMove, true);
     window.addEventListener('pointerup', onPointerUp, true);
     window.addEventListener('pointercancel', onPointerCancel, true);
     window.addEventListener('click', outside, true);
     window.addEventListener('keydown', escape, true);
     return () => {
+      blankPressRef.current = null;
       window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointermove', onPointerMove, true);
       window.removeEventListener('pointerup', onPointerUp, true);
       window.removeEventListener('pointercancel', onPointerCancel, true);
       window.removeEventListener('click', outside, true);
       window.removeEventListener('keydown', escape, true);
     };
-  });
+  }, [anchor]);
   function onKeyDown(event: KeyboardEvent) {
     const buttons = [...(menu.current?.querySelectorAll('button') ?? [])];
     const at = buttons.indexOf(document.activeElement as HTMLButtonElement);

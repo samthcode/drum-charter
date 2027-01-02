@@ -29,12 +29,14 @@
     transparent
   );
 }
-/* Hide the floating footer while a PillSheet (e.g. discard confirmation) sits open above it. */
+/* Hide the floating footer while a PillSheet (e.g. discard confirmation) sits open above it,
+   and fade it back in smoothly when the sheet lands (matching PillDock's return). */
 :global(.app-shell:has(dialog.pill-sheet[open])) .footer,
 :global(.app-shell:has(> .pill-sheet-ghost:not([data-landing]))) .footer {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
+  transition: none;
 }
 .scroll {
   flex: 1;
@@ -56,6 +58,12 @@
   background: #08080c;
   border: 1px solid rgba(255, 255, 255, 0.14);
   overflow: hidden;
+  transition: opacity 200ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+@media (prefers-reduced-motion: reduce) {
+  .footer {
+    transition: none;
+  }
 }
 .footer button {
   height: 100%;

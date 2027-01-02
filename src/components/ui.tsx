@@ -1000,7 +1000,8 @@ function copySheet(dialog: HTMLDialogElement): SheetGhost | null {
   const ghost = document.createElement('div');
   for (const { name, value } of [...dialog.attributes]) {
     if (name === 'id' || name === 'tabindex' || name.startsWith('aria-')) continue;
-    if (['data-morphing', 'data-dragging', 'data-covered'].includes(name)) continue;
+    if (['data-morphing', 'data-dragging', 'data-covered', 'data-hold-suspend'].includes(name))
+      continue;
     if (name === 'data-closing' && !wasClosing) continue;
     ghost.setAttribute(name, value);
   }
@@ -1272,6 +1273,10 @@ function swapSheetContent(
     );
     const wrap = document.createElement('div');
     wrap.className = copy.ghost.className.replace('pill-sheet-ghost', 'pill-sheet-swap-out');
+    if (copy.ghost.dataset.liftBody) wrap.dataset.liftBody = copy.ghost.dataset.liftBody;
+    if (copy.ghost.hasAttribute('data-video-hidden')) {
+      wrap.setAttribute('data-video-hidden', copy.ghost.getAttribute('data-video-hidden') ?? '');
+    }
     wrap.setAttribute('aria-hidden', 'true');
     wrap.inert = true;
     // Sheet-specific size rules (the score preview's and editor's) must not crop the layer.
@@ -1996,6 +2001,7 @@ function useDialogLifecycle({
         }
         lockMorphSections(body);
         d.dataset.dragging = 'true';
+        d.dataset.holdSuspend = 'true';
         d.dispatchEvent(new Event(SHEET_DRAG));
       }
 
@@ -2027,6 +2033,9 @@ function useDialogLifecycle({
         return;
       }
       dragState = 'idle';
+      // Measure before releasing dragging/hold-suspend so holdHeight sheets never snap to
+      // their held min-height before the swipe-close ghost or snap-back spring reads height.
+      const fromHeight = d.getBoundingClientRect().height;
       delete d.dataset.dragging;
 
       const releaseVelocityY = performance.now() - lastTime > 100 ? 0 : velocityY;
@@ -2042,6 +2051,8 @@ function useDialogLifecycle({
         }) &&
         dismissGuard.current?.() !== false
       ) {
+        // Keep data-hold-suspend set through requestClose -> copySheet so the closing ghost
+        // captures the pulled height instead of snapping back to full held height.
         requestClose({
           initialVelocityPxMs: Math.max(0, releaseVelocityY),
           bump: true,
@@ -2051,6 +2062,7 @@ function useDialogLifecycle({
 
       // Snap back on the B2 snap spring (no rubber-band/fling under reduced motion).
       if (prefersReducedMotion()) {
+        delete d.dataset.holdSuspend;
         unlockMorphSections(body);
         d.style.height = '';
         d.style.maxHeight = '';
@@ -2064,10 +2076,13 @@ function useDialogLifecycle({
         return;
       }
 
-      const fromHeight = d.getBoundingClientRect().height;
+      // Measure resting natural height (including any held min-height), then keep the held
+      // min-height suspended until the snap-back spring finishes so it never overrides height.
+      delete d.dataset.holdSuspend;
       const natural = naturalSheetHeight(d);
       const snapTargetHeight = Math.min(natural, measureSheetHeightBounds(d).restingMax);
-      heightSpringRef.current = runSpring({
+      d.dataset.holdSuspend = 'true';
+      const spring = runSpring({
         from: fromHeight,
         to: snapTargetHeight,
         velocity: pulledHeight < dragStartHeight ? -releaseVelocityY * 1000 : 0,
@@ -2079,6 +2094,7 @@ function useDialogLifecycle({
         },
         onComplete: () => {
           heightSpringRef.current = null;
+          delete d.dataset.holdSuspend;
           unlockMorphSections(body);
           d.style.transition = '';
           d.style.height = '';
@@ -2089,8 +2105,15 @@ function useDialogLifecycle({
             body.style.transition = '';
             body.style.opacity = '';
           }
+          onLandRef.current?.(d);
         },
       });
+      heightSpringRef.current = {
+        cancel: () => {
+          spring.cancel();
+          delete d.dataset.holdSuspend;
+        },
+      };
     };
 
     d?.addEventListener('touchstart', onTouchStart, { passive: true });
@@ -2129,6 +2152,7 @@ function useDialogLifecycle({
       if (d) {
         delete d.dataset.closing;
         delete d.dataset.dragging;
+        delete d.dataset.holdSuspend;
         d.style.transform = '';
         d.style.removeProperty('--sheet-backdrop');
       }
@@ -2308,6 +2332,7 @@ export function PillSheet({
   // Each takes over from the last painted frame and cancels the previous spring.
   const heightSpringRef = useRef<HeightSpring | null>(null);
   const heldHeightRef = useRef(0);
+  const heldViewportWidthRef = useRef(0);
   const holdHeightRef = useRef(holdHeight);
   useLayoutEffect(() => {
     holdHeightRef.current = holdHeight;
@@ -2319,12 +2344,19 @@ export function PillSheet({
       !d.open ||
       d.dataset.morphing ||
       d.dataset.dragging ||
+      d.dataset.holdSuspend ||
       d.dataset.closing ||
       d.hasAttribute('data-covered') ||
       heightSpringRef.current ||
       d.style.height
     )
       return;
+    const width = window.innerWidth;
+    if (heldViewportWidthRef.current && Math.abs(width - heldViewportWidthRef.current) >= 1) {
+      heldHeightRef.current = 0;
+      d.style.removeProperty('--sheet-held-height');
+    }
+    heldViewportWidthRef.current = width;
     const height = Math.round(d.getBoundingClientRect().height);
     if (height > heldHeightRef.current) {
       heldHeightRef.current = height;
@@ -2357,10 +2389,21 @@ export function PillSheet({
     const d = ref.current;
     if (!open || !holdHeight) {
       heldHeightRef.current = 0;
+      heldViewportWidthRef.current = 0;
       d?.style.removeProperty('--sheet-held-height');
       return;
     }
+    heldViewportWidthRef.current = window.innerWidth;
     syncHeldHeight(d);
+    const onResize = () => {
+      if (!d || Math.abs(window.innerWidth - heldViewportWidthRef.current) < 1) return;
+      heldHeightRef.current = 0;
+      heldViewportWidthRef.current = window.innerWidth;
+      d.style.removeProperty('--sheet-held-height');
+      requestAnimationFrame(() => syncHeldHeight(d));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
   }, [open, holdHeight, ref, syncHeldHeight]);
 
   // Record each layout, including the last frame before a new row appears.
@@ -2418,6 +2461,7 @@ export function PillSheet({
         return;
       }
 
+      d.dataset.holdSuspend = 'true';
       d.style.height = springSheetHeight(natural, from - target());
       d.style.maxHeight = 'var(--sheet-spring-height)';
       if (newPage)
@@ -2432,6 +2476,7 @@ export function PillSheet({
       const finish = () => {
         stopFit?.();
         release?.();
+        delete d.dataset.holdSuspend;
       };
       const spring = runSpring({
         from,
