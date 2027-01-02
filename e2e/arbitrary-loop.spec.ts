@@ -77,6 +77,7 @@ async function openWithAudio(
   await expect(sheetOf(page)).toHaveCount(0);
   await pillAtRest(page);
   await handleOf(page).click();
+  await expect(stageOf(page)).not.toHaveAttribute('data-settling', 'true');
   await expect(stageOf(page).getByRole('button', { name: /^Loop/ })).toBeVisible();
   return made;
 }
@@ -133,11 +134,14 @@ test('audio: coarse multi-section drag, auto-zoom bar dwell, precision picker, a
   const stage = stageOf(page);
   const rail = railOf(page);
 
-  // Move into Verse 1 (8–24s) and activate Loop.
+  // Move into Verse 1 (8–24s) and activate Loop — chart underneath must not shift vertically!
   await rail.focus();
   await rail.press('PageUp');
+  const firstRow = page.locator('.timeline-row').first();
+  const rowTopBefore = (await firstRow.boundingBox())!.y;
   await stage.getByRole('button', { name: 'Loop Verse 1' }).click();
   await expect(stage.locator('[data-loop-strip]')).toBeVisible();
+  expect(Math.abs((await firstRow.boundingBox())!.y - rowTopBefore)).toBeLessThanOrEqual(1);
   await expect(
     stage.getByRole('button', { name: /Refine loop range: Verse 1, 8 bars/ }),
   ).toBeVisible();
@@ -154,40 +158,57 @@ test('audio: coarse multi-section drag, auto-zoom bar dwell, precision picker, a
     stage.getByRole('button', { name: /Refine loop range: Verse 1 to Chorus 1, 16 bars/ }),
   ).toBeVisible();
 
-  // Hold & pause (dwell) on Start handle -> Precision Bar Loupe auto-opens for fine bar picking!
+  // Hold & pause (dwell) on Start handle -> Precision Loupe auto-opens for fine beat/bar picking!
   const startHandle = stage.getByRole('slider', { name: 'Start of loop' });
   const startBox = (await startHandle.boundingBox())!;
   await page.mouse.move(startBox.x + startBox.width / 2, startBox.y + startBox.height / 2);
   await page.mouse.down();
   await expect(stage.locator('[data-loop-precision][data-loupe="true"]')).toBeVisible();
-  // Slide right inside zoomed bar loupe (~80px -> ~2 bars later into Verse 1 bar 3) and release.
+  // Slide right inside zoomed loupe (~80px -> ~2 bars later) and release.
   await page.mouse.move(startBox.x + startBox.width / 2 + 80, startBox.y + startBox.height / 2, {
     steps: 8,
   });
   await page.mouse.up();
   await expect(stage.locator('[data-loop-precision]')).toHaveCount(0);
   await expect(
-    stage.getByRole('button', { name: /Refine loop range: Verse 1 bar 3 to Chorus 1/ }),
+    stage.getByRole('button', { name: /Refine loop range: Verse 1 bar [23]/ }),
   ).toBeVisible();
 
-  // Open Precision Picker via tap, step end earlier, switch snap mode, reset to full section, close with Done.
+  // Open Precision Picker via tap: default mode is Beats and the chart still stays put!
   const refine = stage.getByRole('button', { name: /Refine loop range/ });
   await refine.click();
   await expect(stage.locator('[data-loop-precision]')).toBeVisible();
-  await stage.getByRole('button', { name: 'Move loop end earlier' }).click();
-  await expect(
-    stage.getByRole('button', { name: /Refine loop range: Verse 1 bar 3 to Chorus 1 bar 7/ }),
-  ).toBeVisible();
-  // Cycle snap Bars -> Beats -> Free -> Bars
-  const snapBtn = stage.getByRole('button', { name: 'Snap to bars' });
-  await snapBtn.click();
+  expect(Math.abs((await firstRow.boundingBox())!.y - rowTopBefore)).toBeLessThanOrEqual(1);
   await expect(stage.getByRole('button', { name: 'Snap to beats' })).toBeVisible();
+
+  // Dragging across the middle of the precision ruler pans the timeline instead of moving the loop!
+  const labelBeforePan = await refine.getAttribute('aria-label');
+  const ruler = stage.locator('[data-loop-precision] canvas');
+  const rulerBox = (await ruler.boundingBox())!;
+  await page.mouse.move(rulerBox.x + rulerBox.width * 0.5, rulerBox.y + rulerBox.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(
+    rulerBox.x + rulerBox.width * 0.5 - 110,
+    rulerBox.y + rulerBox.height * 0.5,
+    {
+      steps: 6,
+    },
+  );
+  await page.mouse.up();
+  expect(await refine.getAttribute('aria-label')).toBe(labelBeforePan);
+
+  // Cycle snap: Beats -> Bars -> Free -> Beats, then step in Bars mode.
   await stage.getByRole('button', { name: 'Snap to beats' }).click();
+  await expect(stage.getByRole('button', { name: 'Snap to bars' })).toBeVisible();
+  await stage.getByRole('button', { name: 'Snap to bars' }).click();
   await expect(stage.getByRole('button', { name: 'Snap to free' })).toBeVisible();
   await stage.getByRole('button', { name: 'Snap to free' }).click();
-  await expect(stage.getByRole('button', { name: 'Snap to bars' })).toBeVisible();
+  await expect(stage.getByRole('button', { name: 'Snap to beats' })).toBeVisible();
 
-  // Close with Done and walk the loop forward using Shift loop later.
+  // Switch to Bars for exact bar stepping check, then close with Done.
+  await stage.getByRole('button', { name: 'Snap to beats' }).click();
+  await stage.getByRole('button', { name: 'Move loop end earlier' }).click();
+  await expect(stage.getByRole('button', { name: /to Chorus 1 bar 7/ })).toBeVisible();
   await stage.getByRole('button', { name: 'Close precision loop ruler' }).click();
   await expect(stage.locator('[data-loop-precision]')).toHaveCount(0);
 
@@ -226,15 +247,20 @@ test('youtube: arbitrary bar loops, auto-zoom bar loupe, live A/B marking, and Y
   await expect.poll(async () => (await youTubeCalls(page)).includes('play')).toBe(true);
   await stage.getByRole('button', { name: 'Pause the recording' }).click();
 
-  // Move to Verse 1 (8–24s) and loop it.
+  // Move to Verse 1 (8–24s) and loop it — chart stays stationary (loop drawer overlays chart).
+  const firstRow = page.locator('.timeline-row').first();
+  const rowTopBefore = (await firstRow.boundingBox())!.y;
   await railOf(page).focus();
   await railOf(page).press('PageUp');
   await stage.getByRole('button', { name: 'Loop Verse 1' }).click();
   await expect(stage.locator('[data-loop-strip]')).toBeVisible();
+  expect(Math.abs((await firstRow.boundingBox())!.y - rowTopBefore)).toBeLessThanOrEqual(1);
 
-  // Open Precision Bar Picker and verify the YouTube video stays >= 200x200 with zero overlap!
+  // Open Precision Bar Picker and verify the YouTube video stays >= 200x200 with zero overlap
+  // and the chart underneath still has not shifted!
   await stage.getByRole('button', { name: /Refine loop range/ }).click();
   await expect(stage.locator('[data-loop-precision]')).toBeVisible();
+  expect(Math.abs((await firstRow.boundingBox())!.y - rowTopBefore)).toBeLessThanOrEqual(1);
   const videoBox = (await stage.locator('[data-reference-video]').boundingBox())!;
   const precisionBox = (await stage.locator('[data-loop-precision]').boundingBox())!;
   const stripBox = (await stage.locator('[data-loop-strip]').boundingBox())!;
@@ -244,8 +270,16 @@ test('youtube: arbitrary bar loops, auto-zoom bar loupe, live A/B marking, and Y
   expect(stripBox.y).toBeGreaterThanOrEqual(videoBox.y + videoBox.height - 1);
   expect(precisionBox.y).toBeGreaterThanOrEqual(stripBox.y + stripBox.height - 1);
 
-  // Narrow loop to Verse 1 bars 2–4 (song 10–16s) via precision bar steppers.
+  // Narrow loop in default Beats mode (4 beats = 1 bar earlier/later), then switch to Bars for Verse 1 bars 2–4.
+  await expect(stage.getByRole('button', { name: 'Snap to beats' })).toBeVisible();
   await stage.getByRole('button', { name: 'Move loop start later' }).click();
+  await expect(
+    stage.getByRole('button', {
+      name: /Refine loop range: Verse 1, bar 1 beat 2 to bar 8, 31 beats/,
+    }),
+  ).toBeVisible();
+  await stage.getByRole('button', { name: 'Snap to beats' }).click(); // -> Bars
+  await stage.getByRole('button', { name: 'Move loop start later' }).click(); // -> bar 2
   for (let i = 0; i < 4; i++) {
     await stage.getByRole('button', { name: 'Move loop end earlier' }).click();
   }
@@ -253,7 +287,7 @@ test('youtube: arbitrary bar loops, auto-zoom bar loupe, live A/B marking, and Y
     stage.getByRole('button', { name: /Refine loop range: Verse 1, bars 2 to 4, 3 bars/ }),
   ).toBeVisible();
 
-  // Pull-down gesture on End handle engages Precision Loupe immediately above the video (zero overlap!).
+  // Pull-down gesture on End handle engages Precision Loupe cleanly below the video (zero overlap and zero shift!).
   await stage.getByRole('button', { name: 'Close precision loop ruler' }).click();
   const endHandle = stage.getByRole('slider', { name: 'End of loop' });
   const eb = (await endHandle.boundingBox())!;
@@ -263,7 +297,8 @@ test('youtube: arbitrary bar loops, auto-zoom bar loupe, live A/B marking, and Y
   await expect(stage.locator('[data-loop-precision][data-loupe="true"]')).toBeVisible();
   const loupeBox = (await stage.locator('[data-loop-precision][data-loupe="true"]').boundingBox())!;
   const loupeVideoBox = (await stage.locator('[data-reference-video]').boundingBox())!;
-  expect(loupeBox.y + loupeBox.height).toBeLessThanOrEqual(loupeVideoBox.y + 1);
+  expect(loupeBox.y).toBeGreaterThanOrEqual(loupeVideoBox.y + loupeVideoBox.height - 1);
+  expect(Math.abs((await firstRow.boundingBox())!.y - rowTopBefore)).toBeLessThanOrEqual(1);
   await page.mouse.up();
 
   // Verify YouTube playback actually loops back to bar 2 (~10s) when crossing bar 4 end (16s).
@@ -323,4 +358,94 @@ test('unsectioned songs support arbitrary time loops and keyboard shortcuts (L, 
   await expect(stage.locator('[data-loop-strip]')).toHaveCount(0);
   await page.keyboard.press('[');
   await expect(stage.locator('[data-loop-strip]')).toBeVisible();
+});
+
+test('score editor: loop button opens precision controls for both BYOA audio and YouTube video', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+
+  // Open Score Editor with local audio (BYOA).
+  await page.locator('.timeline-row [data-field="notes"]').first().click();
+  await page.getByRole('button', { name: 'Add sheet music', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Write sheet music' });
+  await expect(editor).toBeVisible();
+  const loopBtn = editor.getByRole('button', { name: /^Loop recording/ });
+  await expect(loopBtn).toBeVisible();
+
+  // First click activates Intro loop and opens the Score Loop popover in Beats mode.
+  await loopBtn.click();
+  const popover = editor.locator('[data-score-loop-popover]');
+  await expect(popover).toBeVisible();
+  await expect(popover.getByRole('button', { name: 'Snap to beats' })).toBeVisible();
+
+  // BYOA Play/Pause button stays uncovered above the popover and auditioning playback keeps the popover open.
+  const editorPlay = editor.getByRole('button', { name: 'Play the recording' });
+  const playBox = (await editorPlay.boundingBox())!;
+  const popBox = (await popover.boundingBox())!;
+  expect(popBox.y).toBeGreaterThanOrEqual(playBox.y + playBox.height - 1);
+  await editorPlay.click();
+  await expect(editor.getByRole('button', { name: 'Pause the recording' })).toBeVisible();
+  await expect(popover).toBeVisible();
+  await editor.getByRole('button', { name: 'Pause the recording' }).click();
+
+  await popover.getByRole('button', { name: 'Move loop start later' }).click();
+  await expect(
+    popover.getByRole('button', {
+      name: /Refine loop range: Intro, bar 1 beat 2 to bar 4, 15 beats/,
+    }),
+  ).toBeVisible();
+
+  // Escape closes ONLY the loop popover, keeping the Score Editor open and loop running!
+  await page.keyboard.press('Escape');
+  await expect(popover).toHaveCount(0);
+  await expect(editor).toBeVisible();
+  await expect(loopBtn).toHaveAttribute('aria-pressed', 'true');
+
+  // On desktop, the Section reset button holds a fixed slot (disabled on full section, enabled when trimmed) so neighbours never jump.
+  await page.setViewportSize(DESKTOP);
+  await loopBtn.click();
+  await expect(popover).toBeVisible();
+  const sectionReset = popover.getByRole('button', { name: 'Reset loop to full section' });
+  const snapBtn = popover.getByRole('button', { name: 'Snap to beats' });
+  const bEarlier = popover.getByRole('button', { name: 'Move loop end earlier' });
+  await expect(sectionReset).toBeEnabled();
+  const snapXBefore = (await snapBtn.boundingBox())!.x;
+  const bXBefore = (await bEarlier.boundingBox())!.x;
+  await sectionReset.click();
+  await expect(sectionReset).toBeDisabled();
+  expect(Math.abs((await snapBtn.boundingBox())!.x - snapXBefore)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await bEarlier.boundingBox())!.x - bXBefore)).toBeLessThanOrEqual(1);
+  await page.setViewportSize(PHONE);
+
+  // Turn loop Off.
+  await popover.getByRole('button', { name: 'Turn loop off' }).click();
+  await expect(popover).toHaveCount(0);
+  await expect(loopBtn).toHaveAttribute('aria-pressed', 'false');
+
+  // Now verify Score Editor looping with YouTube video on portrait phone (never overlapping 200x200 video).
+  await openWithYouTube(page);
+  await stageOf(page).getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(async () => (await youTubeCalls(page)).includes('play')).toBe(true);
+  await stageOf(page).getByRole('button', { name: 'Pause the recording' }).click();
+  await page.locator('.timeline-row [data-field="notes"]').first().click();
+  await page.getByRole('button', { name: 'Add sheet music', exact: true }).click();
+  const ytEditor = page.getByRole('dialog', { name: 'Write sheet music' });
+  await expect(ytEditor).toBeVisible();
+  const ytLoopBtn = ytEditor.getByRole('button', { name: /^Loop recording/ });
+  await expect(ytLoopBtn).toBeVisible();
+  await ytLoopBtn.click();
+  const ytPopover = ytEditor.locator('[data-score-loop-popover]');
+  await expect(ytPopover).toBeVisible();
+
+  // Verify YouTube video inside Score Editor stays >= 200x200 and strictly above the loop popover!
+  const ytVideoBox = (await ytEditor.locator('[data-reference-video]').boundingBox())!;
+  const ytPopBox = (await ytPopover.boundingBox())!;
+  expect(ytVideoBox.width).toBeGreaterThanOrEqual(200);
+  expect(ytVideoBox.height).toBeGreaterThanOrEqual(200);
+  expect(ytPopBox.y).toBeGreaterThanOrEqual(ytVideoBox.y + ytVideoBox.height - 1);
+  await ytPopover.getByRole('button', { name: 'Close precision loop ruler' }).click();
+  await expect(ytPopover).toHaveCount(0);
+  await expect(ytLoopBtn).toHaveAttribute('aria-pressed', 'true');
 });

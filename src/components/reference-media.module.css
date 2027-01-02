@@ -237,6 +237,31 @@ html:has(.stage:not([data-leaving])) {
   outline-offset: -2px;
 }
 
+/* Floating loop drawer anchored flush below the stage so opening loop controls or the
+   precision timeline overlays the chart cleanly without shifting the chart underneath. */
+.loopDock {
+  position: absolute;
+  top: calc(100% + 1px);
+  left: 0;
+  right: 0;
+  z-index: 6;
+  background: var(--drawer-surface);
+  border-bottom: 1px solid var(--border-control);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
+}
+.stage[data-leaving] .loopDock {
+  opacity: 0;
+  pointer-events: none;
+}
+.loopDock .loopPrecision {
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 0;
+  margin-top: 0;
+}
+.loopDock .loopPrecision:first-child {
+  border-top: 0;
+}
+
 /* Zoomed bar/time Precision Ruler (shared by dwell-to-zoom Loupe and tap-to-open Picker). */
 .loopPrecision {
   position: relative;
@@ -250,6 +275,7 @@ html:has(.stage:not([data-leaving])) {
   margin-top: 2px;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .loopDock,
   .loopPrecision {
     animation: loopPrecisionIn 160ms var(--ease-out) both;
   }
@@ -273,6 +299,9 @@ html:has(.stage:not([data-leaving])) {
 }
 .loopRuler[data-interactive='true']:active {
   cursor: grabbing;
+}
+.loopRuler[data-interactive='true'][data-handle-hover='true'] {
+  cursor: ew-resize;
 }
 .loopCallout {
   position: absolute;
@@ -301,6 +330,10 @@ html:has(.stage:not([data-leaving])) {
   padding: 3px max(8px, env(safe-area-inset-right, 0px)) 5px
     max(8px, env(safe-area-inset-left, 0px));
   border-top: 1px solid var(--border-subtle);
+}
+.loopPrecisionBar[data-dimmed='true'] {
+  opacity: 0.4;
+  pointer-events: none;
 }
 .loopStepper {
   display: inline-flex;
@@ -382,9 +415,13 @@ html:has(.stage:not([data-leaving])) {
   position: absolute;
   inset: -8px -2px;
 }
-.loopSnapBtn:hover {
+.loopSnapBtn:hover:enabled {
   background: var(--selection-fill);
   color: var(--selection-ink);
+}
+.loopSnapBtn:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 .loopSnapBtn:focus-visible,
 .loopDoneBtn:focus-visible {
@@ -504,16 +541,16 @@ html:has(.stage:not([data-leaving])) {
   }
 }
 @media (max-height: 460px) {
-  .stage[data-source='audio'][data-loop-picker='true'] .window {
-    height: 48px;
+  .stage[data-loop-picker='true'] {
+    z-index: 70;
   }
-  .stage[data-source='audio'][data-loop-picker='true'] .loopRuler {
-    height: 42px;
+  .loopDock .loopRuler {
+    height: 38px;
   }
-  .stage[data-source='audio'][data-loop-picker='true'] .loopStrip,
-  .stage[data-source='audio'][data-loop-picker='true'] .loopPrecisionBar {
-    min-height: 30px;
-    padding-block: 1px 2px;
+  .loopDock .loopStrip,
+  .loopDock .loopPrecisionBar {
+    min-height: 28px;
+    padding-block: 1px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1300,6 +1337,13 @@ html:has(.stage:not([data-leaving])) {
   }
   .stage[data-source='youtube'] .handle {
     display: none;
+  }
+  .stage[data-source='youtube'] .loopDock {
+    position: static;
+    top: auto;
+    border-top: 1px solid var(--border-subtle);
+    border-bottom: 0;
+    box-shadow: none;
   }
   .stage[data-source='youtube'] .loopStrip {
     flex-wrap: wrap;
@@ -2331,6 +2375,46 @@ html:has(.stage[data-aligning]) {
     clip-path: inset(5px 0);
   }
 }
+.scoreTransport button.scoreLoopBtn {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+}
+.scoreTransport button.scoreLoopBtn::after {
+  content: '';
+  position: absolute;
+  inset: -7px -2px;
+}
+.scoreTransport button.scoreLoopBtn:hover:enabled {
+  color: var(--text);
+}
+.scoreTransport button.scoreLoopBtn[aria-pressed='true'] {
+  border-color: var(--border-control);
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+.scoreTransport button.scoreLoopBtn[aria-expanded='true'] {
+  border-color: var(--selection-ink);
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+.scoreTransport button.scoreLoopBtn:disabled {
+  opacity: 0.35;
+}
+.scoreTransport button.scoreLoopBtn:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
 .scoreTransport button.scoreSwitch {
   color: var(--text);
   flex: none;
@@ -2408,7 +2492,10 @@ html:has(.stage[data-aligning]) {
   inset: calc(var(--video-top) + 48px) auto auto 10px;
   width: var(--player-width);
 }
-[data-video-view='video'] [data-recording='details'] .scoreTransport > :is(.play, .skip, .restart) {
+[data-video-view='video']
+  [data-recording='details']
+  .scoreTransport
+  > :is(.play, .skip, .restart, .scoreLoopBtn) {
   display: none;
 }
 [data-video-view='video'] .scoreTransport [role='alert'],
@@ -2439,19 +2526,18 @@ html:has(.stage[data-aligning]) {
 }
 
 @container (max-width: 296px) {
-  [data-video-view] .scoreTransport :is(.restart, .skip button) {
-    width: 30px;
+  [data-video-view='video'] .scoreTransport {
+    gap: 2px;
   }
-  /* Give the section strip what the narrowest phones can spare. */
-  [data-video-view='score'] .scoreTransport :is(.restart, .skip button) {
+  [data-video-view] .scoreTransport :is(.restart, .skip button, .scoreLoopBtn) {
     width: 28px;
   }
   [data-video-view='score'] .scoreSeek {
     margin-inline: 5px 0;
   }
   [data-video-view] .scoreTransport .play {
-    width: 38px;
-    height: 38px;
+    width: 34px;
+    height: 34px;
   }
 }
 .scoreButtons {
@@ -2525,4 +2611,107 @@ html:has(.stage[data-aligning]) {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
+}
+
+/* Anchored Loop controls popover inside the Score Editor dialog (never shrinks BeatPad,
+   covers YouTube, or hides BYOA Play/Pause/Restart controls). */
+.scoreLoopPopover {
+  container-type: inline-size;
+  position: absolute;
+  z-index: 22;
+  /* BYOA puts Play/Pause/Restart in .barRow directly under .top; sit cleanly below it. */
+  top: 98px;
+  left: calc(var(--video-left, 0px) + 10px);
+  right: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border-control);
+  border-radius: 14px;
+  background: var(--drawer-surface);
+  color: var(--text);
+}
+@media (min-height: 521px) and (max-height: 755px) {
+  .scoreLoopPopover:not([data-video='true']) {
+    top: 94px;
+  }
+}
+@media (min-width: 600px) and (max-height: 520px) {
+  .scoreLoopPopover:not([data-video='true']) {
+    top: 80px;
+  }
+}
+:global(dialog):not(:has([data-video-view])) .scoreLoopPopover[data-video='true'] {
+  top: calc(var(--video-top, 210px) + 46px);
+}
+:global(dialog):has([data-video-view='video']) .scoreLoopPopover {
+  top: 294px;
+}
+:global(dialog):has([data-video-view='score']) .scoreLoopPopover {
+  top: 50px;
+}
+:global(.pill-sheet-ghost) .scoreLoopPopover,
+[data-video-hidden] .scoreLoopPopover {
+  display: none;
+}
+.scoreLoopPopover .rail {
+  height: 24px;
+  padding-block: 4px;
+  background: var(--canvas);
+}
+.scoreLoopPopover .rail::after {
+  inset: 0;
+}
+.scoreLoopPopover .loopHandle {
+  top: 0;
+}
+.scoreLoopPopover .needle {
+  top: 2px;
+  bottom: 2px;
+}
+.scoreLoopPopover .loopStrip {
+  padding-block: 4px 2px;
+  background: var(--drawer-surface);
+}
+.scoreLoopPopover .loopPrecision {
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 0;
+}
+.scoreLoopPopover .loopPrecisionBar {
+  flex-wrap: wrap;
+}
+@container (max-width: 420px) {
+  .scoreLoopPopover .loopFullBtn {
+    display: none;
+  }
+}
+@container (max-width: 360px) {
+  .scoreLoopPopover .loopPrecisionBar {
+    gap: 3px;
+    padding-inline: 4px;
+  }
+  .scoreLoopPopover .loopStepper button {
+    width: 22px;
+  }
+  .scoreLoopPopover .loopStepperTag {
+    min-width: 13px;
+  }
+  .scoreLoopPopover .loopSnapBtn,
+  .scoreLoopPopover .loopDoneBtn {
+    min-width: 0;
+    padding: 0 7px;
+  }
+}
+@media (max-height: 460px) {
+  .scoreLoopPopover .loopRuler {
+    height: 42px;
+  }
+  .scoreLoopPopover .loopStrip,
+  .scoreLoopPopover .loopPrecisionBar {
+    min-height: 30px;
+    padding-block: 1px 2px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scoreLoopPopover {
+    animation: loopPrecisionIn 160ms var(--ease-out) both;
+  }
 }

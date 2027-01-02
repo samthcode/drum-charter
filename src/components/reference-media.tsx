@@ -1235,7 +1235,17 @@ function ScoreTransport({
   sections,
   timeline,
   loop,
+  loopPreview,
   loopGrid,
+  loopSnap,
+  loopOpen,
+  scoreDialog,
+  onSnapChange,
+  onLoopPreview,
+  onLoopCommit,
+  onLoopToggleButton,
+  onLoopOff,
+  onLoopClose,
   here,
   buttons,
   transport,
@@ -1243,8 +1253,18 @@ function ScoreTransport({
   video,
 }: Omit<
   React.ComponentProps<typeof Rail>,
-  'tape' | 'stopOnDrag' | 'loopPreview' | 'loopEditable' | 'onLoopPreview' | 'onLoopCommit'
+  'tape' | 'stopOnDrag' | 'loopEditable' | 'onLoopPreview' | 'onLoopCommit'
 > & {
+  loopGrid: LoopGrid;
+  loopSnap: LoopSnap;
+  loopOpen: boolean;
+  scoreDialog: HTMLDialogElement | null;
+  onSnapChange: (next: LoopSnap) => void;
+  onLoopPreview: (next: LoopDragPreview | null) => void;
+  onLoopCommit: (next: LoopSpec) => void;
+  onLoopToggleButton: () => void;
+  onLoopOff: () => void;
+  onLoopClose: () => void;
   here: MediaSection | null;
   buttons: ReactNode;
   transport: HTMLDivElement | null;
@@ -1252,9 +1272,18 @@ function ScoreTransport({
 }) {
   const [fine, setFine] = useState(true);
   const clock = useRef<HTMLSpanElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const loopBtnRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const { failure, blocked, status } = usePlayerState(player);
   const showTape = !!waveform && fine;
   const available = !!waveform;
+  const canLoop = Boolean(loop || here) || (status !== 'error' && length > MIN_LOOP_SECONDS);
+  const loopAria = loop
+    ? `Loop recording: ${loop.label}`
+    : here
+      ? `Loop recording: ${here.label}`
+      : 'Loop recording';
   const hint = failure
     ? 'Unavailable'
     : blocked
@@ -1272,9 +1301,45 @@ function ScoreTransport({
       }),
     [frames, available, hint],
   );
+
+  // Dismiss only the Score Loop popover on Escape or outside pointer press, keeping the editor open.
+  useEffect(() => {
+    if (!loopOpen || !scoreDialog) return;
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (
+        popoverRef.current?.contains(target) ||
+        barRef.current?.contains(target) ||
+        transport?.contains(target)
+      ) {
+        return;
+      }
+      onLoopClose();
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      onLoopClose();
+      requestAnimationFrame(() => loopBtnRef.current?.focus({ preventScroll: true }));
+    };
+    scoreDialog.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      scoreDialog.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [loopOpen, onLoopClose, scoreDialog, transport]);
+
   const time = <span ref={clock} className={styles.scoreTime} />;
   return (
-    <div className={styles.scoreTransport} role="group" aria-label="Reference playback">
+    <div
+      ref={barRef}
+      className={styles.scoreTransport}
+      role="group"
+      aria-label="Reference playback"
+    >
       {transport && !video
         ? createPortal(<div className={styles.scoreButtons}>{buttons}</div>, transport)
         : buttons}
@@ -1300,13 +1365,30 @@ function ScoreTransport({
             sections={sections}
             timeline={timeline}
             loop={loop}
+            loopPreview={loopPreview}
             loopGrid={loopGrid}
+            loopSnap={loopSnap}
             length={length}
             tape={false}
             key={String(showTape)}
             waveform={showTape && waveform}
           />
         </div>
+      )}
+      {!failure && (
+        <button
+          ref={loopBtnRef}
+          type="button"
+          className={styles.scoreLoopBtn}
+          aria-label={loopAria}
+          aria-pressed={loop !== null}
+          aria-expanded={loopOpen}
+          title={loop ? `Edit loop: ${loop.label}` : 'Loop recording'}
+          disabled={!canLoop}
+          onClick={onLoopToggleButton}
+        >
+          <Repeat size={16} aria-hidden="true" />
+        </button>
       )}
       {waveform && !failure && (
         <button
@@ -1325,6 +1407,63 @@ function ScoreTransport({
           {time}
         </button>
       )}
+      {scoreDialog &&
+        loopOpen &&
+        loop &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            className={styles.scoreLoopPopover}
+            role="region"
+            aria-label="Loop recording controls"
+            data-video={video || undefined}
+            data-score-loop-popover
+          >
+            <Rail
+              player={player}
+              frames={frames}
+              length={length}
+              sections={sections}
+              timeline={timeline}
+              loop={loop}
+              loopPreview={loopPreview}
+              loopGrid={loopGrid}
+              loopSnap={loopSnap}
+              loopEditable
+              onLoopPreview={onLoopPreview}
+              onLoopCommit={onLoopCommit}
+              tape={false}
+            />
+            <LoopStrip
+              player={player}
+              loop={loop}
+              preview={loopPreview ?? null}
+              grid={loopGrid}
+              snap={loopSnap}
+              precisionOpen
+              onTogglePrecision={onLoopClose}
+              onCommit={onLoopCommit}
+            />
+            <LoopPrecisionPanel
+              player={player}
+              frames={frames}
+              loop={loop}
+              preview={loopPreview ?? null}
+              grid={loopGrid}
+              snap={loopSnap}
+              pinned
+              onSnapChange={onSnapChange}
+              onPreview={onLoopPreview}
+              onCommit={onLoopCommit}
+              onOff={onLoopOff}
+              onClose={() => {
+                onLoopClose();
+                requestAnimationFrame(() => loopBtnRef.current?.focus({ preventScroll: true }));
+              }}
+            />
+          </div>,
+          scoreDialog,
+        )}
     </div>
   );
 }
@@ -1558,9 +1697,10 @@ export function ReferenceStage({
     label: string;
     left: string;
   } | null>(null);
-  const [loopSnap, setLoopSnap] = useState<LoopSnap>('bars');
+  const [loopSnap, setLoopSnap] = useState<LoopSnap>('beats');
   const [loopPreview, setLoopPreview] = useState<LoopDragPreview | null>(null);
   const [precisionOpen, setPrecisionOpen] = useState(false);
+  const [scoreLoopOpen, setScoreLoopOpen] = useState(false);
   const windowRef = useRef<HTMLDivElement>(null);
   const chipRowRef = useRef<HTMLDivElement>(null);
   const splitHereRef = useRef<HTMLButtonElement>(null);
@@ -1594,6 +1734,7 @@ export function ReferenceStage({
     [length, offset, roles, sections, stageAudioGrid, timeline],
   );
   if ((!loop || alignment || media.splitMode) && precisionOpen) setPrecisionOpen(false);
+  if ((!scoreDialog || !loop) && scoreLoopOpen) setScoreLoopOpen(false);
   if ((alignment || media.splitMode) && loopPreview) setLoopPreview(null);
   // Entering Split mode (or gaining room once the mounted stage un-sticks the header on landscape
   // phones) lifts a compact tape so Split and normal chips share the same expanded height.
@@ -2388,7 +2529,27 @@ export function ReferenceStage({
             sections={sections}
             timeline={timeline}
             loop={loop}
+            loopPreview={loopPreview}
             loopGrid={loopGrid}
+            loopSnap={loopSnap}
+            loopOpen={scoreLoopOpen}
+            scoreDialog={scoreDialog ?? null}
+            onSnapChange={setLoopSnap}
+            onLoopPreview={setLoopPreview}
+            onLoopCommit={commitLoop}
+            onLoopToggleButton={() => {
+              if (!player.get().loop) {
+                toggleLoop();
+                setScoreLoopOpen(true);
+              } else {
+                setScoreLoopOpen((open) => !open);
+              }
+            }}
+            onLoopOff={() => {
+              player.setLoop(null);
+              setScoreLoopOpen(false);
+            }}
+            onLoopClose={() => setScoreLoopOpen(false)}
             here={here}
             buttons={
               <>
@@ -2414,6 +2575,11 @@ export function ReferenceStage({
                   splitActive={false}
                   seams={[]}
                   cutFlash={null}
+                  loopPreview={loopPreview}
+                  loopGrid={loopGrid}
+                  loopSnap={loopSnap}
+                  onLoopPreview={setLoopPreview}
+                  onLoopCommit={commitLoop}
                 />
               )
             }
@@ -2466,21 +2632,6 @@ export function ReferenceStage({
           stopOnDrag={splitActive}
           aligning={!!alignment}
         />
-        {!alignment && !splitActive && loopPreview?.zoomed && (
-          <LoopPrecisionPanel
-            player={player}
-            frames={frames}
-            loop={loop}
-            preview={loopPreview}
-            grid={loopGrid}
-            snap={loopSnap}
-            pinned={false}
-            onSnapChange={setLoopSnap}
-            onPreview={setLoopPreview}
-            onCommit={commitLoop}
-            onClose={() => setPrecisionOpen(false)}
-          />
-        )}
         <div ref={pane} className={styles.pane} style={paneStyle(height) as CSSProperties}>
           {isTape ? (
             <>
@@ -2554,41 +2705,6 @@ export function ReferenceStage({
                   </div>
                 </div>
               )}
-              {!alignment && !splitActive && loop && height >= HEIGHTS.audio.chips && (
-                <>
-                  <LoopStrip
-                    player={player}
-                    loop={loop}
-                    preview={loopPreview}
-                    grid={loopGrid}
-                    snap={loopSnap}
-                    precisionOpen={precisionOpen}
-                    onTogglePrecision={() => setPrecisionOpen((open) => !open)}
-                    onCommit={commitLoop}
-                    refineButtonRef={refineButtonRef}
-                  />
-                  {precisionOpen && !loopPreview?.zoomed && (
-                    <LoopPrecisionPanel
-                      player={player}
-                      frames={frames}
-                      loop={loop}
-                      preview={loopPreview}
-                      grid={loopGrid}
-                      snap={loopSnap}
-                      pinned
-                      onSnapChange={setLoopSnap}
-                      onPreview={setLoopPreview}
-                      onCommit={commitLoop}
-                      onClose={() => {
-                        setPrecisionOpen(false);
-                        requestAnimationFrame(() =>
-                          refineButtonRef.current?.focus({ preventScroll: true }),
-                        );
-                      }}
-                    />
-                  )}
-                </>
-              )}
             </>
           ) : (
             <>
@@ -2603,41 +2719,6 @@ export function ReferenceStage({
                   {close}
                 </div>
               )}
-              {!alignment && loop && (
-                <>
-                  <LoopStrip
-                    player={player}
-                    loop={loop}
-                    preview={loopPreview}
-                    grid={loopGrid}
-                    snap={loopSnap}
-                    precisionOpen={precisionOpen}
-                    onTogglePrecision={() => setPrecisionOpen((open) => !open)}
-                    onCommit={commitLoop}
-                    refineButtonRef={refineButtonRef}
-                  />
-                  {precisionOpen && !loopPreview?.zoomed && (
-                    <LoopPrecisionPanel
-                      player={player}
-                      frames={frames}
-                      loop={loop}
-                      preview={loopPreview}
-                      grid={loopGrid}
-                      snap={loopSnap}
-                      pinned
-                      onSnapChange={setLoopSnap}
-                      onPreview={setLoopPreview}
-                      onCommit={commitLoop}
-                      onClose={() => {
-                        setPrecisionOpen(false);
-                        requestAnimationFrame(() =>
-                          refineButtonRef.current?.focus({ preventScroll: true }),
-                        );
-                      }}
-                    />
-                  )}
-                </>
-              )}
               {!alignment && blocked && (
                 <p className={styles.blocked} role="status">
                   Press play on the video to start it.
@@ -2646,6 +2727,49 @@ export function ReferenceStage({
             </>
           )}
         </div>
+        {!alignment &&
+          !splitActive &&
+          ((loop && (!isTape || height >= HEIGHTS.audio.chips)) || loopPreview?.zoomed) && (
+            <div
+              className={styles.loopDock}
+              data-loop-dock
+              data-precision={precisionOpen || loopPreview?.zoomed || undefined}
+            >
+              {loop && (!isTape || height >= HEIGHTS.audio.chips) && (
+                <LoopStrip
+                  player={player}
+                  loop={loop}
+                  preview={loopPreview}
+                  grid={loopGrid}
+                  snap={loopSnap}
+                  precisionOpen={precisionOpen}
+                  onTogglePrecision={() => setPrecisionOpen((open) => !open)}
+                  onCommit={commitLoop}
+                  refineButtonRef={refineButtonRef}
+                />
+              )}
+              {(precisionOpen || loopPreview?.zoomed) && (
+                <LoopPrecisionPanel
+                  player={player}
+                  frames={frames}
+                  loop={loop}
+                  preview={loopPreview}
+                  grid={loopGrid}
+                  snap={loopSnap}
+                  pinned={precisionOpen}
+                  onSnapChange={setLoopSnap}
+                  onPreview={setLoopPreview}
+                  onCommit={commitLoop}
+                  onClose={() => {
+                    setPrecisionOpen(false);
+                    requestAnimationFrame(() =>
+                      refineButtonRef.current?.focus({ preventScroll: true }),
+                    );
+                  }}
+                />
+              )}
+            </div>
+          )}
         {alignment ? (
           <PrecisionControls
             frames={frames}

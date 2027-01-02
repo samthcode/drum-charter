@@ -537,11 +537,11 @@ function formatWholeTime(seconds: number): string {
 }
 
 export type LoopMeta = {
-  /** Standard readable label, e.g. "Verse 1", "Verse 1 · bars 5–8", "Verse 1 – Chorus 1", "0:42 – 0:54". */
+  /** Standard readable label, e.g. "Verse 1", "Verse 1 · bars 5–8", "Verse 1 · b.1 beat 2 – b.4", "0:42 – 0:54". */
   label: string;
   /** Compact label for narrow viewports. */
   compactLabel: string;
-  /** Length badge, e.g. "4 bars", "1 bar", "12s". */
+  /** Length badge, e.g. "4 bars", "1 bar", "6 beats", "12s". */
   lengthLabel: string;
   /** Spoken accessible label. */
   ariaLabel: string;
@@ -549,7 +549,25 @@ export type LoopMeta = {
   exactSectionId: string | null;
   /** Number of whole bars spanned if aligned to counted bars, else null. */
   barsCount: number | null;
+  /** Number of whole beats spanned if aligned to chart beats, else null. */
+  beatsCount?: number | null;
 };
+
+function findBeatBoundary(
+  list: readonly LoopBoundary[],
+  mediaTime: number,
+): { index: number; boundary: LoopBoundary } | null {
+  let bestIdx = -1;
+  let bestDist = 0.045;
+  for (let i = 0; i < list.length; i++) {
+    const d = Math.abs(list[i].mediaTime - mediaTime);
+    if (d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  return bestIdx >= 0 ? { index: bestIdx, boundary: list[bestIdx] } : null;
+}
 
 /** Inspect an active loop against the current grid to produce honest, drummer-friendly labels. */
 export function describeLoop(range: Range, grid: LoopGrid): LoopMeta {
@@ -645,7 +663,73 @@ export function describeLoop(range: Range, grid: LoopGrid): LoopMeta {
     };
   }
 
-  // 4. General time range (free time, beat-subdivided, or unsectioned audio/video).
+  // 4. Chart beat-aligned range (e.g. Verse 1 · b.1 beat 2 – b.4 beat 3)?
+  if (grid.hasBars && grid.beatBoundaries.length >= 2) {
+    const startHit = findBeatBoundary(grid.beatBoundaries, start);
+    const endHit = findBeatBoundary(grid.beatBoundaries, end);
+    if (startHit && endHit && endHit.index > startHit.index) {
+      const beatsCount = endHit.index - startHit.index;
+      const beatLengthLabel = `${beatsCount} ${beatsCount === 1 ? 'beat' : 'beats'}`;
+      const a = startHit.boundary;
+      // For the exclusive end boundary, check whether it ends cleanly on a bar/section end or an interior beat.
+      const prevBeat = grid.beatBoundaries[endHit.index - 1];
+      const endBarEnded = grid.bars.find((bar) => Math.abs(bar.mediaEnd - end) < 0.045);
+      const bSectionId = endBarEnded?.sectionId ?? prevBeat?.sectionId ?? endHit.boundary.sectionId;
+      const bSectionLabel =
+        endBarEnded?.sectionLabel ?? prevBeat?.sectionLabel ?? endHit.boundary.sectionLabel;
+      const aBar = a.bar;
+      const aBeat = a.beat ?? 1;
+      const bBar = endBarEnded?.bar ?? prevBeat?.bar ?? null;
+      const bBeat = endBarEnded
+        ? aBar === bBar && aBeat > 1
+          ? Math.max(aBeat, endBarEnded.beats)
+          : null
+        : (prevBeat?.beat ?? null);
+
+      if (a.sectionLabel && aBar !== null && bSectionLabel && bBar !== null) {
+        const sameSection = a.sectionId === bSectionId;
+        const startCompact = aBeat > 1 ? `b.${aBar}.${aBeat}` : `b.${aBar}`;
+        const startSpoken = aBeat > 1 ? `bar ${aBar} beat ${aBeat}` : `bar ${aBar}`;
+        const endCompact = bBeat !== null ? `b.${bBar}.${bBeat}` : `b.${bBar}`;
+        const endSpoken = bBeat !== null ? `bar ${bBar} beat ${bBeat}` : `bar ${bBar}`;
+        if (sameSection) {
+          const sameBar = aBar === bBar && bBeat !== null;
+          const label = sameBar
+            ? aBeat === bBeat
+              ? `${a.sectionLabel} · b.${aBar} beat ${aBeat}`
+              : `${a.sectionLabel} · b.${aBar} beats ${aBeat}–${bBeat}`
+            : `${a.sectionLabel} · ${startCompact}–${endCompact}`;
+          const ariaLabel = sameBar
+            ? aBeat === bBeat
+              ? `${a.sectionLabel}, bar ${aBar} beat ${aBeat}, ${beatLengthLabel}`
+              : `${a.sectionLabel}, bar ${aBar} beats ${aBeat} to ${bBeat}, ${beatLengthLabel}`
+            : `${a.sectionLabel}, ${startSpoken} to ${endSpoken}, ${beatLengthLabel}`;
+          return {
+            label,
+            compactLabel: label,
+            lengthLabel: beatLengthLabel,
+            ariaLabel,
+            exactSectionId: null,
+            barsCount: null,
+            beatsCount,
+          };
+        }
+        const label = `${a.sectionLabel} ${startCompact} – ${bSectionLabel} ${endCompact}`;
+        const ariaLabel = `${a.sectionLabel} ${startSpoken} to ${bSectionLabel} ${endSpoken}, ${beatLengthLabel}`;
+        return {
+          label,
+          compactLabel: label,
+          lengthLabel: beatLengthLabel,
+          ariaLabel,
+          exactSectionId: null,
+          barsCount: null,
+          beatsCount,
+        };
+      }
+    }
+  }
+
+  // 5. General time range (free time or unsectioned audio/video).
   const needsTenths =
     Math.abs(start - Math.round(start)) >= 0.05 || Math.abs(end - Math.round(end)) >= 0.05;
   const fmt = (t: number) => (needsTenths ? preciseTime(t, 1) : formatWholeTime(t));
@@ -657,6 +741,7 @@ export function describeLoop(range: Range, grid: LoopGrid): LoopMeta {
     ariaLabel: `${fmt(start)} to ${fmt(end)}, ${lengthLabel}`,
     exactSectionId: null,
     barsCount: null,
+    beatsCount: null,
   };
 }
 
@@ -1000,7 +1085,26 @@ export function shiftLoop(current: LoopSpec, direction: -1 | 1, grid: LoopGrid):
     }
   }
 
-  // 3. Free / beat-aligned span -> walk by its duration.
+  // 3. Beat-aligned span -> walk by the same number of beats.
+  if (meta.beatsCount && grid.beatBoundaries.length >= 2) {
+    const startHit = findBeatBoundary(grid.beatBoundaries, curMedia.start);
+    const endHit = findBeatBoundary(grid.beatBoundaries, curMedia.end);
+    if (startHit && endHit && endHit.index > startHit.index) {
+      const span = endHit.index - startHit.index;
+      const maxStart = Math.max(0, grid.beatBoundaries.length - 1 - span);
+      const nextStartIdx = clamp(startHit.index + direction * span, 0, maxStart);
+      const nextEndIdx = Math.min(grid.beatBoundaries.length - 1, nextStartIdx + span);
+      if (nextStartIdx === startHit.index && nextEndIdx === endHit.index) return current;
+      const a = grid.beatBoundaries[nextStartIdx];
+      const b = grid.beatBoundaries[nextEndIdx];
+      return makeLoop(grid, a.mediaTime, b.mediaTime, {
+        from: a.anchor,
+        to: b.endAnchor ?? b.anchor,
+      });
+    }
+  }
+
+  // 4. Free span -> walk by its duration.
   const span = Math.max(MIN_LOOP_SECONDS, curMedia.end - curMedia.start);
   const nextStart = clamp(curMedia.start + direction * span, 0, Math.max(0, maxDuration - span));
   const nextEnd = Math.min(maxDuration, nextStart + span);
@@ -1143,8 +1247,8 @@ export function spineLoopSpan(
 /** Next snap mode in the cycle, omitting modes the current song cannot meaningfully snap to. */
 export function nextSnapMode(current: LoopSnap, grid: LoopGrid): LoopSnap {
   const order: LoopSnap[] = [
-    ...(grid.hasBars ? (['bars'] as const) : []),
     ...(grid.hasBeats ? (['beats'] as const) : []),
+    ...(grid.hasBars ? (['bars'] as const) : []),
     'free',
   ];
   const idx = order.indexOf(current);
@@ -1153,8 +1257,9 @@ export function nextSnapMode(current: LoopSnap, grid: LoopGrid): LoopSnap {
 
 /** Clamp a snap preference to one supported by the current song. */
 export function effectiveSnap(preferred: LoopSnap, grid: LoopGrid): LoopSnap {
-  if (preferred === 'bars' && grid.hasBars) return 'bars';
   if (preferred === 'beats' && grid.hasBeats) return 'beats';
+  if (preferred === 'bars' && grid.hasBars) return 'bars';
+  if (preferred === 'beats' && !grid.hasBeats) return grid.hasBars ? 'bars' : 'free';
   if (preferred === 'bars' && !grid.hasBars) return grid.hasBeats ? 'beats' : 'free';
   return 'free';
 }

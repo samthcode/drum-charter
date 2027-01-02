@@ -25,7 +25,6 @@ import {
   resetLoopToSection,
   setLoopEdgeAtTime,
   shiftLoop,
-  slideLoopTo,
   snapLoopPoint,
   type LoopGrid,
   type LoopSnap,
@@ -56,7 +55,6 @@ const DWELL_RADIUS_PX = 6;
 const PULL_DOWN_ZOOM_PX = 22;
 const EDGE_PAN_ZONE_PX = 38;
 const EDGE_PAN_MAX_PX_PER_SEC = 210;
-const HANDLE_HIT_PX = 18;
 const SNAP_LABEL: Record<LoopSnap, string> = {
   bars: 'Bars',
   beats: 'Beats',
@@ -642,6 +640,7 @@ export function LoopPrecisionPanel({
   onPreview,
   onCommit,
   onClose,
+  onOff,
 }: {
   player: ReferencePlayer;
   frames: LoopFrames;
@@ -654,6 +653,8 @@ export function LoopPrecisionPanel({
   onPreview: (next: LoopDragPreview | null) => void;
   onCommit: (next: LoopSpec) => void;
   onClose: () => void;
+  /** Optional clear-loop action shown in compact popover hosts such as the Score Editor. */
+  onOff?: () => void;
 }) {
   const open = Boolean(preview?.zoomed) || (pinned && loop !== null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -664,6 +665,7 @@ export function LoopPrecisionPanel({
     pxPerSecond: 32,
     initialized: false,
   });
+  const [hoverHandle, setHoverHandle] = useState(false);
 
   const shownLoop = preview?.loop ?? loop;
   const activeSnap = effectiveSnap(snap, grid);
@@ -746,15 +748,27 @@ export function LoopPrecisionPanel({
   // Local drag state when directly manipulating the pinned precision ruler.
   const rulerDragRef = useRef<{
     pointerId: number;
-    kind: 'start' | 'end' | 'move' | 'pan';
+    kind: 'start' | 'end' | 'pan';
     startX: number;
+    lastX: number;
     startCenter: number;
     startLoopStart: number;
     startLoopEnd: number;
     baseLoop: LoopSpec;
     latestLoop: LoopSpec;
     moved: boolean;
+    panFrame: number;
+    lastPanAt: number;
   } | null>(null);
+
+  const stopRulerPan = useCallback(() => {
+    const held = rulerDragRef.current;
+    if (held?.panFrame) {
+      cancelAnimationFrame(held.panFrame);
+      held.panFrame = 0;
+    }
+  }, []);
+  useEffect(() => () => stopRulerPan(), [stopRulerPan]);
 
   // Canvas 60fps renderer.
   useLayoutEffect(() => {
@@ -836,20 +850,24 @@ export function LoopPrecisionPanel({
           ctx.globalAlpha = insideLoop ? 0.17 : 0.07;
           ctx.fillRect(left, 0, barW, height);
 
-          // Beat sub-ticks along the bottom.
+          // Beat sub-ticks (and subtle beat numbers in Beats mode when space permits).
           if (bar.beatTimes.length > 1) {
             const beatPx = barW / bar.beatTimes.length;
             if (beatPx >= 6) {
-              ctx.fillStyle = ink;
               for (let i = 1; i < bar.beatTimes.length; i++) {
                 const bx = xOf(bar.beatTimes[i]);
-                ctx.globalAlpha = curSnap === 'beats' ? 0.45 : 0.22;
-                ctx.fillRect(
-                  Math.round(bx) - 0.5,
-                  height - (curSnap === 'beats' ? 10 : 6),
-                  1,
-                  curSnap === 'beats' ? 10 : 6,
-                );
+                ctx.fillStyle = ink;
+                ctx.globalAlpha = curSnap === 'beats' ? 0.52 : 0.22;
+                const tickH = curSnap === 'beats' ? 11 : 6;
+                ctx.fillRect(Math.round(bx) - 0.5, height - tickH, 1, tickH);
+                if (curSnap === 'beats' && beatPx >= 15) {
+                  ctx.font = '500 8.5px Inter, ui-sans-serif, system-ui, sans-serif';
+                  ctx.textAlign = 'center';
+                  ctx.textBaseline = 'bottom';
+                  ctx.fillStyle = muted;
+                  ctx.globalAlpha = insideLoop ? 0.78 : 0.4;
+                  ctx.fillText(String(i + 1), bx + beatPx / 2, height - 3);
+                }
               }
             }
           }
@@ -1056,7 +1074,72 @@ export function LoopPrecisionPanel({
   const isLoupe = Boolean(preview?.zoomed);
   const canResetSection = Boolean(meta && meta.exactSectionId === null && grid.sections.length > 0);
 
-  // Direct pointer interaction on the pinned Precision Ruler (drag A/B, drag loop body, pan, or tap bar).
+  function rulerEdgeAt(localX: number, boxWidth: number): 'start' | 'end' | null {
+    if (!loop) return null;
+    const media = toMedia(loop, grid.offset, grid.duration);
+    if (!media) return null;
+    const { center, pxPerSecond } = viewRef.current;
+    const half = boxWidth / 2;
+    const aX = half + (media.start - center) * pxPerSecond;
+    const bX = half + (media.end - center) * pxPerSecond;
+    // Match the vertical bracket and its outside A/B bookend tab while keeping the interior free for panning.
+    const onA = localX >= aX - 24 && localX <= aX + 8;
+    const onB = localX >= bX - 8 && localX <= bX + 24;
+    if (onA && onB) return Math.abs(localX - aX) <= Math.abs(localX - bX) ? 'start' : 'end';
+    if (onA) return 'start';
+    if (onB) return 'end';
+    return null;
+  }
+
+  function applyRulerEdge(
+    held: NonNullable<typeof rulerDragRef.current>,
+    localX: number,
+    boxWidth: number,
+  ) {
+    if (held.kind === 'pan') return;
+    const g = drawDataRef.current.grid;
+    const curSnap = drawDataRef.current.snap;
+    const { center, pxPerSecond } = viewRef.current;
+    const rawTarget = center + (localX - boxWidth / 2) / pxPerSecond;
+    const minMedia =
+      held.kind === 'end' ? Math.min(g.duration, held.startLoopStart + MIN_LOOP_SECONDS) : 0;
+    const maxMedia =
+      held.kind === 'start'
+        ? Math.max(0, held.startLoopEnd - MIN_LOOP_SECONDS)
+        : g.duration || rawTarget;
+    const snapped = snapLoopPoint(g, rawTarget, curSnap, {
+      edge: held.kind,
+      minMedia,
+      maxMedia,
+    });
+    const next =
+      held.kind === 'start'
+        ? makeLoop(g, snapped.mediaTime, held.startLoopEnd, {
+            from: snapped.anchor,
+            to: held.baseLoop.bounds?.to,
+          })
+        : makeLoop(g, held.startLoopStart, snapped.mediaTime, {
+            from: held.baseLoop.bounds?.from,
+            to: snapped.anchor,
+          });
+    if (next) {
+      held.latestLoop = next;
+      onPreview({
+        edge: held.kind,
+        loop: next,
+        zoomed: false,
+        anchorX: clamp(localX, 16, Math.max(16, boxWidth - 16)),
+        anchorTime: snapped.mediaTime,
+        pxPerSecond,
+        callout: formatPointLabel(snapped.mediaTime, g, held.kind),
+      });
+    }
+  }
+
+  // Direct pointer interaction on the pinned Precision Ruler:
+  // - Dragging A or B handle/tab adjusts that loop edge (with smooth edge auto-panning)
+  // - Dragging anywhere else (inside OR outside the loop) pans the timeline freely
+  // - Tapping a bar or beat moves the nearer edge A or B directly there.
   function onRulerPointerDown(event: PointerEvent<HTMLDivElement>) {
     if (!pinned || !loop || event.button !== 0 || rulerDragRef.current) return;
     const box = event.currentTarget.getBoundingClientRect();
@@ -1064,102 +1147,88 @@ export function LoopPrecisionPanel({
     if (!media) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     const localX = event.clientX - box.left;
-    const { center, pxPerSecond } = viewRef.current;
-    const half = box.width / 2;
-    const aX = half + (media.start - center) * pxPerSecond;
-    const bX = half + (media.end - center) * pxPerSecond;
-    const distA = Math.abs(localX - aX);
-    const distB = Math.abs(localX - bX);
+    const edge = rulerEdgeAt(localX, box.width);
+    const kind: 'start' | 'end' | 'pan' = edge ?? 'pan';
 
-    let kind: 'start' | 'end' | 'move' | 'pan';
-    if (distA <= HANDLE_HIT_PX && distA <= distB) kind = 'start';
-    else if (distB <= HANDLE_HIT_PX) kind = 'end';
-    else if (localX > aX && localX < bX) kind = 'move';
-    else kind = 'pan';
-
-    rulerDragRef.current = {
+    const held = {
       pointerId: event.pointerId,
       kind,
       startX: event.clientX,
-      startCenter: center,
+      lastX: event.clientX,
+      startCenter: viewRef.current.center,
       startLoopStart: media.start,
       startLoopEnd: media.end,
       baseLoop: loop,
       latestLoop: loop,
       moved: false,
+      panFrame: 0,
+      lastPanAt: performance.now(),
     };
+    rulerDragRef.current = held;
+
+    if (kind !== 'pan') {
+      const tickEdgePan = (now: number) => {
+        const active = rulerDragRef.current;
+        const curBox = hostRef.current?.getBoundingClientRect();
+        if (!active || active.kind === 'pan' || !curBox) return;
+        const dt = Math.min(0.05, Math.max(0, (now - active.lastPanAt) / 1000));
+        active.lastPanAt = now;
+        const lx = active.lastX - curBox.left;
+        let panPxPerSec = 0;
+        if (lx < EDGE_PAN_ZONE_PX) {
+          const r = clamp((EDGE_PAN_ZONE_PX - lx) / EDGE_PAN_ZONE_PX, 0, 1);
+          panPxPerSec = -r * r * EDGE_PAN_MAX_PX_PER_SEC;
+        } else if (curBox.width - lx < EDGE_PAN_ZONE_PX) {
+          const r = clamp((EDGE_PAN_ZONE_PX - (curBox.width - lx)) / EDGE_PAN_ZONE_PX, 0, 1);
+          panPxPerSec = r * r * EDGE_PAN_MAX_PX_PER_SEC;
+        }
+        if (panPxPerSec !== 0 && dt > 0) {
+          const maxDur = drawDataRef.current.grid.duration || 1;
+          viewRef.current.center = clamp(
+            viewRef.current.center + (panPxPerSec * dt) / viewRef.current.pxPerSecond,
+            0,
+            maxDur,
+          );
+          active.moved = true;
+          applyRulerEdge(active, lx, curBox.width);
+          frames.schedule();
+        }
+        active.panFrame = requestAnimationFrame(tickEdgePan);
+      };
+      held.panFrame = requestAnimationFrame(tickEdgePan);
+    }
   }
 
   function onRulerPointerMove(event: PointerEvent<HTMLDivElement>) {
-    const held = rulerDragRef.current;
-    if (!held || held.pointerId !== event.pointerId) return;
     const box = event.currentTarget.getBoundingClientRect();
+    const held = rulerDragRef.current;
+    if (!held) {
+      if (pinned && event.pointerType === 'mouse' && event.buttons === 0) {
+        const over = rulerEdgeAt(event.clientX - box.left, box.width) !== null;
+        if (over !== hoverHandle) setHoverHandle(over);
+      }
+      return;
+    }
+    if (held.pointerId !== event.pointerId) return;
+    held.lastX = event.clientX;
     const dx = event.clientX - held.startX;
     if (!held.moved && Math.abs(dx) < 4) return;
     held.moved = true;
 
     const { pxPerSecond } = viewRef.current;
-    const deltaTime = dx / pxPerSecond;
     if (held.kind === 'pan') {
+      const deltaTime = dx / pxPerSecond;
       viewRef.current.center = clamp(held.startCenter - deltaTime, 0, grid.duration || 1);
       frames.schedule();
       return;
     }
-
-    if (held.kind === 'move') {
-      const next = slideLoopTo(held.baseLoop, held.startLoopStart + deltaTime, grid, activeSnap);
-      if (next) {
-        held.latestLoop = next;
-        const m = describeLoop(next, grid);
-        onPreview({
-          edge: 'move',
-          loop: next,
-          zoomed: false,
-          anchorX: box.width / 2,
-          anchorTime: viewRef.current.center,
-          pxPerSecond,
-          callout: m.label,
-        });
-      }
-      return;
-    }
-
-    const edge = held.kind;
-    const rawTarget = (edge === 'start' ? held.startLoopStart : held.startLoopEnd) + deltaTime;
-    const minMedia =
-      edge === 'end' ? Math.min(grid.duration, held.startLoopStart + MIN_LOOP_SECONDS) : 0;
-    const maxMedia =
-      edge === 'start'
-        ? Math.max(0, held.startLoopEnd - MIN_LOOP_SECONDS)
-        : grid.duration || rawTarget;
-    const snapped = snapLoopPoint(grid, rawTarget, activeSnap, { edge, minMedia, maxMedia });
-    const next =
-      edge === 'start'
-        ? makeLoop(grid, snapped.mediaTime, held.startLoopEnd, {
-            from: snapped.anchor,
-            to: held.baseLoop.bounds?.to,
-          })
-        : makeLoop(grid, held.startLoopStart, snapped.mediaTime, {
-            from: held.baseLoop.bounds?.from,
-            to: snapped.anchor,
-          });
-    if (next) {
-      held.latestLoop = next;
-      onPreview({
-        edge,
-        loop: next,
-        zoomed: false,
-        anchorX: box.width / 2,
-        anchorTime: viewRef.current.center,
-        pxPerSecond,
-        callout: formatPointLabel(snapped.mediaTime, grid, edge),
-      });
-    }
+    applyRulerEdge(held, event.clientX - box.left, box.width);
   }
 
   function onRulerPointerUp(event: PointerEvent<HTMLDivElement>, commit: boolean) {
     const held = rulerDragRef.current;
     if (!held || held.pointerId !== event.pointerId) return;
+    stopRulerPan();
     rulerDragRef.current = null;
     onPreview(null);
     if (!commit) return;
@@ -1239,6 +1308,7 @@ export function LoopPrecisionPanel({
         ref={hostRef}
         className={styles.loopRuler}
         data-interactive={pinned && !isLoupe ? 'true' : undefined}
+        data-handle-hover={hoverHandle || undefined}
         onMouseDown={(e) => {
           if (pinned) e.preventDefault();
         }}
@@ -1246,6 +1316,9 @@ export function LoopPrecisionPanel({
         onPointerMove={onRulerPointerMove}
         onPointerUp={(e) => onRulerPointerUp(e, true)}
         onPointerCancel={(e) => onRulerPointerUp(e, false)}
+        onPointerLeave={() => {
+          if (hoverHandle) setHoverHandle(false);
+        }}
       >
         <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
         {preview && (
@@ -1259,8 +1332,13 @@ export function LoopPrecisionPanel({
           </span>
         )}
       </div>
-      {pinned && !isLoupe && loop && (
-        <div className={styles.loopPrecisionBar} role="group" aria-label="Fine loop adjustments">
+      {pinned && loop && (
+        <div
+          className={styles.loopPrecisionBar}
+          role="group"
+          aria-label="Fine loop adjustments"
+          data-dimmed={isLoupe || undefined}
+        >
           <span className={styles.loopStepper} role="group" aria-label="Adjust loop start">
             <button
               type="button"
@@ -1299,11 +1377,12 @@ export function LoopPrecisionPanel({
             </button>
           )}
 
-          {canResetSection && (
+          {grid.sections.length > 0 && (
             <button
               type="button"
               className={`${styles.loopSnapBtn} ${styles.loopFullBtn}`}
               aria-label="Reset loop to full section"
+              disabled={!canResetSection}
               onClick={() => {
                 const next = resetLoopToSection(loop, player.time(performance.now()), grid);
                 if (next) onCommit(next);
@@ -1338,6 +1417,17 @@ export function LoopPrecisionPanel({
               <Plus size={12} aria-hidden="true" />
             </button>
           </span>
+
+          {onOff && (
+            <button
+              type="button"
+              className={styles.loopSnapBtn}
+              aria-label="Turn loop off"
+              onClick={onOff}
+            >
+              Off
+            </button>
+          )}
 
           <button
             type="button"

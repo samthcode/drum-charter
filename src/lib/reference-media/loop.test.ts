@@ -134,6 +134,22 @@ describe('arbitrary loop grid and musical snapping', () => {
       barsCount: 4,
     });
 
+    // Beat-aligned range inside one bar: Verse 1 bar 1 beats 2–4 (media 10.5–12)
+    const beatSub = makeLoop(grid, 10.5, 12)!;
+    expect(describeLoop(beatSub, grid)).toMatchObject({
+      label: 'Verse 1 · b.1 beats 2–4',
+      lengthLabel: '3 beats',
+      beatsCount: 3,
+    });
+
+    // Beat-aligned pickup across a section seam: Verse 1 bar 8 beat 3 into Chorus 1 bar 1 end (media 25–28)
+    const pickup = makeLoop(grid, 25, 28)!;
+    expect(describeLoop(pickup, grid)).toMatchObject({
+      label: 'Verse 1 b.8.3 – Chorus 1 b.1',
+      lengthLabel: '6 beats',
+      beatsCount: 6,
+    });
+
     // Free time before bar 1 (media 0–1.5)
     const preIntro = makeLoop(grid, 0, 1.5)!;
     expect(describeLoop(preIntro, grid).label).toBe('0:00.0 – 0:01.5');
