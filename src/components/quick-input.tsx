@@ -28,7 +28,7 @@ import { Button, PillSheet, type PillSheetHandle } from './ui';
 import { PillHeroButton } from './pill-dock';
 import { SongArt } from './song-art';
 import { SetScript } from './set-script';
-import { isTextEntryElement, useVisualViewport } from './use-visual-viewport';
+import { isTextEntryElement, readViewportFrame, useVisualViewport } from './use-visual-viewport';
 import styles from './quick-input.module.css';
 
 type Change = (update: (chart: Chart) => void) => void;
@@ -131,124 +131,109 @@ function measureMirrorCaretLine(
   };
 }
 
-/** Map a touch coordinate in viewport space to the nearest caret index in the script mirror. */
+type CaretDocument = Document & {
+  caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+  caretRangeFromPoint?: (x: number, y: number) => Range | null;
+};
+
+/** Snap an offset to the nearest grapheme cluster boundary so edits never split emoji or combining marks. */
+function snapToGraphemeBoundary(value: string, offset: number): number {
+  const clamped = Math.max(0, Math.min(value.length, offset));
+  if (
+    clamped === 0 ||
+    clamped === value.length ||
+    typeof Intl === 'undefined' ||
+    !('Segmenter' in Intl)
+  ) {
+    return clamped;
+  }
+  // Walk back to a safe ASCII or start boundary so Intl.Segmenter runs in O(1) on a tiny window.
+  let windowStart = Math.max(0, clamped - 64);
+  while (windowStart > 0 && value.charCodeAt(windowStart) >= 0x80) windowStart -= 1;
+  let windowEnd = Math.min(value.length, clamped + 64);
+  while (windowEnd < value.length && value.charCodeAt(windowEnd) >= 0x80) windowEnd += 1;
+
+  const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  for (const seg of segmenter.segment(value.slice(windowStart, windowEnd))) {
+    const start = windowStart + seg.index;
+    const end = start + seg.segment.length;
+    if (clamped === start || clamped === end) return clamped;
+    if (clamped > start && clamped < end) {
+      return clamped - start < end - clamped ? start : end;
+    }
+  }
+  return clamped;
+}
+
+/**
+ * Map a touch coordinate in viewport space to the nearest caret index using the browser's
+ * native hit test on the geometry-matched .scriptMirror (handles soft wraps, RTL/bidi, and
+ * large scripts in O(log N) layout time instead of scanning every code unit).
+ */
 function caretOffsetAtPoint(
   mirror: HTMLElement,
-  value: string,
+  textarea: HTMLTextAreaElement,
   clientX: number,
   clientY: number,
-  lineHeight: number,
 ): number | null {
+  const value = textarea.value;
   if (!value.length) return 0;
-  const textNodes: Text[] = [];
-  const walker = document.createTreeWalker(mirror, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    textNodes.push(node as Text);
-  }
-  if (!textNodes.length) return null;
 
-  let nodeIdx = 0;
-  let nodeBase = 0;
-  const range = document.createRange();
-  const charRect = (charIndex: number): DOMRect | null => {
-    while (nodeIdx < textNodes.length && charIndex >= nodeBase + textNodes[nodeIdx].length) {
-      nodeBase += textNodes[nodeIdx].length;
-      nodeIdx += 1;
-    }
-    if (nodeIdx >= textNodes.length) return null;
-    const local = charIndex - nodeBase;
-    range.setStart(textNodes[nodeIdx], local);
-    range.setEnd(textNodes[nodeIdx], local + 1);
-    const rects = [...range.getClientRects()].filter((r) => r.height > 0);
-    if (rects.length) return rects.at(-1)!;
-    const box = range.getBoundingClientRect();
-    return box.height > 0 ? box : null;
-  };
+  const doc = document as CaretDocument;
+  const prevTaPointer = textarea.style.pointerEvents;
+  const prevMirrorPointer = mirror.style.pointerEvents;
+  const prevMirrorSelect = mirror.style.userSelect;
+  let offsetNode: Node | null = null;
+  let offset = 0;
 
-  type VisualLine = {
-    start: number;
-    end: number;
-    top: number;
-    bottom: number;
-    chars: { idx: number; left: number; right: number }[];
-  };
-  const mirrorTop = mirror.getBoundingClientRect().top;
-  const lines: VisualLine[] = [];
-  let current: VisualLine = {
-    start: 0,
-    end: 0,
-    top: mirrorTop,
-    bottom: mirrorTop + lineHeight,
-    chars: [],
-  };
-  let hasRect = false;
-
-  for (let i = 0; i < value.length; i += 1) {
-    if (value[i] === '\n') {
-      current.end = i;
-      lines.push(current);
-      const nextTop = current.bottom;
-      current = {
-        start: i + 1,
-        end: i + 1,
-        top: nextTop,
-        bottom: nextTop + lineHeight,
-        chars: [],
-      };
-      hasRect = false;
-      continue;
-    }
-    const r = charRect(i);
-    if (!r) {
-      current.end = i + 1;
-      continue;
-    }
-    const pad = Math.max(0, (lineHeight - r.height) / 2);
-    const top = r.top - pad;
-    const bottom = r.bottom + pad;
-    if (hasRect && r.top >= current.bottom - 2) {
-      current.end = i;
-      lines.push(current);
-      current = {
-        start: i,
-        end: i + 1,
-        top,
-        bottom,
-        chars: [{ idx: i, left: r.left, right: r.right }],
-      };
-    } else {
-      if (!hasRect) {
-        current.top = top;
-        current.bottom = bottom;
-        hasRect = true;
-      } else {
-        current.top = Math.min(current.top, top);
-        current.bottom = Math.max(current.bottom, bottom);
+  try {
+    textarea.style.pointerEvents = 'none';
+    mirror.style.pointerEvents = 'auto';
+    mirror.style.userSelect = 'text';
+    if (typeof doc.caretPositionFromPoint === 'function') {
+      const pos = doc.caretPositionFromPoint(clientX, clientY);
+      if (pos && mirror.contains(pos.offsetNode)) {
+        offsetNode = pos.offsetNode;
+        offset = pos.offset;
       }
-      current.end = i + 1;
-      current.chars.push({ idx: i, left: r.left, right: r.right });
     }
+    if (!offsetNode && typeof doc.caretRangeFromPoint === 'function') {
+      const range = doc.caretRangeFromPoint(clientX, clientY);
+      if (range && mirror.contains(range.startContainer)) {
+        offsetNode = range.startContainer;
+        offset = range.startOffset;
+      }
+    }
+  } finally {
+    textarea.style.pointerEvents = prevTaPointer;
+    mirror.style.pointerEvents = prevMirrorPointer;
+    mirror.style.userSelect = prevMirrorSelect;
   }
-  lines.push(current);
 
-  let best = lines[0];
-  let bestDist = Infinity;
-  for (const line of lines) {
-    const dist =
-      clientY < line.top ? line.top - clientY : clientY > line.bottom ? clientY - line.bottom : 0;
-    if (dist < bestDist) {
-      bestDist = dist;
-      best = line;
+  if (!offsetNode) return null;
+
+  let globalOffset: number | null = null;
+  if (offsetNode.nodeType === Node.TEXT_NODE) {
+    let seen = 0;
+    const walker = document.createTreeWalker(mirror, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node === offsetNode) {
+        globalOffset = seen + offset;
+        break;
+      }
+      seen += (node as Text).length;
     }
+  } else {
+    const range = document.createRange();
+    range.setStart(mirror, 0);
+    const targetChild = offsetNode.childNodes[offset] ?? null;
+    if (targetChild) range.setEndBefore(targetChild);
+    else range.setEnd(offsetNode, offsetNode.childNodes.length);
+    globalOffset = range.toString().length;
   }
-  if (!best.chars.length) return best.start;
-  for (const ch of best.chars) {
-    if (clientX < (ch.left + ch.right) / 2) return ch.idx;
-  }
-  if (best.end < value.length && value[best.end] !== '\n' && value[best.end - 1] === ' ') {
-    return best.end - 1;
-  }
-  return best.end;
+
+  if (globalOffset === null) return null;
+  return snapToGraphemeBoundary(value, globalOffset);
 }
 
 function readInitialDraftParams() {
@@ -518,6 +503,7 @@ export function QuickInput({
     let lastHeight = viewport.height;
     let shrinkBaselineHeight: number | null = null;
     let pendingSmooth = false;
+    let lastTapTime = 0;
     let tapStart: { x: number; y: number; target: HTMLTextAreaElement } | null = null;
 
     const cancelSmoothReveal = () => {
@@ -556,11 +542,28 @@ export function QuickInput({
       const delta = nextHeight - lastHeight;
       // Ignore offset-only visual-viewport pans so deliberate manual scrolling is never yanked.
       if (Math.abs(delta) < 1) return;
-      // Only viewport contractions can cover the caret; keyboard dismissal or expansion cancels
-      // any in-flight contraction glide and leaves the user's scroll position untouched.
+      // On viewport growth: cancel immediately if the keyboard is actually dismissing, or
+      // retarget smoothly if the keyboard stayed up while a reveal was pending/gliding (e.g.
+      // shrink-then-grow bounce 280->315 or emoji bar closing mid-glide, which stops cleanly
+      // if already clear at the larger height).
       if (delta > 0) {
-        cancelSmoothReveal();
+        shrinkBaselineHeight = null;
         lastHeight = nextHeight;
+        const root = page.current;
+        const active = document.activeElement;
+        const layoutHeight = Math.max(window.innerHeight, document.documentElement.clientHeight);
+        const { keyboardOpen } = readViewportFrame({
+          layoutHeight,
+          viewportHeight: nextHeight,
+          viewportTop: viewport.offsetTop,
+          zoomed: viewport.scale > 1.05,
+          textFocused: Boolean(root && root.contains(active) && isTextEntryElement(active)),
+        });
+        if (!keyboardOpen) {
+          cancelSmoothReveal();
+        } else if ((frame && pendingSmooth) || scrollTweenRef.current) {
+          schedule(true, true);
+        }
         return;
       }
       if (-delta >= KEYBOARD_REVEAL_STEP) {
@@ -624,7 +627,14 @@ export function QuickInput({
         active.value.length;
       if (caret === lastCaretRef.current) return;
       lastCaretRef.current = caret;
-      schedule(false, false);
+      // In WebKit, click fires before selectionchange on a tap to a different offset: preserve
+      // the smooth reveal queued by that tap instead of downgrading it to a 1-frame snap.
+      const keepSmooth = Boolean(frame && pendingSmooth) || performance.now() - lastTapTime < 120;
+      schedule(false, keepSmooth);
+    };
+
+    const onKeyDown = () => {
+      lastTapTime = 0;
     };
 
     const onPointerDown = (event: PointerEvent) => {
@@ -660,7 +670,8 @@ export function QuickInput({
       ) {
         return;
       }
-      // Re-tapping the textarea at an unchanged caret index glides it back into view smoothly.
+      // Tapping the textarea (at the same or a new caret index) glides it back into view smoothly.
+      lastTapTime = performance.now();
       schedule(false, true);
     };
 
@@ -668,6 +679,7 @@ export function QuickInput({
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
     document.addEventListener('selectionchange', onSelectionChange);
+    document.addEventListener('keydown', onKeyDown, { passive: true });
     document.addEventListener('pointerdown', onPointerDown, { passive: true });
     document.addEventListener('pointermove', onPointerMove, { passive: true });
     document.addEventListener('click', onClick);
@@ -680,6 +692,7 @@ export function QuickInput({
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
       document.removeEventListener('selectionchange', onSelectionChange);
+      document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('click', onClick);
@@ -828,14 +841,7 @@ export function QuickInput({
         ) {
           const mirror = page.current?.querySelector<HTMLElement>('[data-script-mirror]');
           if (mirror) {
-            const lineHeight = parseFloat(getComputedStyle(target).lineHeight) || 28;
-            const offset = caretOffsetAtPoint(
-              mirror,
-              target.value,
-              touch.clientX,
-              touch.clientY,
-              lineHeight,
-            );
+            const offset = caretOffsetAtPoint(mirror, target, touch.clientX, touch.clientY);
             if (offset !== null) {
               target.setSelectionRange(offset, offset);
               lastCaretRef.current = offset;

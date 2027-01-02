@@ -640,6 +640,59 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
       expect(openGlide.frames).toBeGreaterThanOrEqual(3);
       expect(openGlide.maxStep).toBeLessThan(openGlide.total * 0.7);
 
+      // 2c) Shrink-then-grow keyboard open (null -> 280 -> 315) must retarget instead of cancelling.
+      await showKeyboard(page, null);
+      await expect
+        .poll(() => page.locator('[data-quick-input]').getAttribute('data-keyboard'))
+        .toBe('false');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await showKeyboard(page, 280, 10);
+      await page.waitForTimeout(20);
+      await showKeyboard(page, 315, 10);
+      await expect.poll(lastGlyphClearsScrim).toBe(true);
+
+      // 2d) Tapping a different offset on a line inside the scrim fade glides smoothly (even in WebKit
+      //     where click precedes selectionchange).
+      await page.evaluate(() => {
+        window.scrollBy(0, -34);
+        const w = window as unknown as { __tapSteps?: number[]; __tapTrack?: number };
+        w.__tapSteps = [];
+        let prev = window.scrollY;
+        const tick = () => {
+          const cur = window.scrollY;
+          if (cur !== prev) {
+            w.__tapSteps!.push(Math.abs(cur - prev));
+            prev = cur;
+          }
+          w.__tapTrack = requestAnimationFrame(tick);
+        };
+        w.__tapTrack = requestAnimationFrame(tick);
+      });
+      const fadeTap = await page.evaluate(() => {
+        const mirror = document.querySelector<HTMLElement>('[data-script-mirror]')!;
+        const walker = document.createTreeWalker(mirror, NodeFilter.SHOW_TEXT);
+        let last: Text | null = null;
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) last = n as Text;
+        const r = document.createRange();
+        r.setStart(last!, Math.max(0, last!.length - 6));
+        r.setEnd(last!, Math.max(1, last!.length - 5));
+        const rect = r.getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      });
+      await page.touchscreen.tap(fadeTap.x, fadeTap.y);
+      await expect.poll(lastGlyphClearsScrim).toBe(true);
+      await page.waitForTimeout(120);
+      const tapGlide = await page.evaluate(() => {
+        const w = window as unknown as { __tapSteps?: number[]; __tapTrack?: number };
+        if (w.__tapTrack) cancelAnimationFrame(w.__tapTrack);
+        const steps = w.__tapSteps ?? [];
+        const total = steps.reduce((a, b) => a + b, 0);
+        return { frames: steps.length, maxStep: steps.length ? Math.max(...steps) : 0, total };
+      });
+      expect(tapGlide.total).toBeGreaterThanOrEqual(20);
+      expect(tapGlide.frames).toBeGreaterThanOrEqual(2);
+      expect(tapGlide.maxStep).toBeLessThan(tapGlide.total);
+
       // 3) Long 14-line script: moving the caret back to line 2 reveals it inside .scriptScroll.
       const longScript = Array.from({ length: 14 }, (_, i) => `verse ${i + 1} 8`).join('\n');
       await script.fill(longScript);
