@@ -147,22 +147,21 @@ function snapToGraphemeBoundary(value: string, offset: number): number {
   ) {
     return clamped;
   }
-  // Walk back to a safe ASCII or start boundary so Intl.Segmenter runs in O(1) on a tiny window.
+  // Walk back to a safe ASCII or start boundary so Intl.Segmenter aligns cleanly on cluster starts.
   let windowStart = Math.max(0, clamped - 64);
   while (windowStart > 0 && value.charCodeAt(windowStart) >= 0x80) windowStart -= 1;
   let windowEnd = Math.min(value.length, clamped + 64);
   while (windowEnd < value.length && value.charCodeAt(windowEnd) >= 0x80) windowEnd += 1;
 
   const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-  for (const seg of segmenter.segment(value.slice(windowStart, windowEnd))) {
-    const start = windowStart + seg.index;
-    const end = start + seg.segment.length;
-    if (clamped === start || clamped === end) return clamped;
-    if (clamped > start && clamped < end) {
-      return clamped - start < end - clamped ? start : end;
-    }
-  }
-  return clamped;
+  const hit = segmenter
+    .segment(value.slice(windowStart, windowEnd))
+    .containing(clamped - windowStart);
+  if (!hit) return clamped;
+  const start = windowStart + hit.index;
+  const end = start + hit.segment.length;
+  if (clamped === start || clamped === end) return clamped;
+  return clamped - start < end - clamped ? start : end;
 }
 
 /**
@@ -182,6 +181,7 @@ function caretOffsetAtPoint(
   const doc = document as CaretDocument;
   const prevTaPointer = textarea.style.pointerEvents;
   const prevMirrorPointer = mirror.style.pointerEvents;
+  const prevMirrorVisibility = mirror.style.visibility;
   const prevMirrorSelect = mirror.style.userSelect;
   let offsetNode: Node | null = null;
   let offset = 0;
@@ -189,6 +189,7 @@ function caretOffsetAtPoint(
   try {
     textarea.style.pointerEvents = 'none';
     mirror.style.pointerEvents = 'auto';
+    mirror.style.visibility = 'visible';
     mirror.style.userSelect = 'text';
     if (typeof doc.caretPositionFromPoint === 'function') {
       const pos = doc.caretPositionFromPoint(clientX, clientY);
@@ -207,6 +208,7 @@ function caretOffsetAtPoint(
   } finally {
     textarea.style.pointerEvents = prevTaPointer;
     mirror.style.pointerEvents = prevMirrorPointer;
+    mirror.style.visibility = prevMirrorVisibility;
     mirror.style.userSelect = prevMirrorSelect;
   }
 
@@ -562,6 +564,9 @@ export function QuickInput({
         if (!keyboardOpen) {
           cancelSmoothReveal();
         } else if ((frame && pendingSmooth) || scrollTweenRef.current) {
+          // Stop the obsolete contraction tween synchronously so it never coasts for two frames
+          // past the larger height, then retarget smoothly if the caret still needs revealing.
+          cancelSmoothReveal();
           schedule(true, true);
         }
         return;

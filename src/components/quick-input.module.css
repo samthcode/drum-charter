@@ -538,7 +538,7 @@
 
 @media (forced-colors: active) {
   .scriptMirror {
-    visibility: hidden;
+    opacity: 0;
   }
   .page .scriptEditor textarea {
     color: CanvasText;

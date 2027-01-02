@@ -775,6 +775,40 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
       expect(tappedState.caret).toBeGreaterThan(tappedState.line1End);
       expect(tappedState.caret).toBeLessThanOrEqual(tappedState.line2End);
       expect(tappedState.scrollTop).toBeLessThanOrEqual(40);
+
+      // 4b) Under forced-colors mode, tapping line 1 of a blurred script still hit-tests the mirror.
+      await page.emulateMedia({ forcedColors: 'active' });
+      await script.evaluate((ta: HTMLTextAreaElement) => {
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      });
+      await page.getByLabel('Song title').tap();
+      await page.evaluate(() => {
+        const box = document.querySelector<HTMLElement>('[data-script-scroll]')!;
+        box.scrollTop = 0;
+        window.scrollTo(0, 0);
+      });
+      const line1Point = await page.evaluate(() => {
+        const ta = document.querySelector<HTMLTextAreaElement>('textarea')!;
+        const box = ta.getBoundingClientRect();
+        const lh = parseFloat(getComputedStyle(ta).lineHeight) || 28;
+        return { x: box.left + 32, y: box.top + lh * 0.5 };
+      });
+      await page.touchscreen.tap(line1Point.x, line1Point.y);
+      const forcedCaret = await script.evaluate((ta: HTMLTextAreaElement) => ta.selectionStart);
+      expect(forcedCaret).toBeLessThanOrEqual(tappedState.line1End);
+      await page.emulateMedia({ forcedColors: 'none' });
+
+      // 4c) Mid-contraction expansion back to 315px stops the obsolete contraction tween synchronously.
+      await script.fill(wrapped);
+      await expect(page.getByText('1 section · 4 bars · 4/4')).toBeVisible();
+      await expect.poll(lastGlyphClearsScrim).toBe(true);
+      await showKeyboard(page, 250, 10);
+      await page.waitForTimeout(70);
+      await showKeyboard(page, 315, 10);
+      const scrollAtExpand = await page.evaluate(() => window.scrollY);
+      await page.waitForTimeout(160);
+      const scrollAfterExpand = await page.evaluate(() => window.scrollY);
+      expect(scrollAfterExpand).toBe(scrollAtExpand);
       await showKeyboard(page, null);
     },
   );
