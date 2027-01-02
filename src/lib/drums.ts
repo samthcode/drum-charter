@@ -624,8 +624,11 @@ function withPlacementMeta(sheet: DrumSheet, meta: PlacementMeta): DrumSheet {
   return next;
 }
 
+/** A mute changes playback, but doesn't move a linked score or reset its original bar. */
+export const samePlace = (a?: PlaysFrom, b?: PlaysFrom) =>
+  a?.bar === b?.bar && !!a?.loop === !!b?.loop && a?.span === b?.span;
 export const samePlaysFrom = (a?: PlaysFrom, b?: PlaysFrom) =>
-  a?.bar === b?.bar && !!a?.loop === !!b?.loop && a?.span === b?.span && !!a?.muted === !!b?.muted;
+  samePlace(a, b) && !!a?.muted === !!b?.muted;
 
 /** The placements in an open section or cue form, and as they were before its own changes.
  * A linked edit made in the form reaches the stored chart at once, so it moves `original` on

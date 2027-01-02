@@ -68,6 +68,7 @@ import {
   updateLinkedDraft,
   type DrumSheet,
   type LinkedPlace,
+  type PlaysFrom,
   type SheetsDraft,
 } from '@/lib/drums';
 import { chartPlaysText, defaultPlace, inPlayOrder } from '@/lib/score-placement';
@@ -1830,7 +1831,7 @@ export function SheetAttachments({
 }: {
   timeline?: Omit<
     ComponentProps<typeof SectionBars>,
-    'onAdd' | 'scoreActions' | 'music' | 'onMusic' | 'start'
+    'onAdd' | 'scoreActions' | 'music' | 'place' | 'start'
   >;
   draft: SheetsDraft;
   onChange: Dispatch<SetStateAction<SheetsDraft>>;
@@ -1990,6 +1991,20 @@ export function SheetAttachments({
   const listed = useListOrder(sheets);
   const offStrip = (s: DrumSheet) => !timeline || !s.playsFrom || s.playsFrom.bar > timeline.count;
   const attached = listed.filter(offStrip);
+  // Disable leaves a normal unplaced attachment on save. Until then the exact
+  // start, loop length and mute setting are recoverable in one tap.
+  const [disabled, setDisabled] = useState<Record<string, PlaysFrom>>({});
+  function setPlacement(id: string, playsFrom?: PlaysFrom) {
+    if (!playsFrom) {
+      const old = sheets.find((sheet) => sheet.id === id)?.playsFrom;
+      if (old) setDisabled((previous) => ({ ...previous, [id]: old }));
+    }
+    onChange((current) => ({
+      ...current,
+      sheets: current.sheets.map((s) => (s.id === id ? { ...s, playsFrom } : s)),
+      defaulted: current.defaulted?.filter((key) => key !== id),
+    }));
+  }
   const labels = useScoreLabels(listed);
   /** One score is open at a time, and a score on its own starts that way. */
   const [opened, setOpened] = useState<string | null>(
@@ -2542,6 +2557,13 @@ export function SheetAttachments({
   function actions(sheet: DrumSheet) {
     const index = listed.indexOf(sheet);
     const onStrip = !offStrip(sheet);
+    const visibility = onStrip
+      ? sheet.hidden
+        ? 'Show score inline'
+        : 'Hide score inline'
+      : sheet.hidden
+        ? 'Show inline'
+        : 'Hide this sheet';
     return (
       <div key={sheet.id} className={styles.scoreActions}>
         <button
@@ -2560,9 +2582,6 @@ export function SheetAttachments({
             <DrumScore sheet={sheet} musicScale={0.75} id={labels.description(index)} />
           )}
         </button>
-        {meters !== undefined && sheet.playsFrom && (onStrip || !timeline) && (
-          <PlayScoresSwitch songId={songId} />
-        )}
         {sheet.sourceId && saved.some((s) => s.id === sheet.sourceId) && (
           <LinkedNote
             sheet={sheet}
@@ -2576,11 +2595,11 @@ export function SheetAttachments({
           <button
             type="button"
             className={styles.action}
-            aria-label={`${sheet.hidden ? 'Show inline' : 'Hide this sheet'} · ${index + 1} · ${scoreName(sheet)}`}
+            aria-label={`${visibility} · ${index + 1} · ${scoreName(sheet)}`}
             onClick={() => replace({ ...sheet, hidden: !sheet.hidden })}
           >
             {sheet.hidden ? <Eye size={16} /> : <EyeOff size={16} />}
-            {sheet.hidden ? 'Show inline' : 'Hide this sheet'}
+            {visibility}
           </button>
           <button
             type="button"
@@ -2606,6 +2625,9 @@ export function SheetAttachments({
             onChange={(places, on) => reuseIn(sheet, places, on)}
           />
         )}
+        {meters !== undefined && sheet.playsFrom && (onStrip || !timeline) && (
+          <PlayScoresSwitch songId={songId} />
+        )}
       </div>
     );
   }
@@ -2616,7 +2638,7 @@ export function SheetAttachments({
           {...timeline}
           start={start}
           music={draft}
-          onMusic={onChange}
+          place={setPlacement}
           onAdd={add}
           scoreActions={actions}
         />
@@ -2731,6 +2753,20 @@ export function SheetAttachments({
           sheets={sheets}
           meters={meters}
           meta={scoreMeta(sheet)}
+          restore={
+            timeline &&
+            !sheet.playsFrom &&
+            disabled[sheet.id] && (
+              <button
+                type="button"
+                className={styles.action}
+                aria-label={`Restore ${scoreName(sheet)} at bar ${disabled[sheet.id].bar}`}
+                onClick={() => setPlacement(sheet.id, disabled[sheet.id])}
+              >
+                Restore
+              </button>
+            )
+          }
           open={opened === sheet.id}
           onToggle={() => setOpened(opened === sheet.id ? null : sheet.id)}
         >
@@ -2739,18 +2775,13 @@ export function SheetAttachments({
               sheet={sheet}
               sheets={sheets}
               meters={meters}
+              previous={disabled[sheet.id]}
               onChange={(playsFrom) => {
                 if (timeline && playsFrom && playsFrom.bar <= timeline.count) {
                   setOpened(null);
                   activate(sheet.id, playsFrom.bar);
                 }
-                onChange((current) => ({
-                  ...current,
-                  sheets: current.sheets.map((s) => (s.id === sheet.id ? { ...s, playsFrom } : s)),
-                  ...(current.defaulted?.includes(sheet.id) && {
-                    defaulted: current.defaulted.filter((id) => id !== sheet.id),
-                  }),
-                }));
+                setPlacement(sheet.id, playsFrom);
               }}
             />
           )}

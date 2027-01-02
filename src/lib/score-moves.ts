@@ -6,7 +6,8 @@ import {
   joinedBars,
   musicCopy,
   sameScore,
-  samePlaysFrom as samePlace,
+  samePlace,
+  samePlaysFrom,
   scoreName,
   type DrumSheet,
   type PlaysFrom,
@@ -290,7 +291,7 @@ export function moveScores(
     const goes = ({ playsFrom }: DrumSheet) =>
       !!playsFrom && playsFrom.bar > now.upper && playsFrom.bar <= was.upper;
     const taken = shiftPlaces(upper.filter(goes), grown - was.upper);
-    const looped = taken.some((s) => s.playsFrom!.loop);
+    const looped = taken.some((s) => s.playsFrom!.loop && !s.playsFrom!.muted);
     return {
       upper: upper.filter((s) => !goes(s)),
       lower: [
@@ -384,12 +385,25 @@ export function carryDraft(
     const last = carried.scores[sheet.id];
     return last && samePlace(last.now, sheet.playsFrom) ? last : null;
   };
-  if (bars === carried.bars && automatic === carried.automatic && sheets.every(follows))
+  if (
+    bars === carried.bars &&
+    automatic === carried.automatic &&
+    sheets.every(
+      (s) => carried.scores[s.id] && samePlaysFrom(carried.scores[s.id].now, s.playsFrom),
+    )
+  )
     return null;
   const scores = { ...carried.scores };
   const next = sheets.map((sheet) => {
     // One new to the form, or placed by hand since, begins at the count that was showing.
-    const { bars: from, place } = follows(sheet) ?? { bars: carried.bars, place: sheet.playsFrom };
+    const { bars: from, place: original } = follows(sheet) ?? {
+      bars: carried.bars,
+      place: sheet.playsFrom,
+    };
+    const place =
+      original && original.muted !== sheet.playsFrom?.muted
+        ? { ...original, muted: sheet.playsFrom?.muted }
+        : original;
     let now = sheet.playsFrom;
     if (bars && bars === from) now = place;
     else if (bars && automatic) now = carryPlace({ ...sheet, playsFrom: place }, from, bars);

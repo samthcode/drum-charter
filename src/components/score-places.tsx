@@ -28,6 +28,7 @@ export function ScoreRow({
   sheets,
   meters,
   meta,
+  restore,
   open,
   onToggle,
   children,
@@ -38,6 +39,7 @@ export function ScoreRow({
    * scores have no place to play. */
   meters?: readonly string[] | null;
   meta: string;
+  restore?: ReactNode;
   open: boolean;
   onToggle: () => void;
   children: ReactNode;
@@ -59,7 +61,7 @@ export function ScoreRow({
             {meters !== undefined && (
               <>
                 <b data-trouble={trouble}>
-                  {playsText(sheet, meters?.length) ?? 'Silent'}
+                  {playsText(sheet, meters?.length) ?? (meters ? 'Disabled' : 'Silent')}
                   {trouble && ', not heard'}
                 </b>
                 {!trouble && ' · '}
@@ -70,6 +72,7 @@ export function ScoreRow({
         </span>
         <ChevronDown size={15} aria-hidden="true" />
       </button>
+      {restore}
       {open && <div className={styles.body}>{children}</div>}
     </div>
   );
@@ -80,11 +83,13 @@ export function PlaysWith({
   sheet,
   sheets,
   meters,
+  previous,
   onChange,
 }: {
   sheet: DrumSheet;
   sheets: readonly DrumSheet[];
   meters: readonly string[] | null;
+  previous?: PlaysFrom;
   onChange: (playsFrom: PlaysFrom | undefined) => void;
 }) {
   const { playsFrom } = sheet;
@@ -95,6 +100,8 @@ export function PlaysWith({
     const loop = next === 'loop';
     if (next === 'silent') onChange(undefined);
     else if (playsFrom) onChange({ ...playsFrom, loop, span: undefined });
+    else if (previous)
+      onChange(!!previous.loop === loop ? previous : { ...previous, loop, span: undefined });
     else
       onChange(
         firstPlace(
@@ -116,7 +123,7 @@ export function PlaysWith({
           labelledBy={`plays-${sheet.id}`}
           value={mode}
           options={[
-            { value: 'silent', label: 'Silent' },
+            { value: 'silent', label: meters ? 'Disabled' : 'Silent' },
             { value: 'once', label: 'Once' },
             { value: 'loop', label: 'Loop' },
           ]}
@@ -170,9 +177,18 @@ function BarStepper({
         onChange={(event) => {
           const digits = event.target.value.replace(/\D/g, '').slice(0, 4);
           setTyped(digits);
-          if (Number(digits)) onMove(Number(digits));
         }}
-        onBlur={() => setTyped(null)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+        onBlur={() => {
+          // Moving into range replaces this field with a clip. Wait for all digits.
+          if (Number(typed)) onMove(Number(typed));
+          setTyped(null);
+        }}
       />
       <button
         type="button"

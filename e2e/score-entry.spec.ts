@@ -642,6 +642,8 @@ test('a score written for one verse goes to the others and says where it is used
   await button(reuse, 'Verse 2').click();
   await button(reuse, 'Verse 2').click();
   await page.keyboard.press('Escape');
+  await expect(reuse).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await button(page, 'Discard').click();
   await expect(reuse).toHaveCount(0);
 

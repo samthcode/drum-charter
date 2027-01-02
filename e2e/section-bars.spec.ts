@@ -70,7 +70,7 @@ test('a placed loop resumes after a fill and can be taken off the strip', async 
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await shortcut(page);
   await button(page, 'Inspect Fill at bar 4').click();
-  await button(page, 'Disable Fill').click();
+  await button(page, 'Disable Fill at bar 4').click();
   await expect(bar(page, 4)).toHaveAccessibleName(/Pocket/);
 });
 test('a long strip pans, follows keyboard selection and lets you drag a ramp under reduced motion', async ({
@@ -348,13 +348,13 @@ test('overlaps stack, consecutive fills share a lane and a slow ramp fits withou
     ),
   ).toBe(true);
   await page.mouse.click(fill.left + fill.width / 2, groove.top + groove.height / 2);
-  await expect(button(page, 'Disable Groove')).toBeVisible();
+  await expect(loop).toHaveAttribute('aria-pressed', 'true');
   await button(page, 'Add score').click();
   const picker = page.getByRole('dialog', { name: /Add score at bar 2/ });
   await expect(picker).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(picker).toHaveCount(0);
-  await expect(button(page, 'Disable Groove')).toBeVisible();
+  await expect(loop).toHaveAttribute('aria-pressed', 'true');
   await bar(page, 1).click();
   await button(page, 'Tempo').click();
   const dot = page.getByRole('slider', { name: 'Target BPM' });
@@ -409,15 +409,23 @@ test('dragging stays focused, loop handles bound playback and the last lane coll
   await expect(bar(page, 5)).toHaveAccessibleName(/Drive/);
   await expect(bar(page, 6)).toHaveAccessibleName(/No score/);
   await clip.press('Enter');
+  await expect(clip).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(first).toBeFocused();
   await button(page, 'Loop').first().click();
   await expect(last).toHaveAttribute('aria-valuenow', '5');
   await expect(page.getByRole('group', { name: 'Play with the chart' })).toHaveCount(0);
   await expect(bar(page, 6)).toHaveAccessibleName(/No score/);
   await last.press('ArrowDown');
   await expect(bar(page, 5)).toHaveAccessibleName(/No score/);
-  await button(page, 'Disable Drive').click();
+  await button(page, 'Mute Drive at bar 2').click();
+  await button(page, 'Disable Drive at bar 2').click();
   await expect.poll(height).toBe(empty);
   await expect(button(page, /^Score .*Add score/)).toBeVisible();
+  await button(page, 'Restore Drive at bar 2').click();
+  await expect(button(page, 'Unmute Drive at bar 2')).toBeVisible();
+  await clip.click();
+  await expect(last).toHaveAttribute('aria-valuenow', '4');
 });
 
 test('a point on the ramp begins at the existing speed and edits only that join', async ({
@@ -567,7 +575,7 @@ test('mute stays on the strip, disable stays attached and outside clicks clear t
   await bar(page, 2).click();
   await expect(grips).toHaveCount(0);
   await expect(fill).toHaveAttribute('aria-pressed', 'false');
-  await button(page, 'Mute Fill').click();
+  await button(page, 'Mute Fill at bar 2').click();
   await expect(bar(page, 2)).toHaveAccessibleName(/Beat/);
   await fill.press('ArrowRight');
   await expect(button(page, 'Inspect Fill at bar 3')).toBeFocused();
@@ -577,16 +585,55 @@ test('mute stays on the strip, disable stays attached and outside clicks clear t
   await page.reload();
   await shortcut(page);
   await expect(bar(page, 3)).toHaveAccessibleName(/Beat/);
-  await button(page, 'Unmute Fill').click();
+  await button(page, 'Unmute Fill at bar 3').click();
   await expect(bar(page, 3)).toHaveAccessibleName(/Fill/);
-  await button(page, 'Disable Fill').click();
+  const beat = button(page, /^Inspect Beat/);
+  await beat.press('Enter');
+  await button(page, 'Disable Fill at bar 3').click();
+  await expect(beat).toHaveAttribute('aria-pressed', 'true');
+  await beat.press('Escape');
+  await expect(beat).toHaveAttribute('aria-pressed', 'false');
   await expect(fill).toHaveCount(0);
-  await expect(button(page, /^Fill Silent/)).toBeVisible();
+  await expect(button(page, /^Fill Disabled/)).toBeVisible();
   await expect(bar(page, 3)).toHaveAccessibleName(/Beat/);
-  await button(page, /^Fill Silent/).click();
+  await button(page, /^Fill Disabled/).click();
   await button(page, 'Once').click();
-  await expect(fill).toHaveCount(1);
-  await expect(button(page, /^Fill Silent/)).toHaveCount(0);
+  await expect(fill).toHaveAccessibleName('Inspect Fill at bar 3');
+  await expect(button(page, /^Fill Disabled/)).toHaveCount(0);
+  await button(page, 'Tempo').click();
+  await button(page, 'Disable Fill at bar 3').click();
+  await expect(button(page, 'Tempo')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('tapping section notes deselects the score and keeps the field under the pointer @safari', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await openChart(page, false, (chart) => {
+    Object.assign(chart.content.sections[0], {
+      bars: 8,
+      barsAuto: false,
+      sheets: [
+        { ...newDrumSheet('4/4'), name: 'Pocket', playsFrom: { bar: 1, loop: true } },
+        { ...newDrumSheet('4/4'), name: 'Fill', playsFrom: { bar: 2 } },
+        { ...newDrumSheet('4/4'), name: 'Attached' },
+      ],
+    });
+  });
+  await shortcut(page);
+  const fill = button(page, 'Inspect Fill at bar 2');
+  await fill.click();
+  await expect(fill).toHaveAttribute('aria-pressed', 'true');
+  const notes = page.getByRole('dialog').getByLabel('Section notes', { exact: true });
+  await notes.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const before = (await notes.boundingBox())!;
+  const point = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
+  await page.mouse.click(point.x, point.y);
+  await expect(notes).toBeFocused();
+  await expect(fill).toHaveAttribute('aria-pressed', 'false');
+  expect(
+    await notes.evaluate((el, { x, y }) => document.elementFromPoint(x, y) === el, point),
+  ).toBe(true);
 });
 
 test('overlaps return to insertion order and a long clip can move past the last full fit', async ({
@@ -600,6 +647,7 @@ test('overlaps return to insertion order and a long clip can move past the last 
       sheets: [
         { ...part, name: 'First', bars: Array(3).fill(part.bars[0]), playsFrom: { bar: 4 } },
         { ...newDrumSheet('4/4'), name: 'Second', playsFrom: { bar: 3, loop: true, span: 2 } },
+        { ...newDrumSheet('4/4'), name: 'Third', playsFrom: { bar: 2 } },
       ],
     });
   });
@@ -608,6 +656,12 @@ test('overlaps return to insertion order and a long clip can move past the last 
   const second = button(page, /^Inspect Second/);
   const above = async () => (await first.boundingBox())!.y < (await second.boundingBox())!.y;
   await expect.poll(above).toBe(true);
+  // Third overlaps Second but not First. It still belongs below Second.
+  const third = button(page, /^Inspect Third/);
+  await third.press('ArrowRight');
+  await expect
+    .poll(async () => (await second.boundingBox())!.y < (await third.boundingBox())!.y)
+    .toBe(true);
   const box = (await first.boundingBox())!;
   const width = (await bar(page, 4).boundingBox())!.width;
   await page.mouse.move(box.x + width / 2, box.y + box.height / 2);

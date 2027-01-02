@@ -63,7 +63,7 @@ test(
 test('one tap plays a groove through the whole section', async ({ page }) => {
   await openChart(page, false, withScores(score('Groove')));
   await openVerse(page);
-  await expect(row(page, 'Groove')).toContainText('Silent');
+  await expect(row(page, 'Groove')).toContainText('Disabled');
   await plays(page, 'Loop').click();
   await expect(clip(page, 'Groove', 1)).toHaveAttribute('aria-pressed', 'true');
   await expect(clip(page, 'Groove', 1)).toBeVisible();
@@ -78,7 +78,7 @@ test('one tap plays a groove through the whole section', async ({ page }) => {
   await expect(onChart(page)).toHaveAccessibleName(/^Preview Groove · 1 bar · Verse 1/);
   await page.keyboard.press('Control+z');
   await openVerse(page);
-  await expect(row(page, 'Groove')).toContainText('Silent');
+  await expect(row(page, 'Groove')).toContainText('Disabled');
 });
 
 test(
@@ -135,8 +135,12 @@ test('a start past the end of a shortened section is kept and explained', async 
   await expect(start).toHaveValue('8');
   await button(page, 'One bar later').click();
   await expect(start).toHaveValue('9');
-  await start.fill('12');
+  await start.fill('20');
   await count.fill('8+8');
+  await start.selectText();
+  await start.pressSequentially('12');
+  await expect(start).toHaveValue('12');
+  await start.press('Enter');
   await expect(clip(page, 'Fill', 12)).toBeVisible();
   await button(page, 'Save').click();
   await expect(onChart(page)).toContainText('Bar 12');

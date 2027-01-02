@@ -234,6 +234,7 @@ export function BarStrip({
     <>
       <div
         className={styles.overview}
+        data-bar-overview=""
         aria-hidden="true"
         data-sheet-gesture=""
         onPointerDown={(e) => {

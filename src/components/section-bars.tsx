@@ -1,15 +1,7 @@
 'use client';
 
-import {
-  useLayoutEffect,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type Dispatch,
-  type ReactNode,
-  type SetStateAction,
-} from 'react';
+import { useLayoutEffect, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { ChartSpline, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { scoreName, type DrumSheet, type PlaysFrom, type SheetsDraft } from '@/lib/drums';
 import { prefersReducedMotion } from '@/lib/motion';
@@ -47,7 +39,7 @@ export function SectionBars({
   onStart,
   onChange,
   music,
-  onMusic,
+  place,
   onAdd,
   scoreActions,
   picked,
@@ -64,7 +56,7 @@ export function SectionBars({
   onStart: (value: number | null) => void;
   onChange: (next: SectionChange[]) => void;
   music: SheetsDraft;
-  onMusic: Dispatch<SetStateAction<SheetsDraft>>;
+  place: (id: string, playsFrom?: PlaysFrom) => void;
   onAdd: AddScoreAt;
   scoreActions: (score: DrumSheet) => ReactNode;
   picked?: string;
@@ -119,19 +111,34 @@ export function SectionBars({
   useEffect(() => {
     const dialog = inspector.current?.closest('dialog');
     if (!dialog || tool !== 'score') return;
-    function outside(event: Event) {
+    let origin: number | undefined;
+    function start(event: PointerEvent) {
+      origin = event.clientX;
+    }
+    function outside(event: MouseEvent) {
+      if (event.detail && origin !== undefined && Math.abs(event.clientX - origin) > 4) return;
       const target = event.target as Element;
       if (
         target.closest(
-          '[data-score-clip], [data-score-controls], [data-back], [data-tool], dialog',
+          '[data-score-clip], [data-score-controls], [data-bar-overview], [data-back], [data-tool], dialog',
         ) !== dialog
       )
         return;
-      setTool(null);
-      setPicked(undefined);
+      // Collapsing the inspector above a field must leave that field under the pointer.
+      const body = target.closest('.pill-sheet-body');
+      const top = target.getBoundingClientRect().top;
+      flushSync(() => {
+        setTool(null);
+        setPicked(undefined);
+      });
+      if (body && target.isConnected) body.scrollTop += target.getBoundingClientRect().top - top;
     }
+    dialog.addEventListener('pointerdown', start, true);
     dialog.addEventListener('click', outside, true);
-    return () => dialog.removeEventListener('click', outside, true);
+    return () => {
+      dialog.removeEventListener('pointerdown', start, true);
+      dialog.removeEventListener('click', outside, true);
+    };
   }, [tool, setTool, setPicked]);
   const note = tool === 'score' && score && placeNote(score, sheets, meters);
   const limit = changes.length >= 100 && !change;
@@ -161,16 +168,18 @@ export function SectionBars({
       });
     });
   }
-  function open(next: BarTool | null) {
-    if (next) revealTool();
+  function open(next: BarTool | null, clipId?: string) {
+    if (next && !clipId) revealTool();
     setTool(next);
     const focus = next ? '[data-back]' : '[data-tool="' + (tool ?? 'score') + '"]';
-    requestAnimationFrame(() =>
-      inspector.current?.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true }),
-    );
+    // Keep the selected clip under the finger. Tab reaches its handles next.
+    if (!clipId)
+      requestAnimationFrame(() =>
+        inspector.current?.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true }),
+      );
     setOnly(true);
     setMeterBase(undefined);
-    setPicked(next === 'score' ? score?.id : undefined);
+    setPicked(next === 'score' ? (clipId ?? score?.id) : undefined);
     setError('');
   }
   function add() {
@@ -184,14 +193,6 @@ export function SectionBars({
         revealTool();
       },
     });
-  }
-  function place(id: string, playsFrom?: PlaysFrom) {
-    onMusic((draft) => ({
-      ...draft,
-      sheets: draft.sheets.map((s) => (s.id === id ? { ...s, playsFrom } : s)),
-      defaulted: draft.defaulted?.filter((key) => key !== id),
-    }));
-    if (!playsFrom) setPicked(undefined);
   }
   const tempo =
     tool === 'tempo'
@@ -248,7 +249,22 @@ export function SectionBars({
     </div>
   );
   return (
-    <div ref={inspector} className={styles.inspector}>
+    <div
+      ref={inspector}
+      className={styles.inspector}
+      onKeyDown={(event) => {
+        if (
+          event.key !== 'Escape' ||
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
+          tool !== 'score'
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        open(null);
+      }}
+    >
       <div className={styles.toolbar}>
         <button
           type="button"
@@ -288,7 +304,7 @@ export function SectionBars({
             place(item.id, { ...placement, muted: !placement.muted || undefined });
           } else {
             place(item.id);
-            open(null);
+            if (tool === 'score' && score?.id === item.id) open(null);
           }
         }}
         onPlace={(id, placement, index) => {
@@ -301,9 +317,11 @@ export function SectionBars({
         onSelect={(index, id) => {
           setSelection(index + 1);
           setError('');
-          if (id) open('score');
-          else if (tool === 'score') setTool(null);
-          setPicked(id);
+          if (id) open('score', id);
+          else if (tool === 'score') {
+            setTool(null);
+            setPicked(undefined);
+          }
         }}
         handles={tempo?.handles}
         onPoint={(at) => {

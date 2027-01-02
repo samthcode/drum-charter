@@ -23,16 +23,17 @@ export const MIN_BAR_WIDTH = 66;
 // Pack the spans as written, before a fill takes precedence in playback.
 export function scoreLanes(sheets: DrumSheet[], count: number) {
   // The draft retains insertion order, even when two clips temporarily share a lane.
-  const lanes: Bounds[][] = [];
+  const nextLane = Array<number>(count).fill(0);
   return sheets.flatMap((sheet, colour) => {
     const place = sheet.playsFrom;
     if (!place || place.bar > count) return [];
     const first = place.bar - 1;
     const order = playOrder(sheet).slice(0, count);
     const end = Math.min(count, first + (place.loop ? (place.span ?? count) : order.length));
-    const free = lanes.findIndex((row) => row.every((c) => c.end <= first || c.first >= end));
-    const lane = free < 0 ? lanes.length : free;
-    (lanes[lane] ??= []).push({ first, end });
+    // Every earlier overlapping score stays above this one, even in a chain
+    // where the top lane is free over only part of the group.
+    const lane = Math.max(...nextLane.slice(first, end));
+    nextLane.fill(lane + 1, first, end);
     return [{ sheet, colour, first, end, order, lane }];
   });
 }
@@ -324,6 +325,7 @@ export function ScoreClip({
     );
   }
   const name = scoreName(sheet);
+  const placement = name + ' at bar ' + (first + 1);
   return (
     <div
       className={styles.clip}
@@ -345,7 +347,7 @@ export function ScoreClip({
         className={styles.clipBody}
         title={name}
         aria-pressed={selected}
-        aria-label={'Inspect ' + name + ' at bar ' + (first + 1)}
+        aria-label={'Inspect ' + placement}
         {...events}
         onClick={(e) => {
           if (e.detail && suppress.current) return;
@@ -388,7 +390,7 @@ export function ScoreClip({
       <div className={styles.clipTools} hidden={!!previewBounds}>
         <button
           type="button"
-          aria-label={(muted ? 'Unmute ' : 'Mute ') + name}
+          aria-label={(muted ? 'Unmute ' : 'Mute ') + placement}
           title={muted ? 'Unmute in chart playback' : 'Mute in chart playback'}
           onClick={() => onToggle(sheet, 'mute')}
         >
@@ -396,7 +398,7 @@ export function ScoreClip({
         </button>
         <button
           type="button"
-          aria-label={'Disable ' + name}
+          aria-label={'Disable ' + placement}
           title="Disable and keep attached"
           onClick={() => onToggle(sheet, 'disable')}
         >
