@@ -184,12 +184,6 @@
     background: var(--drawer-surface);
     box-shadow: none;
   }
-  .modal-head {
-    border-bottom-color: var(--border-subtle);
-  }
-  .modal .button-row.end {
-    background: var(--drawer-surface);
-  }
 
   /* Global user preference overrides applied via <html> data attributes. */
   html[data-oled='true'] {
@@ -283,10 +277,5 @@
   }
   .modal {
     padding: 14px;
-  }
-  .modal .button-row.end {
-    bottom: -14px;
-    padding-bottom: 14px;
-    margin-bottom: -14px;
   }
 }

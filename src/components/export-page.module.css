@@ -4,7 +4,6 @@
   display: flex;
   flex-direction: column;
   max-width: none;
-  height: 100vh;
   height: 100dvh;
   padding: calc(16px + env(safe-area-inset-top, 0px)) 0 0;
   overflow: hidden;

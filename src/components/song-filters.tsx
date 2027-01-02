@@ -115,6 +115,7 @@ export function SongFilterSheet({
       title="Sort and filter"
       onClose={onClose}
       initialFocus="[aria-pressed='true']"
+      holdHeight
       morphKey={artists.length}
       pageKey="filters"
       actions={

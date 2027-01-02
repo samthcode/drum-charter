@@ -106,11 +106,14 @@
   background: currentColor;
 }
 
+.covered,
+.covered :where(button) {
+  touch-action: none;
+}
 .covered {
   position: relative;
   width: 100%;
   height: 24px;
-  touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }

@@ -63,6 +63,7 @@ export function SetlistSongPicker({
       title="Add songs"
       subtitle="Choose arrangements in the order you want to play them."
       size="tall"
+      scroll="inner"
       className="song-picker"
       closeLabel="Cancel"
       initialFocus=".pill-sheet-dismiss"

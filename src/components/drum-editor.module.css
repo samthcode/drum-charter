@@ -1,18 +1,8 @@
-.editor:global(.modal.pill-sheet) {
-  --pill-width: 780px;
-  height: 900px;
-  max-width: calc(
-    100% - max(10px, env(safe-area-inset-left)) - max(10px, env(safe-area-inset-right))
-  );
-}
-@media (min-width: 520px) {
-  .editor:global(.modal.pill-sheet) {
-    height: 780px;
-  }
-}
-.editor :global(.pill-sheet-body) {
+.editor {
   --editor-inset: 14px;
-  padding: 6px var(--editor-inset) 8px;
+  --pill-sheet-pad-top: 6px;
+  --pill-sheet-pad-inline: var(--editor-inset);
+  --pill-sheet-pad-end: 8px;
 }
 
 .body {
@@ -95,7 +85,7 @@
   font-weight: 520;
   letter-spacing: -0.015em;
 }
-.editor :global(.pill-sheet-actions) .tool {
+.editor .tool {
   width: 40px;
   min-width: 30px;
   min-height: 42px;
@@ -106,8 +96,8 @@
   .editor .insert {
     padding-inline: 7px;
   }
-  .editor :global(.pill-sheet-actions) {
-    gap: 1px;
+  .editor {
+    --pill-sheet-actions-gap: 1px;
   }
 }
 @media (max-width: 402px) {
@@ -786,9 +776,7 @@
 .top:has(.statusChip:not(:empty)) .name:not(:focus-within) {
   opacity: 0;
 }
-.editor :global(.pill-sheet-bar):has(.statusChip) {
-  position: relative;
-}
+/* Status chip inside the sheet bar */
 .padGrid {
   position: relative;
   flex: 1 1 calc(var(--pad-grid-h) + var(--pad-extra, 0px));
@@ -1323,7 +1311,9 @@
 }
 
 .kit,
-.sideCol {
+.kit :where(button),
+.sideCol,
+.sideCol :where(button) {
   touch-action: pan-y;
 }
 /* One touch target for the entire indicator. Only the centre strip
@@ -1685,7 +1675,7 @@
   }
 }
 @media (max-width: 380px) {
-  .editor :global(.pill-sheet-body) {
+  .editor {
     --editor-inset: 10px;
   }
   .ribbon {
@@ -1781,11 +1771,9 @@
 
 /* ---- Landscape phones: the score and kit on the left, the tools and pad on the right */
 @media (min-width: 600px) and (max-height: 520px) {
-  .editor:global(.modal.pill-sheet) {
-    --pill-width: 860px;
-  }
-  .editor :global(.pill-sheet-body) {
-    padding-block: 6px 4px;
+  .editor {
+    --pill-sheet-pad-top: 6px;
+    --pill-sheet-pad-end: 4px;
   }
   .body {
     --short-target: clamp(28px, calc(8.2dvh - 2px), 32px);
@@ -1895,10 +1883,6 @@
 
 /* ---- Tablets and desktops */
 @media (min-width: 740px) and (min-height: 521px) {
-  .editor:global(.modal.pill-sheet) {
-    --pill-width: 1180px;
-    height: 900px;
-  }
   .body {
     --stave-h: clamp(76px, 16dvh, 150px);
     --ribbon-stage-h: 34px;
@@ -2039,30 +2023,13 @@
 }
 
 /* A YouTube player must remain visible. Scroll the editor, keeping its full pad. */
-.editor.withVideo:global(.modal.pill-sheet) {
+.editor.withVideo {
   --editor-video: 210px;
   --video-top: var(--editor-video);
   --video-left: 0px;
-  padding-left: var(--video-left);
-}
-.withVideo > :global(.pill-sheet-body) {
-  /* Reserve space inside the sheet. Padding on the dialog would stop its
-     closing copy shrinking past the height of the video. */
-  margin-top: calc(var(--video-top) + 44px);
-  padding-top: 4px;
-  /* The video restores this scroll position when the available space changes. */
-  overflow-anchor: none;
-}
-/* A transformed scroller would pull the pinned controls down over the pad
-   until the sheet finishes opening. Keep the fade and the dialog spring. */
-.editor.withVideo:global(.pill-sheet):is(
-    [data-morphing],
-    [data-closing],
-    :global(.pill-sheet-swap-out)
-  )
-  > :global(.pill-sheet-body) {
-  will-change: opacity;
-  transform: none !important;
+  --pill-sheet-inset-start: var(--video-left);
+  --pill-sheet-inset-top: calc(var(--video-top) + 44px);
+  --pill-sheet-pad-top: 4px;
 }
 .withVideo .top[data-recording] {
   position: absolute;
@@ -2075,19 +2042,19 @@
 }
 /* Leave room for the whole single-row rhythm toolbar on tablets. */
 @media (min-width: 1024px), (min-width: 520px) and (max-height: 520px) {
-  .editor.withVideo:global(.modal.pill-sheet) {
+  .editor.withVideo {
     --editor-video: clamp(210px, 100vw - 814px, 360px);
     --video-top: 4px;
     --video-left: var(--editor-video);
   }
 }
 @media (max-height: 520px) {
-  .withVideo :global(.pill-sheet-bar) {
-    margin-left: calc(-1 * var(--video-left));
+  .editor.withVideo {
+    --pill-sheet-bar-bleed-start: var(--video-left);
   }
 }
 
-.editor.withVideo:global(.modal.pill-sheet[data-video-hidden]) {
+.editor.withVideo[data-video-hidden] {
   --editor-video: 0px;
 }
 .withVideo[data-video-hidden] .recording {
@@ -2100,17 +2067,14 @@
 
 /* On a phone the video and the bar list take the stave's place. The transport,
    player and scrubber stay outside the scrolling pad, as one pinned header. */
-.editor.withVideo:global(.modal.pill-sheet):has([data-video-view]) {
+.editor.withVideo:has([data-video-view]) {
   --video-top: 4px;
   --player-width: clamp(200px, 100% - 230px, 356px);
   /* Top inset, transport, gap, player and section scrubber. */
   --video-header-h: calc(var(--video-top) + 44px + 4px + 200px + 44px);
 }
-.editor.withVideo:global(.modal.pill-sheet):has([data-video-view='video']):not(
-    :global([data-video-hidden])
-  )
-  > :global(.pill-sheet-body) {
-  margin-top: var(--video-header-h);
+.editor.withVideo:has([data-video-view='video']):not([data-video-hidden]) {
+  --pill-sheet-inset-top: var(--video-header-h);
 }
 .top .videoSwitch {
   margin-right: -4px;
@@ -2127,8 +2091,8 @@
   );
   --stave-h: max(var(--video-header-h) - var(--score-fixed-h), var(--regular-stave-h));
 }
-.withVideo:has([data-video-view='video']) :global(.pill-sheet-body) {
-  padding-top: 0;
+.editor.withVideo:has([data-video-view='video']) {
+  --pill-sheet-pad-top: 0px;
 }
 .body[data-video-view='video'] .stageRow,
 .body[data-video-view='video'] .toolbar {

@@ -119,10 +119,32 @@ function LayerMenu({
     if (container) menu.current?.querySelector('button')?.focus({ preventScroll: true });
   }, [container]);
   useEffect(() => {
+    const INTERACTIVE =
+      'button, a, input, select, textarea, label, [role="button"], [role="menuitem"], [role="slider"]';
+    let blankPress: { id: number; x: number; y: number } | null = null;
+    const isOutside = (target: EventTarget | null): target is Element =>
+      target instanceof Element && !menu.current?.contains(target) && !anchor.contains(target);
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      if (!event.isPrimary || !isOutside(event.target) || event.target.closest(INTERACTIVE)) {
+        blankPress = null;
+        return;
+      }
+      blankPress = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    };
+    const onPointerUp = (event: globalThis.PointerEvent) => {
+      const start = blankPress;
+      blankPress = null;
+      if (!start || start.id !== event.pointerId) return;
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 10) return;
+      if (!isOutside(event.target) || event.target.closest(INTERACTIVE)) return;
+      close(false);
+    };
+    const onPointerCancel = () => {
+      blankPress = null;
+    };
     const outside = (event: Event) => {
-      if (event.target instanceof Node && menu.current?.contains(event.target)) return;
-      // The label closes its own menu when the tap lands.
-      if (event.target instanceof Node && anchor.contains(event.target)) return;
+      blankPress = null;
+      if (!isOutside(event.target)) return;
       close(false);
     };
     // A tap that opens the menu leaves the focus on its label, so Escape has to reach it from there.
@@ -132,10 +154,16 @@ function LayerMenu({
       event.stopPropagation();
       close(true);
     };
-    window.addEventListener('pointerdown', outside, true);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointerup', onPointerUp, true);
+    window.addEventListener('pointercancel', onPointerCancel, true);
+    window.addEventListener('click', outside, true);
     window.addEventListener('keydown', escape, true);
     return () => {
-      window.removeEventListener('pointerdown', outside, true);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointerup', onPointerUp, true);
+      window.removeEventListener('pointercancel', onPointerCancel, true);
+      window.removeEventListener('click', outside, true);
       window.removeEventListener('keydown', escape, true);
     };
   });

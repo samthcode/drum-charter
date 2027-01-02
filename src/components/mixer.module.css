@@ -262,16 +262,10 @@
 }
 .sheet {
   --bleed: 18px;
+  --pill-sheet-head-action-width: 128px;
 }
 .sheet:has(.note) {
   --note-room: 16px;
-}
-/* Room for a whole kit where the screen has it. */
-.sheet.wide {
-  --pill-width: min(580px, calc(100% - var(--page-inset-left) - var(--page-inset-right)));
-}
-.sheet :global(.pill-sheet-head) {
-  padding-right: 128px;
 }
 .sheet :global(.pill-sheet-subtitle) {
   overflow: hidden;
@@ -380,7 +374,7 @@
   .name {
     margin-top: 0;
   }
-  .sheet :global(.pill-sheet-body) {
+  .sheet {
     --pill-sheet-pad-end: 8px;
   }
   /* Beside the title, as there is no height to spare. */

@@ -38,9 +38,19 @@ export function usePopup(
         boundary,
         apply({ rects, placement, availableHeight, availableWidth, elements }) {
           const { top, bottom } = elements.reference.getBoundingClientRect();
-          const onScreen =
-            (placement.startsWith('top') ? top : window.innerHeight - bottom) - offsetPx - 8;
-          const height = Math.max(availableHeight, Math.min(MIN_HEIGHT, onScreen));
+          const viewport = window.visualViewport;
+          const zoomed = viewport ? viewport.scale > 1.05 : false;
+          const vpTop = viewport && !zoomed ? viewport.offsetTop : 0;
+          const vpBottom =
+            viewport && !zoomed ? viewport.offsetTop + viewport.height : window.innerHeight;
+          const onScreen = Math.max(
+            0,
+            (placement.startsWith('top') ? top - vpTop : vpBottom - bottom) - offsetPx - 8,
+          );
+          const height = Math.min(
+            onScreen,
+            Math.max(availableHeight, Math.min(MIN_HEIGHT, onScreen)),
+          );
           Object.assign(elements.floating.style, {
             width: `${Math.max(0, Math.min(Math.max(rects.reference.width, minWidth), availableWidth))}px`,
             maxHeight: `${Math.max(0, height)}px`,
