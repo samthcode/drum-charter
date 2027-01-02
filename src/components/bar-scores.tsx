@@ -8,6 +8,7 @@ import {
   type PointerEvent,
   type CSSProperties,
 } from 'react';
+import { CircleMinus, Volume2, VolumeX } from 'lucide-react';
 import { barMeter, scoreName, type PlaysFrom, type DrumSheet } from '@/lib/drums';
 import { playOrder } from '@/lib/drum-form';
 import { scoresByBar } from '@/lib/score-placement';
@@ -21,25 +22,19 @@ export const MIN_BAR_WIDTH = 66;
 
 // Pack the spans as written, before a fill takes precedence in playback.
 export function scoreLanes(sheets: DrumSheet[], count: number) {
-  const ends: number[] = [];
-  const clips = sheets
-    .flatMap((sheet, colour) => {
-      const place = sheet.playsFrom;
-      if (!place || place.bar > count) return [];
-      const first = place.bar - 1;
-      const order = playOrder(sheet).slice(0, count);
-      const end = Math.min(count, first + (place.loop ? (place.span ?? count) : order.length));
-      return [{ sheet, colour, first, end, order }];
-    })
-    .sort((a, b) => a.first - b.first || b.end - a.end);
-  return clips
-    .map((clip) => {
-      const free = ends.findIndex((end) => end <= clip.first);
-      const lane = free < 0 ? ends.length : free;
-      ends[lane] = clip.end;
-      return { ...clip, lane };
-    })
-    .sort((a, b) => a.colour - b.colour);
+  // The draft retains insertion order, even when two clips temporarily share a lane.
+  const lanes: Bounds[][] = [];
+  return sheets.flatMap((sheet, colour) => {
+    const place = sheet.playsFrom;
+    if (!place || place.bar > count) return [];
+    const first = place.bar - 1;
+    const order = playOrder(sheet).slice(0, count);
+    const end = Math.min(count, first + (place.loop ? (place.span ?? count) : order.length));
+    const free = lanes.findIndex((row) => row.every((c) => c.end <= first || c.first >= end));
+    const lane = free < 0 ? lanes.length : free;
+    (lanes[lane] ??= []).push({ first, end });
+    return [{ sheet, colour, first, end, order, lane }];
+  });
 }
 
 // Use the player's single-bar previews (including jumps and partial rests).
@@ -103,10 +98,8 @@ function adjust(bounds: Bounds, action: Action, delta: number, count: number, op
   const { first, end } = bounds;
   if (action === 'start') return { first: Math.max(0, Math.min(first + delta, end - 1)), end };
   if (action === 'end') return { first, end: Math.max(first + 1, Math.min(count, end + delta)) };
-  const next = Math.max(
-    0,
-    Math.min(first + delta, open ? count - 1 : Math.max(first, count - (end - first))),
-  );
+  // A score can start on any bar, including one where its tail will be cut short.
+  const next = Math.max(0, Math.min(first + delta, count - 1));
   return { first: next, end: open ? count : Math.min(count, next + end - first) };
 }
 
@@ -119,6 +112,7 @@ export function ScoreClip({
   view,
   tone,
   onPlace,
+  onToggle,
   onSelect,
 }: {
   clip: ReturnType<typeof scoreLanes>[number];
@@ -128,11 +122,13 @@ export function ScoreClip({
   x: (i: number) => number;
   view: { left: number; width: number };
   tone: string;
+  onToggle: (sheet: DrumSheet, action: 'mute' | 'disable') => void;
   onPlace: (id: string, place: PlaysFrom, index: number) => void;
   onSelect: (index: number, id: string) => void;
 }) {
   const { sheet, lane, order } = clip;
   const count = meters.length;
+  const muted = !!sheet.playsFrom?.muted;
   const open = !!sheet.playsFrom?.loop && !sheet.playsFrom.span;
   // A score cut short by the section end regains its full length as it moves left.
   const bounds = {
@@ -141,6 +137,7 @@ export function ScoreClip({
   };
   const [previewBounds, setPreview] = useState<Bounds>();
   const gesture = useRef<{
+    pointerId: number;
     cancel: () => void;
     move: (x: number) => void;
     finish: () => void;
@@ -161,6 +158,7 @@ export function ScoreClip({
         : {
             bar: next.first + 1,
             loop: true,
+            ...(muted && { muted }),
             ...(next.end !== count && { span: next.end - next.first }),
           };
     onPlace(
@@ -216,6 +214,7 @@ export function ScoreClip({
       setPreview(undefined);
     }
     gesture.current = {
+      pointerId: e.pointerId,
       cancel() {
         stop();
         tape.scrollLeft = scroll;
@@ -236,14 +235,23 @@ export function ScoreClip({
     const edge = button.dataset.edge;
     return edge === 'start' || edge === 'end' ? edge : 'move';
   };
+  const cancel = (e: PointerEvent<HTMLButtonElement>) => {
+    if (gesture.current?.pointerId === e.pointerId) gesture.current.cancel();
+  };
   const events = {
     onPointerDown: (e: PointerEvent<HTMLButtonElement>) => start(e, actionFor(e.currentTarget)),
     onPointerMove: (e: PointerEvent<HTMLButtonElement>) => {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) gesture.current?.move(e.clientX);
+      if (gesture.current?.pointerId !== e.pointerId) return;
+      e.stopPropagation();
+      gesture.current?.move(e.clientX);
     },
-    onPointerUp: () => gesture.current?.finish(),
-    onLostPointerCapture: () => gesture.current?.cancel(),
-    onPointerCancel: () => gesture.current?.cancel(),
+    onPointerUp: (e: PointerEvent<HTMLButtonElement>) => {
+      if (gesture.current?.pointerId !== e.pointerId) return;
+      gesture.current?.move(e.clientX);
+      gesture.current?.finish();
+    },
+    onLostPointerCapture: cancel,
+    onPointerCancel: cancel,
     onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => {
       if (e.key === 'Escape' && gesture.current) {
         e.preventDefault();
@@ -273,8 +281,14 @@ export function ScoreClip({
   // Retain the buttons for capture and keyboard focus. Only lay out music near the viewport.
   const visible = x(end) >= view.left - 100 && x(first) <= view.left + view.width + 100;
   const places = useMemo(
-    () => (visible ? scoresByBar([sheet], meters) : []),
-    [visible, sheet, meters],
+    () =>
+      visible
+        ? scoresByBar(
+            [muted ? { ...sheet, playsFrom: { ...sheet.playsFrom!, muted: false } } : sheet],
+            meters,
+          )
+        : [],
+    [visible, muted, sheet, meters],
   );
   const preview = useMemo(
     () => (visible ? previewBars(sheet, order) : null),
@@ -313,6 +327,8 @@ export function ScoreClip({
   return (
     <div
       className={styles.clip}
+      data-score-clip=""
+      data-muted={muted || undefined}
       data-selected={selected || undefined}
       data-dragging={!!previewBounds || undefined}
       style={
@@ -350,24 +366,43 @@ export function ScoreClip({
         </span>
         {music}
       </button>
-      {(['start', 'end'] as const).map((edge) => (
+      {selected &&
+        (['start', 'end'] as const).map((edge) => (
+          <button
+            type="button"
+            key={edge}
+            className={styles.grip}
+            data-edge={edge}
+            role="slider"
+            aria-label={(edge === 'start' ? 'First' : 'Last') + ' bar of ' + name}
+            aria-valuemin={edge === 'start' ? 1 : first + 1}
+            aria-valuemax={edge === 'start' ? end : count}
+            aria-valuenow={edge === 'start' ? first + 1 : end}
+            {...events}
+            onClick={(e) => {
+              if (!e.detail || !suppress.current)
+                onSelect(edge === 'start' ? first : end - 1, sheet.id);
+            }}
+          />
+        ))}
+      <div className={styles.clipTools} hidden={!!previewBounds}>
         <button
           type="button"
-          key={edge}
-          className={styles.grip}
-          data-edge={edge}
-          role="slider"
-          aria-label={(edge === 'start' ? 'First' : 'Last') + ' bar of ' + name}
-          aria-valuemin={edge === 'start' ? 1 : first + 1}
-          aria-valuemax={edge === 'start' ? end : count}
-          aria-valuenow={edge === 'start' ? first + 1 : end}
-          {...events}
-          onClick={(e) => {
-            if (!e.detail || !suppress.current)
-              onSelect(edge === 'start' ? first : end - 1, sheet.id);
-          }}
-        />
-      ))}
+          aria-label={(muted ? 'Unmute ' : 'Mute ') + name}
+          title={muted ? 'Unmute in chart playback' : 'Mute in chart playback'}
+          onClick={() => onToggle(sheet, 'mute')}
+        >
+          {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+        </button>
+        <button
+          type="button"
+          aria-label={'Disable ' + name}
+          title="Disable and keep attached"
+          onClick={() => onToggle(sheet, 'disable')}
+        >
+          <CircleMinus size={16} />
+        </button>
+      </div>
     </div>
   );
 }

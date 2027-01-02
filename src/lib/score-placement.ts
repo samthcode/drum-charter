@@ -23,7 +23,8 @@ const placeOf = (sheet: DrumSheet): Place | null => {
   const length = scoreLength(sheet);
   return { sheet, bar, loop, length, end: bar + (loop ? (span ?? Infinity) : length) };
 };
-const placesOf = (sheets: readonly DrumSheet[]) => sheets.flatMap((sheet) => placeOf(sheet) ?? []);
+const placesOf = (sheets: readonly DrumSheet[]) =>
+  sheets.flatMap((sheet) => (sheet.playsFrom?.muted ? [] : (placeOf(sheet) ?? [])));
 
 /** Scores by the bar they play from, then those that stay silent, each group in its own order. */
 export function inPlayOrder<T extends readonly DrumSheet[] | undefined>(sheets: T): T {
@@ -172,6 +173,7 @@ export function placeNote(
       text: `Not heard: this section ends at bar ${total}.`,
       trouble: true,
     };
+  if (sheet.playsFrom?.muted) return { text: 'Muted in chart playback.' };
   const by = scoresByBar(sheets, meters);
   const all = Array.from({ length: total }, (_, i) => i + 1);
   const own = all.filter((bar) => by[bar - 1]?.sheet === sheet);

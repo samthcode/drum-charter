@@ -626,6 +626,7 @@ test('a score written for one verse goes to the others and says where it is used
 
   // The form shows where the score already is, and can take it back.
   await open();
+  await page.getByRole('button', { name: /^Inspect Verse groove/ }).click();
   await expect(button(reuse, 'Verse 2')).toHaveAttribute('aria-pressed', 'true');
   await button(reuse, 'Verse 2').click();
   await button(page, 'Save').click();
@@ -635,6 +636,7 @@ test('a score written for one verse goes to the others and says where it is used
 
   // A copy that goes nowhere leaves nothing behind, and a section that has the score says so.
   await open();
+  await page.getByRole('button', { name: /^Inspect Verse groove/ }).click();
   await page.getByRole('button', { name: /^Make a copy/ }).click();
   await expect(button(reuse, 'Verse 2')).toHaveAttribute('aria-pressed', 'true');
   await button(reuse, 'Verse 2').click();

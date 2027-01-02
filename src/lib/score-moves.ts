@@ -6,6 +6,7 @@ import {
   joinedBars,
   musicCopy,
   sameScore,
+  samePlaysFrom as samePlace,
   scoreName,
   type DrumSheet,
   type PlaysFrom,
@@ -45,6 +46,7 @@ const loopAt = (sheets: readonly DrumSheet[], bars: number) =>
   sheets.reduce<DrumSheet | undefined>(
     (last, sheet) =>
       sheet.playsFrom?.loop &&
+      !sheet.playsFrom.muted &&
       sheet.playsFrom.bar <= bars &&
       (!sheet.playsFrom.span || sheet.playsFrom.bar + sheet.playsFrom.span > bars) &&
       sheet.playsFrom.bar >= (last?.playsFrom?.bar ?? 0)
@@ -199,7 +201,7 @@ export function splitScores(
   // As near as whole scores can come: the loop starts again, and one played once stops.
   const loop = loopAt(first, bars + 1);
   const plain =
-    loop && !second.some((s) => s.playsFrom?.loop && s.playsFrom.bar === 1)
+    loop && !second.some((s) => s.playsFrom?.loop && !s.playsFrom.muted && s.playsFrom.bar === 1)
       ? [add(copySheets([loop])[0], loop, 0, continued(loop, 1)), ...second]
       : second;
   const uncut = new Set(
@@ -339,7 +341,7 @@ export function carryPlace(
   if (!playsFrom || playsFrom.loop || !from || !to || from === to) return playsFrom;
   const length = scoreLength(sheet);
   if (playsFrom.bar + length - 1 !== from || (playsFrom.bar === 1 && length > 1)) return playsFrom;
-  return { bar: Math.max(1, to - length + 1) };
+  return { ...playsFrom, bar: Math.max(1, to - length + 1) };
 }
 
 /** Follow an automatic count that has changed from `was`. */
@@ -353,8 +355,7 @@ export function followCount(section: Section, was: number | null) {
   if (!section.sheets) delete section.sheets;
 }
 
-export const samePlace = (a: PlaysFrom | undefined, b: PlaysFrom | undefined) =>
-  a?.bar === b?.bar && !a?.loop === !b?.loop && a?.span === b?.span;
+export { samePlace };
 
 /** Where a score was last put, by the drummer or by what the form opened with, and the count its
  * section showed then. */

@@ -67,6 +67,17 @@ describe('which score a bar plays', () => {
   const groove = score('Groove', 2);
   const fill = score('Fill');
 
+  it('skips a muted placement without muting other copies or interrupting a loop', () => {
+    const quiet = { ...fill, playsFrom: { bar: 2, muted: true } };
+    const other = { ...at(fill, 4), id: 'other' };
+    expect(heard([quiet], common(4))).toBe('- - - -');
+    expect(heard([at(groove, 1, true), quiet, other], common(5))).toBe('G1 G2 G1 F1 G1');
+    expect(playsText(quiet)).toBe('Bar 2');
+    expect(placeNote(quiet, [quiet], common(4))?.text).toMatch(/Muted/);
+    expect(musicCopy(quiet).playsFrom).toBeUndefined();
+    expect(placeMusic(quiet, other).playsFrom).toEqual(quiet.playsFrom);
+  });
+
   it('loops to the end of the section, or plays once', () => {
     expect(heard([at(groove, 1, true)], common(5))).toBe('G1 G2 G1 G2 G1');
     expect(heard([at(groove, 3)], common(6))).toBe('- - G1 G2 - -');
@@ -264,7 +275,10 @@ describe('a place belongs to the section', () => {
   it('survives a backup, and older charts open without one', () => {
     const library = emptyLibrary();
     const song = newSong('Test');
-    const chart = chartOf({ bars: 8, sheets: [at(fill, 8), groove] });
+    const chart = chartOf({
+      bars: 8,
+      sheets: [at(fill, 8), groove, { ...score('Muted'), playsFrom: { bar: 2, muted: true } }],
+    });
     chart.songId = song.id;
     library.songs.push(song);
     library.charts.push(chart);
@@ -272,6 +286,7 @@ describe('a place belongs to the section', () => {
     expect(back.library.charts[0].content.sections[0].sheets!.map((s) => s.playsFrom)).toEqual([
       { bar: 8 },
       undefined,
+      { bar: 2, muted: true },
     ]);
     chart.content.sections[0].sheets![0].playsFrom = { bar: 0 };
     expect(LibrarySchema.safeParse(library).success).toBe(false);

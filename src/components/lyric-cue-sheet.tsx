@@ -222,8 +222,7 @@ export function LyricCueSheet({
           <SheetAttachments
             draft={music}
             onChange={setMusic}
-            meter={meter}
-            tempo={tempo}
+            start={{ meter, bpm: tempo ?? 0, unit: 'quarter' }}
             label={sectionLabel ?? 'Cue'}
             target={{ kind: 'cue', line, placement, cueText: text }}
             onAutoCreatedCue={setAutoCueText}

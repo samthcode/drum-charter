@@ -1,24 +1,10 @@
 'use client';
 
-import {
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MouseEvent,
-  type PointerEvent,
-  type ReactNode,
-} from 'react';
+import { useState, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { ChevronDown, Minus, Plus } from 'lucide-react';
 import { scoreName, type DrumSheet, type PlaysFrom } from '@/lib/drums';
-import {
-  firstPlace,
-  inPlayOrder,
-  placeNote,
-  playsText,
-  scoresByBar,
-  type HeardBar,
-} from '@/lib/score-placement';
+import { firstPlace, inPlayOrder, placeNote, playsText } from '@/lib/score-placement';
 import { withMuted } from '@/lib/playback/mix';
 import { usePreferences } from './preferences';
 import { Segmented } from './settings-controls';
@@ -26,10 +12,6 @@ import { Switch } from './ui';
 import { useMix } from './use-mix';
 import styles from './score-places.module.css';
 
-/** Bars to a row, as drummers count phrases. */
-const ROW = 8;
-/** Past this the map would fill the sheet, so the bar is typed or stepped to instead. */
-const MAP_BARS = 64;
 const LAST_BAR = 9999;
 
 /** The order to list a form's scores in. It is settled when the form opens, so no row moves
@@ -106,14 +88,13 @@ export function PlaysWith({
   onChange: (playsFrom: PlaysFrom | undefined) => void;
 }) {
   const { playsFrom } = sheet;
-  const mapped = !!meters && meters.length <= MAP_BARS;
   const note = placeNote(sheet, sheets, meters);
   const mode = !playsFrom ? 'silent' : playsFrom.loop ? 'loop' : 'once';
   function setMode(next: 'silent' | 'once' | 'loop') {
     if (next === mode) return;
     const loop = next === 'loop';
     if (next === 'silent') onChange(undefined);
-    else if (playsFrom) onChange({ bar: playsFrom.bar, ...(loop && { loop }) });
+    else if (playsFrom) onChange({ ...playsFrom, loop, span: undefined });
     else
       onChange(
         firstPlace(
@@ -144,161 +125,17 @@ export function PlaysWith({
       </div>
       {playsFrom && (
         <>
-          {mapped ? (
-            <BarMap
-              sheet={sheet}
-              bar={playsFrom.bar}
-              heard={scoresByBar(sheets, meters)}
-              onMove={move}
-            />
-          ) : (
-            <BarStepper bar={playsFrom.bar} name={scoreName(sheet)} onMove={move} />
+          <BarStepper bar={playsFrom.bar} name={scoreName(sheet)} onMove={move} />
+          {note && (
+            <p className={styles.note} data-trouble={note.trouble || undefined} role="status">
+              {note.text}
+            </p>
           )}
-          <p className={styles.note} data-trouble={note?.trouble || undefined} role="status">
-            {note?.text ??
-              (mapped
-                ? `${playsFrom.loop ? 'Loops' : 'Plays in'} ${playsText(sheet, meters.length)!.toLowerCase()}. Tap or drag to move the start.`
-                : '')}
-          </p>
         </>
       )}
     </div>
   );
 }
-
-/** Neighbouring bars that play the same score, broken where a row of the map ends. */
-function blocks(heard: readonly (HeardBar | null)[]) {
-  const found: { sheet: DrumSheet; from: number; bars: number; first: boolean; last: boolean }[] =
-    [];
-  heard.forEach((bar, i) => {
-    const before = found.at(-1);
-    const same = !!bar && i > 0 && heard[i - 1]?.sheet === bar.sheet;
-    if (same && before && i % ROW) before.bars++;
-    else if (bar) {
-      if (same && before) before.last = false;
-      found.push({ sheet: bar.sheet, from: i, bars: 1, first: !same, last: true });
-    }
-  });
-  return found;
-}
-
-/** Every bar of the section, showing which score each one plays. Choosing a bar starts this
- * score there. */
-function BarMap({
-  sheet,
-  bar,
-  heard,
-  onMove,
-}: {
-  sheet: DrumSheet;
-  bar: number;
-  heard: readonly (HeardBar | null)[];
-  onMove: (bar: number) => void;
-}) {
-  const map = useRef<HTMLDivElement>(null);
-  const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
-  const name = scoreName(sheet);
-
-  function barAt({ clientX, clientY }: PointerEvent) {
-    const box = map.current!.getBoundingClientRect();
-    const rows = Math.ceil(heard.length / ROW);
-    const within = (value: number, count: number) =>
-      Math.max(0, Math.min(count - 1, Math.floor(value * count)));
-    const column = within((clientX - box.left) / box.width, ROW);
-    const row = within((clientY - box.top) / box.height, rows);
-    return Math.min(heard.length, row * ROW + column + 1);
-  }
-  function onPointerMove(event: PointerEvent) {
-    const start = press.current;
-    if (!start) return;
-    if (!start.dragging) {
-      if (Math.abs(event.clientX - start.x) < 6) return;
-      start.dragging = true;
-      map.current!.setPointerCapture(event.pointerId);
-    }
-    onMove(barAt(event));
-  }
-  function onKeyDown(event: KeyboardEvent) {
-    // Left and right belong to the radio buttons themselves.
-    const from = Math.min(bar, heard.length);
-    const to = {
-      ArrowUp: from - ROW,
-      ArrowDown: from + ROW,
-      Home: 1,
-      End: heard.length,
-    }[event.key];
-    if (to === undefined) return;
-    event.preventDefault();
-    if (to < 1 || to > heard.length) return;
-    onMove(to);
-    map.current!.querySelectorAll('input')[to - 1].focus();
-  }
-  return (
-    <div
-      ref={map}
-      className={styles.map}
-      data-shared={heard.some((other) => other && other.sheet !== sheet) || undefined}
-      role="radiogroup"
-      aria-label={`Bar where ${name} starts`}
-      onPointerDown={(event) => {
-        if (event.isPrimary && event.button === 0)
-          press.current = { x: event.clientX, y: event.clientY, dragging: false };
-      }}
-      onPointerMove={onPointerMove}
-      onPointerUp={() => {
-        // The click that follows still has to know that this was a drag.
-        const ended = press.current;
-        setTimeout(() => {
-          if (press.current === ended) press.current = null;
-        });
-      }}
-      onPointerCancel={() => (press.current = null)}
-      onClickCapture={(event) => {
-        if (press.current?.dragging) event.preventDefault();
-      }}
-      onKeyDown={onKeyDown}
-    >
-      {blocks(heard).map((block) => (
-        <span
-          key={block.from}
-          className={styles.block}
-          data-own={block.sheet === sheet || undefined}
-          data-first={block.first || undefined}
-          data-last={block.last || undefined}
-          style={place(block.from, block.bars)}
-          aria-hidden="true"
-        >
-          {block.sheet !== sheet && block.first && block.bars > 1 && scoreName(block.sheet)}
-        </span>
-      ))}
-      {heard.map((playing, i) => (
-        <label
-          key={i}
-          className={styles.bar}
-          data-own={playing?.sheet === sheet || undefined}
-          style={place(i, 1)}
-        >
-          <input
-            type="radio"
-            name={`starts-${sheet.id}`}
-            checked={bar === i + 1}
-            onChange={() => onMove(i + 1)}
-            aria-label={
-              playing && playing.sheet !== sheet
-                ? `Bar ${i + 1}, plays ${scoreName(playing.sheet)}`
-                : `Bar ${i + 1}`
-            }
-          />
-          <span aria-hidden="true">{i + 1}</span>
-        </label>
-      ))}
-    </div>
-  );
-}
-const place = (from: number, bars: number) => ({
-  gridRow: Math.floor(from / ROW) + 1,
-  gridColumn: `${(from % ROW) + 1} / span ${bars}`,
-});
 
 function BarStepper({
   bar,

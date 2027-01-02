@@ -52,18 +52,11 @@ import {
 } from './section-timing';
 import timingStyles from './tempo-controls.module.css';
 import { cueLabel, sheetsDraft, type SheetsDraft } from '@/lib/drums';
-import { playedTempo } from '@/lib/playback/chart-tempo';
 import { pendingReuse, type ReuseChoices } from '@/lib/score-reuse';
-import {
-  type AddScoreAt,
-  HoldChart,
-  SheetAttachments,
-  useHoldChart,
-  usePendingDiscard,
-} from './sheet-music';
+import { HoldChart, SheetAttachments, useHoldChart, usePendingDiscard } from './sheet-music';
 import { DUR_MED, MOTION_EASE, prefersReducedMotion, SAVE_FLASH_MS } from '@/lib/motion';
 import { useDiscardGuard } from './discard-guard';
-import { SectionBars, type BarTool } from './section-bars';
+import type { BarTool } from './section-bars';
 import { SectionArrange, type HeadingMove } from './section-arrange';
 import type { Arrange, ArrangeAction } from './use-arrange';
 import { useWorkspaceActions } from './workspace';
@@ -236,7 +229,7 @@ export function SectionEditSheet({
   // Hold the same draft across both the section fields and the Timing page.
   useHoldChart();
   const [page, setPage] = useState<'section' | 'timing' | 'arrange'>(initialPage);
-  const addScore = useRef<AddScoreAt>(null);
+  const [picked, setPicked] = useState<string>();
   const [selection, setSelection] = useState(1);
   const [barTool, setBarTool] = useState<BarTool | null>(null);
   const pendingDiscard = usePendingDiscard(page !== 'section');
@@ -290,6 +283,7 @@ export function SectionEditSheet({
   if (draft !== stored) {
     setStored(draft);
     setSelection(1);
+    setPicked(undefined);
     setBarTool(null);
   }
   const patch = useCallback(
@@ -299,7 +293,10 @@ export function SectionEditSheet({
   const { timing, role, isCue, useCustomTitle, customTitle, notes, music, reuse, updates } = draft;
   const { restoreEstimate, barsConfirmed, barsTouched, manualBars } = draft;
   const activeTiming = timing ?? section;
-  if (barTool === 'score' && !music.sheets.length) setBarTool(null);
+  if (barTool === 'score' && !music.sheets.some((s) => s.id === picked && s.playsFrom)) {
+    setBarTool(null);
+    setPicked(undefined);
+  }
   function updateMusic(next: SetStateAction<SheetsDraft>) {
     setStored(
       (current) =>
@@ -1254,42 +1251,63 @@ export function SectionEditSheet({
                 </div>
               )}
 
-              {!isCue && count && (
-                <SectionBars
-                  selection={selection}
-                  setSelection={setSelection}
-                  tool={barTool}
-                  setTool={setBarTool}
-                  key={'bars-' + section.id}
-                  count={count}
-                  start={start}
-                  stated={!!activeTiming.bpm}
-                  changes={activeTiming.changes}
-                  onStart={(bpm) =>
-                    updateTiming({
-                      bpm,
-                      bpmScope: bpm
-                        ? activeTiming.bpm
-                          ? activeTiming.bpmScope
-                          : 'section'
-                        : undefined,
-                    })
-                  }
-                  onChange={(next) =>
-                    updateTiming({
-                      changes: next,
-                      changeScope: next.some(changesTiming)
-                        ? activeTiming.changes.some(changesTiming)
-                          ? activeTiming.changeScope
-                          : 'section'
-                        : undefined,
-                    })
-                  }
-                  music={music}
-                  onMusic={updateMusic}
-                  onAdd={(request) => addScore.current?.(request)}
-                />
-              )}
+              <SheetAttachments
+                start={start}
+                timeline={
+                  !isCue && count
+                    ? {
+                        count,
+                        selection,
+                        setSelection,
+                        tool: barTool,
+                        setTool: setBarTool,
+                        stated: !!activeTiming.bpm,
+                        changes: activeTiming.changes,
+                        picked,
+                        setPicked,
+                        onStart: (bpm) =>
+                          updateTiming({
+                            bpm,
+                            bpmScope: bpm
+                              ? activeTiming.bpm
+                                ? activeTiming.bpmScope
+                                : 'section'
+                              : undefined,
+                          }),
+                        onChange: (next) =>
+                          updateTiming({
+                            changes: next,
+                            changeScope: next.some(changesTiming)
+                              ? activeTiming.changes.some(changesTiming)
+                                ? activeTiming.changeScope
+                                : 'section'
+                              : undefined,
+                          }),
+                      }
+                    : undefined
+                }
+                key={section.id}
+                draft={music}
+                onChange={updateMusic}
+                label={isCue ? cueLabel(notes) : liveLabel}
+                target={{ kind: 'section', sectionId: section.id }}
+                discard={pendingDiscard}
+                meters={isCue ? undefined : meters}
+                reuse={{
+                  sections: previewSections,
+                  open: previewSection,
+                  choices: reuse,
+                  began: draft.carried.scores,
+                  onChange: (next) =>
+                    setStored(
+                      (current) =>
+                        current && {
+                          ...current,
+                          reuse: typeof next === 'function' ? next(current.reuse) : next,
+                        },
+                    ),
+                }}
+              />
               {!isCue && !isFermata && (
                 <SectionTempo
                   key={'tempo-' + section.id}
@@ -1356,32 +1374,6 @@ export function SectionEditSheet({
                   }}
                 />
               </div>
-              <SheetAttachments
-                addAt={addScore}
-                key={section.id}
-                draft={music}
-                onChange={updateMusic}
-                meter={start.meter}
-                tempo={playedTempo(start)}
-                label={isCue ? cueLabel(notes) : liveLabel}
-                target={{ kind: 'section', sectionId: section.id }}
-                discard={pendingDiscard}
-                meters={isCue ? undefined : meters}
-                reuse={{
-                  sections: previewSections,
-                  open: previewSection,
-                  choices: reuse,
-                  began: draft.carried.scores,
-                  onChange: (next) =>
-                    setStored(
-                      (current) =>
-                        current && {
-                          ...current,
-                          reuse: typeof next === 'function' ? next(current.reuse) : next,
-                        },
-                    ),
-                }}
-              />
               {estimateRows(timing)}
               {arrange && !walk.checking && (
                 <button

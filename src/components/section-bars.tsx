@@ -2,6 +2,7 @@
 
 import {
   useLayoutEffect,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -9,8 +10,8 @@ import {
   type ReactNode,
   type SetStateAction,
 } from 'react';
-import { ChartSpline, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
-import { scoreName, type PlaysFrom, type SheetsDraft } from '@/lib/drums';
+import { ChartSpline, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { scoreName, type DrumSheet, type PlaysFrom, type SheetsDraft } from '@/lib/drums';
 import { prefersReducedMotion } from '@/lib/motion';
 import { playedTempo } from '@/lib/playback/chart-tempo';
 import { scoresByBar, placeNote, playsText } from '@/lib/score-placement';
@@ -48,6 +49,9 @@ export function SectionBars({
   music,
   onMusic,
   onAdd,
+  scoreActions,
+  picked,
+  setPicked,
 }: {
   selection: number;
   setSelection: (bar: number) => void;
@@ -62,6 +66,9 @@ export function SectionBars({
   music: SheetsDraft;
   onMusic: Dispatch<SetStateAction<SheetsDraft>>;
   onAdd: AddScoreAt;
+  scoreActions: (score: DrumSheet) => ReactNode;
+  picked?: string;
+  setPicked: (id?: string) => void;
 }) {
   const inspector = useRef<HTMLDivElement>(null);
   // After a one-shot action removes the focused button, retain a keyboard
@@ -80,7 +87,6 @@ export function SectionBars({
   });
   const [revealTarget, setRevealTarget] = useState(0);
   const [only, setOnly] = useState(true);
-  const [picked, setPicked] = useState<string>();
   const [meterBase, setMeterBase] = useState<SectionChange[]>();
 
   const [error, setError] = useState('');
@@ -104,10 +110,29 @@ export function SectionBars({
   const barNote = barChange(changes, bar, 'note')?.note;
   const sheet = heard[bar - 1];
   const score =
-    sheets.find((s) => s.id === picked && s.playsFrom) ??
+    sheets.find((s) => s.id === picked && s.playsFrom && s.playsFrom.bar <= count) ??
     (sheet?.playsFrom?.bar === bar
       ? sheet
       : (sheets.findLast((s) => s.playsFrom?.bar === bar) ?? sheet));
+  // Clicking outside the clip and its controls clears selection, even above or below
+  // the strip. Do this on click so a swipe to pan or a drag release never dismisses it.
+  useEffect(() => {
+    const dialog = inspector.current?.closest('dialog');
+    if (!dialog || tool !== 'score') return;
+    function outside(event: Event) {
+      const target = event.target as Element;
+      if (
+        target.closest(
+          '[data-score-clip], [data-score-controls], [data-back], [data-tool], dialog',
+        ) !== dialog
+      )
+        return;
+      setTool(null);
+      setPicked(undefined);
+    }
+    dialog.addEventListener('click', outside, true);
+    return () => dialog.removeEventListener('click', outside, true);
+  }, [tool, setTool, setPicked]);
   const note = tool === 'score' && score && placeNote(score, sheets, meters);
   const limit = changes.length >= 100 && !change;
   const before = buildSectionRuns(
@@ -139,13 +164,13 @@ export function SectionBars({
   function open(next: BarTool | null) {
     if (next) revealTool();
     setTool(next);
-    const focus = next ? '[data-back]' : '[data-tool="' + tool + '"]';
+    const focus = next ? '[data-back]' : '[data-tool="' + (tool ?? 'score') + '"]';
     requestAnimationFrame(() =>
       inspector.current?.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true }),
     );
     setOnly(true);
     setMeterBase(undefined);
-    setPicked(undefined);
+    setPicked(next === 'score' ? score?.id : undefined);
     setError('');
   }
   function add() {
@@ -154,6 +179,7 @@ export function SectionBars({
       meter: current.meter,
       tempo: playedTempo(current),
       onPlaced(id) {
+        setTool('score');
         setPicked(id);
         revealTool();
       },
@@ -256,6 +282,15 @@ export function SectionBars({
         sheets={sheets}
         selected={bar - 1}
         selectedScore={tool === 'score' ? score?.id : undefined}
+        onToggle={(item, action) => {
+          const placement = item.playsFrom!;
+          if (action === 'mute') {
+            place(item.id, { ...placement, muted: !placement.muted || undefined });
+          } else {
+            place(item.id);
+            open(null);
+          }
+        }}
         onPlace={(id, placement, index) => {
           place(id, placement);
           setPicked(id);
@@ -267,6 +302,7 @@ export function SectionBars({
           setSelection(index + 1);
           setError('');
           if (id) open('score');
+          else if (tool === 'score') setTool(null);
           setPicked(id);
         }}
         handles={tempo?.handles}
@@ -282,7 +318,7 @@ export function SectionBars({
         revealTarget={revealTarget}
         changes={changes}
       />
-      <div className={styles.panel}>
+      <div className={styles.panel} data-score-controls={tool === 'score' || undefined}>
         {!tool && (
           <>
             {row('score', 'Score', sheet ? scoreName(sheet) : score ? 'Not heard' : '＋ Add score')}
@@ -359,25 +395,17 @@ export function SectionBars({
                     <Plus size={15} />
                     Add score
                   </button>
-                  <button
-                    type="button"
-                    className={styles.round}
-                    aria-label={'Unplace ' + scoreName(score)}
-                    title="Leave attached without playing"
-                    onClick={() => {
-                      place(score.id);
-                      if (!sheets.some((s) => s.id !== score.id && s.playsFrom)) open(null);
-                    }}
-                  >
-                    <X size={16} />
-                  </button>
                 </div>
-                <span className="muted">{playsText(score, count)}</span>
+                <span className="muted" aria-live="polite">
+                  {playsText(score, count)}
+                  {score.playsFrom?.muted && ' · Muted'}
+                </span>
                 {choices('Once', 'Loop', !!score.playsFrom?.loop, (repeat) => {
                   if (repeat !== !!score.playsFrom?.loop)
-                    place(score.id, { bar: score.playsFrom!.bar, loop: repeat });
+                    place(score.id, { ...score.playsFrom!, loop: repeat, span: undefined });
                 })}
-                {note && <span role="status">{note.text}</span>}
+                {note && !score.playsFrom?.muted && <span role="status">{note.text}</span>}
+                {scoreActions(score)}
               </>
             ) : (
               <button type="button" data-add-score="" className={styles.action} onClick={add}>

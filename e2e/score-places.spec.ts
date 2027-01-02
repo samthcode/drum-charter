@@ -13,10 +13,8 @@ const plays = (page: Page, name: string) =>
   dialog(page)
     .getByRole('group', { name: 'Play with the chart' })
     .getByRole('button', { name, exact: true });
-const map = (page: Page, name: string) =>
-  dialog(page).getByRole('radiogroup', { name: `Bar where ${name} starts` });
-const bar = (page: Page, name: string, at: number) =>
-  map(page, name).getByRole('radio', { name: new RegExp(`^Bar ${at}(,|$)`) });
+const clip = (page: Page, name: string, at: number) =>
+  button(page, 'Inspect ' + name + ' at bar ' + at);
 const openVerse = (page: Page) => page.getByRole('button', { name: /^Edit Verse 1 type/ }).click();
 /** The scores on the chart itself, in the order they are drawn. */
 const onChart = (page: Page) => page.getByRole('button', { name: /^Preview / });
@@ -67,8 +65,8 @@ test('one tap plays a groove through the whole section', async ({ page }) => {
   await openVerse(page);
   await expect(row(page, 'Groove')).toContainText('Silent');
   await plays(page, 'Loop').click();
-  await expect(row(page, 'Groove')).toContainText('From bar 1');
-  await expect(bar(page, 'Groove', 1)).toBeChecked();
+  await expect(clip(page, 'Groove', 1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(clip(page, 'Groove', 1)).toBeVisible();
   // Settings had left scores out of Play, so that is offered where it matters.
   const playing = dialog(page).getByRole('switch', { name: /^Hear scores when playing charts/ });
   await expect(playing).not.toBeChecked();
@@ -95,37 +93,24 @@ test(
     await openVerse(page);
     await row(page, 'Fill').click();
     await plays(page, 'Once').click();
-    await expect(bar(page, 'Fill', 8)).toBeChecked();
-    await expect(bar(page, 'Fill', 7)).toHaveAccessibleName('Bar 7, plays Groove');
+    await expect(clip(page, 'Fill', 8)).toBeVisible();
+    await expect(button(page, /^Bar 7,/)).toHaveAccessibleName(/Groove/);
     expect(await sideways(page)).toEqual([0]);
-    // A finger can land anywhere in a bar's cell. Safari sizes a radio button its own way.
-    const unpressable = await map(page, 'Fill')
-      .locator('label')
-      .evaluateAll((cells) =>
-        cells.filter((cell) => {
-          const radio = cell.querySelector('input')!.getBoundingClientRect();
-          const box = cell.getBoundingClientRect();
-          return radio.height < box.height - 4 || radio.width < box.width - 4;
-        }),
-      );
-    expect(unpressable).toHaveLength(0);
-
-    await bar(page, 'Fill', 4).click();
-    await expect(row(page, 'Fill')).toContainText('Bar 4');
-    const from = (await bar(page, 'Fill', 4).boundingBox())!;
-    const to = (await bar(page, 'Fill', 6).boundingBox())!;
+    const fill = button(page, /^Inspect Fill /);
+    await fill.press('ArrowLeft');
+    await fill.press('ArrowLeft');
+    await seeWhatIsThere(page);
+    const from = (await fill.boundingBox())!;
+    const to = (await button(page, /^Bar 7,/).boundingBox())!;
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
     await page.mouse.down();
-    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 });
+    await page.mouse.move(to.x + to.width / 2, from.y + from.height / 2, { steps: 6 });
     await page.mouse.up();
-    await expect(bar(page, 'Fill', 6)).toBeChecked();
-    await bar(page, 'Fill', 6).focus();
-    await page.keyboard.press('ArrowRight');
-    await expect(bar(page, 'Fill', 7)).toBeChecked();
-    await page.keyboard.press('Home');
-    await expect(bar(page, 'Fill', 1)).toBeFocused();
-    await page.keyboard.press('End');
-    await expect(bar(page, 'Fill', 8)).toBeChecked();
+    await expect(clip(page, 'Fill', 7)).toBeFocused();
+    await fill.press('Home');
+    await expect(clip(page, 'Fill', 1)).toBeFocused();
+    await fill.press('End');
+    await expect(clip(page, 'Fill', 8)).toBeFocused();
 
     // On the chart they stand in the order they play, whichever was added first.
     await button(page, 'Save').click();
@@ -142,6 +127,7 @@ test('a start past the end of a shortened section is kept and explained', async 
   const count = page.getByLabel('Bar count or expression');
   await count.fill('4');
   await expect(row(page, 'Fill')).toContainText('Bar 8, not heard');
+  await row(page, 'Fill').click();
   await expect(dialog(page).getByText(/^Not heard: /)).toBeVisible();
   // With no count to draw, the bar is stepped to or typed.
   await count.fill('');
@@ -151,7 +137,7 @@ test('a start past the end of a shortened section is kept and explained', async 
   await expect(start).toHaveValue('9');
   await start.fill('12');
   await count.fill('8+8');
-  await expect(bar(page, 'Fill', 12)).toBeChecked();
+  await expect(clip(page, 'Fill', 12)).toBeVisible();
   await button(page, 'Save').click();
   await expect(onChart(page)).toContainText('Bar 12');
 });
@@ -223,7 +209,7 @@ test('a cue says nothing of when its scores play', async ({ page }) => {
 test('one fill goes to another section in two places', async ({ page }) => {
   await openChart(page, false, withScores(score('Fill', { bar: 4 }), score('Fill', { bar: 8 })));
   await openVerse(page);
-  const rows = dialog(page).getByRole('button', { name: /^Fill / });
+  const rows = dialog(page).getByRole('button', { name: /^Inspect Fill / });
   const other = dialog(page)
     .getByRole('group', { name: 'Also use Fill in' })
     .getByRole('button', { name: 'Verse 2', exact: true });
@@ -278,14 +264,13 @@ test('a fill at the end follows its own section’s timing in the form, and back
     await change();
     await seeWhatIsThere(page);
     const bars = await count.inputValue();
-    await expect(row(page, 'Fill')).toContainText(`Bar ${bars} ·`);
-    await expect(bar(page, 'Fill', Number(bars))).toBeChecked();
+    await expect(clip(page, 'Fill', Number(bars))).toBeVisible();
     return Number(bars);
   };
   const tempo = (bpm: string) => time(() => page.getByLabel('Section BPM').fill(bpm));
 
   await openVerse(page);
-  await row(page, 'Fill').click();
+  await clip(page, 'Fill', 8).click();
   expect(await tempo('60')).toBeLessThan(8);
   expect(await tempo('200')).toBeGreaterThan(8);
   expect(await tempo('100')).toBe(8);
@@ -300,7 +285,7 @@ test('a fill at the end follows its own section’s timing in the form, and back
   await expect(fill).toHaveAccessibleName(/plays bar 8/);
 
   await openVerse(page);
-  await row(page, 'Fill').click();
+  await clip(page, 'Fill', 8).click();
   const slow = await tempo('60');
   await button(page, 'Save').click();
   await expect(dialog(page)).toHaveCount(0);
@@ -311,16 +296,16 @@ test('a fill at the end follows its own section’s timing in the form, and back
   await expect(page.getByRole('button', { name: 'Edit Verse 1 bars: 8' })).toBeVisible();
 });
 
-test('using the estimate keeps the bar map and a fill at the end', async ({ page }) => {
+test('using the estimate keeps a fill at the end of the strip', async ({ page }) => {
   await openChart(page, false, (chart, song) => {
     withScores(score('Fill', { bar: 4 }))!(chart, song);
     chart.content.sections[1].bars = 4;
   });
   await openVerse(page);
   await button(page, /^Use estimate/).click();
-  await expect(bar(page, 'Fill', 8)).toBeChecked();
+  await expect(clip(page, 'Fill', 8)).toBeVisible();
   await button(page, 'Automatic').click();
-  await expect(bar(page, 'Fill', 4)).toBeChecked();
+  await expect(clip(page, 'Fill', 4)).toBeVisible();
 });
 
 test('a count tried on the way to the estimate leaves the other fills where they were', async ({
@@ -334,11 +319,11 @@ test('a count tried on the way to the estimate leaves the other fills where they
   const count = page.getByLabel('Bar count or expression');
   await count.fill('4');
   await button(page, 'Use estimate · 8').click();
-  await expect(row(page, 'Fill')).toContainText('Bar 8 ·');
-  await expect(row(page, 'Middle')).toContainText('Bar 4 ·');
+  await expect(clip(page, 'Fill', 8)).toBeVisible();
+  await expect(clip(page, 'Middle', 4)).toBeVisible();
   await count.fill('6');
-  await expect(row(page, 'Fill')).toContainText('Bar 6 ·');
-  await expect(row(page, 'Middle')).toContainText('Bar 4 ·');
+  await expect(clip(page, 'Fill', 6)).toBeVisible();
+  await expect(clip(page, 'Middle', 4)).toBeVisible();
 });
 
 test('a choice of other sections holds when the timing then moves the fill', async ({ page }) => {
@@ -355,7 +340,7 @@ test('a choice of other sections holds when the timing then moves the fill', asy
   await expect(onChart(page)).toHaveCount(3);
   await openVerse(page);
   const last = dialog(page)
-    .getByRole('button', { name: /^Fill / })
+    .getByRole('button', { name: /^Inspect Fill / })
     .nth(1);
   const other = dialog(page)
     .getByRole('group', { name: 'Also use Fill in' })
@@ -365,7 +350,8 @@ test('a choice of other sections holds when the timing then moves the fill', asy
   await other.click();
   await page.getByLabel('Section BPM').fill('60');
   await seeWhatIsThere(page);
-  await expect(last).not.toContainText('Bar 8 ·');
+  await expect(last).not.toHaveAccessibleName(/bar 8$/);
+  await last.click();
   await expect(other).toHaveAttribute('aria-pressed', 'false');
   await button(page, 'Save').click();
   await expect(dialog(page)).toHaveCount(0);
@@ -391,8 +377,7 @@ const scoreOf = (
 
 test('the timeline picker places scores explicitly even when lengths differ', async ({ page }) => {
   const pickFromLibrary = async (name: string, loop = false) => {
-    await button(page, /^Score /).click();
-    if (await button(page, 'Add score').isVisible()) await button(page, 'Add score').click();
+    await button(page, /^Score |^Add score$/).click();
     const picker = page.getByRole('dialog', { name: /Add score at bar/ });
     if (loop) await picker.getByRole('button', { name: 'Loop', exact: true }).click();
     await picker.getByRole('button', { name: new RegExp(`^Insert ${name}\\b`) }).click();
@@ -416,36 +401,41 @@ test('the timeline picker places scores explicitly even when lengths differ', as
   // Exact match (4-bar score in 4-bar Intro) -> plays once from bar 1.
   await page.getByRole('button', { name: /^Edit Intro type/ }).click();
   await pickFromLibrary('IntroPart');
-  await expect(row(page, 'IntroPart')).toContainText('Bars 1–4');
-  await expect(plays(page, 'Once')).toHaveAttribute('aria-pressed', 'true');
-  await expect(bar(page, 'IntroPart', 1)).toBeChecked();
+  await expect(dialog(page).getByText('Bars 1–4', { exact: true })).toBeVisible();
+  await expect(button(page, 'Once')).toHaveAttribute('aria-pressed', 'true');
+  await expect(clip(page, 'IntroPart', 1)).toBeVisible();
   await button(page, 'Save').click();
   await expect(dialog(page)).toHaveCount(0);
 
   await openVerse(page);
   await pickFromLibrary('Groove', true);
-  await expect(row(page, 'Groove')).toContainText('From bar 1');
-  await expect(plays(page, 'Loop')).toHaveAttribute('aria-pressed', 'true');
+  await expect(clip(page, 'Groove', 1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, 'Loop')).toHaveAttribute('aria-pressed', 'true');
   await button(page, /^Bar 4,/).click();
+  await button(page, /^Score /).click();
   await pickFromLibrary('Fill');
-  await expect(row(page, 'Fill')).toContainText('Bar 4');
+  await expect(dialog(page).getByText('Bar 4', { exact: true })).toBeVisible();
   await button(page, 'Save').click();
   await expect(dialog(page)).toHaveCount(0);
 
   await page.getByRole('button', { name: /^Edit Verse 2 type/ }).click();
   await pickFromLibrary('Odd');
-  await expect(row(page, 'Odd')).toContainText('Bars 1–3');
+  await expect(dialog(page).getByText('Bars 1–3', { exact: true })).toBeVisible();
   await pickFromLibrary('Waltz');
-  await expect(row(page, 'Waltz')).toContainText('not heard');
+  await expect(
+    dialog(page)
+      .getByRole('status')
+      .filter({ hasText: /Not heard/ }),
+  ).toBeVisible();
   await button(page, 'Cancel').click();
   await button(page, 'Discard').click();
   await expect(dialog(page)).toHaveCount(0);
 
   await page.getByRole('button', { name: /^Edit Verse 2 type/ }).click();
   await pickFromLibrary('Groove', true);
-  await expect(bar(page, 'Groove', 1)).toBeChecked();
-  await bar(page, 'Groove', 5).click();
-  await expect(row(page, 'Groove')).toContainText('From bar 5');
+  await expect(clip(page, 'Groove', 1)).toBeVisible();
+  for (let i = 1; i < 5; i++) await clip(page, 'Groove', i).press('ArrowRight');
+  await expect(clip(page, 'Groove', 5)).toBeFocused();
   await button(page, 'Other sections').click();
   await dialog(page)
     .getByRole('group', { name: 'Also use Groove in' })

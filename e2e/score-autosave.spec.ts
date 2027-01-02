@@ -137,6 +137,7 @@ test('adding a new score to a chart autosaves into the chart on tab close, and c
 
   // The user can remove it from the chart if they don't want it there.
   await row.locator('[data-field="notes"]').click();
+  await section.getByRole('button', { name: /^Inspect Backbeat/ }).click();
   await section.getByRole('button', { name: /^Remove Backbeat/ }).click();
   await button(section, 'Save').click();
   await expect(placed).toHaveCount(0);

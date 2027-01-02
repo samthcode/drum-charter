@@ -45,6 +45,7 @@ export function BarStrip({
   selectedScore,
   onPoint,
   onPlace,
+  onToggle,
   onSelect,
   handles,
   revealTarget,
@@ -60,6 +61,7 @@ export function BarStrip({
   selected: number;
   selectedScore?: string;
   onPoint: (bar: number) => void;
+  onToggle: (sheet: DrumSheet, action: 'mute' | 'disable') => void;
   onPlace: (id: string, place: PlaysFrom, index: number) => void;
   onSelect: (index: number, id?: string) => void;
   handles?: Handle[];
@@ -268,8 +270,13 @@ export function BarStrip({
         ref={tape}
         onScroll={track}
         data-sheet-gesture=""
+        onPointerDownCapture={() => (pan.current = null)}
         onPointerDown={(e) => {
-          if (e.pointerType === 'mouse' && e.button === 0)
+          if (
+            e.pointerType === 'mouse' &&
+            e.button === 0 &&
+            !(e.target as Element).closest('[data-score-clip]')
+          )
             pan.current = { x: e.clientX, left: e.currentTarget.scrollLeft };
         }}
         onPointerMove={(e) => {
@@ -282,7 +289,7 @@ export function BarStrip({
         onPointerUp={() => (pan.current = null)}
         onPointerCancel={() => (pan.current = null)}
         onKeyDown={(e) => {
-          if ((e.target as Element).closest('[role=slider]')) return;
+          if ((e.target as Element).closest('[role=slider], [data-score-clip]')) return;
           const next = (
             {
               ArrowRight: selected + 1,
@@ -482,6 +489,7 @@ export function BarStrip({
                 meters={meters}
                 tone={tones[clip.colour % tones.length]}
                 onPlace={onPlace}
+                onToggle={onToggle}
                 onSelect={onSelect}
               />
             ))}

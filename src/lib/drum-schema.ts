@@ -147,6 +147,7 @@ export const DrumSheetSchema = z
         bar: z.int().min(1).max(9999),
         loop: z.boolean().optional(),
         span: z.int().min(1).max(9999).optional(),
+        muted: z.boolean().optional(),
       })
       .optional(),
     signs: z.array(z.object({ bar: index, kind: z.enum(['one', 'two', 'written']) })).optional(),
