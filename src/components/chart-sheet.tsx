@@ -1467,7 +1467,9 @@ function ChartReader({
       setError('');
       announceDroppedCues(droppedCues);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Those lyrics could not be saved.');
+      const message = reason instanceof Error ? reason.message : 'Those lyrics could not be saved.';
+      setError(message);
+      return message;
     }
   }
 

@@ -534,20 +534,34 @@ function ExportEditor({ subject }: { subject: Subject }) {
     );
   }
   const copyFlash = useSuccessFlash();
-  function copyText(text: string, undoChoice?: Choice) {
+  const copySeqRef = useRef(0);
+  const resetCopyFlash = copyFlash.reset;
+  useEffect(() => {
+    copySeqRef.current += 1;
+    resetCopyFlash();
+  }, [format, text, resetCopyFlash]);
+  function copyText(nextText: string, undoChoice?: Choice) {
+    const seq = ++copySeqRef.current;
     const label = markdown ? 'Markdown copied' : 'Plain text copied';
-    void navigator.clipboard?.writeText(text).then(
-      () => {
-        copyFlash.trigger();
-        showToast(
-          undoChoice ? `${label} without lyrics` : label,
-          undoChoice
-            ? { action: { label: 'Undo', onClick: () => setChoice(undoChoice) } }
-            : undefined,
-        );
-      },
-      () => showToast('Couldn’t copy. Use Download instead.', { tone: 'notice' }),
-    );
+    const fail = () => {
+      if (copySeqRef.current !== seq) return;
+      copyFlash.reset();
+      showToast('Couldn’t copy. Use Download instead.', { tone: 'notice' });
+    };
+    if (!navigator.clipboard) {
+      fail();
+      return;
+    }
+    void navigator.clipboard.writeText(nextText).then(() => {
+      if (copySeqRef.current !== seq) return;
+      copyFlash.trigger();
+      showToast(
+        undoChoice ? `${label} without lyrics` : label,
+        undoChoice
+          ? { action: { label: 'Undo', onClick: () => setChoice(undoChoice) } }
+          : undefined,
+      );
+    }, fail);
   }
 
   /* ── The lyric notice ── */

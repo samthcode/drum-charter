@@ -720,7 +720,8 @@ export function SetlistView({ id }: { id: string }) {
                 </Link>
               )}
               <span className="pill-sheet-context">
-                Song {actual.entries.indexOf(selected) + 1} of {actual.entries.length}
+                <span className="pill-sheet-context-lead">Song </span>
+                {actual.entries.indexOf(selected) + 1} of {actual.entries.length}
               </span>
               <PillActionGroup>
                 <PillHeroButton
@@ -729,6 +730,7 @@ export function SetlistView({ id }: { id: string }) {
                   aria-label="Remove from setlist"
                   title="Remove from setlist"
                   onClick={() => {
+                    if (entryFlash.succeeded) return;
                     const title = selectedChart?.song.title ?? 'Song';
                     let removed: RemovedEntry | undefined;
                     mutate((lib) => {

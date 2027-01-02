@@ -17,13 +17,14 @@ export function EditLyricsSheet({
 }: {
   initialRaw: string;
   subtitle?: string;
-  onSave: (raw: string) => void;
+  onSave: (raw: string) => string | void;
   onFind?: () => void;
   onClose: () => void;
 }) {
   const formId = useId();
   const sheetRef = useRef<PillSheetHandle>(null);
   const [draft, setDraft] = useState(initialRaw);
+  const [error, setError] = useState('');
   const saveFlash = useSuccessFlash(0);
   const discard = useDiscardGuard({
     dirty: !saveFlash.succeeded && draft !== initialRaw,
@@ -75,7 +76,12 @@ export function EditLyricsSheet({
           onSubmit={(event) => {
             event.preventDefault();
             if (saveFlash.succeeded) return;
-            onSave(draft);
+            const failure = onSave(draft);
+            if (failure) {
+              setError(failure);
+              return;
+            }
+            setError('');
             saveFlash.trigger();
             sheetRef.current?.close({ bump: true, flashDelayMs: SUCCESS_CLOSE_MS });
           }}
@@ -83,13 +89,22 @@ export function EditLyricsSheet({
           <p className={styles.lyricsHint}>
             Leave a blank line between stanzas to make natural cut points easier to spot.
           </p>
+          {error && (
+            <p className="error-text" role="alert">
+              {error}
+            </p>
+          )}
           <textarea
             className={styles.lyricsTextarea}
             aria-label="Song lyrics"
+            aria-invalid={error ? true : undefined}
             placeholder="Paste or type song lyrics here…"
             value={draft}
             maxLength={60_000}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              if (error) setError('');
+            }}
           />
         </form>
       </PillSheet>

@@ -455,7 +455,9 @@ export function CutPage({
         showToast('Lyrics updated · cuts, pins, and cues preserved');
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Those lyrics could not be saved.');
+      const message = reason instanceof Error ? reason.message : 'Those lyrics could not be saved.';
+      setError(message);
+      return message;
     }
   }
 

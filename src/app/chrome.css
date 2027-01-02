@@ -6005,7 +6005,8 @@ html[data-scroll-locked='true'] .sheet-head {
       0 0 0 2px var(--canvas),
       0 0 0 4px rgba(255, 255, 255, 0.8);
   }
-  /* Masked cradled siblings clip outer box-shadows along the concave seam: use a crisp inset ring. */
+  /* Masked cradled siblings clip outer box-shadows along the concave seam: use a crisp inset
+     ring plus a matching concentric radial-gradient arc closing the right concave cutout. */
   .pill-action-group > .pill-hero:has(+ .pill-hero:last-child):focus-visible {
     border-radius: 21px 6px 6px 21px;
     box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.85);
@@ -6013,6 +6014,20 @@ html[data-scroll-locked='true'] .sheet-head {
   .pill-action-group > .pill-hero + .pill-hero:has(+ .pill-hero:last-child):focus-visible {
     border-radius: 5px 6px 6px 5px;
     box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.85);
+  }
+  .pill-action-group > .pill-hero:has(+ .pill-hero:last-child):focus-visible::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    background: radial-gradient(
+      circle at calc(100% + 12px) 50%,
+      transparent 23.6px,
+      rgba(255, 255, 255, 0.85) 24.1px,
+      rgba(255, 255, 255, 0.85) 25.9px,
+      transparent 26.4px
+    );
   }
   .pill-action-group > .pill-hero:has(+ .pill-hero + .pill-hero):focus-visible {
     border-radius: 21px 5px 5px 21px;
@@ -6349,6 +6364,20 @@ html[data-scroll-locked='true'] .sheet-head {
     transition:
       opacity 120ms ease,
       transform 160ms var(--pill-ease);
+  }
+  .pill-hero-swap-out {
+    position: absolute;
+    inset: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .pill-hero[data-swap-morph='true'] {
+    position: relative;
+    z-index: 3;
   }
   .pill-hero-glyph {
     display: inline-flex;
@@ -6960,6 +6989,10 @@ html[data-scroll-locked='true'] .sheet-head {
   .modal.pill-sheet[data-closing='true']:has(.pill-sheet-wash) > .pill-sheet-bar {
     border-top-color: transparent;
   }
+  /* Hold controls inert while the primary tick circle confirms before the sheet closes. */
+  .modal.pill-sheet[data-flashing='true'] > * {
+    pointer-events: none;
+  }
   .pill-sheet-body {
     --pill-sheet-pad-end: 14px;
     /* Where there is a footer, this gives way to it. */
@@ -7117,6 +7150,14 @@ html[data-scroll-locked='true'] .sheet-head {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  @media (max-width: 359px) {
+    .pill-sheet-context {
+      padding: 0 8px;
+    }
+    .pill-sheet-context-lead {
+      display: none;
+    }
   }
   /* Keyboard hints mean nothing on a phone, and the rail only fits them whole from 480px. */
   @media (max-width: 479px) {

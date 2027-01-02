@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Check, ChevronRight, LoaderCircle, RotateCcw } from 'lucide-react';
+import { Check, ChevronRight, LoaderCircle, X } from 'lucide-react';
 import type { Chart } from '@/lib/model-core';
 import { sectionStart } from '@/lib/section-tempo';
 import { sheetLabel } from '@/lib/sheet';
@@ -116,7 +116,7 @@ export function TimingPrompt({
             <PillActionGroup>
               <PillHeroButton
                 kind="secondary"
-                icon={<RotateCcw size={14} />}
+                icon={<X size={14} />}
                 onClick={() => sheet.current?.close({ onAfterClose: dismiss })}
               >
                 Keep current

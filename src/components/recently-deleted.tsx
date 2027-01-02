@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Circle, CircleCheck, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { Circle, CircleCheck, RotateCcw, Search, Trash2, X } from 'lucide-react';
 import { dateLabel } from '@/lib/dates';
 import { scoreMeta, scoreName } from '@/lib/drums';
 import { pluralize } from '@/lib/format';
@@ -121,7 +121,7 @@ export function RecentlyDeleted() {
           count > 0 ? (
             <>
               <PillIconCell label="Clear selection" onClick={() => choose([])}>
-                ×
+                <X size={18} aria-hidden="true" />
               </PillIconCell>
               <span className={styles.selection}>{count} selected</span>
               <PillActionGroup>

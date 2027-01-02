@@ -818,7 +818,7 @@ export function SheetMusicView() {
           initialFocus=".pill-sheet-dismiss"
           actions={
             <PillActionGroup>
-              {(meter || length || trimmed || currentFolder) && (
+              {(meter || length || trimmed || currentFolder !== null) && (
                 <PillHeroButton
                   kind="secondary"
                   icon={<RotateCcw size={14} />}

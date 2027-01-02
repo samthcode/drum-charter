@@ -189,6 +189,7 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
   const [withLyrics, setWithLyrics] = useState(hasLyrics);
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
   const [copyAttempt, setCopyAttempt] = useState(0);
+  const copySeqRef = useRef(0);
   const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
   const addressRef = useRef<HTMLLabelElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -263,6 +264,8 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
   const shownBanner = banner ?? keptBanner;
 
   function chooseLyrics(next: boolean) {
+    copySeqRef.current += 1;
+    clearTimeout(resting.current);
     setWithLyrics(next);
     setCopied(null);
   }
@@ -278,8 +281,10 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
   }
   const copy = () =>
     hand((address) => {
+      const seq = ++copySeqRef.current;
       clearTimeout(resting.current);
       const say = (result: 'yes' | 'failed') => {
+        if (copySeqRef.current !== seq) return;
         setCopied(result);
         if (result === 'failed') setCopyAttempt((n) => n + 1);
         if (result === 'yes') resting.current = setTimeout(() => setCopied(null), 2400);

@@ -338,7 +338,7 @@ export function PresetSheet({
   }
 
   function remove() {
-    if (!preset) return;
+    if (!preset || done) return;
     const index = prefs.presets.findIndex((item) => item.id === preset.id);
     setPref(
       'presets',

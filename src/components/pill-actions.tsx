@@ -66,9 +66,15 @@ export function useSuccessFlash(holdMs = SUCCESS_HOLD_MS) {
 type GroupContextValue = {
   /** Signal from PillActionGroup that a layout-fit measurement is reading natural widths. */
   measuringRef: React.RefObject<boolean>;
+  /** Notify PillActionGroup to re-verify fit after a child width spring settles. */
+  onWidthSettled: () => void;
 };
 
 const PillActionGroupContext = createContext<GroupContextValue | null>(null);
+
+function joinClasses(...parts: (string | false | null | undefined)[]): string {
+  return parts.filter(Boolean).join(' ');
+}
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
   if (!ref) return;
@@ -98,6 +104,22 @@ function useHeroWidthSpring(
   const springRef = useRef<{ cancel: () => void } | null>(null);
   const velocityRef = useRef(0);
 
+  const recordWidth = useCallback(() => {
+    const el = elRef.current;
+    if (
+      !el ||
+      springRef.current ||
+      groupCtx?.measuringRef.current ||
+      isInMorphingDialog(el) ||
+      el.dataset.swapMorph === 'true' ||
+      el.dataset.succeeded === 'true'
+    ) {
+      return;
+    }
+    const w = el.getBoundingClientRect().width;
+    if (w > 10) prevWidthRef.current = w;
+  }, [elRef, groupCtx]);
+
   useLayoutEffect(() => {
     const el = elRef.current;
     if (!el) return;
@@ -108,10 +130,7 @@ function useHeroWidthSpring(
     prevSucceededRef.current = succeeded;
 
     if (!keyChanged && !succeededChanged) {
-      if (!springRef.current && !groupCtx?.measuringRef.current) {
-        const w = el.getBoundingClientRect().width;
-        if (w > 10) prevWidthRef.current = w;
-      }
+      recordWidth();
       return;
     }
 
@@ -167,9 +186,30 @@ function useHeroWidthSpring(
         delete el.dataset.widthMorphing;
         const settled = el.getBoundingClientRect().width;
         if (settled > 10) prevWidthRef.current = settled;
+        groupCtx?.onWidthSettled();
       },
     });
-  }, [elRef, trackKey, succeeded, groupCtx]);
+  }, [elRef, trackKey, succeeded, groupCtx, recordWidth]);
+
+  // Keep resting width fresh when a solo or grouped button first becomes visible (dialog open/land)
+  // or resizes with the viewport, so the very first tick-circle morph always springs cleanly.
+  // Registered in useLayoutEffect so it is attached before parent PillSheet dispatches pillsheet:fit.
+  useLayoutEffect(() => {
+    const el = elRef.current;
+    if (!el) return;
+    const dialog = el.closest('dialog.pill-sheet');
+    const onDialogReady = () => recordWidth();
+    dialog?.addEventListener('pillsheet:fit', onDialogReady);
+    dialog?.addEventListener('pillsheet:landed', onDialogReady);
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => recordWidth()) : null;
+    observer?.observe(el);
+    return () => {
+      dialog?.removeEventListener('pillsheet:fit', onDialogReady);
+      dialog?.removeEventListener('pillsheet:landed', onDialogReady);
+      observer?.disconnect();
+    };
+  }, [elRef, recordWidth]);
 
   useEffect(
     () => () => {
@@ -258,7 +298,13 @@ export function PillHeroButton({
       data-squeeze={squeeze || undefined}
       data-succeeded={succeeded || undefined}
       aria-label={effectiveAriaLabel}
-      className={`pill-hero pill-hero-${kind} ${iconOnly ? 'pill-hero-icon' : ''} ${squeeze ? 'pill-hero-squeeze' : ''} ${className}`}
+      className={joinClasses(
+        'pill-hero',
+        `pill-hero-${kind}`,
+        iconOnly && 'pill-hero-icon',
+        squeeze && 'pill-hero-squeeze',
+        className,
+      )}
       {...props}
     >
       <span className="pill-hero-body" aria-hidden={succeeded || undefined}>
@@ -328,7 +374,13 @@ export function PillHeroLink({
       data-has-icon={hasIcon || undefined}
       data-icon-only={iconOnly || undefined}
       data-squeeze={squeeze || undefined}
-      className={`pill-hero pill-hero-${kind} ${iconOnly ? 'pill-hero-icon' : ''} ${squeeze ? 'pill-hero-squeeze' : ''} ${className}`}
+      className={joinClasses(
+        'pill-hero',
+        `pill-hero-${kind}`,
+        iconOnly && 'pill-hero-icon',
+        squeeze && 'pill-hero-squeeze',
+        className,
+      )}
     >
       <span className="pill-hero-body">
         {icon && (
@@ -352,15 +404,31 @@ export function PillHeroLink({
 
 type FitTier = 'full' | 'squeezed' | 'primary-icon' | 'no-icons' | 'tight';
 
+/** Measure intrinsic content width of a flex-grow sibling without letting flex: 1 inflate it. */
+function measureFlexIntrinsicWidth(el: HTMLElement): number {
+  const prevFlex = el.style.flex;
+  const prevWidth = el.style.width;
+  const prevMinWidth = el.style.minWidth;
+  el.style.flex = '0 0 auto';
+  el.style.width = 'max-content';
+  el.style.minWidth = '0px';
+  const width = el.getBoundingClientRect().width;
+  el.style.flex = prevFlex;
+  el.style.width = prevWidth;
+  el.style.minWidth = prevMinWidth;
+  return width;
+}
+
 /**
  * Compute how much horizontal space is available in the enclosing pill rail for this
- * action group, reserving room for non-spacer siblings and a readable minimum for context text.
+ * action group, reserving room for non-spacer siblings and intrinsic widths for flex-grow cells.
+ * Returns `null` when the rail is hidden/unmeasured (e.g. a closed dialog).
  */
-function measureRailBudget(group: HTMLElement): number {
+function measureRailBudget(group: HTMLElement): number | null {
   const rail = group.parentElement;
-  if (!rail) return Infinity;
+  if (!rail) return null;
   const railWidth = rail.clientWidth;
-  if (railWidth <= 0) return Infinity;
+  if (railWidth <= 0) return null;
 
   let reserved = 0;
   const railStyle = getComputedStyle(rail);
@@ -375,16 +443,23 @@ function measureRailBudget(group: HTMLElement): number {
     visibleSiblings++;
     const margins = (parseFloat(style.marginLeft) || 0) + (parseFloat(style.marginRight) || 0);
     if (
-      child.classList.contains('pill-sheet-context') ||
-      child.classList.contains('pill-mode-hint')
-    ) {
-      // Preserve a legible minimum for status context without forcing icons off unnecessarily.
-      reserved += Math.min(child.scrollWidth + margins, 88);
-    } else if (
       child.classList.contains('pill-search-form') ||
       child.classList.contains('pill-search-trigger')
     ) {
-      reserved += 126;
+      reserved += 126 + margins;
+    } else if (parseFloat(style.flexGrow) > 0) {
+      const intrinsic = Math.ceil(measureFlexIntrinsicWidth(child));
+      if (
+        child.classList.contains('pill-sheet-context') ||
+        child.classList.contains('pill-mode-hint')
+      ) {
+        // Reserve full intrinsic context text (plus a little slack) up to a sensible cap so
+        // short counters like "Song 2 of 2" stay untruncated while long strings still ellipsis.
+        reserved += Math.min(intrinsic + margins + 4, 112);
+      } else {
+        // Flex-grow cells (e.g. Songs "Select all", Recently deleted count) yield leftover space.
+        reserved += Math.min(intrinsic + margins + 2, 136);
+      }
     } else {
       reserved += child.getBoundingClientRect().width + margins;
     }
@@ -419,7 +494,7 @@ export function PillActionGroup({
   const groupRef = useRef<HTMLDivElement>(null);
   const measuringRef = useRef(false);
   const prevSnapshotsRef = useRef<
-    { key: string; width: number; html: string; className: string }[]
+    { sig: string; width: number; html: string; className: string }[]
   >([]);
   const activeSpringsRef = useRef<{ cancel: () => void }[]>([]);
   const ghostsRef = useRef<HTMLElement[]>([]);
@@ -431,46 +506,82 @@ export function PillActionGroup({
     ghostsRef.current = [];
   }, []);
 
-  const fitIcons = useCallback(() => {
-    const group = groupRef.current;
-    if (!group || isInMorphingDialog(group)) return;
-    if (group.querySelector('[data-width-morphing="true"], [data-succeeded="true"]')) return;
-
-    const budget = measureRailBudget(group);
-    if (!Number.isFinite(budget) || budget <= 0) return;
-
-    const hasSqueeze = Boolean(group.querySelector('[data-squeeze="true"]'));
-    const tiers: FitTier[] = hasSqueeze
-      ? ['full', 'squeezed', 'primary-icon', 'no-icons', 'tight']
-      : ['full', 'primary-icon', 'no-icons', 'tight'];
-
-    measuringRef.current = true;
-    let chosen: FitTier = 'tight';
-    for (const tier of tiers) {
-      group.dataset.fit = tier;
-      if (group.scrollWidth <= budget + 0.5) {
-        chosen = tier;
-        break;
-      }
-    }
-    group.dataset.fit = chosen;
-    measuringRef.current = false;
+  const springButtonWidth = useCallback((btn: HTMLElement, from: number, to: number) => {
+    if (from <= 10 || to <= 10 || Math.abs(from - to) < 2) return;
+    btn.style.width = `${from.toFixed(2)}px`;
+    btn.style.minWidth = '0px';
+    btn.dataset.widthMorphing = 'true';
+    const spring = runSpring({
+      from,
+      to,
+      config: B2_SPRINGS.open,
+      precision: 0.25,
+      onUpdate: (v) => {
+        btn.style.width = `${Math.max(36, v).toFixed(2)}px`;
+      },
+      onComplete: () => {
+        btn.style.width = '';
+        btn.style.minWidth = '';
+        delete btn.dataset.widthMorphing;
+      },
+    });
+    activeSpringsRef.current.push(spring);
   }, []);
 
-  useLayoutEffect(() => {
-    fitIcons();
-  });
+  const fitIcons = useCallback(
+    (animateChange = false) => {
+      const group = groupRef.current;
+      if (!group || isInMorphingDialog(group) || ghostsRef.current.length > 0) return;
+      if (
+        group.querySelector(
+          '[data-width-morphing="true"], [data-succeeded="true"], [data-swap-morph="true"]',
+        )
+      ) {
+        return;
+      }
 
-  useEffect(() => {
-    const group = groupRef.current;
-    const rail = group?.parentElement;
-    if (!group || !rail || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => fitIcons());
-    observer.observe(rail);
-    return () => observer.disconnect();
-  }, [fitIcons]);
+      const budget = measureRailBudget(group);
+      if (budget === null) return;
 
-  // Animate siblings entering or leaving the cradled cluster in place.
+      const prevFit = group.dataset.fit as FitTier | undefined;
+      const buttons = [
+        ...group.querySelectorAll<HTMLElement>(':scope > .pill-hero:not([data-exit-ghost])'),
+      ];
+      const shouldAnimate = animateChange && Boolean(prevFit) && !prefersReducedMotion();
+      const beforeWidths = shouldAnimate
+        ? new Map(buttons.map((b) => [b, b.getBoundingClientRect().width]))
+        : null;
+
+      const hasSqueeze = Boolean(group.querySelector('[data-squeeze="true"]'));
+      const tiers: FitTier[] = hasSqueeze
+        ? ['full', 'squeezed', 'primary-icon', 'no-icons', 'tight']
+        : ['full', 'primary-icon', 'no-icons', 'tight'];
+
+      measuringRef.current = true;
+      let chosen: FitTier = 'tight';
+      for (const tier of tiers) {
+        group.dataset.fit = tier;
+        if (group.scrollWidth <= budget + 0.5) {
+          chosen = tier;
+          break;
+        }
+      }
+      group.dataset.fit = chosen;
+      measuringRef.current = false;
+
+      if (beforeWidths && prevFit !== chosen) {
+        for (const btn of buttons) {
+          const from = beforeWidths.get(btn) ?? 0;
+          const to = btn.getBoundingClientRect().width;
+          springButtonWidth(btn, from, to);
+        }
+      }
+    },
+    [springButtonWidth],
+  );
+
+  // Coordinate sibling enter/exit transitions with dynamic fit tiers so buttons never snap
+  // on a single frame when a sibling appears or retracts.
   useLayoutEffect(() => {
     const group = groupRef.current;
     if (!group) return;
@@ -478,29 +589,39 @@ export function PillActionGroup({
     const currentButtons = [
       ...group.querySelectorAll<HTMLElement>(':scope > .pill-hero:not([data-exit-ghost])'),
     ];
-    const nextSnapshots = currentButtons.map((btn, idx) => ({
-      key: `${btn.dataset.tone ?? 'primary'}:${idx}:${btn.getAttribute('aria-label') || btn.textContent?.trim() || ''}`,
-      width: btn.getBoundingClientRect().width,
-      html: btn.innerHTML,
-      className: btn.className,
-    }));
-
+    const sigOf = (btn: HTMLElement) =>
+      `${btn.dataset.tone ?? 'primary'}:${btn.getAttribute('aria-label') || btn.textContent?.trim() || ''}`;
     const prev = prevSnapshotsRef.current;
-    prevSnapshotsRef.current = nextSnapshots;
 
-    if (
-      !prev.length ||
-      prefersReducedMotion() ||
-      isInMorphingDialog(group) ||
-      group.dataset.swapMorph === 'true'
-    ) {
-      return;
-    }
+    const canAnimate =
+      prev.length > 0 &&
+      !prefersReducedMotion() &&
+      !isInMorphingDialog(group) &&
+      group.dataset.swapMorph !== 'true';
 
-    // 1) A cradled sibling entered on the left (count grew, e.g. 1 → 2 or 2 → 3).
-    if (currentButtons.length > prev.length) {
+    // 1) A cradled sibling entered on the left (count grew, e.g. 1 → 2 or 2 → 3):
+    //    settle the final fit tier first so entering siblings measure their final target width
+    //    and any surviving rightmost button springs smoothly from its prior tier width.
+    if (canAnimate && currentButtons.length > prev.length) {
       clearAnimations();
+      fitIcons(false);
+
       const addedCount = currentButtons.length - prev.length;
+      const prevLast = prev[prev.length - 1];
+      const nextLast = currentButtons[currentButtons.length - 1];
+      const nextLastWidth = nextLast.getBoundingClientRect().width;
+
+      prevSnapshotsRef.current = currentButtons.map((btn) => ({
+        sig: sigOf(btn),
+        width: btn.getBoundingClientRect().width,
+        html: btn.innerHTML,
+        className: btn.className,
+      }));
+
+      if (prevLast && sigOf(nextLast) === prevLast.sig && !nextLast.dataset.widthMorphing) {
+        springButtonWidth(nextLast, prevLast.width, nextLastWidth);
+      }
+
       for (let i = 0; i < addedCount; i++) {
         const btn = currentButtons[i];
         const target = btn.getBoundingClientRect().width;
@@ -537,7 +658,7 @@ export function PillActionGroup({
             btn.style.opacity = '';
             btn.style.overflow = '';
             delete btn.dataset.widthMorphing;
-            fitIcons();
+            fitIcons(true);
           },
         });
         activeSpringsRef.current.push(spring);
@@ -546,9 +667,16 @@ export function PillActionGroup({
     }
 
     // 2) A cradled sibling departed from the left (count shrank, e.g. 2 → 1):
-    //    insert an inert shrinking ghost tucked behind the remaining pill so it retracts cleanly.
-    if (currentButtons.length < prev.length && currentButtons.length >= 1) {
+    //    hold the current fit tier while the exit ghost retracts behind the surviving pill,
+    //    then let `fitIcons(true)` spring the surviving pill smoothly into any freed icon space.
+    if (canAnimate && currentButtons.length < prev.length && currentButtons.length >= 1) {
       clearAnimations();
+      prevSnapshotsRef.current = currentButtons.map((btn) => ({
+        sig: sigOf(btn),
+        width: btn.getBoundingClientRect().width,
+        html: btn.innerHTML,
+        className: btn.className,
+      }));
       const removed = prev.slice(0, prev.length - currentButtons.length);
       for (const item of removed) {
         if (item.width <= 8) continue;
@@ -582,21 +710,73 @@ export function PillActionGroup({
           onComplete: () => {
             ghost.remove();
             ghostsRef.current = ghostsRef.current.filter((g) => g !== ghost);
-            fitIcons();
+            fitIcons(true);
+            const settled = [
+              ...group.querySelectorAll<HTMLElement>(':scope > .pill-hero:not([data-exit-ghost])'),
+            ];
+            prevSnapshotsRef.current = settled.map((btn) => ({
+              sig: sigOf(btn),
+              width: btn.getBoundingClientRect().width,
+              html: btn.innerHTML,
+              className: btn.className,
+            }));
           },
         });
         activeSpringsRef.current.push(spring);
       }
+      return;
     }
-  }, [children, transitionKey, clearAnimations, fitIcons]);
+
+    // 3) Resting render / mount / same-count update: fit synchronously and snapshot widths.
+    fitIcons(false);
+    prevSnapshotsRef.current = currentButtons.map((btn) => ({
+      sig: sigOf(btn),
+      width: btn.getBoundingClientRect().width,
+      html: btn.innerHTML,
+      className: btn.className,
+    }));
+  }, [children, transitionKey, clearAnimations, fitIcons, springButtonWidth]);
+
+  // Registered in useLayoutEffect so parent PillSheet's synchronous pillsheet:fit event is caught
+  // right after showModal() and before morphOpen() measures target dialog geometry.
+  useLayoutEffect(() => {
+    const group = groupRef.current;
+    const rail = group?.parentElement;
+    if (!group || !rail) return;
+    const dialog = group.closest('dialog.pill-sheet');
+    const onDialogFit = () => {
+      fitIcons(false);
+      const currentButtons = [
+        ...group.querySelectorAll<HTMLElement>(':scope > .pill-hero:not([data-exit-ghost])'),
+      ];
+      prevSnapshotsRef.current = currentButtons.map((btn) => ({
+        sig: `${btn.dataset.tone ?? 'primary'}:${btn.getAttribute('aria-label') || btn.textContent?.trim() || ''}`,
+        width: btn.getBoundingClientRect().width,
+        html: btn.innerHTML,
+        className: btn.className,
+      }));
+    };
+    dialog?.addEventListener('pillsheet:fit', onDialogFit);
+    dialog?.addEventListener('pillsheet:landed', onDialogFit);
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => fitIcons(false)) : null;
+    observer?.observe(rail);
+    return () => {
+      dialog?.removeEventListener('pillsheet:fit', onDialogFit);
+      dialog?.removeEventListener('pillsheet:landed', onDialogFit);
+      observer?.disconnect();
+    };
+  }, [fitIcons]);
 
   useEffect(() => clearAnimations, [clearAnimations]);
 
+  const onWidthSettled = useCallback(() => fitIcons(true), [fitIcons]);
+
   return (
-    <PillActionGroupContext.Provider value={{ measuringRef }}>
+    <PillActionGroupContext.Provider value={{ measuringRef, onWidthSettled }}>
       <div
         ref={groupRef}
-        className={`pill-action-group ${className}`}
+        className={joinClasses('pill-action-group', className)}
         role={ariaLabel ? 'group' : undefined}
         aria-label={ariaLabel}
       >

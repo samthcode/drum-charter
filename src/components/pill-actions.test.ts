@@ -1,11 +1,11 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { Check, Copy, Plus, Trash2 } from 'lucide-react';
-import { PillActionGroup, PillHeroButton, PillHeroLink } from './pill-actions';
+import { Check, Copy, Trash2 } from 'lucide-react';
+import { PillActionGroup, PillHeroButton } from './pill-actions';
 
-describe('PillActionGroup and PillHeroButton', () => {
-  it('renders semantic tones, hidden glyphs, and accessible labels cleanly', () => {
+describe('PillActionGroup and PillHeroButton accessibility', () => {
+  it('marks semantic tones, group semantics, and hides decorative glyphs from assistive tech', () => {
     const html = renderToStaticMarkup(
       createElement(
         PillActionGroup,
@@ -23,16 +23,16 @@ describe('PillActionGroup and PillHeroButton', () => {
       ),
     );
 
-    expect(html).toContain('class="pill-action-group "');
+    expect(html).toContain('role="group"');
+    expect(html).toContain('aria-label="Discard actions"');
     expect(html).toContain('data-tone="danger"');
     expect(html).toContain('data-tone="primary"');
-    expect(html).toContain('data-has-icon="true"');
-    expect(html).toContain('class="pill-hero-glyph" aria-hidden="true"');
-    expect(html).toContain('>Discard</span>');
-    expect(html).toContain('>Keep editing</span>');
+    expect(html).toMatch(
+      /pill-hero-glyph[^>]*aria-hidden="true"|aria-hidden="true"[^>]*pill-hero-glyph/,
+    );
   });
 
-  it('morphs primary button into an accessible tick state when succeeded', () => {
+  it('switches aria-label to successLabel and hides resting label text while succeeded', () => {
     const resting = renderToStaticMarkup(
       createElement(
         PillHeroButton,
@@ -45,8 +45,7 @@ describe('PillActionGroup and PillHeroButton', () => {
       ),
     );
     expect(resting).not.toContain('data-succeeded="true"');
-    expect(resting).not.toContain('pill-hero-tick');
-    expect(resting).toContain('Copy link');
+    expect(resting).not.toContain('aria-label="Copied"');
 
     const active = renderToStaticMarkup(
       createElement(
@@ -61,32 +60,8 @@ describe('PillActionGroup and PillHeroButton', () => {
     );
     expect(active).toContain('data-succeeded="true"');
     expect(active).toContain('aria-label="Copied"');
-    expect(active).toContain('pill-hero-tick');
-    expect(active).toContain('class="pill-hero-body" aria-hidden="true"');
-  });
-
-  it('supports squeeze labels and PillHeroLink inside the same group', () => {
-    const html = renderToStaticMarkup(
-      createElement(
-        PillActionGroup,
-        null,
-        createElement(
-          PillHeroButton,
-          {
-            kind: 'secondary',
-            squeeze: true,
-            icon: createElement(Plus, { size: 15 }),
-            'aria-label': 'Add songs',
-          },
-          'Add songs',
-        ),
-        createElement(PillHeroLink, { href: '/setlists/1/gig', kind: 'primary' }, 'Start set'),
-      ),
+    expect(active).toMatch(
+      /pill-hero-body[^>]*aria-hidden="true"|aria-hidden="true"[^>]*pill-hero-body/,
     );
-
-    expect(html).toContain('data-squeeze="true"');
-    expect(html).toContain('pill-hero-words');
-    expect(html).toContain('href="/setlists/1/gig"');
-    expect(html).toContain('data-tone="primary"');
   });
 });

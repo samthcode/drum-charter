@@ -31,8 +31,6 @@ export const B2_SPRINGS = {
   pill: { from: 1.012, k: 520, c: 44 },
 } as const;
 
-export const SAVE_FLASH_MS = 140;
-
 /**
  * Approved R3·2 · Header holds (measured): one sheet morphing into the next. The old
  * content fades out while the height springs on B2 `open`; the new content fades in a

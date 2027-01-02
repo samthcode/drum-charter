@@ -1320,9 +1320,13 @@ function swapSheetContent(
     layers.push(layer(oldBody, 'top'));
   }
   if (!closing && oldFooter) layers.push(layer(oldFooter, 'footer'));
+  // Fit any PillActionGroup in the incoming dialog before measuring targetHeroW so swaps
+  // morph to the button's true resting width rather than an unfitted width.
+  dialog.dispatchEvent(new CustomEvent('pillsheet:fit'));
+
   // Carry the rightmost pill CTA smoothly across sheet swaps when both share a tone:
   // hide the outgoing copy's hero so the incoming one springs cleanly from its old width,
-  // and emerge any newly added cradled sibling out from behind the rightmost pill.
+  // cross-fade its label in place, and emerge any newly added cradled sibling out from behind it.
   const heroSelector =
     '.pill-action-group > .pill-hero:last-child, .pill-sheet-actions > .pill-hero:last-child';
   const oldHero = !closing && !reduced ? oldBar?.querySelector<HTMLElement>(heroSelector) : null;
@@ -1343,6 +1347,16 @@ function swapSheetContent(
         ':scope > .pill-sheet-bar .pill-action-group > .pill-hero:has(+ .pill-hero:last-child)',
       )
     : null;
+  const oldHeroBody =
+    carryHero && oldHero
+      ? ((oldHero.querySelector<HTMLElement>(':scope > .pill-hero-body')?.cloneNode(true) as
+          HTMLElement | null | undefined) ?? null)
+      : null;
+  const newHeroBody =
+    carryHero && newHero ? newHero.querySelector<HTMLElement>(':scope > .pill-hero-body') : null;
+  const heroLabelChanged = Boolean(
+    oldHeroBody && newHeroBody && oldHeroBody.innerHTML !== newHeroBody.innerHTML,
+  );
 
   if (!closing && oldBar) {
     oldBar
@@ -1381,14 +1395,34 @@ function swapSheetContent(
   const actionsEl = dialog.querySelector<HTMLElement>(
     ':scope > .pill-sheet-bar > .pill-sheet-actions',
   );
+  let swapOutBody: HTMLElement | null = null;
   if (actionsEl) {
     if (carryHero && newHero) {
       for (const child of actionsEl.children) {
         if (child === newHero || child === newGroup) continue;
         incoming.push(child);
       }
-      const heroBody = newHero.querySelector(':scope > .pill-hero-body');
-      if (heroBody) incoming.push(heroBody);
+      if (heroLabelChanged && oldHeroBody && newHeroBody) {
+        swapOutBody = oldHeroBody;
+        swapOutBody.className = 'pill-hero-swap-out';
+        swapOutBody.setAttribute('aria-hidden', 'true');
+        newHero.append(swapOutBody);
+        const labelOut = swapOutBody.animate([{ opacity: 1 }, { opacity: 0 }], {
+          duration: outDuration,
+          easing: SHEET_SWAP.outEase,
+          fill: 'forwards',
+        });
+        labelOut.onfinish = () => swapOutBody?.remove();
+        fades.push(labelOut);
+        fades.push(
+          newHeroBody.animate([{ opacity: 0 }, { opacity: 1 }], {
+            duration: inDuration,
+            delay: Math.round(outDuration * 0.45),
+            easing: SHEET_SWAP.inEase,
+            fill: 'backwards',
+          }),
+        );
+      }
       if (newGroup) {
         for (const child of newGroup.children) {
           if (child === newHero) continue;
@@ -1412,14 +1446,35 @@ function swapSheetContent(
   }
   // Pre-measure and lock starting widths synchronously BEFORE first paint so the incoming
   // pill never paints one frame at its final width before snapping back to oldHeroWidth.
+  // When shrinking into a busy rail, offset the left margin by the excess width so
+  // `justify-content: safe flex-end` never trips and the right edge stays pinned.
   const targetHeroW = carryHero && newHero ? newHero.getBoundingClientRect().width : 0;
   const morphHeroWidth = Boolean(
     carryHero && newHero && oldHeroWidth > 10 && Math.abs(targetHeroW - oldHeroWidth) >= 2,
   );
+  const pinTarget = morphHeroWidth ? (newGroup ?? newHero) : null;
+  const basePinMarginLeft = pinTarget ? parseFloat(getComputedStyle(pinTarget).marginLeft) || 0 : 0;
+  const applyHeroWidth = (w: number) => {
+    if (!newHero) return;
+    const clamped = Math.max(36, w);
+    newHero.style.width = `${clamped.toFixed(2)}px`;
+    if (pinTarget) {
+      const excess = targetHeroW - clamped;
+      pinTarget.style.marginLeft =
+        excess < -0.2 ? `${(basePinMarginLeft + excess).toFixed(2)}px` : '';
+    }
+  };
+  const clearHeroMorph = () => {
+    if (!newHero) return;
+    newHero.style.width = '';
+    newHero.style.minWidth = '';
+    delete newHero.dataset.swapMorph;
+    if (pinTarget) pinTarget.style.marginLeft = '';
+  };
   if (morphHeroWidth && newHero) {
     newHero.dataset.swapMorph = 'true';
-    newHero.style.width = `${oldHeroWidth.toFixed(2)}px`;
     newHero.style.minWidth = '0px';
+    applyHeroWidth(oldHeroWidth);
   }
   const emergeCradle = Boolean(carryHero && newCradle && !oldHadCradle);
   let targetCradleW = 0;
@@ -1452,13 +1507,10 @@ function swapSheetContent(
           to: targetHeroW,
           config: B2_SPRINGS.open,
           precision: 0.25,
-          onUpdate: (v) => {
-            newHero.style.width = `${Math.max(36, v).toFixed(2)}px`;
-          },
+          onUpdate: applyHeroWidth,
           onComplete: () => {
-            newHero.style.width = '';
-            newHero.style.minWidth = '';
-            delete newHero.dataset.swapMorph;
+            clearHeroMorph();
+            dialog.dispatchEvent(new CustomEvent('pillsheet:fit'));
           },
         }),
       );
@@ -1486,6 +1538,7 @@ function swapSheetContent(
             newCradle.style.opacity = '';
             newCradle.style.overflow = '';
             delete newCradle.dataset.swapMorph;
+            dialog.dispatchEvent(new CustomEvent('pillsheet:fit'));
           },
         }),
       );
@@ -1493,12 +1546,9 @@ function swapSheetContent(
     // Safety: a layer never outlives the cross-fade, whatever happens to the animation.
     setTimeout(() => {
       layers.forEach((wrap) => wrap.remove());
+      swapOutBody?.remove();
       swapSprings.forEach((s) => s.cancel());
-      if (morphHeroWidth && newHero) {
-        newHero.style.width = '';
-        newHero.style.minWidth = '';
-        delete newHero.dataset.swapMorph;
-      }
+      if (morphHeroWidth) clearHeroMorph();
       if (emergeCradle && newCradle) {
         newCradle.style.width = '';
         newCradle.style.minWidth = '';
@@ -1507,6 +1557,9 @@ function swapSheetContent(
         newCradle.style.opacity = '';
         newCradle.style.overflow = '';
         delete newCradle.dataset.swapMorph;
+      }
+      if (dialog.open && !dialog.dataset.closing) {
+        dialog.dispatchEvent(new CustomEvent('pillsheet:fit'));
       }
     }, outDuration + 480);
   };
@@ -1557,6 +1610,7 @@ function useDialogLifecycle({
   const previousFocusRef = useRef<Element | null>(null);
   const closingRef = useRef(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeReleaseRef = useRef<(() => void) | null>(null);
   const stopOpenMorphRef = useRef<(() => void) | null>(null);
   const clearOpenMorphRef = useRef<(() => void) | null>(null);
   const stopHeightSpring = useCallback(() => {
@@ -1614,8 +1668,30 @@ function useDialogLifecycle({
       };
 
       const flashDelay = prefersReducedMotion() ? 0 : (options?.flashDelayMs ?? 0);
-      if (flashDelay > 0) closeTimerRef.current = setTimeout(startClose, flashDelay);
-      else startClose();
+      if (flashDelay > 0) {
+        // Lock the sheet's controls immediately while the primary tick circle holds, so a
+        // double-tap cannot hit a secondary/danger button sliding underneath as Save shrinks.
+        d.dataset.flashing = 'true';
+        ignoreDoubleTap();
+        const block = (event: Event) => {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        };
+        const blockedEvents = ['pointerdown', 'pointerup', 'click', 'keydown', 'submit'] as const;
+        for (const type of blockedEvents) d.addEventListener(type, block, true);
+        const release = () => {
+          delete d.dataset.flashing;
+          for (const type of blockedEvents) d.removeEventListener(type, block, true);
+        };
+        closeReleaseRef.current = release;
+        closeTimerRef.current = setTimeout(() => {
+          release();
+          closeReleaseRef.current = null;
+          startClose();
+        }, flashDelay);
+      } else {
+        startClose();
+      }
     },
     [stopHeightSpring],
   );
@@ -1651,6 +1727,9 @@ function useDialogLifecycle({
       d.autofocus = Boolean(initialFocus);
       d.showModal();
     }
+    // Fit action groups & record resting hero widths once the dialog is laid out,
+    // before swapSheetContent or morphOpen reads target geometry.
+    d?.dispatchEvent(new CustomEvent('pillsheet:fit'));
     // Opening in place of a sheet that just left, or over one still open: morph out of it
     // instead of the pill. The cross-fade already running carries on if this open runs again
     // at once.
@@ -1768,6 +1847,7 @@ function useDialogLifecycle({
       const target = landingFocus;
       landingFocus = null;
       if (!d?.open || d.dataset.closing) return;
+      d.dispatchEvent(new CustomEvent('pillsheet:landed'));
       if (target && document.activeElement === d) {
         // Safari rings what a tap led to as if a key had. The ring would look like a warning.
         if (!lastInputWasKeyboard) {
@@ -2230,6 +2310,10 @@ function useDialogLifecycle({
       if (closeTimerRef.current) {
         clearTimeout(closeTimerRef.current);
         closeTimerRef.current = null;
+      }
+      if (closeReleaseRef.current) {
+        closeReleaseRef.current();
+        closeReleaseRef.current = null;
       }
       const wasClosing = closingRef.current;
       closingRef.current = false;

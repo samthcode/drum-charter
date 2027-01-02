@@ -85,8 +85,11 @@
 }
 
 .editor .insert {
-  flex-direction: column;
   padding-inline: 11px;
+  line-height: 1.1;
+}
+.editor .insert :global(.pill-hero-label) {
+  flex-direction: column;
   gap: 1px;
   line-height: 1.1;
 }
@@ -113,6 +116,9 @@
 @media (max-width: 402px) {
   .editor .insert {
     max-width: 82px;
+    line-height: 1;
+  }
+  .editor .insert :global(.pill-hero-label) {
     line-height: 1;
     gap: 0;
   }

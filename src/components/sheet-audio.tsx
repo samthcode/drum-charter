@@ -9,8 +9,8 @@ import {
   LoaderCircle,
   Pause,
   Play,
-  RotateCcw,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import type { Chart, Song } from '@/lib/model';
 import type { TempoSuggestion } from '@/lib/bar-detection';
@@ -302,7 +302,7 @@ export function useSheetAudio({
           <PillActionGroup>
             <PillHeroButton
               kind="secondary"
-              icon={<RotateCcw size={14} />}
+              icon={<X size={14} />}
               onClick={() => {
                 dismiss();
                 backToPreview();
