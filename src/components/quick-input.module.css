@@ -10,7 +10,10 @@
   padding-bottom: calc(var(--qi-dock-zone) + var(--sheet-fade-depth));
 }
 .page[data-keyboard='true'] {
-  --qi-dock-zone: calc(var(--keyboard-bottom) + var(--dock-pill-height) + 4px);
+  --qi-dock-zone: calc(
+    var(--viewport-bottom-space, var(--viewport-bottom)) + var(--keyboard-gap) +
+      var(--dock-pill-height) + 4px
+  );
 }
 /* Mirror PillDock's raised scrim while the keyboard hides .dock-scrim, so scrolling text never
    bleeds under the floating action pill. */

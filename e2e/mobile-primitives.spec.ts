@@ -460,7 +460,8 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
         .toBe(true);
       await showKeyboard(page, null);
 
-      // Verify QuickInput reveals the active typed line clear of the raised scrim and footer.
+      // Verify QuickInput reveals soft-wrapped lines clear of the raised scrim and footer,
+      // reveals earlier lines in long scrolling scripts, and respects manual scroll/pan.
       await page.setViewportSize({ width: 320, height: 568 });
       await page.goto('/charts/new/quick?title=Quick+rehearsal');
       const script = page.getByLabel('Arrangement script');
@@ -469,20 +470,70 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
       await expect
         .poll(() => page.locator('[data-quick-input]').getAttribute('data-keyboard'))
         .toBe('true');
-      await script.fill('intro 8\nverse 8\nchorus 8\noutro 8');
+
+      const lastGlyphClearsScrim = () =>
+        page.evaluate(() => {
+          const mirror = document.querySelector<HTMLElement>('[data-script-mirror]')!;
+          const footer = document.querySelector<HTMLElement>('footer')!;
+          const footerRect = footer.getBoundingClientRect();
+          // Ensure the keyboard glide has settled the footer above the keyboard edge (315 + 10 = 325).
+          if (footerRect.bottom > 318) return false;
+          const walker = document.createTreeWalker(mirror, NodeFilter.SHOW_TEXT);
+          let last: Text | null = null;
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) last = n as Text;
+          if (!last || !last.length) return false;
+          const range = document.createRange();
+          range.setStart(last, last.length - 1);
+          range.setEnd(last, last.length);
+          const glyphBottom = range.getBoundingClientRect().bottom;
+          return glyphBottom <= footerRect.top - 32;
+        });
+
+      // 1a) Typical 3-line soft-wrapped script must keep its final glyph clear of the 32px scrim.
+      await script.fill(
+        'intro 4 count in on hats\nverse 16 ride the bell, crash on four\nchorus 8 open hats, big fill out',
+      );
+      await expect.poll(lastGlyphClearsScrim).toBe(true);
+
+      // 1b) Long single soft-wrapped line (~140 chars) must keep its final glyph above the scrim.
+      const wrapped = `intro 4 ${'steady cross-stick pocket into a huge crescendo fill around the kit '.repeat(2)}`;
+      await script.fill(wrapped);
+      await expect(page.getByText('1 section · 4 bars · 4/4')).toBeVisible();
+      await expect.poll(lastGlyphClearsScrim).toBe(true);
+
+      // 2) Deliberate manual scroll to top + 24px visual-viewport pan must NOT yank scroll back.
+      await page.evaluate(
+        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+      );
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await showKeyboard(page, 315, 34);
+      await page.waitForTimeout(120);
+      const scrollAfterPan = await page.evaluate(() => window.scrollY);
+      expect(scrollAfterPan).toBe(0);
+
+      // 3) Long 14-line script: moving the caret back to line 2 reveals it inside .scriptScroll.
+      const longScript = Array.from({ length: 14 }, (_, i) => `verse ${i + 1} 8`).join('\n');
+      await script.fill(longScript);
       await expect
         .poll(() =>
           page.evaluate(() => {
-            const ta = document.getElementById('arrangement-script') as HTMLTextAreaElement;
-            const footer = document.querySelector<HTMLElement>('footer')!;
-            const style = getComputedStyle(ta);
-            const lh = parseFloat(style.lineHeight) || 24;
-            const padTop = parseFloat(style.paddingTop) || 0;
-            const line4Bottom = ta.getBoundingClientRect().top + padTop + 4 * lh;
-            return line4Bottom <= footer.getBoundingClientRect().top;
+            const box = document.querySelector<HTMLElement>('[data-script-scroll]')!;
+            return box.scrollTop > 0;
           }),
         )
         .toBe(true);
+      await script.evaluate((ta: HTMLTextAreaElement) => {
+        const line2 = ta.value.indexOf('\n') + 1;
+        ta.setSelectionRange(line2, line2);
+      });
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const box = document.querySelector<HTMLElement>('[data-script-scroll]')!;
+            return box.scrollTop;
+          }),
+        )
+        .toBeLessThanOrEqual(40);
       await showKeyboard(page, null);
     },
   );

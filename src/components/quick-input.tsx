@@ -33,6 +33,81 @@ import styles from './quick-input.module.css';
 type Change = (update: (chart: Chart) => void) => void;
 
 const CHART_LIMIT = 300;
+const KEYBOARD_REVEAL_STEP = 24;
+/** Clears both the floating footer and the 32px gradient fade painted by .page[data-keyboard]::after. */
+const FOOTER_SCRIM_CLEARANCE = 36;
+
+/** Measure the caret line box in viewport coordinates using the geometry-matched .scriptMirror. */
+function measureMirrorCaretLine(
+  mirror: HTMLElement,
+  value: string,
+  caret: number,
+  lineHeight: number,
+): { top: number; bottom: number } | null {
+  const mirrorRect = mirror.getBoundingClientRect();
+  if (!value.length) return { top: mirrorRect.top, bottom: mirrorRect.top + lineHeight };
+
+  const textNodes: Text[] = [];
+  const walker = document.createTreeWalker(mirror, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    textNodes.push(node as Text);
+  }
+  if (!textNodes.length) return null;
+
+  const charRect = (charIndex: number): DOMRect | null => {
+    let seen = 0;
+    for (const node of textNodes) {
+      const len = node.length;
+      if (charIndex < seen + len) {
+        const local = charIndex - seen;
+        const range = document.createRange();
+        range.setStart(node, local);
+        range.setEnd(node, local + 1);
+        const rects = [...range.getClientRects()].filter((r) => r.height > 0);
+        if (rects.length) return rects.at(-1)!;
+        const box = range.getBoundingClientRect();
+        return box.height > 0 ? box : null;
+      }
+      seen += len;
+    }
+    return null;
+  };
+
+  const expandToLine = (rect: DOMRect) => {
+    const pad = Math.max(0, (lineHeight - rect.height) / 2);
+    return { top: rect.top - pad, bottom: rect.bottom + pad };
+  };
+
+  const clamped = Math.max(0, Math.min(value.length, caret));
+  // Caret after a non-newline glyph (including soft-wrapped lines): measure that glyph.
+  if (clamped > 0 && value[clamped - 1] !== '\n') {
+    const r = charRect(clamped - 1);
+    if (r) return expandToLine(r);
+  }
+  // Caret at start of a non-empty line, or on the trailing zero-width space after a trailing '\n'.
+  if (clamped === value.length || value[clamped] !== '\n') {
+    const r = charRect(clamped);
+    if (r) return expandToLine(r);
+  }
+  // Caret on an empty middle line: step back to the nearest non-newline glyph and add line breaks.
+  let probe = clamped - 1;
+  let breaks = 0;
+  while (probe >= 0 && value[probe] === '\n') {
+    breaks += 1;
+    probe -= 1;
+  }
+  if (probe >= 0) {
+    const r = charRect(probe);
+    if (r) {
+      const base = expandToLine(r);
+      return { top: base.top + breaks * lineHeight, bottom: base.bottom + breaks * lineHeight };
+    }
+  }
+  return {
+    top: mirrorRect.top + breaks * lineHeight,
+    bottom: mirrorRect.top + (breaks + 1) * lineHeight,
+  };
+}
 
 function readInitialDraftParams() {
   if (typeof window === 'undefined') return { title: '', artist: '' };
@@ -124,6 +199,7 @@ export function QuickInput({
   const { prefs } = usePreferences();
   const page = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLElement>(null);
+  const lastCaretRef = useRef<number | null>(null);
   const discardSheetRef = useRef<PillSheetHandle>(null);
   const unguardRef = useRef<(() => void) | null>(null);
   const formId = useId();
@@ -159,8 +235,10 @@ export function QuickInput({
     const footerHeight = footerBox?.height || 54;
     // Use the footer's resting above-keyboard top even if useVisualViewport is mid-glide.
     const restingFooterTop = vpBottom - footerHeight - 8;
-    const safeBottom = Math.min(vpBottom, footerBox?.top ?? vpBottom, restingFooterTop) - 16;
+    const ceiling = Math.min(vpBottom, footerBox?.top ?? vpBottom, restingFooterTop);
     const safeTop = vpTop + 12;
+    const safeBottom =
+      ceiling - FOOTER_SCRIM_CLEARANCE > safeTop ? ceiling - FOOTER_SCRIM_CLEARANCE : ceiling - 8;
     if (safeBottom <= safeTop) return;
 
     const rect = active.getBoundingClientRect();
@@ -168,17 +246,39 @@ export function QuickInput({
     let lineBottom = rect.bottom;
     if (active instanceof HTMLTextAreaElement) {
       const style = getComputedStyle(active);
-      const lineHeight = parseFloat(style.lineHeight) || 24;
-      const padTop = parseFloat(style.paddingTop) || 0;
-      const caret = active.selectionStart ?? active.value.length;
-      const lines = active.value.split('\n');
-      const linesBefore = active.value.slice(0, caret).split('\n').length;
-      if (linesBefore === lines.length && lines.length >= 5) {
-        lineBottom = rect.bottom;
+      const lineHeight = parseFloat(style.lineHeight) || 28;
+      const caret =
+        (active.selectionDirection === 'backward' ? active.selectionStart : active.selectionEnd) ??
+        active.value.length;
+      lastCaretRef.current = caret;
+      const mirror = root.querySelector<HTMLElement>('[data-script-mirror]');
+      const scrollBox = root.querySelector<HTMLElement>('[data-script-scroll]');
+      const measured = mirror
+        ? measureMirrorCaretLine(mirror, active.value, caret, lineHeight)
+        : null;
+      if (measured) {
+        lineTop = measured.top;
+        lineBottom = measured.bottom;
       } else {
+        const padTop = parseFloat(style.paddingTop) || 0;
+        const linesBefore = active.value.slice(0, caret).split('\n').length;
         lineBottom = Math.min(rect.bottom, rect.top + padTop + linesBefore * lineHeight);
+        lineTop = Math.max(rect.top, lineBottom - lineHeight);
       }
-      lineTop = Math.max(rect.top, lineBottom - lineHeight);
+
+      // First reveal inside .scriptScroll so long scripts keep the caret inside the editor box.
+      if (scrollBox && scrollBox.scrollHeight > scrollBox.clientHeight + 1) {
+        const scrollRect = scrollBox.getBoundingClientRect();
+        const before = scrollBox.scrollTop;
+        if (lineBottom > scrollRect.bottom - 4) {
+          scrollBox.scrollTop += Math.ceil(lineBottom - (scrollRect.bottom - 4));
+        } else if (lineTop < scrollRect.top + 4) {
+          scrollBox.scrollTop -= Math.ceil(scrollRect.top + 4 - lineTop);
+        }
+        const delta = scrollBox.scrollTop - before;
+        lineTop -= delta;
+        lineBottom -= delta;
+      }
     }
 
     if (lineBottom > safeBottom) {
@@ -189,17 +289,20 @@ export function QuickInput({
   }, []);
 
   useEffect(() => {
-    const id = requestAnimationFrame(revealEditingLine);
-    return () => cancelAnimationFrame(id);
-  }, [text, revealEditingLine]);
-
-  useEffect(() => {
     const viewport = window.visualViewport;
     if (!viewport) return;
     let frame = 0;
-    const schedule = () => {
+    let lastHeight = viewport.height;
+    const schedule = (waitForViewport = true) => {
       if (frame) cancelAnimationFrame(frame);
-      // Run after useVisualViewport's rAF writes data-keyboard and --keyboard-bottom.
+      if (!waitForViewport) {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          revealEditingLine();
+        });
+        return;
+      }
+      // Run after useVisualViewport's rAF writes data-keyboard and --viewport-bottom-space.
       frame = requestAnimationFrame(() => {
         frame = requestAnimationFrame(() => {
           frame = 0;
@@ -207,14 +310,34 @@ export function QuickInput({
         });
       });
     };
-    viewport.addEventListener('resize', schedule);
-    viewport.addEventListener('scroll', schedule);
-    document.addEventListener('focusin', schedule);
+    const onResize = () => {
+      const nextHeight = viewport.height;
+      if (Math.abs(nextHeight - lastHeight) < KEYBOARD_REVEAL_STEP) return;
+      lastHeight = nextHeight;
+      schedule();
+    };
+    const onFocusIn = () => schedule();
+    // Native selectionchange fires for taps, iOS spacebar-trackpad moves, arrow keys, and
+    // programmatic setSelectionRange (whereas React's onSelect skips non-key WebKit moves).
+    const onSelectionChange = () => {
+      const root = page.current;
+      const active = document.activeElement;
+      if (!root || !(active instanceof HTMLTextAreaElement) || !root.contains(active)) return;
+      const caret =
+        (active.selectionDirection === 'backward' ? active.selectionStart : active.selectionEnd) ??
+        active.value.length;
+      if (caret === lastCaretRef.current) return;
+      lastCaretRef.current = caret;
+      schedule(false);
+    };
+    viewport.addEventListener('resize', onResize);
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('selectionchange', onSelectionChange);
     return () => {
       if (frame) cancelAnimationFrame(frame);
-      viewport.removeEventListener('resize', schedule);
-      viewport.removeEventListener('scroll', schedule);
-      document.removeEventListener('focusin', schedule);
+      viewport.removeEventListener('resize', onResize);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('selectionchange', onSelectionChange);
     };
   }, [revealEditingLine]);
 
@@ -265,6 +388,12 @@ export function QuickInput({
       ]
         .filter(Boolean)
         .join(' · ');
+
+  // Re-check after text edits and after the deferred summary header finishes resizing.
+  useEffect(() => {
+    const id = requestAnimationFrame(revealEditingLine);
+    return () => cancelAnimationFrame(id);
+  }, [text, summary, revealEditingLine]);
 
   const scopes = useMemo(
     () =>
