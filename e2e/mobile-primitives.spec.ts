@@ -17,9 +17,13 @@ async function atRest(dialog: Locator) {
   await expect.poll(() => dialog.evaluate((d) => !d.style.height)).toBe(true);
 }
 
-/** Surface-level snaps on the PillSheet dialog itself (excludes wall-clock CSS entrance slides on child buttons). */
-const sheetSnaps = (snaps: Awaited<ReturnType<typeof auditMotion>>) =>
-  snaps.filter((snap) => snap.what.startsWith('dialog '));
+/**
+ * Keep every audited surface/control snap (dialog, .pill-dock, headings, inputs, body/footer
+ * buttons), dropping only small (<= 14px) button entrance slides from .pill-sheet-actions-in /
+ * .pill-hero-in if WebKit collapses a wall-clock CSS keyframe into one frame under load.
+ */
+const realSnaps = (snaps: Awaited<ReturnType<typeof auditMotion>>) =>
+  snaps.filter((snap) => !(snap.what.startsWith('button ') && snap.px <= 14));
 
 async function importSetlistLibrary(page: Page) {
   const fixture = setlistFixture();
@@ -72,10 +76,15 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
         };
         poll();
       });
-      const openSnaps = await auditMotion(page, async () => {
-        await firstRow.tap();
-        await atRest(sectionSheet);
-      });
+      const openSnaps = await auditMotion(
+        page,
+        async () => {
+          await firstRow.tap();
+          await atRest(sectionSheet);
+        },
+        600,
+        100,
+      );
       const maxDialogScroll = await page.evaluate(() => {
         const w = window as unknown as {
           __maxDialogScroll?: number;
@@ -84,7 +93,7 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
         if (w.__scrollRaf) cancelAnimationFrame(w.__scrollRaf);
         return w.__maxDialogScroll ?? 0;
       });
-      expect(sheetSnaps(openSnaps)).toEqual([]);
+      expect(realSnaps(openSnaps)).toEqual([]);
       expect(maxDialogScroll).toBe(0);
       const defaultPadTop = await sectionSheet.evaluate((d) =>
         parseFloat(getComputedStyle(d.querySelector('.pill-sheet-body')!).paddingTop),
@@ -92,11 +101,16 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
 
       // 2. Stack DrumEditor over SectionEditSheet; verify zero-specificity tokens let .editor win.
       const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
-      const stackSnaps = await auditMotion(page, async () => {
-        await sectionSheet.getByRole('button', { name: 'Add sheet music', exact: true }).tap();
-        await atRest(editor);
-      });
-      expect(sheetSnaps(stackSnaps)).toEqual([]);
+      const stackSnaps = await auditMotion(
+        page,
+        async () => {
+          await sectionSheet.getByRole('button', { name: 'Add sheet music', exact: true }).tap();
+          await atRest(editor);
+        },
+        600,
+        100,
+      );
+      expect(realSnaps(stackSnaps)).toEqual([]);
       await expect(editor).toHaveAttribute('data-stacked');
       await expect(sectionSheet).toHaveAttribute('data-covered');
       const editorPadTop = await editor.evaluate((d) =>
@@ -110,22 +124,32 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
       await atRest(phrase);
       await expect(phrase).not.toHaveAttribute('data-hold-height');
 
-      const growSnaps = await auditMotion(page, async () => {
-        await phrase.getByRole('button', { name: 'Tempo', exact: true }).tap();
-        await expect(
-          phrase.getByRole('button', { name: 'Write tempo', exact: true }),
-        ).toBeVisible();
-        await atRest(phrase);
-      });
-      expect(sheetSnaps(growSnaps)).toEqual([]);
+      const growSnaps = await auditMotion(
+        page,
+        async () => {
+          await phrase.getByRole('button', { name: 'Tempo', exact: true }).tap();
+          await expect(
+            phrase.getByRole('button', { name: 'Write tempo', exact: true }),
+          ).toBeVisible();
+          await atRest(phrase);
+        },
+        600,
+        100,
+      );
+      expect(realSnaps(growSnaps)).toEqual([]);
 
       // 4. Close stacked Phrase back into DrumEditor, then close DrumEditor back into SectionEditSheet.
-      const unstackSnaps = await auditMotion(page, async () => {
-        await phrase.locator('.pill-sheet-dismiss').tap();
-        await expect(phrase).toHaveCount(0);
-        await atRest(editor);
-      });
-      expect(sheetSnaps(unstackSnaps)).toEqual([]);
+      const unstackSnaps = await auditMotion(
+        page,
+        async () => {
+          await phrase.locator('.pill-sheet-dismiss').tap();
+          await expect(phrase).toHaveCount(0);
+          await atRest(editor);
+        },
+        600,
+        100,
+      );
+      expect(realSnaps(unstackSnaps)).toEqual([]);
       await seeWhatIsThere(page);
       await editor.locator('.pill-sheet-dismiss').tap();
       await expect(editor).toHaveCount(0);
@@ -189,11 +213,16 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
       const narrowHeight = (await filters.boundingBox())!.height;
 
       // 1. Light drag on a holdHeight sheet must spring back smoothly with zero single-frame snap.
-      const snapBackSnaps = await auditMotion(page, async () => {
-        await dragDown(filters.locator('.pill-sheet-bar'), [24, 48, 64]);
-        await atRest(filters);
-      });
-      expect(sheetSnaps(snapBackSnaps)).toEqual([]);
+      const snapBackSnaps = await auditMotion(
+        page,
+        async () => {
+          await dragDown(filters.locator('.pill-sheet-bar'), [24, 48, 64]);
+          await atRest(filters);
+        },
+        600,
+        100,
+      );
+      expect(realSnaps(snapBackSnaps)).toEqual([]);
       expect(Math.abs((await filters.boundingBox())!.height - narrowHeight)).toBeLessThanOrEqual(2);
 
       // 2. Interrupting a snap-back mid-spring with a second drag never jumps back to held height.
