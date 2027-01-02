@@ -102,11 +102,14 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
       });
       expect(filterOpenBarSlides(openSnaps)).toEqual([]);
       expect(maxDialogScroll).toBe(0);
-      const defaultPadTop = await sectionSheet.evaluate((d) =>
-        parseFloat(getComputedStyle(d.querySelector('.pill-sheet-body')!).paddingTop),
-      );
+      const defaultTopInset = await sectionSheet.evaluate((d) => {
+        const body = d.querySelector<HTMLElement>('.pill-sheet-body')!;
+        const first = body.firstElementChild as HTMLElement;
+        return first.getBoundingClientRect().top - body.getBoundingClientRect().top;
+      });
 
-      // 2. Stack DrumEditor over SectionEditSheet; verify zero-specificity tokens let .editor win.
+      // 2. Stack DrumEditor over SectionEditSheet; verify zero-specificity tokens let .editor keep
+      //    its tighter body inset without collapsing the BeatPad area.
       const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
       const stackSnaps = await auditMotion(
         page,
@@ -120,10 +123,12 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
       expect(stackSnaps).toEqual([]);
       await expect(editor).toHaveAttribute('data-stacked');
       await expect(sectionSheet).toHaveAttribute('data-covered');
-      const editorPadTop = await editor.evaluate((d) =>
-        parseFloat(getComputedStyle(d.querySelector('.pill-sheet-body')!).paddingTop),
-      );
-      expect(editorPadTop).toBeLessThan(defaultPadTop);
+      const editorTopInset = await editor.evaluate((d) => {
+        const body = d.querySelector<HTMLElement>('.pill-sheet-body')!;
+        const first = body.firstElementChild as HTMLElement;
+        return first.getBoundingClientRect().top - body.getBoundingClientRect().top;
+      });
+      expect(editorTopInset).toBeLessThan(defaultTopInset);
 
       // 3. Stack Phrase over DrumEditor and switch tabs cleanly without single-frame snaps.
       await editor.getByRole('button', { name: 'Phrase', exact: true }).tap();
@@ -495,11 +500,101 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
       );
       await expect.poll(lastGlyphClearsScrim).toBe(true);
 
-      // 1b) Long single soft-wrapped line (~140 chars) must keep its final glyph above the scrim.
+      // 1b) Long single soft-wrapped line (~140 chars) must keep its final glyph above the scrim,
+      //     and a caret placed at a soft-wrap boundary (start of a wrapped visual line) must stay
+      //     clear of the scrim even during incremental (< 24px) keyboard contractions.
       const wrapped = `intro 4 ${'steady cross-stick pocket into a huge crescendo fill around the kit '.repeat(2)}`;
       await script.fill(wrapped);
       await expect(page.getByText('1 section · 4 bars · 4/4')).toBeVisible();
       await expect.poll(lastGlyphClearsScrim).toBe(true);
+
+      // Incremental keyboard contraction (315 -> 295 -> 285 -> 275): glyph stays clear of the scrim.
+      await showKeyboard(page, 295, 10);
+      await showKeyboard(page, 285, 10);
+      await showKeyboard(page, 275, 10);
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const mirror = document.querySelector<HTMLElement>('[data-script-mirror]')!;
+            const footer = document.querySelector<HTMLElement>('footer')!;
+            const footerRect = footer.getBoundingClientRect();
+            if (footerRect.bottom > 278) return false;
+            const walker = document.createTreeWalker(mirror, NodeFilter.SHOW_TEXT);
+            let last: Text | null = null;
+            for (let n = walker.nextNode(); n; n = walker.nextNode()) last = n as Text;
+            if (!last || !last.length) return false;
+            const range = document.createRange();
+            range.setStart(last, last.length - 1);
+            range.setEnd(last, last.length);
+            return range.getBoundingClientRect().bottom <= footerRect.top - 32;
+          }),
+        )
+        .toBe(true);
+
+      // Reset to 315px, scroll to top, then place caret at a soft-wrap boundary: wrapped line clears scrim.
+      await showKeyboard(page, 315, 10);
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => document.querySelector<HTMLElement>('footer')!.getBoundingClientRect().bottom,
+          ),
+        )
+        .toBeGreaterThanOrEqual(315);
+      await page.evaluate(
+        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+      );
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const wrapIndex = await page.evaluate(() => {
+        const mirror = document.querySelector<HTMLElement>('[data-script-mirror]')!;
+        const walker = document.createTreeWalker(mirror, NodeFilter.SHOW_TEXT);
+        const nodes: Text[] = [];
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
+        const charTop = (idx: number) => {
+          let seen = 0;
+          for (const node of nodes) {
+            if (idx < seen + node.length) {
+              const r = document.createRange();
+              r.setStart(node, idx - seen);
+              r.setEnd(node, idx - seen + 1);
+              return r.getBoundingClientRect().top;
+            }
+            seen += node.length;
+          }
+          return 0;
+        };
+        const total = nodes.reduce((s, n) => s + n.length, 0);
+        // Pick the last soft-wrap boundary (closest to the bottom scrim).
+        let boundary = 0;
+        for (let i = 1; i < total; i++) {
+          if (charTop(i) - charTop(i - 1) > 10) boundary = i;
+        }
+        return boundary;
+      });
+      expect(wrapIndex).toBeGreaterThan(0);
+      await script.evaluate((ta: HTMLTextAreaElement, idx: number) => {
+        ta.setSelectionRange(idx, idx);
+      }, wrapIndex);
+      await expect
+        .poll(() =>
+          page.evaluate((idx: number) => {
+            const mirror = document.querySelector<HTMLElement>('[data-script-mirror]')!;
+            const footer = document.querySelector<HTMLElement>('footer')!;
+            const walker = document.createTreeWalker(mirror, NodeFilter.SHOW_TEXT);
+            let seen = 0;
+            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+              const text = n as Text;
+              if (idx < seen + text.length) {
+                const r = document.createRange();
+                r.setStart(text, idx - seen);
+                r.setEnd(text, idx - seen + 1);
+                return r.getBoundingClientRect().bottom <= footer.getBoundingClientRect().top - 32;
+              }
+              seen += text.length;
+            }
+            return false;
+          }, wrapIndex),
+        )
+        .toBe(true);
 
       // 2) Deliberate manual scroll to top + 24px visual-viewport pan must NOT yank scroll back.
       await page.evaluate(
@@ -510,6 +605,40 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
       await page.waitForTimeout(120);
       const scrollAfterPan = await page.evaluate(() => window.scrollY);
       expect(scrollAfterPan).toBe(0);
+
+      // 2b) Closing and reopening the keyboard glides page scroll smoothly instead of jumping in 1 frame.
+      await showKeyboard(page, null);
+      await expect
+        .poll(() => page.locator('[data-quick-input]').getAttribute('data-keyboard'))
+        .toBe('false');
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        const w = window as unknown as { __scrollSteps?: number[]; __scrollTrack?: number };
+        w.__scrollSteps = [];
+        let prev = window.scrollY;
+        const tick = () => {
+          const cur = window.scrollY;
+          if (cur !== prev) {
+            w.__scrollSteps!.push(Math.abs(cur - prev));
+            prev = cur;
+          }
+          w.__scrollTrack = requestAnimationFrame(tick);
+        };
+        w.__scrollTrack = requestAnimationFrame(tick);
+      });
+      await showKeyboard(page, 315, 10);
+      await expect.poll(lastGlyphClearsScrim).toBe(true);
+      await page.waitForTimeout(120);
+      const openGlide = await page.evaluate(() => {
+        const w = window as unknown as { __scrollSteps?: number[]; __scrollTrack?: number };
+        if (w.__scrollTrack) cancelAnimationFrame(w.__scrollTrack);
+        const steps = w.__scrollSteps ?? [];
+        const total = steps.reduce((a, b) => a + b, 0);
+        return { frames: steps.length, maxStep: steps.length ? Math.max(...steps) : 0, total };
+      });
+      expect(openGlide.total).toBeGreaterThan(60);
+      expect(openGlide.frames).toBeGreaterThanOrEqual(3);
+      expect(openGlide.maxStep).toBeLessThan(openGlide.total * 0.7);
 
       // 3) Long 14-line script: moving the caret back to line 2 reveals it inside .scriptScroll.
       const longScript = Array.from({ length: 14 }, (_, i) => `verse ${i + 1} 8`).join('\n');
