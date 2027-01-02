@@ -354,12 +354,9 @@ export function QuickInput({
     const vpBottom = vpTop + vpHeight;
     const footerBox = footerRef.current?.getBoundingClientRect();
     const footerHeight = footerBox?.height || 54;
-    // Use the footer's resting above-keyboard top even if useVisualViewport is mid-glide.
-    const restingFooterTop = vpBottom - footerHeight - 8;
-    const ceiling =
-      overrideHeight !== undefined
-        ? restingFooterTop
-        : Math.min(vpBottom, footerBox?.top ?? vpBottom, restingFooterTop);
+    // Always measure against the footer's resting destination above the viewport height so
+    // neither an upward open glide nor a downward expansion glide (e.g. 250->315) shifts the band.
+    const ceiling = Math.min(vpBottom, vpBottom - footerHeight - 8);
     const safeTop = vpTop + 12;
     const safeBottom =
       ceiling - FOOTER_SCRIM_CLEARANCE > safeTop ? ceiling - FOOTER_SCRIM_CLEARANCE : ceiling - 8;

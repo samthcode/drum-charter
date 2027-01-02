@@ -798,17 +798,36 @@ test.describe('PillSheet & PillDock primitive contracts', () => {
       expect(forcedCaret).toBeLessThanOrEqual(tappedState.line1End);
       await page.emulateMedia({ forcedColors: 'none' });
 
-      // 4c) Mid-contraction expansion back to 315px stops the obsolete contraction tween synchronously.
+      // 4c) Mid-contraction expansion back to 315px (after 2 frames, 3 frames, or 70ms) stops the
+      //     obsolete contraction tween synchronously with zero extra scroll once already clear.
       await script.fill(wrapped);
       await expect(page.getByText('1 section · 4 bars · 4/4')).toBeVisible();
       await expect.poll(lastGlyphClearsScrim).toBe(true);
-      await showKeyboard(page, 250, 10);
-      await page.waitForTimeout(70);
-      await showKeyboard(page, 315, 10);
-      const scrollAtExpand = await page.evaluate(() => window.scrollY);
-      await page.waitForTimeout(160);
-      const scrollAfterExpand = await page.evaluate(() => window.scrollY);
-      expect(scrollAfterExpand).toBe(scrollAtExpand);
+      for (const waitFrames of [2, 3, 0]) {
+        await showKeyboard(page, 250, 10);
+        if (waitFrames > 0) {
+          await page.evaluate(
+            (n: number) =>
+              new Promise<void>((resolve) => {
+                let left = n;
+                const tick = () => {
+                  left -= 1;
+                  if (left <= 0) resolve();
+                  else requestAnimationFrame(tick);
+                };
+                requestAnimationFrame(tick);
+              }),
+            waitFrames,
+          );
+        } else {
+          await page.waitForTimeout(70);
+        }
+        await showKeyboard(page, 315, 10);
+        const scrollAtExpand = await page.evaluate(() => window.scrollY);
+        await page.waitForTimeout(160);
+        const scrollAfterExpand = await page.evaluate(() => window.scrollY);
+        expect(scrollAfterExpand).toBe(scrollAtExpand);
+      }
       await showKeyboard(page, null);
     },
   );
