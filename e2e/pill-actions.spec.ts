@@ -24,6 +24,8 @@ test.describe('PillActionGroup & semantic pill actions', () => {
     const keepBtn = discardSheet.getByRole('button', { name: 'Keep editing', exact: true });
     await expect(discardBtn).toHaveAttribute('data-tone', 'danger');
     await expect(keepBtn).toHaveAttribute('data-tone', 'primary');
+    await expect(discardSheet).not.toHaveAttribute('data-morphing', /.+/);
+    await expect(discardBtn).not.toHaveAttribute('data-swap-morph', /.+/);
 
     const [discardBox, keepBox] = await Promise.all([
       discardBtn.boundingBox(),
