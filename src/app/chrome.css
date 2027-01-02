@@ -2094,6 +2094,37 @@ html[data-scroll-locked='true'] .sheet-head {
   pointer-events: none;
   background: var(--timeline-line);
 }
+/* Active reference loop bracket along the chart spine: quiet vertical accent with end ticks. */
+.timeline-spine::before {
+  content: '';
+  position: absolute;
+  top: var(--loop-top, 0px);
+  left: 50%;
+  width: 5px;
+  height: var(--loop-height, 0px);
+  translate: -50% 0;
+  border-block: 1.5px solid var(--role-chorus);
+  background: linear-gradient(
+    to right,
+    transparent 1.5px,
+    var(--role-chorus) 1.5px,
+    var(--role-chorus) 3.5px,
+    transparent 3.5px
+  );
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+.timeline-spine[data-loop='true']::before {
+  opacity: 0.78;
+}
+.sheet-page[data-gig-columns='true'] .timeline-spine::before {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .timeline-spine::before {
+    transition: none;
+  }
+}
 /* Play and follow's trail: the spine filled down to the playhead. Drawn by the spine itself so
    it shares its exact position and stays under the section markers. */
 .timeline-spine::after {

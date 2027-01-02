@@ -248,6 +248,47 @@ describe('a recording beside a chart', () => {
     expect(at()).toBeCloseTo(16);
   });
 
+  it.each(['audio', 'youtube'] as const)(
+    'keeps an edited custom loop alive and seeks inside it when seekIfOutside is set (%s)',
+    (source) => {
+      const { player, ready, run, at, media, calls } = setUp({ source, offset: 2 });
+      ready();
+      const first = { id: 'custom', label: 'Verse b.1–4', start: 8, end: 16 };
+      player.seek(12); // media 12 -> inside [10, 18]
+      player.setLoop(first, { seekIfOutside: true });
+      player.play();
+      run(1);
+      expect(at()).toBeCloseTo(13, 1);
+
+      // Expanding the loop while playhead stays inside never interrupts or seeks.
+      calls.length = 0;
+      const wider = { id: 'custom', label: 'Verse b.1–6', start: 8, end: 20 };
+      player.setLoop(wider, { seekIfOutside: true });
+      expect(player.get().loop).toEqual(wider);
+      expect(calls).toEqual([]);
+
+      // Shrinking end behind playhead jumps cleanly to loop start and keeps looping.
+      const shorter = { id: 'custom', label: 'Verse b.1–2', start: 8, end: 10 };
+      player.setLoop(shorter, { seekIfOutside: true });
+      expect(player.get().loop).toEqual(shorter);
+      expect(at()).toBeCloseTo(10, 1);
+      expect(media.playing).toBe(true);
+
+      // Shifting to a later span jumps to the new start and keeps looping cleanly.
+      const next = { id: 'custom', label: 'Chorus b.1–4', start: 24, end: 32 };
+      player.setLoop(next, { seekIfOutside: true });
+      expect(player.get().loop).toEqual(next);
+      expect(at()).toBeCloseTo(26, 1);
+      run(7);
+      // 26 + 7 = 33 -> wrapped at 34 -> still playing inside [26, 34].
+      expect(at()).toBeCloseTo(33, 1);
+      run(2);
+      // Wrapped at 34 -> ~27.
+      expect(at()).toBeGreaterThanOrEqual(26);
+      expect(at()).toBeLessThan(29);
+    },
+  );
+
   it('leaves the loop when sent outside it', () => {
     const { player, ready } = setUp();
     ready();
