@@ -137,8 +137,7 @@ function useHeroWidthSpring(
     if (
       prefersReducedMotion() ||
       groupCtx?.measuringRef.current ||
-      isInMorphingDialog(el) ||
-      el.dataset.swapMorph === 'true'
+      (!succeededChanged && (isInMorphingDialog(el) || el.dataset.swapMorph === 'true'))
     ) {
       springRef.current?.cancel();
       springRef.current = null;
@@ -149,7 +148,11 @@ function useHeroWidthSpring(
       return;
     }
 
-    const from = springRef.current ? el.getBoundingClientRect().width : prevWidthRef.current;
+    const from =
+      springRef.current || el.dataset.swapMorph === 'true'
+        ? el.getBoundingClientRect().width
+        : prevWidthRef.current;
+    if (el.dataset.swapMorph === 'true') delete el.dataset.swapMorph;
     const startVel = springRef.current ? velocityRef.current : 0;
     springRef.current?.cancel();
     springRef.current = null;
@@ -534,7 +537,7 @@ export function PillActionGroup({
   }, []);
 
   const springButtonWidth = useCallback(
-    (btn: HTMLElement, from: number, to: number, fadeInGlyph = false) => {
+    (btn: HTMLElement, from: number, to: number, fadeInGlyph = false, onSettled?: () => void) => {
       if (from <= 10 || to <= 10 || Math.abs(from - to) < 2) return;
       const glyph = fadeInGlyph
         ? btn.querySelector<HTMLElement>(':scope > .pill-hero-body > .pill-hero-glyph')
@@ -573,6 +576,7 @@ export function PillActionGroup({
         },
         onComplete: () => {
           finishRef?.();
+          onSettled?.();
         },
       });
       finishRef = registerSpring(spring.cancel, cleanup).finish;
@@ -739,17 +743,34 @@ export function PillActionGroup({
     }
 
     // 2) A cradled sibling departed from the left (count shrank, e.g. 2 → 1):
+    //    capture the surviving pill's live width before cancelling any in-flight spring,
     //    hold the current fit tier while the exit ghost retracts behind the surviving pill,
     //    fading its label out faster than its width so text never slices mid-retract,
     //    then let `fitIcons(true)` spring the surviving pill smoothly into any freed space.
     if (canAnimate && currentButtons.length < prev.length && currentButtons.length >= 1) {
+      const prevLast = prev[prev.length - 1];
+      const nextLast = currentButtons[currentButtons.length - 1];
+      const liveLastWidth = nextLast.getBoundingClientRect().width;
+
       clearAnimations();
+
+      const settledLastWidth = nextLast.getBoundingClientRect().width;
       prevSnapshotsRef.current = currentButtons.map((btn) => ({
         sig: sigOf(btn),
         width: btn.getBoundingClientRect().width,
         html: btn.innerHTML,
         className: btn.className,
       }));
+      if (
+        prevLast &&
+        sigOf(nextLast) === prevLast.sig &&
+        !nextLast.dataset.widthMorphing &&
+        Math.abs(liveLastWidth - settledLastWidth) >= 2
+      ) {
+        springButtonWidth(nextLast, liveLastWidth, settledLastWidth, false, () => {
+          if (!ghostsRef.current.length) fitIcons(true);
+        });
+      }
       const removed = prev.slice(0, prev.length - currentButtons.length);
       for (const item of removed) {
         if (item.width <= 8) continue;
@@ -810,8 +831,18 @@ export function PillActionGroup({
       return;
     }
 
-    // 3) Resting render / mount / same-count update: cancel any stale springs cleanly,
-    //    fit synchronously, and snapshot widths.
+    // 3) Resting render / mount / same-count update: let active springs keep running
+    //    when an unrelated parent re-render kept the exact same button signatures.
+    const sameSignatures =
+      prev.length === currentButtons.length &&
+      currentButtons.every((btn, idx) => sigOf(btn) === prev[idx]?.sig);
+    if (
+      canAnimate &&
+      sameSignatures &&
+      (activeSpringsRef.current.length > 0 || ghostsRef.current.length > 0)
+    ) {
+      return;
+    }
     clearAnimations();
     fitIcons(false);
     prevSnapshotsRef.current = currentButtons.map((btn) => ({

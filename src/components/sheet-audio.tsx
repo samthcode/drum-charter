@@ -44,7 +44,6 @@ import {
   PillIconCell,
   PillHeroButton,
   SUCCESS_CLOSE_MS,
-  useSuccessFlash,
 } from './pill-dock';
 
 function PreviewPlay({
@@ -147,7 +146,7 @@ export function useSheetAudio({
 }: {
   chart: Chart;
   timing: TimingController;
-  onApplyReview: (review: TimingReview) => void;
+  onApplyReview: (review: TimingReview) => boolean | void;
   song: Song;
   bpm: number | null;
   tempoSuggestion?: TempoSuggestion | null;
@@ -170,11 +169,23 @@ export function useSheetAudio({
   const { prefs } = usePreferences();
   const { review, dismiss, checking, lookup } = timing;
   const [reviewKey, setReviewKey] = useState<string>();
-  const [appliedReview, setAppliedReview] = useState<TimingReview | null>(null);
-  const activeReview = appliedReview ?? (review && review.key === reviewKey ? review : null);
+  const [appliedSnapshot, setAppliedSnapshot] = useState<{
+    review: TimingReview;
+    chart: Chart;
+  } | null>(null);
+  const [wasOpen, setWasOpen] = useState(detailsOpen);
+  if (wasOpen !== detailsOpen) {
+    setWasOpen(detailsOpen);
+    if (!detailsOpen) {
+      setAppliedSnapshot(null);
+      setReviewKey(undefined);
+    }
+  }
+  const activeReview =
+    appliedSnapshot?.review ?? (review && review.key === reviewKey ? review : null);
+  const activeChart = appliedSnapshot?.chart ?? chart;
   const reviewing = Boolean(activeReview);
   const detailsRef = useRef<PillSheetHandle>(null);
-  const applyFlash = useSuccessFlash(0);
   const reviewLink = useRef<HTMLButtonElement>(null);
   const reviewBody = useRef<HTMLDivElement>(null);
   function backToPreview() {
@@ -294,8 +305,8 @@ export function useSheetAudio({
       }
       className="audio-drawer"
       onClose={() => {
-        applyFlash.reset();
-        setAppliedReview(null);
+        setAppliedSnapshot(null);
+        setReviewKey(undefined);
         timing.setEditingTempo(false);
         onCloseDetails();
       }}
@@ -315,18 +326,22 @@ export function useSheetAudio({
             </PillHeroButton>
             <PillHeroButton
               icon={<Check size={15} />}
-              succeeded={applyFlash.succeeded}
+              succeeded={Boolean(appliedSnapshot)}
               successLabel="Applied"
               onClick={() => {
-                if (applyFlash.succeeded) return;
-                setAppliedReview(activeReview);
-                onApplyReview(activeReview);
-                applyFlash.trigger();
+                if (appliedSnapshot) return;
+                const applied = onApplyReview(activeReview);
+                if (applied === false) {
+                  setReviewKey(undefined);
+                  detailsRef.current?.close();
+                  return;
+                }
+                setAppliedSnapshot({ review: activeReview, chart });
                 detailsRef.current?.close({
                   flashDelayMs: SUCCESS_CLOSE_MS,
                   onAfterClose: () => {
                     setReviewKey(undefined);
-                    setAppliedReview(null);
+                    setAppliedSnapshot(null);
                   },
                 });
               }}
@@ -363,7 +378,7 @@ export function useSheetAudio({
     >
       {reviewing && activeReview ? (
         <div ref={reviewBody} tabIndex={-1} className={timingStyles.timing}>
-          <TimingSummary chart={chart} review={activeReview} />
+          <TimingSummary chart={activeChart} review={activeReview} />
         </div>
       ) : (
         <>

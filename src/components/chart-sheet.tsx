@@ -1341,7 +1341,7 @@ function ChartReader({
       });
   }
 
-  function acceptTiming(review: TimingReview) {
+  function acceptTiming(review: TimingReview): boolean {
     const duration = song?.duration ?? null;
     let applied = false;
     change((current) => {
@@ -1349,12 +1349,12 @@ function ChartReader({
     });
     if (applied) {
       stopClick();
-      setAudioDetails(false);
       placesRef.current = null;
       showToast(withSilenced('Timing updated'), {
         action: { label: 'Undo', onClick: () => undoRef.current(false) },
       });
     } else showToast('Chart changed. Review timing again.', { tone: 'notice' });
+    return applied;
   }
 
   function saveSectionEdit(sectionId: string, draft: SectionEditDraft) {

@@ -68,11 +68,14 @@ export function TimingPrompt({
 }: {
   chart: Chart;
   timing: TimingController;
-  onApply: (review: TimingReview) => void;
+  onApply: (review: TimingReview) => boolean | void;
 }) {
   const sheet = useRef<PillSheetHandle>(null);
   const [openKey, setOpenKey] = useState<string>();
-  const [appliedReview, setAppliedReview] = useState<TimingReview | null>(null);
+  const [appliedSnapshot, setAppliedSnapshot] = useState<{
+    review: TimingReview;
+    chart: Chart;
+  } | null>(null);
   const applyFlash = useSuccessFlash(0);
   const { review, dismiss } = timing;
   const { bpm } = chart.content;
@@ -84,8 +87,10 @@ export function TimingPrompt({
   // Keep only the text for the closing transition. Actions always use the live review.
   const [lastLabel, setLastLabel] = useState(label);
   if (label && label !== lastLabel) setLastLabel(label);
-  if (openKey && !appliedReview && openKey !== review?.key) setOpenKey(undefined);
-  const activeReview = appliedReview ?? (review && openKey === review.key ? review : null);
+  if (openKey && !appliedSnapshot && openKey !== review?.key) setOpenKey(undefined);
+  const activeReview =
+    appliedSnapshot?.review ?? (review && openKey === review.key ? review : null);
+  const activeChart = appliedSnapshot?.chart ?? chart;
   if (!lastLabel && !activeReview) return null;
   return (
     <>
@@ -112,7 +117,7 @@ export function TimingPrompt({
           initialFocus=".pill-sheet-dismiss"
           onClose={() => {
             applyFlash.reset();
-            setAppliedReview(null);
+            setAppliedSnapshot(null);
             setOpenKey(undefined);
           }}
           actions={
@@ -130,8 +135,12 @@ export function TimingPrompt({
                 successLabel="Applied"
                 onClick={() => {
                   if (applyFlash.succeeded) return;
-                  setAppliedReview(activeReview);
-                  onApply(activeReview);
+                  const applied = onApply(activeReview);
+                  if (applied === false) {
+                    sheet.current?.close();
+                    return;
+                  }
+                  setAppliedSnapshot({ review: activeReview, chart });
                   applyFlash.trigger();
                   sheet.current?.close({
                     flashDelayMs: SUCCESS_CLOSE_MS,
@@ -144,7 +153,7 @@ export function TimingPrompt({
           }
         >
           <div className={timingStyles.timing}>
-            <TimingSummary chart={chart} review={activeReview} />
+            <TimingSummary chart={activeChart} review={activeReview} />
           </div>
         </PillSheet>
       )}

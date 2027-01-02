@@ -6365,6 +6365,15 @@ html[data-scroll-locked='true'] .sheet-head {
       opacity 120ms ease,
       transform 160ms var(--pill-ease);
   }
+  /* Per-frame JS springs drive opacity on morphing buttons and exit ghosts directly, so CSS
+     opacity transitions must not lag behind or smooth away their per-frame writes. */
+  .pill-hero[data-width-morphing='true'],
+  .pill-hero-exit-ghost {
+    transition-property: background-color, color;
+  }
+  .pill-hero-exit-ghost .pill-hero-body {
+    transition: none;
+  }
   .pill-hero-swap-out {
     position: absolute;
     inset: 0;

@@ -110,6 +110,12 @@ test('recording recommendations require acceptance and undo together', async ({ 
   await moreAction(page, 'Undo');
   await expect(page.locator('.timeline-bpm')).toHaveCount(0);
   await expect(page.getByText('100 BPM · 4/4', { exact: true })).toBeVisible();
+  // Reopening Tempo & preview after applying and undoing must show Preview & tempo cleanly and close.
+  await moreAction(page, /^Tempo & preview/);
+  const reopened = page.getByRole('dialog', { name: 'Preview & tempo', exact: true });
+  await expect(reopened).toBeVisible();
+  await reopened.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(reopened).toHaveCount(0);
 });
 
 test('tap, inherit and explicit zero work without recording beats', async ({ page }) => {

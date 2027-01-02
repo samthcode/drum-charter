@@ -630,6 +630,7 @@ export function CutPage({
               });
               if (applied) showToast(['Timing updated', said].filter(Boolean).join('. '));
               else showToast('Chart changed. Review timing again.', { tone: 'notice' });
+              return applied;
             }}
           />
         )}

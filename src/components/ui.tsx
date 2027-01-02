@@ -1508,19 +1508,26 @@ function swapSheetContent(
   return () => {
     for (const fade of fades) fade.play();
     if (morphHeroWidth && newHero) {
-      swapSprings.push(
-        runSpring({
-          from: oldHeroWidth,
-          to: targetHeroW,
-          config: B2_SPRINGS.open,
-          precision: 0.25,
-          onUpdate: applyHeroWidth,
-          onComplete: () => {
-            clearHeroMorph();
-            dialog.dispatchEvent(new CustomEvent('pillsheet:fit'));
-          },
-        }),
-      );
+      const heroSpring = runSpring({
+        from: oldHeroWidth,
+        to: targetHeroW,
+        config: B2_SPRINGS.open,
+        precision: 0.25,
+        onUpdate: (v) => {
+          if (newHero.dataset.succeeded === 'true') {
+            heroSpring.cancel();
+            if (pinTarget) pinTarget.style.marginLeft = '';
+            delete newHero.dataset.swapMorph;
+            return;
+          }
+          applyHeroWidth(v);
+        },
+        onComplete: () => {
+          clearHeroMorph();
+          dialog.dispatchEvent(new CustomEvent('pillsheet:fit'));
+        },
+      });
+      swapSprings.push(heroSpring);
     }
     if (emergeCradle && newCradle && targetCradleW > 10) {
       swapSprings.push(
@@ -1555,7 +1562,8 @@ function swapSheetContent(
       layers.forEach((wrap) => wrap.remove());
       swapOutBody?.remove();
       swapSprings.forEach((s) => s.cancel());
-      if (morphHeroWidth) clearHeroMorph();
+      if (morphHeroWidth && newHero && !newHero.dataset.widthMorphing) clearHeroMorph();
+      else if (pinTarget) pinTarget.style.marginLeft = '';
       if (emergeCradle && newCradle) {
         newCradle.style.width = '';
         newCradle.style.minWidth = '';
